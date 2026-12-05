@@ -60,9 +60,19 @@ class Converters {
     CommissionRecordEntity::class,
     WorkflowRequestEntity::class,
     LoginSessionEntity::class,
-    InternalAnnouncementEntity::class
+    InternalAnnouncementEntity::class,
+    RoomMemberPermissionEntity::class,
+    RoomSeatInvitationEntity::class,
+    RoomSeatRequestEntity::class,
+    RoomAnnouncementEntity::class,
+    RoomEventEntity::class,
+    RoomEventParticipantEntity::class,
+    RoomBanRestrictionEntity::class,
+    RoomJoinRequestEntity::class,
+    RoomAudioSettingsEntity::class,
+    RoomAppealEntity::class
   ],
-  version = 6,
+  version = 7,
   exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -75,6 +85,7 @@ abstract class LivoDatabase : RoomDatabase() {
   abstract fun socialDao(): SocialDao
   abstract fun panelDao(): PanelDao
   abstract fun enterpriseDao(): EnterpriseDao
+  abstract fun roomAdvancedDao(): RoomAdvancedDao
 
   companion object {
     @Volatile
@@ -383,6 +394,214 @@ abstract class LivoDatabase : RoomDatabase() {
       }
     }
 
+    val MIGRATION_6_7 = object : Migration(6, 7) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE rooms ADD COLUMN popularityScore INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE rooms ADD COLUMN roomLevel INTEGER NOT NULL DEFAULT 1")
+        db.execSQL("ALTER TABLE rooms ADD COLUMN themeId TEXT NOT NULL DEFAULT 'SPACE'")
+        db.execSQL("ALTER TABLE rooms ADD COLUMN wallpaperEffect TEXT NOT NULL DEFAULT 'STARFIELD'")
+        db.execSQL("ALTER TABLE rooms ADD COLUMN seatStyle TEXT NOT NULL DEFAULT 'CIRCLE_NEON'")
+        db.execSQL("ALTER TABLE rooms ADD COLUMN accessType TEXT NOT NULL DEFAULT 'PUBLIC'")
+        db.execSQL("ALTER TABLE rooms ADD COLUMN passwordHash TEXT")
+        db.execSQL("ALTER TABLE rooms ADD COLUMN isChatEnabled INTEGER NOT NULL DEFAULT 1")
+        db.execSQL("ALTER TABLE rooms ADD COLUMN slowModeSeconds INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE rooms ADD COLUMN chatRestriction TEXT NOT NULL DEFAULT 'ALL'")
+        db.execSQL("ALTER TABLE rooms ADD COLUMN reopenedAt INTEGER NOT NULL DEFAULT 0")
+
+        db.execSQL("ALTER TABLE room_seats ADD COLUMN isHostOrModMuted INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE room_seats ADD COLUMN lastSpokeAt INTEGER NOT NULL DEFAULT 0")
+
+        db.execSQL("ALTER TABLE room_messages ADD COLUMN replyToMessageId TEXT")
+        db.execSQL("ALTER TABLE room_messages ADD COLUMN replyToSenderName TEXT")
+        db.execSQL("ALTER TABLE room_messages ADD COLUMN replyToPreview TEXT")
+        db.execSQL("ALTER TABLE room_messages ADD COLUMN mentionedUserId TEXT")
+        db.execSQL("ALTER TABLE room_messages ADD COLUMN stickerCode TEXT")
+        db.execSQL("ALTER TABLE room_messages ADD COLUMN isPinned INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE room_messages ADD COLUMN isDeleted INTEGER NOT NULL DEFAULT 0")
+
+        db.execSQL("ALTER TABLE reports ADD COLUMN appealText TEXT")
+        db.execSQL("ALTER TABLE reports ADD COLUMN appealStatus TEXT NOT NULL DEFAULT 'NONE'")
+        db.execSQL("ALTER TABLE reports ADD COLUMN reviewedById TEXT")
+        db.execSQL("ALTER TABLE reports ADD COLUMN resolutionNote TEXT")
+
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `room_role_permissions` (
+            `roomId` TEXT NOT NULL,
+            `userId` TEXT NOT NULL,
+            `userLivoId` INTEGER NOT NULL,
+            `userName` TEXT NOT NULL,
+            `userAvatar` TEXT NOT NULL,
+            `roomRole` TEXT NOT NULL,
+            `permissionsCsv` TEXT NOT NULL,
+            `assignedById` TEXT NOT NULL,
+            `assignedAt` INTEGER NOT NULL,
+            PRIMARY KEY(`roomId`, `userId`)
+          )
+          """.trimIndent()
+        )
+
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `room_seat_invitations` (
+            `id` TEXT NOT NULL,
+            `roomId` TEXT NOT NULL,
+            `seatIndex` INTEGER NOT NULL,
+            `inviterId` TEXT NOT NULL,
+            `inviterName` TEXT NOT NULL,
+            `inviteeId` TEXT NOT NULL,
+            `inviteeName` TEXT NOT NULL,
+            `status` TEXT NOT NULL,
+            `createdAt` INTEGER NOT NULL,
+            PRIMARY KEY(`id`)
+          )
+          """.trimIndent()
+        )
+
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `room_seat_requests` (
+            `id` TEXT NOT NULL,
+            `roomId` TEXT NOT NULL,
+            `seatIndex` INTEGER NOT NULL,
+            `requesterId` TEXT NOT NULL,
+            `requesterLivoId` INTEGER NOT NULL,
+            `requesterName` TEXT NOT NULL,
+            `requesterAvatar` TEXT NOT NULL,
+            `status` TEXT NOT NULL,
+            `createdAt` INTEGER NOT NULL,
+            PRIMARY KEY(`id`)
+          )
+          """.trimIndent()
+        )
+
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `room_announcements` (
+            `id` TEXT NOT NULL,
+            `roomId` TEXT NOT NULL,
+            `title` TEXT NOT NULL,
+            `content` TEXT NOT NULL,
+            `authorId` TEXT NOT NULL,
+            `authorName` TEXT NOT NULL,
+            `isPinned` INTEGER NOT NULL,
+            `isVisibleToAll` INTEGER NOT NULL,
+            `createdAt` INTEGER NOT NULL,
+            `updatedAt` INTEGER NOT NULL,
+            PRIMARY KEY(`id`)
+          )
+          """.trimIndent()
+        )
+
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `room_events` (
+            `id` TEXT NOT NULL,
+            `roomId` TEXT NOT NULL,
+            `roomTitle` TEXT NOT NULL,
+            `title` TEXT NOT NULL,
+            `description` TEXT NOT NULL,
+            `scheduledAt` INTEGER NOT NULL,
+            `creatorId` TEXT NOT NULL,
+            `creatorName` TEXT NOT NULL,
+            `status` TEXT NOT NULL,
+            `rsvpCount` INTEGER NOT NULL,
+            `createdAt` INTEGER NOT NULL,
+            PRIMARY KEY(`id`)
+          )
+          """.trimIndent()
+        )
+
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `room_event_participants` (
+            `eventId` TEXT NOT NULL,
+            `roomId` TEXT NOT NULL,
+            `userId` TEXT NOT NULL,
+            `userName` TEXT NOT NULL,
+            `joinedAt` INTEGER NOT NULL,
+            PRIMARY KEY(`eventId`, `userId`)
+          )
+          """.trimIndent()
+        )
+
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `room_bans` (
+            `roomId` TEXT NOT NULL,
+            `userId` TEXT NOT NULL,
+            `userLivoId` INTEGER NOT NULL,
+            `userName` TEXT NOT NULL,
+            `restrictionType` TEXT NOT NULL,
+            `reason` TEXT NOT NULL,
+            `restrictedById` TEXT NOT NULL,
+            `restrictedByName` TEXT NOT NULL,
+            `expiresAt` INTEGER NOT NULL,
+            `createdAt` INTEGER NOT NULL,
+            PRIMARY KEY(`roomId`, `userId`)
+          )
+          """.trimIndent()
+        )
+
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `room_join_requests` (
+            `roomId` TEXT NOT NULL,
+            `userId` TEXT NOT NULL,
+            `userLivoId` INTEGER NOT NULL,
+            `userName` TEXT NOT NULL,
+            `userAvatar` TEXT NOT NULL,
+            `message` TEXT NOT NULL,
+            `status` TEXT NOT NULL,
+            `createdAt` INTEGER NOT NULL,
+            `reviewedById` TEXT,
+            PRIMARY KEY(`roomId`, `userId`)
+          )
+          """.trimIndent()
+        )
+
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `room_audio_settings` (
+            `userId` TEXT NOT NULL,
+            `isSpeakerOn` INTEGER NOT NULL,
+            `masterVolume` INTEGER NOT NULL,
+            `voiceVolume` INTEGER NOT NULL,
+            `bgmVolume` INTEGER NOT NULL,
+            `soundEffectsEnabled` INTEGER NOT NULL,
+            `giftSoundEnabled` INTEGER NOT NULL,
+            `joinSoundEnabled` INTEGER NOT NULL,
+            `noiseSuppressionEnabled` INTEGER NOT NULL,
+            `echoCancellationEnabled` INTEGER NOT NULL,
+            `micInputDeviceId` INTEGER NOT NULL,
+            `audioOutputDeviceId` INTEGER NOT NULL,
+            `updatedAt` INTEGER NOT NULL,
+            PRIMARY KEY(`userId`)
+          )
+          """.trimIndent()
+        )
+
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `room_appeals` (
+            `id` TEXT NOT NULL,
+            `roomId` TEXT NOT NULL,
+            `userId` TEXT NOT NULL,
+            `userName` TEXT NOT NULL,
+            `restrictionType` TEXT NOT NULL,
+            `appealReason` TEXT NOT NULL,
+            `status` TEXT NOT NULL,
+            `reviewedById` TEXT,
+            `resolutionNote` TEXT,
+            `createdAt` INTEGER NOT NULL,
+            `resolvedAt` INTEGER,
+            PRIMARY KEY(`id`)
+          )
+          """.trimIndent()
+        )
+      }
+    }
+
     fun getDatabase(context: Context): LivoDatabase {
       return INSTANCE ?: synchronized(this) {
         val instance = Room.databaseBuilder(
@@ -390,7 +609,7 @@ abstract class LivoDatabase : RoomDatabase() {
           LivoDatabase::class.java,
           "livo_production.db"
         )
-          .addMigrations(MIGRATION_4_5, MIGRATION_5_6)
+          .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
           .fallbackToDestructiveMigration()
           .build()
         INSTANCE = instance

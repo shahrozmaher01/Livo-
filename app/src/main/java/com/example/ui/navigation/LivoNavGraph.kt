@@ -1,5 +1,6 @@
 package com.example.ui.navigation
 
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -16,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -25,6 +27,7 @@ import androidx.navigation.NavType
 import androidx.navigation.compose.*
 import androidx.navigation.navArgument
 import com.example.R
+import com.example.data.model.RoomPermission
 import com.example.data.model.UserEntity
 import com.example.data.repository.LivoRepository
 import com.example.ui.components.UserProfileSheet
@@ -44,15 +47,34 @@ import com.example.ui.screens.reels.ReelsScreen
 import com.example.ui.screens.room.VoiceRoomScreen
 import com.example.ui.screens.wallet.WalletScreen
 import com.example.ui.theme.*
+import kotlinx.coroutines.launch
 
 @Composable
 fun LivoNavGraph(
   navController: NavHostController,
   repository: LivoRepository,
+  deepLinkRoomNumber: Long? = null,
+  onClearDeepLink: () -> Unit = {},
   modifier: Modifier = Modifier
 ) {
+  val context = LocalContext.current
+  val coroutineScope = rememberCoroutineScope()
   val currentUser by repository.currentUser.collectAsState()
+  val currentRoom by repository.currentRoom.collectAsState()
   var inspectedUser by remember { mutableStateOf<UserEntity?>(null) }
+
+  LaunchedEffect(deepLinkRoomNumber, currentUser?.id) {
+    val roomNum = deepLinkRoomNumber
+    if (roomNum != null && currentUser != null) {
+      val room = repository.getRoomByNumber(roomNum)
+      onClearDeepLink()
+      if (room != null) {
+        navController.navigate(Screen.VoiceRoom.createRoute(room.id))
+      } else {
+        Toast.makeText(context, "Room ID $roomNum not found or closed", Toast.LENGTH_SHORT).show()
+      }
+    }
+  }
 
   val startDestination = if (currentUser != null) Screen.Main.route else Screen.Login.route
 
@@ -204,9 +226,39 @@ fun LivoNavGraph(
 
     // Modal user profile sheet
     if (inspectedUser != null) {
+      val target = inspectedUser!!
+      val activeRoom = currentRoom
+      var canInviteInRoom by remember(target.id, activeRoom?.id, currentUser?.id) {
+        mutableStateOf(false)
+      }
+      LaunchedEffect(target.id, activeRoom?.id, currentUser?.id) {
+        val viewerId = currentUser?.id
+        canInviteInRoom = if (activeRoom != null && viewerId != null && target.id != viewerId) {
+          repository.roomEngine.hasPermission(activeRoom.id, viewerId, RoomPermission.INVITE_USERS)
+        } else {
+          false
+        }
+      }
+
       UserProfileSheet(
-        user = inspectedUser!!,
+        user = target,
         repository = repository,
+        activeRoom = activeRoom,
+        canInviteToSeat = canInviteInRoom,
+        onInviteToSeat = if (activeRoom != null && canInviteInRoom) {
+          {
+            coroutineScope.launch {
+              val res = repository.roomEngine.inviteUserToSeat(activeRoom.id, target.id)
+              val msg = res.fold(
+                onSuccess = { inv -> "Invited ${target.nickname} to Seat #${inv.seatIndex + 1}" },
+                onFailure = { it.message ?: "Unable to invite user to seat" }
+              )
+              Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            }
+          }
+        } else {
+          null
+        },
         onDismiss = { inspectedUser = null },
         onOpenChat = { peerId ->
           inspectedUser = null

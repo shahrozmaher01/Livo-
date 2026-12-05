@@ -39,6 +39,18 @@ class LivoRepository(
     )
   }
 
+  val roomEngine: RoomRepositoryEngine by lazy {
+    RoomRepositoryEngine(
+      context = context,
+      database = database,
+      voiceEngine = voiceEngine,
+      getCurrentUser = { _currentUser.value },
+      getCurrentRoom = { _currentRoom.value },
+      setCurrentRoom = { _currentRoom.value = it },
+      getPeriodStartMillis = { period, now -> getPeriodStartMillis(period, now) }
+    )
+  }
+
   private val _currentRoom = MutableStateFlow<RoomEntity?>(null)
   val currentRoom: StateFlow<RoomEntity?> = _currentRoom.asStateFlow()
 
@@ -60,15 +72,43 @@ class LivoRepository(
   fun observeConnectedParticipants(roomId: String): Flow<List<RoomParticipantEntity>> =
     database.roomDao().observeConnectedParticipants(roomId)
 
-  // Virtual Gifts Catalog
+  suspend fun getRoomById(roomId: String): RoomEntity? = withContext(Dispatchers.IO) {
+    database.roomDao().getRoomById(roomId)
+  }
+
+  suspend fun getRoomByNumber(roomNumber: Long): RoomEntity? = withContext(Dispatchers.IO) {
+    database.roomDao().getAllRooms().firstOrNull { it.roomNumber == roomNumber && it.isActive && it.status == "ACTIVE" }
+  }
+
+  val giftCategories = listOf("Popular", "Love", "Premium", "Luxury", "Special", "Event", "Exclusive")
+
+  // Virtual Gifts Catalog (7 categories, preserving all existing gift IDs)
   val giftCatalog = listOf(
+    // Popular
     GiftItem("gift_rose", "Rose", 10, "🌹", "Popular", "SPARKLE"),
-    GiftItem("gift_mic", "Magic Mic", 100, "🎙️", "Special", "WAVE"),
+    GiftItem("gift_coffee", "Warm Coffee", 50, "☕", "Popular", "SPARKLE"),
+    GiftItem("gift_lollipop", "Sweet Pop", 80, "🍭", "Popular", "SPARKLE"),
+    // Love
+    GiftItem("gift_heart", "Crystal Heart", 150, "💖", "Love", "HEART_BURST"),
+    GiftItem("gift_kiss", "Sweet Kiss", 300, "💋", "Love", "HEART_BURST"),
+    GiftItem("gift_bouquet", "Love Bouquet", 999, "💐", "Love", "PETALS"),
+    // Premium
+    GiftItem("gift_headphones", "Gold Headset", 800, "🎧", "Premium", "WAVE"),
+    GiftItem("gift_diamond_star", "Starlight Gem", 1500, "💎", "Premium", "SHINE"),
+    // Luxury
     GiftItem("gift_ring", "Diamond Ring", 500, "💍", "Luxury", "SHINE"),
     GiftItem("gift_car", "Sports Car", 2000, "🏎️", "Luxury", "SPEED"),
-    GiftItem("gift_crown", "Royal Crown", 10000, "👑", "Royal", "CORONATION"),
-    GiftItem("gift_yacht", "Super Yacht", 15000, "🛥️", "Super", "OCEAN"),
-    GiftItem("gift_rocket", "Space Rocket", 28000, "🚀", "Supreme", "LAUNCH")
+    GiftItem("gift_crown", "Royal Crown", 10000, "👑", "Luxury", "CORONATION"),
+    // Special
+    GiftItem("gift_mic", "Magic Mic", 100, "🎙️", "Special", "WAVE"),
+    GiftItem("gift_fireworks", "Sky Fireworks", 3500, "🎆", "Special", "BURST"),
+    // Event
+    GiftItem("gift_trophy", "Party Trophy", 2500, "🏆", "Event", "CORONATION"),
+    GiftItem("gift_party_cake", "Celebration Cake", 1200, "🎂", "Event", "BURST"),
+    // Exclusive
+    GiftItem("gift_yacht", "Super Yacht", 15000, "🛥️", "Exclusive", "OCEAN"),
+    GiftItem("gift_rocket", "Space Rocket", 28000, "🚀", "Exclusive", "LAUNCH"),
+    GiftItem("gift_galaxy_castle", "Galaxy Castle", 50000, "🏰", "Exclusive", "CORONATION")
   )
 
   // Recharge packages: Official rate 1 USD = 400,000 Coins
@@ -253,6 +293,7 @@ class LivoRepository(
     enterprise.recordLoginSession(user, isSuccess = true)
     _currentUser.value = user
     syncWalletForUser(user.id)
+    roomEngine.syncAudioSettingsOnLogin(user.id)
     user
   }
 
@@ -262,6 +303,7 @@ class LivoRepository(
     if (user != null) {
       _currentUser.value = user
       syncWalletForUser(user.id)
+      roomEngine.syncAudioSettingsOnLogin(user.id)
     }
   }
 
@@ -427,6 +469,9 @@ class LivoRepository(
     val room = database.roomDao().getRoomById(roomId) ?: return@withContext false
     if (!room.isActive || room.status != "ACTIVE") return@withContext false
 
+    val accessCheck = roomEngine.checkRoomEntryAccess(roomId)
+    if (!accessCheck.allowed) return@withContext false
+
     // Leave any previously joined room cleanly before joining the new one
     val prevRoom = _currentRoom.value
     if (prevRoom != null && prevRoom.id != roomId) {
@@ -505,19 +550,10 @@ class LivoRepository(
     voiceEngine.joinRoomVoice(roomId)
     webSocketClient.connectToRoom(roomId)
     startHeartbeat(roomId, user.id)
+    roomEngine.syncRoomCounts(roomId)
 
     if (existingParticipant != exactCount) {
-      database.roomDao().insertRoomMessage(
-        RoomMessageEntity(
-          roomId = roomId,
-          senderId = user.id,
-          senderName = user.nickname,
-          senderAvatar = user.avatarUrl,
-          senderLivoId = user.livoId,
-          messageType = "JOIN",
-          content = "joined the room"
-        )
-      )
+      roomEngine.recordNonSpamJoinMessage(roomId, user)
     }
     true
   }
@@ -595,17 +631,14 @@ class LivoRepository(
 
       // Remove participant entry so online counter decrements accurately
       database.roomDao().removeParticipant(roomId, userId)
+      val leavingUser = database.userDao().getUserById(userId)
+      if (leavingUser != null && room != null && room.isActive) {
+        roomEngine.recordLeaveMessage(roomId, leavingUser)
+      }
     }
 
     if (room != null) {
-      val exactCount = database.roomDao().getConnectedParticipantCount(roomId)
-      val occupiedSeats = database.roomDao().getSeatsForRoom(roomId).count { it.userId != null }
-      database.roomDao().updateRoom(
-        room.copy(
-          listenersCount = exactCount,
-          occupiedSeatsCount = occupiedSeats
-        )
-      )
+      roomEngine.syncRoomCounts(roomId)
     }
   }
 
@@ -713,116 +746,38 @@ class LivoRepository(
     database.roomDao().observeSeatsForRoom(roomId)
 
   fun observeMessagesForRoom(roomId: String): Flow<List<RoomMessageEntity>> =
-    database.roomDao().observeMessagesForRoom(roomId)
+    roomEngine.observeVisibleMessages(roomId)
 
   suspend fun sendRoomTextMessage(content: String) = withContext(Dispatchers.IO) {
     val room = _currentRoom.value ?: return@withContext
-    val user = _currentUser.value ?: return@withContext
-    if (content.isBlank()) return@withContext
-
-    val msg = RoomMessageEntity(
-      roomId = room.id,
-      senderId = user.id,
-      senderName = user.nickname,
-      senderAvatar = user.avatarUrl,
-      senderLivoId = user.livoId,
-      messageType = "TEXT",
-      content = content.trim()
-    )
-    database.roomDao().insertRoomMessage(msg)
+    roomEngine.sendRoomChatMessage(roomId = room.id, content = content, messageType = "TEXT")
   }
 
   private suspend fun syncRoomOccupiedSeatsCount(roomId: String) {
-    val room = database.roomDao().getRoomById(roomId) ?: return
-    val occupied = database.roomDao().getSeatsForRoom(roomId).count { it.userId != null }
-    val updated = room.copy(occupiedSeatsCount = occupied)
-    database.roomDao().updateRoom(updated)
-    if (_currentRoom.value?.id == roomId) {
-      _currentRoom.value = updated
-    }
+    roomEngine.syncRoomCounts(roomId)
   }
 
   suspend fun takeSeat(seatIndex: Int): Boolean = withContext(Dispatchers.IO) {
     val room = _currentRoom.value ?: return@withContext false
-    val user = _currentUser.value ?: return@withContext false
-    val seats = database.roomDao().getSeatsForRoom(room.id)
-    val targetSeat = seats.find { it.seatIndex == seatIndex } ?: return@withContext false
-
-    if (targetSeat.isLocked || (targetSeat.userId != null && targetSeat.userId != user.id)) {
-      return@withContext false
-    }
-
-    // Leave any other seat in this room first
-    seats.find { it.userId == user.id }?.let { currentSeat ->
-      database.roomDao().insertOrUpdateSeat(
-        currentSeat.copy(
-          userId = null,
-          userLivoId = null,
-          userName = null,
-          userAvatar = null,
-          userRole = null
-        )
-      )
-    }
-
-    database.roomDao().insertOrUpdateSeat(
-      targetSeat.copy(
-        userId = user.id,
-        userLivoId = user.livoId,
-        userName = user.nickname,
-        userAvatar = user.avatarUrl,
-        userRole = user.role,
-        equippedFrameId = user.equippedFrameId,
-        isMuted = voiceEngine.isMuted.value
-      )
-    )
-    syncRoomOccupiedSeatsCount(room.id)
-    true
+    roomEngine.takeSeat(room.id, seatIndex).getOrDefault(false)
   }
 
   suspend fun leaveSeat(seatIndex: Int) = withContext(Dispatchers.IO) {
     val room = _currentRoom.value ?: return@withContext
-    val seats = database.roomDao().getSeatsForRoom(room.id)
-    val seat = seats.find { it.seatIndex == seatIndex } ?: return@withContext
-    database.roomDao().insertOrUpdateSeat(
-      seat.copy(
-        userId = null,
-        userLivoId = null,
-        userName = null,
-        userAvatar = null,
-        userRole = null
-      )
-    )
-    syncRoomOccupiedSeatsCount(room.id)
+    roomEngine.leaveSeat(room.id, seatIndex)
   }
 
   suspend fun moderateSeat(seatIndex: Int, lock: Boolean? = null, mute: Boolean? = null, kick: Boolean = false) =
     withContext(Dispatchers.IO) {
       val room = _currentRoom.value ?: return@withContext
-      val user = _currentUser.value ?: return@withContext
-      // Owner or Admin check
-      if (room.ownerId != user.id && user.role.levelPriority < UserRole.ADMIN.levelPriority) {
-        return@withContext
+      if (lock != null) {
+        roomEngine.setSeatLocked(room.id, seatIndex, lock)
       }
-
-      val seats = database.roomDao().getSeatsForRoom(room.id)
-      val seat = seats.find { it.seatIndex == seatIndex } ?: return@withContext
-
-      var updated = seat
-      if (lock != null) updated = updated.copy(isLocked = lock)
-      if (mute != null) updated = updated.copy(isMuted = mute)
-      if (kick) {
-        updated = updated.copy(
-          userId = null,
-          userLivoId = null,
-          userName = null,
-          userAvatar = null,
-          userRole = null
-        )
+      if (mute != null) {
+        roomEngine.setSeatMuted(room.id, seatIndex, mute)
       }
-      database.roomDao().insertOrUpdateSeat(updated)
       if (kick) {
-        syncRoomOccupiedSeatsCount(room.id)
+        roomEngine.removeUserFromSeat(room.id, seatIndex)
       }
     }
 
@@ -1281,7 +1236,7 @@ class LivoRepository(
       )
     )
 
-    // 6. Broadcast to Room Chat if inside room
+    // 6. Broadcast to Room Chat if inside room & play gift SFX
     val room = _currentRoom.value
     if (room != null) {
       database.roomDao().insertRoomMessage(
@@ -1297,6 +1252,8 @@ class LivoRepository(
           giftQuantity = count
         )
       )
+      voiceEngine.playGiftSound()
+      roomEngine.syncRoomCounts(room.id)
     }
 
     // 7. Notification to receiver
@@ -1463,7 +1420,7 @@ class LivoRepository(
       )
     )
 
-    // 6. Broadcast to Room Chat if active
+    // 6. Broadcast to Room Chat if active & play gift SFX
     val room = _currentRoom.value
     if (room != null) {
       database.roomDao().insertRoomMessage(
@@ -1479,6 +1436,8 @@ class LivoRepository(
           giftQuantity = count
         )
       )
+      voiceEngine.playGiftSound()
+      roomEngine.syncRoomCounts(room.id)
     }
 
     enterprise.recordVerifiedGiftLedgerAndCommissions(

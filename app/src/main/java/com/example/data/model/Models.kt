@@ -105,7 +105,18 @@ data class RoomEntity(
   val listenersCount: Int = 0,
   val occupiedSeatsCount: Int = 0,
   val lastHeartbeatAt: Long = System.currentTimeMillis(),
-  val createdAt: Long = System.currentTimeMillis()
+  val createdAt: Long = System.currentTimeMillis(),
+  val popularityScore: Long = 0L,
+  val roomLevel: Int = 1,
+  val themeId: String = "SPACE",
+  val wallpaperEffect: String = "STARFIELD",
+  val seatStyle: String = "CIRCLE_NEON",
+  val accessType: String = "PUBLIC", // PUBLIC, PASSWORD, PRIVATE, INVITE_ONLY, APPROVED_ONLY
+  val passwordHash: String? = null,
+  val isChatEnabled: Boolean = true,
+  val slowModeSeconds: Int = 0,
+  val chatRestriction: String = "ALL", // ALL, SEATED_ONLY
+  val reopenedAt: Long = 0L
 )
 
 @Entity(tableName = "room_participants", primaryKeys = ["roomId", "userId"])
@@ -148,7 +159,9 @@ data class RoomSeatEntity(
   val equippedFrameId: String? = null,
   val isLocked: Boolean = false,
   val isMuted: Boolean = false,
-  val isSpeaking: Boolean = false
+  val isSpeaking: Boolean = false,
+  val isHostOrModMuted: Boolean = false,
+  val lastSpokeAt: Long = 0L
 )
 
 @Entity(tableName = "room_messages")
@@ -159,11 +172,18 @@ data class RoomMessageEntity(
   val senderName: String,
   val senderAvatar: String = "",
   val senderLivoId: Long = 0,
-  val messageType: String = "TEXT", // "TEXT", "GIFT", "SYSTEM", "JOIN"
+  val messageType: String = "TEXT", // "TEXT", "EMOJI", "STICKER", "GIFT", "SYSTEM", "JOIN", "LEAVE", "ANNOUNCEMENT"
   val content: String,
   val giftIcon: String? = null,
   val giftQuantity: Int = 0,
-  val timestamp: Long = System.currentTimeMillis()
+  val timestamp: Long = System.currentTimeMillis(),
+  val replyToMessageId: String? = null,
+  val replyToSenderName: String? = null,
+  val replyToPreview: String? = null,
+  val mentionedUserId: String? = null,
+  val stickerCode: String? = null,
+  val isPinned: Boolean = false,
+  val isDeleted: Boolean = false
 )
 
 // ============================================================================
@@ -406,7 +426,11 @@ data class ReportEntity(
   val reason: String,
   val details: String,
   val status: String = "PENDING", // PENDING, RESOLVED, DISMISSED
-  val timestamp: Long = System.currentTimeMillis()
+  val timestamp: Long = System.currentTimeMillis(),
+  val appealText: String? = null,
+  val appealStatus: String = "NONE", // NONE, SUBMITTED, APPROVED, REJECTED
+  val reviewedById: String? = null,
+  val resolutionNote: String? = null
 )
 
 @Entity(tableName = "blocks", primaryKeys = ["userId", "blockedUserId"])

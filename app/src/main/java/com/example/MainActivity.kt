@@ -1,5 +1,6 @@
 package com.example
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -26,9 +27,12 @@ import com.example.ui.theme.TextSecondary
 import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
+  private var deepLinkRoomNumber by mutableStateOf<Long?>(null)
+
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     enableEdgeToEdge()
+    deepLinkRoomNumber = extractDeepLinkRoomNumber(intent)
     val app = application as LivoApplication
     val repository = app.repository
 
@@ -56,13 +60,30 @@ class MainActivity : ComponentActivity() {
               val navController = rememberNavController()
               LivoNavGraph(
                 navController = navController,
-                repository = repository
+                repository = repository,
+                deepLinkRoomNumber = deepLinkRoomNumber,
+                onClearDeepLink = { deepLinkRoomNumber = null }
               )
             }
           }
         }
       }
     }
+  }
+
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    setIntent(intent)
+    extractDeepLinkRoomNumber(intent)?.let { roomNum ->
+      deepLinkRoomNumber = roomNum
+    }
+  }
+
+  private fun extractDeepLinkRoomNumber(intent: Intent?): Long? {
+    val uri = intent?.data ?: return null
+    if (uri.scheme != "livo" || uri.host != "room") return null
+    val segment = uri.lastPathSegment ?: return null
+    return segment.toLongOrNull()
   }
 }
 

@@ -10,17 +10,21 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PersonRemove
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.model.RoomEntity
 import com.example.data.model.UserEntity
 import com.example.data.repository.LivoRepository
 import com.example.ui.theme.*
@@ -31,6 +35,9 @@ import kotlinx.coroutines.launch
 fun UserProfileSheet(
   user: UserEntity,
   repository: LivoRepository,
+  activeRoom: RoomEntity? = null,
+  canInviteToSeat: Boolean = false,
+  onInviteToSeat: (() -> Unit)? = null,
   onDismiss: () -> Unit,
   onOpenChat: (String) -> Unit
 ) {
@@ -43,6 +50,7 @@ fun UserProfileSheet(
 
   val liveUser by repository.observeUserById(user.id).collectAsState(initial = user)
   val targetUser = liveUser ?: user
+  val cpPartner = remember(targetUser.id) { repository.getCpPartner(targetUser.id) }
 
   LaunchedEffect(user.id) {
     isFollowing = repository.isFollowing(user.id)
@@ -83,7 +91,27 @@ fun UserProfileSheet(
       }
 
       Spacer(modifier = Modifier.height(4.dp))
-      RoleBadge(role = targetUser.role)
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+      ) {
+        RoleBadge(role = targetUser.role)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          Box(
+            modifier = Modifier
+              .size(7.dp)
+              .clip(CircleShape)
+              .background(if (targetUser.isOnline) SpeakingGreen else TextTertiary)
+          )
+          Spacer(modifier = Modifier.width(4.dp))
+          Text(
+            text = if (targetUser.isOnline) "Online" else "Offline",
+            color = if (targetUser.isOnline) SpeakingGreen else TextTertiary,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold
+          )
+        }
+      }
 
       Spacer(modifier = Modifier.height(6.dp))
       Text(
@@ -92,6 +120,22 @@ fun UserProfileSheet(
         fontSize = 12.sp,
         fontWeight = FontWeight.Bold
       )
+
+      if (cpPartner != null) {
+        Spacer(modifier = Modifier.height(6.dp))
+        Surface(
+          shape = RoundedCornerShape(10.dp),
+          color = LivoRose.copy(alpha = 0.18f)
+        ) {
+          Text(
+            text = "${cpPartner.relationshipType} with ${cpPartner.partnerName}",
+            color = LivoRose,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+          )
+        }
+      }
 
       if (targetUser.bio.isNotBlank()) {
         Spacer(modifier = Modifier.height(8.dp))
@@ -185,6 +229,26 @@ fun UserProfileSheet(
             Text("🎁", fontSize = 14.sp)
             Spacer(modifier = Modifier.width(4.dp))
             Text("Send Gift", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+          }
+        }
+
+        if (activeRoom != null && canInviteToSeat && onInviteToSeat != null) {
+          Spacer(modifier = Modifier.height(8.dp))
+          OutlinedButton(
+            onClick = onInviteToSeat,
+            shape = RoundedCornerShape(12.dp),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = SpeakingGreen),
+            modifier = Modifier
+              .fillMaxWidth()
+              .testTag("profile_invite_to_seat_button")
+          ) {
+            Icon(Icons.Default.Mic, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+              text = "Invite to Seat in ${activeRoom.title}",
+              fontWeight = FontWeight.SemiBold,
+              fontSize = 12.sp
+            )
           }
         }
 

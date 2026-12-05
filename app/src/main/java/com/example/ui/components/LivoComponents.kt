@@ -587,6 +587,39 @@ fun RoomCard(
               modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
             )
           }
+          if (room.isLocked || room.accessType != RoomAccessType.PUBLIC.name) {
+            Spacer(modifier = Modifier.width(5.dp))
+            Surface(
+              shape = RoundedCornerShape(6.dp),
+              color = LivoGold.copy(alpha = 0.18f)
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+              ) {
+                Icon(
+                  imageVector = Icons.Default.Lock,
+                  contentDescription = "Private room",
+                  tint = LivoGold,
+                  modifier = Modifier.size(10.dp)
+                )
+                Spacer(modifier = Modifier.width(2.dp))
+                val accessLabel = when {
+                  room.isLocked -> "Locked"
+                  room.accessType == RoomAccessType.PASSWORD.name -> "PIN"
+                  room.accessType == RoomAccessType.INVITE_ONLY.name -> "Invite"
+                  room.accessType == RoomAccessType.APPROVED_ONLY.name -> "Approval"
+                  else -> "Private"
+                }
+                Text(
+                  text = accessLabel,
+                  color = LivoGold,
+                  fontSize = 9.sp,
+                  fontWeight = FontWeight.Bold
+                )
+              }
+            }
+          }
         }
 
         Spacer(modifier = Modifier.height(5.dp))
