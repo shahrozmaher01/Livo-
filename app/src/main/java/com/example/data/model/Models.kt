@@ -8,20 +8,20 @@ import java.util.UUID
 // 1. Roles & Permissions
 // ============================================================================
 enum class UserRole(val displayName: String, val levelPriority: Int) {
-  OFFICIAL("Official", 100),
-  SUPER_ADMIN("Super Admin", 90),
+  OFFICIAL("Official Owner", 120),
+  MANAGER("Manager", 110),
+  SUPER_ADMIN("Super Admin", 100),
+  ADMIN("Admin", 90),
   ADMIN_LEADER("Admin Leader", 85),
-  ADMIN("Admin", 80),
-  MANAGER("Manager", 70),
-  BD_LEADER("BD Leader", 65),
-  BD("BD", 60),
-  AGENCY_LEADER("Agency Leader", 55),
-  AGENCY("Agency", 50),
+  BD("BD", 80),
+  BD_LEADER("BD Leader", 75),
+  AGENCY("Agency", 70),
+  AGENCY_LEADER("Agency Leader", 65),
+  HOST("Hosting", 60),
+  COIN_RESELLER("Coin Reseller", 50),
   SUPER_COIN_RESELLER("Super Coin Reseller", 45),
-  COIN_RESELLER("Coin Reseller", 40),
   CS_LEADER("C's Leader", 35),
   CS("C's", 30),
-  HOST("Host", 20),
   USER("User", 0)
 }
 
@@ -88,7 +88,7 @@ enum class RoomCategory(val displayName: String) {
 @Entity(tableName = "rooms")
 data class RoomEntity(
   @PrimaryKey val id: String,
-  val roomNumber: Long, // 6-digit public ID (e.g., 889210)
+  val roomNumber: Long, // 6-digit public ID
   val title: String,
   val ownerId: String,
   val ownerLivoId: Long,
@@ -101,8 +101,39 @@ data class RoomEntity(
   val seatCount: Int = 8, // 8, 9, 10 or 12
   val isLocked: Boolean = false,
   val isActive: Boolean = true,
-  val listenersCount: Int = 1,
+  val status: String = "ACTIVE", // ACTIVE, CLOSED, INACTIVE
+  val listenersCount: Int = 0,
+  val occupiedSeatsCount: Int = 0,
+  val lastHeartbeatAt: Long = System.currentTimeMillis(),
   val createdAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "room_participants", primaryKeys = ["roomId", "userId"])
+data class RoomParticipantEntity(
+  val roomId: String,
+  val userId: String,
+  val userLivoId: Long,
+  val userName: String,
+  val userAvatar: String,
+  val joinedAt: Long = System.currentTimeMillis(),
+  val lastHeartbeatAt: Long = System.currentTimeMillis(),
+  val isConnected: Boolean = true
+)
+
+@Entity(tableName = "room_activity_logs")
+data class RoomActivityLogEntity(
+  @PrimaryKey val id: String = UUID.randomUUID().toString(),
+  val roomId: String,
+  val roomNumber: Long,
+  val roomTitle: String,
+  val hostUserId: String,
+  val participantUserId: String,
+  val activityType: String, // "HOST_SESSION", "PARTICIPANT_JOIN", "ENGAGEMENT"
+  val durationSeconds: Long = 0L,
+  val points: Long = 0L,
+  val startedAt: Long = System.currentTimeMillis(),
+  val endedAt: Long = System.currentTimeMillis(),
+  val isVerified: Boolean = true
 )
 
 @Entity(tableName = "room_seats", primaryKeys = ["roomId", "seatIndex"])
@@ -237,6 +268,7 @@ data class GiftItem(
 @Entity(tableName = "gift_transactions")
 data class GiftTransactionEntity(
   @PrimaryKey val id: String = UUID.randomUUID().toString(),
+  val transactionId: String = UUID.randomUUID().toString(),
   val senderId: String,
   val senderName: String,
   val receiverId: String,
@@ -246,13 +278,15 @@ data class GiftTransactionEntity(
   val giftName: String,
   val count: Int,
   val totalCoins: Long,
+  val diamondReward: Long = totalCoins,
+  val status: String = "COMPLETED", // COMPLETED, CANCELLED, FAILED
   val timestamp: Long = System.currentTimeMillis()
 )
 
 // ============================================================================
 // 7. Rankings & Leaderboards
 // ============================================================================
-enum class RankingType { WEALTH, CHARM, ROOM }
+enum class RankingType { WEALTH, CHARM, ROOM, HOST }
 enum class RankingPeriod { DAILY, WEEKLY, MONTHLY, ALL_TIME }
 
 data class RankingItem(
@@ -264,7 +298,9 @@ data class RankingItem(
   val score: Long,
   val level: Int = 1,
   val role: UserRole = UserRole.USER,
-  val frameId: String? = null
+  val frameId: String? = null,
+  val subtitle: String? = null,
+  val secondaryMetric: Long = 0L
 )
 
 // ============================================================================
@@ -276,9 +312,15 @@ data class AgencyEntity(
   val agencyCode: String,
   val name: String,
   val ownerId: String,
+  val ownerLivoId: Long = 0L,
   val ownerName: String,
+  val bdId: String? = null,
+  val logoUrl: String = "",
   val description: String,
-  val commissionRate: Double = 10.0,
+  val commissionRate: Double = 0.0,
+  val status: String = "ACTIVE", // PENDING, APPROVED, ACTIVE, SUSPENDED, EXPIRED, REJECTED
+  val validityDays: Int = -1,
+  val expiresAt: Long = -1L,
   val totalMembers: Int = 0,
   val totalMonthlyDiamonds: Long = 0,
   val createdAt: Long = System.currentTimeMillis()
@@ -292,7 +334,10 @@ data class AgencyMemberEntity(
   val userName: String,
   val userAvatar: String,
   val roleInAgency: String = "Host", // Manager, Host, Member
+  val status: String = "ACTIVE", // ACTIVE, TRANSFERRED, REMOVED
   val monthlyEarnings: Long = 0,
+  val leftAt: Long? = null,
+  val transferredToAgencyId: String? = null,
   val joinedAt: Long = System.currentTimeMillis()
 )
 
@@ -377,9 +422,14 @@ data class AuditLogEntity(
   @PrimaryKey val id: String = UUID.randomUUID().toString(),
   val actorId: String,
   val actorName: String,
-  val action: String, // GRANT_COINS, BAN_USER, ASSIGN_ROLE, CREATE_AGENCY
+  val actorRole: String = "SYSTEM",
+  val action: String, // GRANT_COINS, BAN_USER, ASSIGN_ROLE, CREATE_AGENCY, etc.
   val targetType: String,
   val targetId: String,
+  val relatedAccountId: String? = null,
+  val previousValue: String = "",
+  val newValue: String = "",
+  val reason: String = "",
   val details: String,
   val timestamp: Long = System.currentTimeMillis()
 )
@@ -450,15 +500,19 @@ data class CpPartnerInfo(
 // 14. Owner Control Panel, Panel Builder, Roles & Official Distribution
 // ============================================================================
 
-enum class PanelType(val displayName: String) {
-  OFFICIAL("Official Panel"),
-  MANAGER("Manager Panel"),
-  SUPER_ADMIN("Super Admin Panel"),
-  BD("BD Panel"),
-  AGENCY("Agency Panel"),
-  HOSTING("Hosting Panel"),
-  COIN_RESELLER("Coin Reseller Panel"),
-  SUPER_COIN_RESELLER("Super Coin Reseller Panel")
+enum class PanelType(val displayName: String, val hierarchyLevel: Int, val linkedRole: UserRole) {
+  OFFICIAL("Official Owner Panel", 1, UserRole.OFFICIAL),
+  MANAGER("Manager Panel", 2, UserRole.MANAGER),
+  SUPER_ADMIN("Super Admin Panel", 3, UserRole.SUPER_ADMIN),
+  ADMIN("Admin Panel", 4, UserRole.ADMIN),
+  ADMIN_LEADER("Admin Leader Panel", 5, UserRole.ADMIN_LEADER),
+  BD("BD Panel", 6, UserRole.BD),
+  BD_LEADER("BD Leader Panel", 7, UserRole.BD_LEADER),
+  AGENCY("Agency Panel", 8, UserRole.AGENCY),
+  AGENCY_LEADER("Agency Leader Panel", 9, UserRole.AGENCY_LEADER),
+  HOSTING("Hosting Panel", 10, UserRole.HOST),
+  COIN_RESELLER("Coin Reseller Panel", 11, UserRole.COIN_RESELLER),
+  SUPER_COIN_RESELLER("Super Coin Reseller Panel", 12, UserRole.SUPER_COIN_RESELLER)
 }
 
 enum class ActionPermission {

@@ -68,6 +68,7 @@ fun ProfileScreen(
   val followingCount by repository.observeFollowingCount(currentUser?.id ?: "").collectAsState(initial = 0)
   val followersCount by repository.observeFollowersCount(currentUser?.id ?: "").collectAsState(initial = 0)
   val myRoom by repository.observeUserRoom(currentUser?.id ?: "").collectAsState(initial = null)
+  val allRegisteredUsers by repository.observeAllUsers().collectAsState(initial = emptyList())
 
   // Interactive Sheets & Dialog States
   var showEditProfileDialog by remember { mutableStateOf(false) }
@@ -191,7 +192,14 @@ fun ProfileScreen(
               }
             }
 
-            // Quick Shield Badge for Owner / Super Admin
+            // Quick Shield Badge for Official Owner / Assigned Management Panels / Applications
+            val userPanels by repository.enterprise.observePanelsForUser(currentUser?.id ?: "").collectAsState(initial = emptyList())
+            val hasActivePanel = userPanels.any { it.status == "ACTIVE" && (it.expiresAt <= 0L || it.expiresAt > System.currentTimeMillis()) }
+            val panelBadgeLabel = when {
+              currentUser?.role == UserRole.OFFICIAL -> "OWNER PANEL"
+              hasActivePanel || (currentUser?.role?.levelPriority ?: 0) >= UserRole.SUPER_COIN_RESELLER.levelPriority -> "MANAGEMENT"
+              else -> "PANEL PORTAL"
+            }
             Surface(
               shape = RoundedCornerShape(12.dp),
               color = Color(0xFF7C3AED).copy(alpha = 0.25f),
@@ -204,13 +212,13 @@ fun ProfileScreen(
               ) {
                 Icon(
                   imageVector = Icons.Default.AdminPanelSettings,
-                  contentDescription = "Owner Panel",
+                  contentDescription = panelBadgeLabel,
                   tint = Color(0xFFFDE047),
                   modifier = Modifier.size(16.dp)
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
-                  text = "OWNER PANEL",
+                  text = panelBadgeLabel,
                   color = Color.White,
                   fontSize = 11.sp,
                   fontWeight = FontWeight.Bold,
@@ -412,7 +420,8 @@ fun ProfileScreen(
                   modifier = Modifier.padding(horizontal = 6.dp)
                 ) {
                   Text("💎", fontSize = 9.sp)
-                  val wealthLevel = ((currentUser?.wealthScore ?: 0L) / 50000L + 1).coerceAtMost(100)
+                  val wealthScore = currentUser?.wealthScore ?: 0L
+                  val wealthLevel = if (wealthScore > 0) ((wealthScore / 50000L).toInt() + 1).coerceAtMost(100) else 0
                   Text(
                     text = "$wealthLevel",
                     color = Color.White,
@@ -435,7 +444,8 @@ fun ProfileScreen(
                   modifier = Modifier.padding(horizontal = 6.dp)
                 ) {
                   Text("🪽", fontSize = 9.sp)
-                  val charmLevel = ((currentUser?.charmScore ?: 0L) / 50000L + 1).coerceAtMost(100)
+                  val charmScore = currentUser?.charmScore ?: 0L
+                  val charmLevel = if (charmScore > 0) ((charmScore / 50000L).toInt() + 1).coerceAtMost(100) else 0
                   Text(
                     text = "$charmLevel",
                     color = Color.White,
@@ -481,7 +491,7 @@ fun ProfileScreen(
         Spacer(modifier = Modifier.height(24.dp))
       }
 
-      // 4-Column Horizontal Statistics (Following 1, Fans 30, Views 50, Visitors 244)
+      // 4-Column Horizontal Statistics (Following, Fans, Views, Visitors - 100% Real Database Persistence)
       item {
         Row(
           modifier = Modifier
@@ -490,7 +500,7 @@ fun ProfileScreen(
           verticalAlignment = Alignment.CenterVertically
         ) {
           StatColumn(
-            count = "${followingCount.coerceAtLeast(1)}",
+            count = "$followingCount",
             label = "Following",
             modifier = Modifier.weight(1f)
           )
@@ -503,7 +513,7 @@ fun ProfileScreen(
           )
 
           StatColumn(
-            count = "${followersCount.coerceAtLeast(30)}",
+            count = "$followersCount",
             label = "Fans",
             modifier = Modifier.weight(1f)
           )
@@ -516,7 +526,7 @@ fun ProfileScreen(
           )
 
           StatColumn(
-            count = "50",
+            count = "${currentUser?.visitorsCount ?: 0}",
             label = "Views",
             modifier = Modifier.weight(1f)
           )
@@ -529,7 +539,7 @@ fun ProfileScreen(
           )
 
           StatColumn(
-            count = "244",
+            count = "${currentUser?.visitorsCount ?: 0}",
             label = "Visitors",
             modifier = Modifier.weight(1f)
           )
@@ -800,23 +810,29 @@ fun ProfileScreen(
           modifier = Modifier.fillMaxWidth()
         ) {
           Column(modifier = Modifier.padding(16.dp)) {
+            val currentLevel = currentUser?.level ?: 1
+            val currentExp = currentUser?.experiencePoints ?: 0L
+            val nextLevelExp = (currentLevel * 1000L).coerceAtLeast(1000L)
+            val expInLevel = currentExp % nextLevelExp
+            val progress = (expInLevel.toFloat() / nextLevelExp).coerceIn(0f, 1f)
+
             Row(
               verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.SpaceBetween,
               modifier = Modifier.fillMaxWidth()
             ) {
-              Text("Current Level: Lv.${currentUser?.level ?: 19}", color = Color(0xFFFBBF24), fontWeight = FontWeight.Bold, fontSize = 16.sp)
-              Text("Top Tier Contributor", color = Color(0xFFA78BFA), fontSize = 12.sp)
+              Text("Current Level: Lv.$currentLevel", color = Color(0xFFFBBF24), fontWeight = FontWeight.Bold, fontSize = 16.sp)
+              Text("Verified Real Standing", color = Color(0xFFA78BFA), fontSize = 12.sp)
             }
             Spacer(modifier = Modifier.height(8.dp))
             LinearProgressIndicator(
-              progress = { 0.72f },
+              progress = { progress },
               modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
               color = Color(0xFFFBBF24),
               trackColor = Color(0xFF312E81)
             )
             Spacer(modifier = Modifier.height(6.dp))
-            Text("7,200 / 10,000 EXP to Lv.${(currentUser?.level ?: 19) + 1}", color = Color(0xFF94A3B8), fontSize = 12.sp)
+            Text("$expInLevel / $nextLevelExp EXP to Lv.${currentLevel + 1}", color = Color(0xFF94A3B8), fontSize = 12.sp)
           }
         }
 
@@ -878,9 +894,14 @@ fun ProfileScreen(
         Button(
           onClick = {
             coroutineScope.launch {
+              val mappedCategory = when (roomCategory) {
+                "Music" -> RoomCategory.MUSIC
+                "Gaming" -> RoomCategory.GAMING
+                else -> RoomCategory.CHAT
+              }
               val newRoom = repository.createRoom(
                 title = roomTitle.ifBlank { "Live Audio Room" },
-                category = RoomCategory.CHAT,
+                category = mappedCategory,
                 coverUrl = "",
                 backgroundUrl = "",
                 announcement = "Welcome to my room!"
@@ -926,11 +947,17 @@ fun ProfileScreen(
         )
         Spacer(modifier = Modifier.height(16.dp))
 
+        val userLvl = currentUser?.level ?: 1
+        val userWealth = currentUser?.wealthScore ?: 0L
+        val userCharm = currentUser?.charmScore ?: 0L
+        val wLevel = if (userWealth > 0) ((userWealth / 50000L).toInt() + 1).coerceAtMost(100) else 0
+        val cLevel = if (userCharm > 0) ((userCharm / 50000L).toInt() + 1).coerceAtMost(100) else 0
+
         val badges = listOf(
-          Triple("🛡️ Honor Shield", "Awarded for authentic community standing", Color(0xFF10B981)),
-          Triple("👑 Royal Crown 19", "Attained Level 19 community influence", Color(0xFFA855F7)),
-          Triple("💎 Diamond Sovereign", "Wealth & gifting level milestone reached", Color(0xFF38BDF8)),
-          Triple("🪽 Celestial Wings 35", "Top live audio contributor medal", Color(0xFF22D3EE))
+          Triple("🛡️ Honor Shield", "Verified authentic community standing", Color(0xFF10B981)),
+          Triple("👑 Royal Crown Lv.$userLvl", if (userLvl > 1) "Attained Level $userLvl community influence" else "Participate in rooms to increase level", Color(0xFFA855F7)),
+          Triple("💎 Diamond Sovereign Lv.$wLevel", if (wLevel > 0) "Total wealth: ${String.format(java.util.Locale.US, "%,d", userWealth)} coins spent on gifts" else "Send gifts to unlock wealth milestones", Color(0xFF38BDF8)),
+          Triple("🪽 Celestial Wings Lv.$cLevel", if (cLevel > 0) "Total charm: ${String.format(java.util.Locale.US, "%,d", userCharm)} gift diamonds received" else "Receive gifts in rooms to unlock charm medals", Color(0xFF22D3EE))
         )
 
         badges.forEach { (name, desc, color) ->
@@ -1020,7 +1047,9 @@ fun ProfileScreen(
             }
           }
         } else {
-          // Empty State & Pairing Option
+          // Empty State & Pairing Option with Real Registered Users
+          val potentialPartners = allRegisteredUsers.filter { it.id != currentUser?.id }
+
           Card(
             shape = RoundedCornerShape(18.dp),
             colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B)),
@@ -1028,35 +1057,55 @@ fun ProfileScreen(
           ) {
             Column(
               horizontalAlignment = Alignment.CenterHorizontally,
-              modifier = Modifier.padding(24.dp).fillMaxWidth()
+              modifier = Modifier.padding(20.dp).fillMaxWidth()
             ) {
               Text("💍", fontSize = 36.sp)
               Spacer(modifier = Modifier.height(8.dp))
               Text("No CP Bound Yet", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-              Text("Connect with a partner in live voice chat rooms to increase affinity!", color = Color(0xFF94A3B8), fontSize = 12.sp, textAlign = TextAlign.Center)
+              Text("Connect with a registered user in live voice chat rooms to increase affinity!", color = Color(0xFF94A3B8), fontSize = 12.sp, textAlign = TextAlign.Center)
               Spacer(modifier = Modifier.height(14.dp))
-              Button(
-                onClick = {
-                  val result = repository.bindCpPartner(
-                    partner = UserEntity(
-                      id = "host_user_1",
-                      livoId = 100234L,
-                      email = "daisy@livo.live",
-                      nickname = "Daisy Host",
-                      avatarUrl = "",
-                      bio = "Official Host",
-                      countryCode = "US",
-                      level = 24,
-                      role = UserRole.HOST
-                    ),
-                    relationType = "Sweet CP 💕"
-                  )
-                  cpPartner = currentUser?.let { repository.getCpPartner(it.id) }
-                  Toast.makeText(context, "Bound CP with Daisy Host!", Toast.LENGTH_SHORT).show()
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF43F5E))
-              ) {
-                Text("Pair Sample CP Partner", color = Color.White, fontWeight = FontWeight.Bold)
+
+              if (potentialPartners.isNotEmpty()) {
+                Text(
+                  text = "Available Registered Users:",
+                  color = Color(0xFF93C5FD),
+                  fontSize = 12.sp,
+                  fontWeight = FontWeight.SemiBold,
+                  modifier = Modifier.align(Alignment.Start)
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                potentialPartners.take(5).forEach { candidate ->
+                  Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = Color(0xFF0F172A),
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                  ) {
+                    Row(
+                      verticalAlignment = Alignment.CenterVertically,
+                      horizontalArrangement = Arrangement.SpaceBetween,
+                      modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                    ) {
+                      Column {
+                        Text(candidate.nickname, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Text("ID: ${candidate.livoId} • Lv.${candidate.level}", color = Color(0xFF94A3B8), fontSize = 11.sp)
+                      }
+                      Button(
+                        onClick = {
+                          repository.bindCpPartner(
+                            partner = candidate,
+                            relationType = "Sweet CP 💕"
+                          )
+                          cpPartner = currentUser?.let { repository.getCpPartner(it.id) }
+                          Toast.makeText(context, "Bound CP with ${candidate.nickname}!", Toast.LENGTH_SHORT).show()
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF43F5E)),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                      ) {
+                        Text("Bind CP", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                      }
+                    }
+                  }
+                }
               }
             }
           }

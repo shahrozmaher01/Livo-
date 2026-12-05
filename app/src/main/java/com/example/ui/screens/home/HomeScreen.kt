@@ -8,6 +8,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -23,6 +24,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -55,17 +57,47 @@ fun HomeScreen(
   val context = LocalContext.current
   val coroutineScope = rememberCoroutineScope()
   val currentUser by repository.currentUser.collectAsState()
-  val activeRooms by repository.activeRooms.collectAsState(initial = emptyList())
-  val wallet by repository.observeWallet(currentUser?.id ?: "").collectAsState(initial = null)
+  val roomsInitialized by repository.roomsInitialized.collectAsState()
+  var roomLimit by remember { mutableStateOf(20) }
+  val activeRooms by remember(roomLimit) {
+    repository.observeActiveRoomsPaged(roomLimit)
+  }.collectAsState(initial = emptyList())
+  val topRankedUsers by remember {
+    repository.observeHomeTopRankings()
+  }.collectAsState(initial = emptyList())
   val allUsers by repository.observeAllUsers().collectAsState(initial = emptyList())
-  val topRankedUsers = remember(allUsers) {
-    allUsers.sortedByDescending { it.charmScore + it.wealthScore }.take(3)
+  val reelsList by repository.reels.collectAsState()
+  val ownerCountryById = remember(allUsers) {
+    allUsers.associate { it.id to it.countryCode }
   }
 
   var selectedCategory by remember { mutableStateOf("All") }
   var showCreateRoomDialog by remember { mutableStateOf(false) }
   var showAllRoomsDialog by remember { mutableStateOf(false) }
   var selectedReelIndex by remember { mutableStateOf<Int?>(null) }
+
+  val filteredRooms = remember(activeRooms, selectedCategory, ownerCountryById) {
+    when (selectedCategory) {
+      "All" -> activeRooms
+      "Pakistan" -> activeRooms.filter {
+        ownerCountryById[it.ownerId].equals("PK", ignoreCase = true) ||
+          it.title.contains("Pakistan", ignoreCase = true)
+      }
+      "India" -> activeRooms.filter {
+        ownerCountryById[it.ownerId].equals("IN", ignoreCase = true) ||
+          it.title.contains("India", ignoreCase = true)
+      }
+      "Bangladesh" -> activeRooms.filter {
+        ownerCountryById[it.ownerId].equals("BD", ignoreCase = true) ||
+          it.title.contains("Bangladesh", ignoreCase = true)
+      }
+      "Nepal" -> activeRooms.filter {
+        ownerCountryById[it.ownerId].equals("NP", ignoreCase = true) ||
+          it.title.contains("Nepal", ignoreCase = true)
+      }
+      else -> activeRooms.filter { it.category.displayName == selectedCategory }
+    }
+  }
 
   // Golden Luxury Theme Colors matching the user's screenshot
   val GoldAccent = Color(0xFFF5BA42)
@@ -204,7 +236,7 @@ fun HomeScreen(
         }
       }
 
-      // 4. Ranking Widget Pill: Crown "Ranking >" + Top 3 Rank Podiums
+      // 4. Real-Time Ranking Widget Pill: Crown "Ranking >" + #1 and #2 Real Users
       item {
         Card(
           shape = RoundedCornerShape(16.dp),
@@ -213,6 +245,7 @@ fun HomeScreen(
           modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 6.dp)
+            .testTag("home_ranking_card")
             .clickable { onOpenRankings() }
         ) {
           Row(
@@ -225,7 +258,7 @@ fun HomeScreen(
             // Left "Ranking >"
             Row(
               verticalAlignment = Alignment.CenterVertically,
-              modifier = Modifier.padding(end = 4.dp)
+              modifier = Modifier.padding(end = 8.dp)
             ) {
               Icon(
                 painter = painterResource(id = R.drawable.ic_crown),
@@ -249,38 +282,41 @@ fun HomeScreen(
               )
             }
 
-            // Top 3 Podium Users (Real Data from database)
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-              val user1 = topRankedUsers.getOrNull(0)
-              val user2 = topRankedUsers.getOrNull(1)
-              val user3 = topRankedUsers.getOrNull(2)
-
-              // Rank 1
-              RankUserPodiumItem(
-                rankNumber = 1,
-                crownColor = Color(0xFFF5BA42),
-                score = user1?.let { formatReelCount(it.charmScore + it.wealthScore) } ?: "-",
-                avatarUrl = user1?.avatarUrl
+            if (topRankedUsers.isEmpty()) {
+              Text(
+                text = "Ranking data will appear when users become active.",
+                color = TextSecondary,
+                fontSize = 11.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
               )
-
-              // Rank 2
-              RankUserPodiumItem(
-                rankNumber = 2,
-                crownColor = Color(0xFFE2E8F0),
-                score = user2?.let { formatReelCount(it.charmScore + it.wealthScore) } ?: "-",
-                avatarUrl = user2?.avatarUrl
-              )
-
-              // Rank 3
-              RankUserPodiumItem(
-                rankNumber = 3,
-                crownColor = Color(0xFFCD7F32),
-                score = user3?.let { formatReelCount(it.charmScore + it.wealthScore) } ?: "-",
-                avatarUrl = user3?.avatarUrl
-              )
+            } else {
+              // Real #1 and #2 users from verified database activity
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.weight(1f, fill = false)
+              ) {
+                topRankedUsers.getOrNull(0)?.let { user1 ->
+                  RankUserPodiumItem(
+                    rankNumber = 1,
+                    crownColor = Color(0xFFF5BA42),
+                    username = user1.name,
+                    score = formatReelCount(user1.score),
+                    avatarUrl = user1.avatarUrl
+                  )
+                }
+                topRankedUsers.getOrNull(1)?.let { user2 ->
+                  RankUserPodiumItem(
+                    rankNumber = 2,
+                    crownColor = Color(0xFFE2E8F0),
+                    username = user2.name,
+                    score = formatReelCount(user2.score),
+                    avatarUrl = user2.avatarUrl
+                  )
+                }
+              }
             }
           }
         }
@@ -381,62 +417,58 @@ fun HomeScreen(
         }
       }
 
-      // 7. Reels Section Header
-      item {
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 10.dp)
-        ) {
-          Icon(
-            painter = painterResource(id = R.drawable.ic_reel),
-            contentDescription = "Reels",
-            tint = Color.White,
-            modifier = Modifier.size(20.dp)
-          )
-          Spacer(modifier = Modifier.width(8.dp))
-          Text(
-            text = "Reels",
-            color = Color.White,
-            fontWeight = FontWeight.Bold,
-            fontSize = 18.sp
-          )
+      // 7. User-Uploaded Reels Section (Hidden when no real reels exist)
+      if (reelsList.isNotEmpty()) {
+        item {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 10.dp)
+          ) {
+            Icon(
+              painter = painterResource(id = R.drawable.ic_reel),
+              contentDescription = "Reels",
+              tint = Color.White,
+              modifier = Modifier.size(20.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+              text = "Reels",
+              color = Color.White,
+              fontWeight = FontWeight.Bold,
+              fontSize = 18.sp
+            )
+          }
         }
-      }
 
-      // 8. 2-Column Reels Grid (Card 1, Card 2, Card 3, Card 4)
-      item {
-        val reelsList by repository.reels.collectAsState()
-        if (reelsList.isNotEmpty()) {
+        item {
           Column(
             verticalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier
               .fillMaxWidth()
               .padding(horizontal = 16.dp)
           ) {
-            // Row 1: First 2 reels
             Row(
               horizontalArrangement = Arrangement.spacedBy(10.dp),
               modifier = Modifier.fillMaxWidth()
             ) {
-              if (reelsList.isNotEmpty()) {
-                ReelCardItem(
-                  reel = reelsList[0],
-                  modifier = Modifier.weight(1f),
-                  onClick = { selectedReelIndex = 0 }
-                )
-              }
+              ReelCardItem(
+                reel = reelsList[0],
+                modifier = Modifier.weight(1f),
+                onClick = { selectedReelIndex = 0 }
+              )
               if (reelsList.size > 1) {
                 ReelCardItem(
                   reel = reelsList[1],
                   modifier = Modifier.weight(1f),
                   onClick = { selectedReelIndex = 1 }
                 )
+              } else {
+                Spacer(modifier = Modifier.weight(1f))
               }
             }
 
-            // Row 2: Next 2 reels
             if (reelsList.size > 2) {
               Row(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -462,46 +494,196 @@ fun HomeScreen(
         }
       }
 
-      // 9. Active Voice Rooms List (real persistent rooms accessible directly from home)
-      if (activeRooms.isNotEmpty()) {
-        item {
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier
-              .fillMaxWidth()
-              .padding(start = 16.dp, end = 16.dp, top = 22.dp, bottom = 8.dp)
-          ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-              Icon(
-                imageVector = Icons.Default.GraphicEq,
-                contentDescription = null,
-                tint = GoldAccent,
-                modifier = Modifier.size(18.dp)
-              )
-              Spacer(modifier = Modifier.width(6.dp))
-              Text(
-                text = "Live Voice Chat Rooms",
-                color = Color.White,
-                fontWeight = FontWeight.Bold,
-                fontSize = 16.sp
-              )
-            }
+      // 8. Active Voice Rooms List (Strictly real rooms created by authenticated users)
+      item {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 16.dp, top = 22.dp, bottom = 8.dp)
+        ) {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+              imageVector = Icons.Default.GraphicEq,
+              contentDescription = null,
+              tint = GoldAccent,
+              modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
             Text(
-              text = "${activeRooms.size} online",
-              color = SpeakingGreen,
-              fontSize = 12.sp,
-              fontWeight = FontWeight.SemiBold
+              text = "Live Voice Chat Rooms",
+              color = Color.White,
+              fontWeight = FontWeight.Bold,
+              fontSize = 16.sp
             )
           }
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+          ) {
+            if (filteredRooms.isNotEmpty()) {
+              Text(
+                text = "${filteredRooms.size} live",
+                color = SpeakingGreen,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold
+              )
+            }
+            TextButton(
+              onClick = { showCreateRoomDialog = true },
+              contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+              modifier = Modifier.testTag("home_header_create_room")
+            ) {
+              Icon(
+                imageVector = Icons.Default.Add,
+                contentDescription = "Create Room",
+                tint = GoldAccent,
+                modifier = Modifier.size(16.dp)
+              )
+              Spacer(modifier = Modifier.width(3.dp))
+              Text(
+                text = "Create",
+                color = GoldAccent,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold
+              )
+            }
+          }
         }
+      }
 
-        items(activeRooms) { room ->
+      if (!roomsInitialized) {
+        item {
+          Card(
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = DarkSurfaceCard),
+            border = BorderStroke(1.dp, BorderSubtle),
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 16.dp, vertical = 14.dp)
+          ) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.Center,
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 28.dp)
+            ) {
+              CircularProgressIndicator(
+                color = GoldAccent,
+                strokeWidth = 2.5.dp,
+                modifier = Modifier.size(22.dp)
+              )
+              Spacer(modifier = Modifier.width(12.dp))
+              Text(
+                text = "Loading live rooms...",
+                color = TextSecondary,
+                fontSize = 13.sp
+              )
+            }
+          }
+        }
+      } else if (filteredRooms.isEmpty()) {
+        item {
+          Card(
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = DarkSurfaceCard),
+            border = BorderStroke(1.dp, BorderSubtle),
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 16.dp, vertical = 12.dp)
+              .testTag("home_empty_rooms_card")
+          ) {
+            Column(
+              horizontalAlignment = Alignment.CenterHorizontally,
+              verticalArrangement = Arrangement.Center,
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 32.dp, horizontal = 20.dp)
+            ) {
+              Icon(
+                imageVector = Icons.Default.MeetingRoom,
+                contentDescription = null,
+                tint = TextTertiary,
+                modifier = Modifier.size(54.dp)
+              )
+              Spacer(modifier = Modifier.height(14.dp))
+              Text(
+                text = "No Live Rooms Available",
+                color = Color.White,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold
+              )
+              Spacer(modifier = Modifier.height(6.dp))
+              Text(
+                text = if (selectedCategory == "All") {
+                  "Only rooms created by real users appear here. Start your own live room now!"
+                } else {
+                  "No active rooms in $selectedCategory right now."
+                },
+                color = TextSecondary,
+                fontSize = 13.sp,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+              )
+              Spacer(modifier = Modifier.height(18.dp))
+              Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (selectedCategory != "All") {
+                  OutlinedButton(
+                    onClick = { selectedCategory = "All" },
+                    shape = RoundedCornerShape(14.dp)
+                  ) {
+                    Text("Show All", color = GoldAccent, fontWeight = FontWeight.SemiBold)
+                  }
+                }
+                Button(
+                  onClick = { showCreateRoomDialog = true },
+                  shape = RoundedCornerShape(14.dp),
+                  colors = ButtonDefaults.buttonColors(containerColor = LivoViolet),
+                  contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
+                  modifier = Modifier.testTag("home_create_room_button")
+                ) {
+                  Icon(
+                    imageVector = Icons.Default.Add,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                  )
+                  Spacer(modifier = Modifier.width(8.dp))
+                  Text(
+                    text = "+ Create Room",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp
+                  )
+                }
+              }
+            }
+          }
+        }
+      } else {
+        items(filteredRooms, key = { it.id }) { room ->
           RoomCard(
             room = room,
             onClick = { onOpenRoom(room.id) },
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 5.dp)
           )
+        }
+        if (activeRooms.size >= roomLimit) {
+          item {
+            Box(
+              contentAlignment = Alignment.Center,
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 8.dp)
+            ) {
+              OutlinedButton(
+                onClick = { roomLimit += 20 },
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, GoldAccent.copy(alpha = 0.5f))
+              ) {
+                Text("Load More Rooms", color = GoldAccent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+              }
+            }
+          }
         }
       }
     }
@@ -597,46 +779,48 @@ fun HomeScreen(
 private fun RankUserPodiumItem(
   rankNumber: Int,
   crownColor: Color,
+  username: String,
   score: String,
   avatarRes: Int? = null,
   avatarUrl: String? = null
 ) {
   Row(
     verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(4.dp)
+    horizontalArrangement = Arrangement.spacedBy(5.dp),
+    modifier = Modifier.widthIn(max = 118.dp)
   ) {
     // Avatar with mini crown overlay
     Box(
       contentAlignment = Alignment.TopStart,
-      modifier = Modifier.size(34.dp)
+      modifier = Modifier.size(32.dp)
     ) {
       if (!avatarUrl.isNullOrBlank()) {
         AsyncImage(
           model = avatarUrl,
-          contentDescription = "Rank $rankNumber Avatar",
+          contentDescription = "$username Rank $rankNumber Avatar",
           contentScale = ContentScale.Crop,
           modifier = Modifier
-            .size(30.dp)
+            .size(28.dp)
             .align(Alignment.Center)
             .clip(CircleShape)
-            .border(1.dp, crownColor, CircleShape)
+            .border(1.2.dp, crownColor, CircleShape)
         )
       } else if (avatarRes != null) {
         Image(
           painter = painterResource(id = avatarRes),
-          contentDescription = "Rank $rankNumber Avatar",
+          contentDescription = "$username Rank $rankNumber Avatar",
           contentScale = ContentScale.Crop,
           modifier = Modifier
-            .size(30.dp)
+            .size(28.dp)
             .align(Alignment.Center)
             .clip(CircleShape)
-            .border(1.dp, crownColor, CircleShape)
+            .border(1.2.dp, crownColor, CircleShape)
         )
       } else {
         Box(
           contentAlignment = Alignment.Center,
           modifier = Modifier
-            .size(30.dp)
+            .size(28.dp)
             .align(Alignment.Center)
             .clip(CircleShape)
             .background(
@@ -644,44 +828,51 @@ private fun RankUserPodiumItem(
                 listOf(Color(0xFF382E1E), Color(0xFF1E1A2B))
               )
             )
-            .border(1.dp, crownColor, CircleShape)
+            .border(1.2.dp, crownColor, CircleShape)
         ) {
           Icon(
             imageVector = Icons.Default.Person,
             contentDescription = null,
             tint = crownColor,
-            modifier = Modifier.size(18.dp)
+            modifier = Modifier.size(16.dp)
           )
         }
       }
 
-      // Small Crown
-      Icon(
-        painter = painterResource(id = R.drawable.ic_crown),
-        contentDescription = "Crown",
-        tint = crownColor,
+      // Small Crown + Rank
+      Surface(
+        shape = CircleShape,
+        color = crownColor,
         modifier = Modifier
-          .size(12.dp)
+          .size(13.dp)
           .align(Alignment.TopStart)
-      )
+      ) {
+        Box(contentAlignment = Alignment.Center) {
+          Text(
+            text = "$rankNumber",
+            color = Color.Black,
+            fontSize = 8.sp,
+            fontWeight = FontWeight.ExtraBold
+          )
+        }
+      }
     }
 
-    // Rank Number
-    Text(
-      text = "$rankNumber",
-      color = Color.White,
-      fontSize = 11.sp,
-      fontWeight = FontWeight.Bold
-    )
-
-    // Fire Score
-    Row(verticalAlignment = Alignment.CenterVertically) {
-      Text(text = "🔥", fontSize = 9.sp)
+    Column {
       Text(
-        text = score,
-        color = Color(0xFFE2E8F0),
+        text = username,
+        color = Color.White,
         fontSize = 10.sp,
-        fontWeight = FontWeight.SemiBold
+        fontWeight = FontWeight.Bold,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis
+      )
+      Text(
+        text = "🔥 $score",
+        color = Color(0xFFFDE68A),
+        fontSize = 9.sp,
+        fontWeight = FontWeight.SemiBold,
+        maxLines = 1
       )
     }
   }
@@ -852,7 +1043,7 @@ private fun formatReelCount(count: Long): String {
 }
 
 @Composable
-private fun CreateRoomDialog(
+fun CreateRoomDialog(
   onDismiss: () -> Unit,
   onCreate: (title: String, announcement: String, category: RoomCategory) -> Unit
 ) {
@@ -878,15 +1069,35 @@ private fun CreateRoomDialog(
           label = { Text("Room Name") },
           placeholder = { Text("e.g. Late Night Hangout") },
           singleLine = true,
-          modifier = Modifier.fillMaxWidth()
+          modifier = Modifier
+            .fillMaxWidth()
+            .testTag("create_room_title_input")
         )
         OutlinedTextField(
           value = announcement,
           onValueChange = { announcement = it },
           label = { Text("Announcement / Rules") },
           placeholder = { Text("Welcome to our voice room!") },
-          modifier = Modifier.fillMaxWidth()
+          modifier = Modifier
+            .fillMaxWidth()
+            .testTag("create_room_announcement_input")
         )
+        Text("Room Category", color = Color(0xFFE2E8F0), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+          items(RoomCategory.values()) { cat ->
+            FilterChip(
+              selected = selectedCategory == cat,
+              onClick = { selectedCategory = cat },
+              label = { Text(cat.displayName, fontSize = 11.sp) },
+              colors = FilterChipDefaults.filterChipColors(
+                selectedContainerColor = Color(0xFFF5BA42),
+                selectedLabelColor = Color.Black,
+                containerColor = Color(0xFF1E1D29),
+                labelColor = Color.White
+              )
+            )
+          }
+        }
       }
     },
     confirmButton = {
@@ -896,7 +1107,8 @@ private fun CreateRoomDialog(
             onCreate(title.trim(), announcement.trim(), selectedCategory)
           }
         },
-        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF5BA42))
+        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF5BA42)),
+        modifier = Modifier.testTag("confirm_create_room_button")
       ) {
         Text("Create", color = Color.Black, fontWeight = FontWeight.Bold)
       }

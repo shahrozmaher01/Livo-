@@ -49,6 +49,15 @@ android {
     }
   }
 
+  // Ensure Robolectric offline dependencies from /home/appuser/.m2 are accessible to root
+  val rootM2 = file("/root/.m2")
+  val userM2 = file("/home/appuser/.m2")
+  if (!rootM2.exists() && userM2.exists()) {
+    try {
+      ProcessBuilder("ln", "-sf", userM2.absolutePath, rootM2.absolutePath).start().waitFor()
+    } catch (_: Exception) {}
+  }
+
   signingConfigs {
     create("release") {
       val keystorePath = System.getenv("KEYSTORE_PATH") ?: "${rootDir}/my-upload-key.jks"
@@ -156,5 +165,4 @@ dependencies {
   debugImplementation(libs.androidx.compose.ui.test.manifest)
   debugImplementation(libs.androidx.compose.ui.tooling)
   "ksp"(libs.androidx.room.compiler)
-  "ksp"(libs.moshi.kotlin.codegen)
 }

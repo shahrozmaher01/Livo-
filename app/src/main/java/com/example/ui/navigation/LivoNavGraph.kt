@@ -32,7 +32,6 @@ import com.example.ui.screens.admin.AdminPanelScreen
 import com.example.ui.screens.agency.AgencyScreen
 import com.example.ui.screens.auth.LoginScreen
 import com.example.ui.screens.events.EventsScreen
-import com.example.ui.screens.explore.ExploreScreen
 import com.example.ui.screens.home.HomeScreen
 import com.example.ui.screens.home.SearchScreen
 import com.example.ui.screens.messages.ChatDetailScreen
@@ -88,7 +87,6 @@ fun LivoNavGraph(
           onOpenBackpack = { navController.navigate(Screen.Backpack.route) },
           onOpenAdminPanel = { navController.navigate(Screen.AdminPanel.route) },
           onOpenChat = { peerId -> navController.navigate(Screen.ChatDetail.createRoute(peerId)) },
-          onOpenUserProfile = { user -> inspectedUser = user },
           onLogout = {
             repository.logout()
             navController.navigate(Screen.Login.route) {
@@ -232,7 +230,6 @@ fun MainTabContainer(
   onOpenBackpack: () -> Unit,
   onOpenAdminPanel: () -> Unit,
   onOpenChat: (String) -> Unit,
-  onOpenUserProfile: (UserEntity) -> Unit,
   onLogout: () -> Unit
 ) {
   var selectedTab by remember { mutableStateOf(BottomTab.HOME) }
@@ -250,7 +247,7 @@ fun MainTabContainer(
         modifier = Modifier.fillMaxWidth()
       ) {
         Row(
-          horizontalArrangement = Arrangement.SpaceAround,
+          horizontalArrangement = Arrangement.SpaceEvenly,
           verticalAlignment = Alignment.CenterVertically,
           modifier = Modifier
             .fillMaxWidth()
@@ -265,6 +262,7 @@ fun MainTabContainer(
             inactiveColor = Color(0xFF718096),
             showIndicator = true,
             onClick = { selectedTab = BottomTab.HOME },
+            modifier = Modifier.weight(1f),
             icon = {
               Icon(
                 imageVector = Icons.Filled.Home,
@@ -275,7 +273,7 @@ fun MainTabContainer(
             }
           )
 
-          // 2. Moment Tab (Sparkles icon like screenshot)
+          // 2. Moment Tab
           BottomTabItem(
             label = "Moment",
             isSelected = selectedTab == BottomTab.MOMENT,
@@ -283,6 +281,7 @@ fun MainTabContainer(
             inactiveColor = Color(0xFF718096),
             showIndicator = true,
             onClick = { selectedTab = BottomTab.MOMENT },
+            modifier = Modifier.weight(1f),
             icon = {
               Icon(
                 imageVector = Icons.Filled.AutoAwesome,
@@ -293,33 +292,16 @@ fun MainTabContainer(
             }
           )
 
-          // 3. Explore Tab (Compass)
-          BottomTabItem(
-            label = "Explore",
-            isSelected = selectedTab == BottomTab.EXPLORE,
-            activeColor = Color(0xFF818CF8),
-            inactiveColor = Color(0xFF718096),
-            showIndicator = true,
-            onClick = { selectedTab = BottomTab.EXPLORE },
-            icon = {
-              Icon(
-                imageVector = Icons.Filled.Explore,
-                contentDescription = "Explore",
-                tint = if (selectedTab == BottomTab.EXPLORE) Color.White else Color(0xFF718096),
-                modifier = Modifier.size(22.dp)
-              )
-            }
-          )
-
-          // 4. Chat Tab (ChatBubble with red dot)
+          // 3. Chat Tab (ChatBubble with unread indicator)
           BottomTabItem(
             label = "Chat",
             isSelected = selectedTab == BottomTab.CHAT,
             activeColor = Color(0xFF818CF8),
             inactiveColor = Color(0xFF718096),
-            showIndicator = true,
-            badgeCount = unreadMessages.coerceAtLeast(1),
+            showIndicator = unreadMessages > 0,
+            badgeCount = unreadMessages,
             onClick = { selectedTab = BottomTab.CHAT },
+            modifier = Modifier.weight(1f),
             icon = {
               Icon(
                 imageVector = Icons.Filled.ChatBubble,
@@ -330,7 +312,7 @@ fun MainTabContainer(
             }
           )
 
-          // 5. Me Tab (Glowing purple avatar highlight matching screenshot)
+          // 4. Me Tab (Glowing purple avatar highlight)
           BottomTabItem(
             label = "Me",
             isSelected = selectedTab == BottomTab.ME,
@@ -338,6 +320,7 @@ fun MainTabContainer(
             inactiveColor = Color(0xFF718096),
             showIndicator = true,
             onClick = { selectedTab = BottomTab.ME },
+            modifier = Modifier.weight(1f),
             icon = {
               Box(
                 contentAlignment = Alignment.Center,
@@ -387,16 +370,6 @@ fun MainTabContainer(
             onBackClick = { selectedTab = BottomTab.HOME }
           )
         }
-        BottomTab.EXPLORE -> {
-          ExploreScreen(
-            repository = repository,
-            onOpenRoom = onOpenRoom,
-            onOpenSearch = onOpenSearch,
-            onOpenRankings = onOpenRankings,
-            onOpenEvents = onOpenEvents,
-            onOpenUserProfile = onOpenUserProfile
-          )
-        }
         BottomTab.CHAT -> {
           MessagesScreen(
             repository = repository,
@@ -428,14 +401,16 @@ private fun BottomTabItem(
   showIndicator: Boolean,
   badgeCount: Int = 0,
   onClick: () -> Unit,
+  modifier: Modifier = Modifier,
   icon: @Composable () -> Unit
 ) {
   Column(
     horizontalAlignment = Alignment.CenterHorizontally,
     verticalArrangement = Arrangement.Center,
-    modifier = Modifier
+    modifier = modifier
+      .fillMaxHeight()
       .clickable(onClick = onClick)
-      .padding(horizontal = 16.dp, vertical = 4.dp)
+      .padding(horizontal = 8.dp, vertical = 4.dp)
   ) {
     Box {
       icon()

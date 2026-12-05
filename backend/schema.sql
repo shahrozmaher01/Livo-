@@ -380,3 +380,72 @@ CREATE TABLE IF NOT EXISTS audit_logs (
 );
 
 CREATE INDEX IF NOT EXISTS idx_audit_logs_actor ON audit_logs(actor_id, created_at DESC);
+
+-- 22. Enterprise 12-Level Management Panels, Ledger, Commissions & Workflows
+CREATE TABLE IF NOT EXISTS departments (
+    id VARCHAR(64) PRIMARY KEY,
+    name VARCHAR(120) NOT NULL,
+    code VARCHAR(40) UNIQUE NOT NULL,
+    manager_user_id UUID REFERENCES users(id),
+    status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS enterprise_panels (
+    panel_id VARCHAR(64) PRIMARY KEY,
+    account_id VARCHAR(64) UNIQUE NOT NULL,
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    parent_panel_id VARCHAR(64) REFERENCES enterprise_panels(panel_id),
+    department_id VARCHAR(64) NOT NULL DEFAULT 'GLOBAL',
+    panel_type VARCHAR(40) NOT NULL,
+    hierarchy_level INT NOT NULL CHECK (hierarchy_level BETWEEN 1 AND 12),
+    permissions_csv TEXT NOT NULL,
+    duration_days INT NOT NULL DEFAULT -1,
+    expires_at BIGINT NOT NULL DEFAULT -1,
+    status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
+    max_account_limit INT NOT NULL DEFAULT 0,
+    coin_inventory_limit BIGINT NOT NULL DEFAULT 0,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS financial_ledger (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    transaction_id VARCHAR(64) UNIQUE NOT NULL,
+    sender_id VARCHAR(64) NOT NULL,
+    sender_bucket VARCHAR(40) NOT NULL,
+    receiver_id VARCHAR(64) NOT NULL,
+    receiver_bucket VARCHAR(40) NOT NULL,
+    amount BIGINT NOT NULL,
+    currency_type VARCHAR(20) NOT NULL,
+    transaction_type VARCHAR(40) NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'COMPLETED',
+    approved_by_id UUID REFERENCES users(id),
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS commission_plans (
+    id VARCHAR(64) PRIMARY KEY,
+    plan_name VARCHAR(120) NOT NULL,
+    target_role VARCHAR(40) NOT NULL,
+    is_percentage BOOLEAN NOT NULL DEFAULT TRUE,
+    rate_value NUMERIC(10, 4) NOT NULL,
+    applicable_activity VARCHAR(50) NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS workflow_requests (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    request_code VARCHAR(64) UNIQUE NOT NULL,
+    request_type VARCHAR(40) NOT NULL,
+    requester_id UUID NOT NULL REFERENCES users(id),
+    assigned_reviewer_id UUID REFERENCES users(id),
+    reviewer_role VARCHAR(40) NOT NULL,
+    target_entity_id VARCHAR(64),
+    amount BIGINT NOT NULL DEFAULT 0,
+    status VARCHAR(20) NOT NULL DEFAULT 'PENDING',
+    review_notes TEXT,
+    approval_history_json JSONB NOT NULL DEFAULT '[]',
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+

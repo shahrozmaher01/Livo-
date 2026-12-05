@@ -41,8 +41,14 @@ fun UserProfileSheet(
   var showReportDialog by remember { mutableStateOf(false) }
   var showGiftModal by remember { mutableStateOf(false) }
 
+  val liveUser by repository.observeUserById(user.id).collectAsState(initial = user)
+  val targetUser = liveUser ?: user
+
   LaunchedEffect(user.id) {
     isFollowing = repository.isFollowing(user.id)
+    if (currentUser?.id != user.id) {
+      repository.recordProfileVisit(user.id)
+    }
   }
 
   val isMe = currentUser?.id == user.id
@@ -58,8 +64,8 @@ fun UserProfileSheet(
         .padding(horizontal = 20.dp, vertical = 16.dp)
     ) {
       AvatarWithFrame(
-        avatarUrl = user.avatarUrl,
-        frameId = user.equippedFrameId,
+        avatarUrl = targetUser.avatarUrl,
+        frameId = targetUser.equippedFrameId,
         size = 80.dp
       )
 
@@ -67,30 +73,30 @@ fun UserProfileSheet(
 
       Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
-          text = user.nickname,
+          text = targetUser.nickname,
           color = TextPrimary,
           fontWeight = FontWeight.Bold,
           fontSize = 17.sp
         )
         Spacer(modifier = Modifier.width(6.dp))
-        LevelBadge(level = user.level)
+        LevelBadge(level = targetUser.level)
       }
 
       Spacer(modifier = Modifier.height(4.dp))
-      RoleBadge(role = user.role)
+      RoleBadge(role = targetUser.role)
 
       Spacer(modifier = Modifier.height(6.dp))
       Text(
-        text = "Livo ID: ${user.livoId} • ${user.countryCode}",
+        text = "Livo ID: ${targetUser.livoId} • ${targetUser.countryCode}",
         color = LivoCyanLight,
         fontSize = 12.sp,
         fontWeight = FontWeight.Bold
       )
 
-      if (user.bio.isNotBlank()) {
+      if (targetUser.bio.isNotBlank()) {
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-          text = user.bio,
+          text = targetUser.bio,
           color = TextSecondary,
           fontSize = 12.sp,
           textAlign = androidx.compose.ui.text.style.TextAlign.Center
@@ -107,19 +113,19 @@ fun UserProfileSheet(
         modifier = Modifier.fillMaxWidth()
       ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-          Text(text = "${user.followersCount}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+          Text(text = "${targetUser.followersCount}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
           Text(text = "Followers", color = TextTertiary, fontSize = 11.sp)
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-          Text(text = "${user.followingCount}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+          Text(text = "${targetUser.followingCount}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
           Text(text = "Following", color = TextTertiary, fontSize = 11.sp)
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-          Text(text = String.format("%,d", user.wealthScore), color = LivoGold, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+          Text(text = String.format("%,d", targetUser.wealthScore), color = LivoGold, fontWeight = FontWeight.Bold, fontSize = 14.sp)
           Text(text = "Wealth 🪙", color = TextTertiary, fontSize = 11.sp)
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-          Text(text = String.format("%,d", user.charmScore), color = LivoRose, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+          Text(text = String.format("%,d", targetUser.charmScore), color = LivoRose, fontWeight = FontWeight.Bold, fontSize = 14.sp)
           Text(text = "Charm ✨", color = TextTertiary, fontSize = 11.sp)
         }
       }

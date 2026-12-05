@@ -525,15 +525,40 @@ fun RoomCard(
     ) {
       Box(
         modifier = Modifier
-          .size(56.dp)
+          .size(60.dp)
           .clip(RoundedCornerShape(14.dp))
       ) {
         AsyncImage(
-          model = room.coverUrl,
+          model = room.coverUrl.ifBlank { room.ownerAvatar },
           contentDescription = room.title,
           contentScale = ContentScale.Crop,
           modifier = Modifier.fillMaxSize()
         )
+        // Live / Active Status Pill
+        Surface(
+          shape = RoundedCornerShape(bottomEnd = 8.dp),
+          color = Color(0xCC064E3B),
+          modifier = Modifier.align(Alignment.TopStart)
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+          ) {
+            Box(
+              modifier = Modifier
+                .size(5.dp)
+                .clip(CircleShape)
+                .background(SpeakingGreen)
+            )
+            Spacer(modifier = Modifier.width(3.dp))
+            Text(
+              text = "LIVE",
+              color = SpeakingGreen,
+              fontSize = 8.sp,
+              fontWeight = FontWeight.ExtraBold
+            )
+          }
+        }
       }
 
       Spacer(modifier = Modifier.width(12.dp))
@@ -546,7 +571,8 @@ fun RoomCard(
             fontWeight = FontWeight.Bold,
             fontSize = 15.sp,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false)
           )
           Spacer(modifier = Modifier.width(6.dp))
           Surface(
@@ -563,30 +589,62 @@ fun RoomCard(
           }
         }
 
+        Spacer(modifier = Modifier.height(5.dp))
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          AsyncImage(
+            model = room.ownerAvatar,
+            contentDescription = room.ownerName,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+              .size(18.dp)
+              .clip(CircleShape)
+              .border(0.8.dp, LivoGold.copy(alpha = 0.6f), CircleShape)
+          )
+          Spacer(modifier = Modifier.width(6.dp))
+          Text(
+            text = "${room.ownerName} • ID: ${room.roomNumber}",
+            color = TextSecondary,
+            fontSize = 12.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+          )
+        }
+
         Spacer(modifier = Modifier.height(4.dp))
 
         Text(
-          text = "Host: ${room.ownerName} • ID: ${room.roomNumber}",
-          color = TextSecondary,
-          fontSize = 12.sp,
-          maxLines = 1
+          text = "🎙️ ${room.occupiedSeatsCount}/${room.seatCount} seats occupied",
+          color = TextTertiary,
+          fontSize = 11.sp
         )
       }
 
-      Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(
-          imageVector = Icons.Default.GraphicEq,
-          contentDescription = null,
-          tint = SpeakingGreen,
-          modifier = Modifier.size(16.dp)
-        )
-        Spacer(modifier = Modifier.width(4.dp))
-        Text(
-          text = "${room.listenersCount}",
-          color = SpeakingGreen,
-          fontSize = 12.sp,
-          fontWeight = FontWeight.Bold
-        )
+      Spacer(modifier = Modifier.width(8.dp))
+
+      Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = SpeakingGreen.copy(alpha = 0.14f),
+        border = BorderStroke(0.6.dp, SpeakingGreen.copy(alpha = 0.35f))
+      ) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+        ) {
+          Icon(
+            imageVector = Icons.Default.GraphicEq,
+            contentDescription = "Online listeners",
+            tint = SpeakingGreen,
+            modifier = Modifier.size(14.dp)
+          )
+          Spacer(modifier = Modifier.width(4.dp))
+          Text(
+            text = "${room.listenersCount}",
+            color = SpeakingGreen,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold
+          )
+        }
       }
     }
   }

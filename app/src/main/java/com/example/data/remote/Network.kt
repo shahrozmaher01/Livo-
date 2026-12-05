@@ -74,6 +74,21 @@ interface LivoApiService {
     @Query("type") type: String,
     @Query("period") period: String
   ): Response<List<RankingItem>>
+
+  @GET("api/v1/enterprise/panels")
+  suspend fun getEnterprisePanels(): Response<List<EnterprisePanelEntity>>
+
+  @POST("api/v1/enterprise/panels")
+  suspend fun createEnterprisePanel(@Body panel: EnterprisePanelEntity): Response<EnterprisePanelEntity>
+
+  @POST("api/v1/enterprise/requests")
+  suspend fun submitWorkflowRequest(@Body request: WorkflowRequestEntity): Response<WorkflowRequestEntity>
+
+  @GET("api/v1/enterprise/ledger")
+  suspend fun getFinancialLedger(): Response<List<FinancialLedgerEntity>>
+
+  @GET("api/v1/enterprise/commissions")
+  suspend fun getCommissionRecords(): Response<List<CommissionRecordEntity>>
 }
 
 class LivoWebSocketClient {

@@ -61,7 +61,9 @@ fun VoiceRoomScreen(
   val context = LocalContext.current
   val coroutineScope = rememberCoroutineScope()
   val currentUser by repository.currentUser.collectAsState()
-  val currentRoom by repository.currentRoom.collectAsState()
+  val currentRoomFromState by repository.currentRoom.collectAsState()
+  val observedRoom by repository.observeRoomById(roomId).collectAsState(initial = null)
+  val currentRoom = observedRoom ?: currentRoomFromState
   val seats by repository.observeSeatsForRoom(roomId).collectAsState(initial = emptyList())
   val messages by repository.observeMessagesForRoom(roomId).collectAsState(initial = emptyList())
   val wallet by repository.observeWallet(currentUser?.id ?: "").collectAsState(initial = null)
@@ -81,6 +83,23 @@ fun VoiceRoomScreen(
   var latestGiftBanner by remember { mutableStateOf<String?>(null) }
 
   val chatListState = rememberLazyListState()
+
+  // Join room cleanly when opened & detect if room no longer exists / closed
+  LaunchedEffect(roomId) {
+    val joined = repository.joinRoom(roomId)
+    if (!joined) {
+      Toast.makeText(context, "Room is closed or no longer available", Toast.LENGTH_SHORT).show()
+      onLeaveRoom()
+    }
+  }
+
+  DisposableEffect(roomId) {
+    onDispose {
+      if (repository.currentRoom.value?.id == roomId) {
+        repository.leaveCurrentRoom()
+      }
+    }
+  }
 
   // Scroll to bottom when new messages arrive
   LaunchedEffect(messages.size) {
@@ -202,7 +221,7 @@ fun VoiceRoomScreen(
                       overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                      text = "ID: ${currentRoom?.roomNumber ?: 0} • ${currentRoom?.listenersCount ?: 1} online",
+                      text = "ID: ${currentRoom?.roomNumber ?: 0} • ${currentRoom?.listenersCount ?: 0} online",
                       color = LivoCyanLight,
                       fontSize = 10.sp
                     )
@@ -1075,6 +1094,48 @@ fun VoiceRoomScreen(
             color = TextTertiary,
             fontSize = 11.sp
           )
+          if (currentUser?.id == currentRoom?.ownerId || currentUser?.role == com.example.data.model.UserRole.SUPER_ADMIN) {
+            Spacer(modifier = Modifier.height(6.dp))
+            OutlinedButton(
+              onClick = {
+                coroutineScope.launch {
+                  val rId = currentRoom?.id ?: return@launch
+                  repository.closeRoom(rId)
+                  showSettingsDialog = false
+                  Toast.makeText(context, "Room closed", Toast.LENGTH_SHORT).show()
+                  onLeaveRoom()
+                }
+              },
+              colors = ButtonDefaults.outlinedButtonColors(contentColor = LivoGold),
+              border = androidx.compose.foundation.BorderStroke(1.dp, LivoGold),
+              shape = RoundedCornerShape(12.dp),
+              modifier = Modifier.fillMaxWidth()
+            ) {
+              Icon(Icons.Default.PowerSettingsNew, contentDescription = null, tint = LivoGold, modifier = Modifier.size(16.dp))
+              Spacer(modifier = Modifier.width(6.dp))
+              Text("Close Room", color = LivoGold, fontWeight = FontWeight.Bold)
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            OutlinedButton(
+              onClick = {
+                coroutineScope.launch {
+                  val rId = currentRoom?.id ?: return@launch
+                  repository.deleteRoom(rId)
+                  showSettingsDialog = false
+                  Toast.makeText(context, "Room deleted successfully", Toast.LENGTH_SHORT).show()
+                  onLeaveRoom()
+                }
+              },
+              colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFEF4444)),
+              border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFEF4444)),
+              shape = RoundedCornerShape(12.dp),
+              modifier = Modifier.fillMaxWidth()
+            ) {
+              Icon(Icons.Default.Delete, contentDescription = null, tint = Color(0xFFEF4444), modifier = Modifier.size(16.dp))
+              Spacer(modifier = Modifier.width(6.dp))
+              Text("Delete & End Room", color = Color(0xFFEF4444), fontWeight = FontWeight.Bold)
+            }
+          }
         }
       },
       confirmButton = {

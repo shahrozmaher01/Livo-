@@ -33,6 +33,12 @@ interface UserDao {
   @Update
   suspend fun updateUser(user: UserEntity)
 
+  @Query("DELETE FROM users WHERE id = :userId")
+  suspend fun deleteUser(userId: String)
+
+  @Query("DELETE FROM users WHERE email = :email")
+  suspend fun deleteUserByEmail(email: String)
+
   @Query("SELECT COUNT(*) FROM follows WHERE followerId = :followerId AND followingId = :followingId")
   suspend fun isFollowing(followerId: String, followingId: String): Int
 
@@ -57,8 +63,17 @@ interface UserDao {
 
 @Dao
 interface RoomDao {
-  @Query("SELECT * FROM rooms WHERE isActive = 1 ORDER BY listenersCount DESC, createdAt DESC")
+  @Query("SELECT * FROM rooms WHERE isActive = 1 AND status = 'ACTIVE' ORDER BY listenersCount DESC, createdAt DESC")
   fun observeActiveRooms(): Flow<List<RoomEntity>>
+
+  @Query("SELECT * FROM rooms WHERE isActive = 1 AND status = 'ACTIVE' ORDER BY listenersCount DESC, createdAt DESC LIMIT :limit")
+  fun observeActiveRoomsPaged(limit: Int): Flow<List<RoomEntity>>
+
+  @Query("SELECT * FROM rooms")
+  suspend fun getAllRooms(): List<RoomEntity>
+
+  @Query("SELECT * FROM rooms WHERE isActive = 1 AND status = 'ACTIVE'")
+  suspend fun getActiveRoomsSnapshot(): List<RoomEntity>
 
   @Query("SELECT * FROM rooms WHERE id = :roomId LIMIT 1")
   suspend fun getRoomById(roomId: String): RoomEntity?
@@ -66,13 +81,16 @@ interface RoomDao {
   @Query("SELECT * FROM rooms WHERE id = :roomId LIMIT 1")
   fun observeRoomById(roomId: String): Flow<RoomEntity?>
 
-  @Query("SELECT * FROM rooms WHERE ownerId = :ownerId AND isActive = 1 LIMIT 1")
+  @Query("SELECT * FROM rooms WHERE ownerId = :ownerId AND isActive = 1 AND status = 'ACTIVE' LIMIT 1")
   suspend fun getRoomByOwnerId(ownerId: String): RoomEntity?
 
-  @Query("SELECT * FROM rooms WHERE ownerId = :ownerId AND isActive = 1 LIMIT 1")
+  @Query("SELECT * FROM rooms WHERE ownerId = :ownerId AND LOWER(TRIM(title)) = LOWER(TRIM(:title)) AND isActive = 1 AND status = 'ACTIVE' LIMIT 1")
+  suspend fun getActiveRoomByOwnerAndTitle(ownerId: String, title: String): RoomEntity?
+
+  @Query("SELECT * FROM rooms WHERE ownerId = :ownerId AND isActive = 1 AND status = 'ACTIVE' LIMIT 1")
   fun observeRoomByOwnerId(ownerId: String): Flow<RoomEntity?>
 
-  @Query("SELECT * FROM rooms WHERE roomNumber = :number OR title LIKE '%' || :query || '%'")
+  @Query("SELECT * FROM rooms WHERE (isActive = 1 AND status = 'ACTIVE') AND (roomNumber = :number OR title LIKE '%' || :query || '%')")
   suspend fun searchRooms(number: Long, query: String): List<RoomEntity>
 
   @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -81,8 +99,64 @@ interface RoomDao {
   @Update
   suspend fun updateRoom(room: RoomEntity)
 
-  @Query("UPDATE rooms SET isActive = 0 WHERE id = :roomId")
+  @Query("UPDATE rooms SET isActive = 0, status = 'CLOSED', listenersCount = 0 WHERE id = :roomId")
   suspend fun closeRoom(roomId: String)
+
+  @Query("UPDATE rooms SET isActive = 0, status = 'INACTIVE', listenersCount = 0 WHERE id = :roomId")
+  suspend fun markRoomInactive(roomId: String)
+
+  @Query("DELETE FROM rooms WHERE id = :roomId")
+  suspend fun deleteRoom(roomId: String)
+
+  @Query("DELETE FROM rooms WHERE roomNumber = :roomNumber")
+  suspend fun deleteRoomByNumber(roomNumber: Long)
+
+  @Query("DELETE FROM room_seats WHERE roomId = :roomId")
+  suspend fun deleteSeatsForRoom(roomId: String)
+
+  // Real-Time Participants & Heartbeat Tracking
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun upsertParticipant(participant: RoomParticipantEntity)
+
+  @Query("DELETE FROM room_participants WHERE roomId = :roomId AND userId = :userId")
+  suspend fun removeParticipant(roomId: String, userId: String)
+
+  @Query("DELETE FROM room_participants WHERE roomId = :roomId")
+  suspend fun removeParticipantsForRoom(roomId: String)
+
+  @Query("DELETE FROM room_participants WHERE userId = :userId")
+  suspend fun removeParticipantsForUser(userId: String)
+
+  @Query("DELETE FROM room_participants WHERE lastHeartbeatAt < :cutoffMillis")
+  suspend fun removeStaleParticipants(cutoffMillis: Long)
+
+  @Query("SELECT COUNT(*) FROM room_participants WHERE roomId = :roomId AND isConnected = 1")
+  suspend fun getConnectedParticipantCount(roomId: String): Int
+
+  @Query("SELECT * FROM room_participants WHERE roomId = :roomId AND isConnected = 1 ORDER BY joinedAt ASC")
+  fun observeConnectedParticipants(roomId: String): Flow<List<RoomParticipantEntity>>
+
+  @Query("UPDATE room_participants SET lastHeartbeatAt = :timestamp WHERE roomId = :roomId AND userId = :userId")
+  suspend fun updateParticipantHeartbeat(roomId: String, userId: String, timestamp: Long)
+
+  // Room & Host Activity Logs
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insertActivityLog(log: RoomActivityLogEntity)
+
+  @Update
+  suspend fun updateActivityLog(log: RoomActivityLogEntity)
+
+  @Query("SELECT * FROM room_activity_logs WHERE roomId = :roomId AND hostUserId = :hostUserId AND activityType = 'HOST_SESSION' ORDER BY startedAt DESC LIMIT 1")
+  suspend fun getLatestHostSession(roomId: String, hostUserId: String): RoomActivityLogEntity?
+
+  @Query("SELECT * FROM room_activity_logs WHERE roomId = :roomId AND participantUserId = :userId AND activityType = 'PARTICIPANT_JOIN' ORDER BY startedAt DESC LIMIT 1")
+  suspend fun getLastJoinLog(roomId: String, userId: String): RoomActivityLogEntity?
+
+  @Query("SELECT * FROM room_activity_logs WHERE isVerified = 1 AND endedAt >= :sinceTimestamp")
+  fun observeActivityLogsSince(sinceTimestamp: Long): Flow<List<RoomActivityLogEntity>>
+
+  @Query("SELECT * FROM room_activity_logs WHERE isVerified = 1 AND endedAt >= :sinceTimestamp")
+  suspend fun getActivityLogsSince(sinceTimestamp: Long): List<RoomActivityLogEntity>
 
   // Seats
   @Query("SELECT * FROM room_seats WHERE roomId = :roomId ORDER BY seatIndex ASC")
@@ -152,6 +226,15 @@ interface WalletDao {
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun insertGiftTransaction(tx: GiftTransactionEntity)
 
+  @Query("SELECT * FROM gift_transactions WHERE transactionId = :txId LIMIT 1")
+  suspend fun getGiftTransactionByTxId(txId: String): GiftTransactionEntity?
+
+  @Query("SELECT * FROM gift_transactions ORDER BY timestamp DESC")
+  fun observeAllGiftTransactions(): Flow<List<GiftTransactionEntity>>
+
+  @Query("SELECT * FROM gift_transactions WHERE status = 'COMPLETED' AND timestamp >= :sinceTimestamp ORDER BY timestamp DESC")
+  suspend fun getCompletedGiftTransactionsSince(sinceTimestamp: Long): List<GiftTransactionEntity>
+
   @Query("SELECT * FROM gift_transactions WHERE senderId = :userId OR receiverId = :userId ORDER BY timestamp DESC LIMIT 50")
   fun observeGiftTransactions(userId: String): Flow<List<GiftTransactionEntity>>
 
@@ -215,17 +298,35 @@ interface SocialDao {
   @Query("SELECT * FROM agencies WHERE agencyCode = :code LIMIT 1")
   suspend fun getAgencyByCode(code: String): AgencyEntity?
 
+  @Query("SELECT * FROM agencies WHERE id = :id LIMIT 1")
+  suspend fun getAgencyById(id: String): AgencyEntity?
+
   @Query("SELECT * FROM agencies ORDER BY totalMonthlyDiamonds DESC")
   fun observeAgencies(): Flow<List<AgencyEntity>>
 
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun insertAgency(agency: AgencyEntity)
 
-  @Query("SELECT * FROM agency_members WHERE agencyId = :agencyId")
+  @Update
+  suspend fun updateAgency(agency: AgencyEntity)
+
+  @Query("SELECT * FROM agency_members WHERE agencyId = :agencyId AND status = 'ACTIVE'")
   fun observeAgencyMembers(agencyId: String): Flow<List<AgencyMemberEntity>>
 
-  @Query("SELECT * FROM agency_members WHERE userId = :userId LIMIT 1")
+  @Query("SELECT * FROM agency_members WHERE agencyId = :agencyId")
+  fun observeAllAgencyMemberHistory(agencyId: String): Flow<List<AgencyMemberEntity>>
+
+  @Query("SELECT * FROM agency_members WHERE userId = :userId ORDER BY joinedAt DESC")
+  fun observeUserAgencyHistory(userId: String): Flow<List<AgencyMemberEntity>>
+
+  @Query("SELECT * FROM agency_members WHERE userId = :userId AND status = 'ACTIVE' LIMIT 1")
   suspend fun getUserAgencyMembership(userId: String): AgencyMemberEntity?
+
+  @Query("SELECT * FROM agency_members WHERE agencyId = :agencyId AND userId = :userId LIMIT 1")
+  suspend fun getAgencyMemberRecord(agencyId: String, userId: String): AgencyMemberEntity?
+
+  @Query("SELECT COUNT(*) FROM agency_members WHERE agencyId = :agencyId AND status = 'ACTIVE'")
+  suspend fun getActiveMemberCount(agencyId: String): Int
 
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun insertAgencyMember(member: AgencyMemberEntity)

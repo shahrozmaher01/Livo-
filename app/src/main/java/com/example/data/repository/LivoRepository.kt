@@ -11,6 +11,7 @@ import com.example.data.remote.NetworkStatus
 import com.example.data.remote.SendGiftResponse
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
+import java.util.Calendar
 import java.util.UUID
 import kotlin.random.Random
 
@@ -25,11 +26,39 @@ class LivoRepository(
   private val _currentUser = MutableStateFlow<UserEntity?>(null)
   val currentUser: StateFlow<UserEntity?> = _currentUser.asStateFlow()
 
+  val enterprise: EnterpriseManagementEngine by lazy {
+    EnterpriseManagementEngine(
+      context = context,
+      database = database,
+      getCurrentUser = { _currentUser.value },
+      onUserMutated = { mutatedId ->
+        if (_currentUser.value?.id == mutatedId) {
+          _currentUser.value = database.userDao().getUserById(mutatedId)
+        }
+      }
+    )
+  }
+
   private val _currentRoom = MutableStateFlow<RoomEntity?>(null)
   val currentRoom: StateFlow<RoomEntity?> = _currentRoom.asStateFlow()
 
+  private val _roomsInitialized = MutableStateFlow(false)
+  val roomsInitialized: StateFlow<Boolean> = _roomsInitialized.asStateFlow()
+
+  private var heartbeatJob: Job? = null
+  private var activeHostSessionId: String? = null
+
   val activeRooms: Flow<List<RoomEntity>> = database.roomDao().observeActiveRooms()
   val totalUnreadMessages: Flow<Int> = database.messageDao().observeTotalUnreadCount().map { it ?: 0 }
+
+  fun observeActiveRoomsPaged(limit: Int): Flow<List<RoomEntity>> =
+    database.roomDao().observeActiveRoomsPaged(limit)
+
+  fun observeRoomById(roomId: String): Flow<RoomEntity?> =
+    database.roomDao().observeRoomById(roomId)
+
+  fun observeConnectedParticipants(roomId: String): Flow<List<RoomParticipantEntity>> =
+    database.roomDao().observeConnectedParticipants(roomId)
 
   // Virtual Gifts Catalog
   val giftCatalog = listOf(
@@ -147,9 +176,15 @@ class LivoRepository(
 
   init {
     repoScope.launch {
-      seedInitialDataIfNeeded()
-      cleanUpLegacyDemoData()
-      restoreLatestSession()
+      try {
+        seedInitialDataIfNeeded()
+        cleanUpLegacyDemoData()
+        detectAndCleanupInactiveRooms()
+        enterprise.evaluatePanelExpirations()
+        restoreLatestSession()
+      } finally {
+        _roomsInitialized.value = true
+      }
     }
   }
 
@@ -158,9 +193,17 @@ class LivoRepository(
   // ==========================================================================
   private suspend fun restoreLatestSession() {
     val users = database.userDao().observeAllUsers().firstOrNull() ?: emptyList()
-    if (users.isNotEmpty()) {
-      _currentUser.value = users.first()
-      syncWalletForUser(users.first().id)
+    val validUsers = users.filter {
+      it.email != "livo.vip.host@livo.live" &&
+      !it.nickname.contains("Elena Voice Star", ignoreCase = true) &&
+      it.livoId != 10842918L
+    }
+    if (validUsers.isNotEmpty()) {
+      val defaultUser = validUsers.firstOrNull { it.email == "shahrozmaher01@gmail.com" } ?: validUsers.first()
+      _currentUser.value = defaultUser
+      syncWalletForUser(defaultUser.id)
+    } else {
+      _currentUser.value = null
     }
   }
 
@@ -194,8 +237,8 @@ class LivoRepository(
         nickname = displayName.ifBlank { "LivoUser_${generatedLivoId % 10000}" },
         avatarUrl = avatarUrl ?: "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200",
         googleSubId = googleSubId,
-        role = if (email.contains("admin", ignoreCase = true) || email.contains("shahroz", ignoreCase = true)) {
-          UserRole.SUPER_ADMIN
+        role = if (email.equals("shahrozmaher01@gmail.com", ignoreCase = true)) {
+          UserRole.OFFICIAL
         } else {
           UserRole.USER
         },
@@ -204,6 +247,10 @@ class LivoRepository(
       )
     }
     database.userDao().insertUser(user)
+    if (user.role == UserRole.OFFICIAL) {
+      enterprise.ensureOwnerPanelBootstrapped(user)
+    }
+    enterprise.recordLoginSession(user, isSuccess = true)
     _currentUser.value = user
     syncWalletForUser(user.id)
     user
@@ -225,15 +272,18 @@ class LivoRepository(
   fun observeAllUsers(): kotlinx.coroutines.flow.Flow<List<UserEntity>> =
     database.userDao().observeAllUsers()
 
+  fun observeUserById(userId: String): kotlinx.coroutines.flow.Flow<UserEntity?> =
+    database.userDao().observeUserById(userId)
+
   fun logout() {
+    leaveCurrentRoom()
     val current = _currentUser.value
     if (current != null) {
       repoScope.launch {
+        database.roomDao().removeParticipantsForUser(current.id)
         database.userDao().updateUser(current.copy(isOnline = false))
       }
     }
-    voiceEngine.leaveRoomVoice()
-    _currentRoom.value = null
     _currentUser.value = null
   }
 
@@ -304,7 +354,7 @@ class LivoRepository(
   }
 
   // ==========================================================================
-  // Voice Rooms & Realtime Audio
+  // Voice Rooms, Real-Time Online Presence & Heartbeat Detection
   // ==========================================================================
   suspend fun createRoom(
     title: String,
@@ -315,26 +365,42 @@ class LivoRepository(
     seatCount: Int = 8
   ): RoomEntity = withContext(Dispatchers.IO) {
     val user = _currentUser.value ?: throw IllegalStateException("Must be logged in to create a room")
+    val trimmedTitle = title.trim()
+    require(trimmedTitle.isNotBlank()) { "Room name cannot be empty" }
+
+    // Prevent duplicate active room creation with same title by the same owner
+    val existingDuplicate = database.roomDao().getActiveRoomByOwnerAndTitle(user.id, trimmedTitle)
+    if (existingDuplicate != null) {
+      joinRoom(existingDuplicate.id)
+      return@withContext database.roomDao().getRoomById(existingDuplicate.id) ?: existingDuplicate
+    }
+
     val roomNumber = 100000L + Random.nextInt(900000)
+    val now = System.currentTimeMillis()
 
     val room = RoomEntity(
       id = UUID.randomUUID().toString(),
       roomNumber = roomNumber,
-      title = title.trim(),
+      title = trimmedTitle,
       ownerId = user.id,
       ownerLivoId = user.livoId,
       ownerName = user.nickname,
       ownerAvatar = user.avatarUrl,
-      coverUrl = coverUrl.ifBlank { "https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=400" },
+      coverUrl = coverUrl.ifBlank { user.avatarUrl.ifBlank { "https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=400" } },
       backgroundUrl = backgroundUrl,
-      announcement = announcement.ifBlank { "Welcome to ${title}! Enjoy voice chats and parties." },
+      announcement = announcement.ifBlank { "Welcome to $trimmedTitle! Enjoy voice chats and parties." },
       category = category,
       seatCount = seatCount,
-      listenersCount = 1
+      isActive = true,
+      status = "ACTIVE",
+      listenersCount = 0,
+      occupiedSeatsCount = 1,
+      lastHeartbeatAt = now,
+      createdAt = now
     )
     database.roomDao().insertRoom(room)
 
-    // Initialize seats
+    // Initialize seats (Seat 0 occupied by room creator)
     val seats = (0 until seatCount).map { index ->
       if (index == 0) {
         RoomSeatEntity(
@@ -353,20 +419,94 @@ class LivoRepository(
     }
     database.roomDao().insertSeats(seats)
     joinRoom(room.id)
-    room
+    database.roomDao().getRoomById(room.id) ?: room
   }
 
-  suspend fun joinRoom(roomId: String) = withContext(Dispatchers.IO) {
-    val room = database.roomDao().getRoomById(roomId) ?: return@withContext
-    _currentRoom.value = room
-    database.roomDao().updateRoom(room.copy(listenersCount = room.listenersCount + 1))
+  suspend fun joinRoom(roomId: String): Boolean = withContext(Dispatchers.IO) {
+    val user = _currentUser.value ?: return@withContext false
+    val room = database.roomDao().getRoomById(roomId) ?: return@withContext false
+    if (!room.isActive || room.status != "ACTIVE") return@withContext false
 
-    // Real voice connection
+    // Leave any previously joined room cleanly before joining the new one
+    val prevRoom = _currentRoom.value
+    if (prevRoom != null && prevRoom.id != roomId) {
+      leaveRoomInternal(prevRoom.id, user.id)
+    }
+
+    val now = System.currentTimeMillis()
+    val existingParticipant = database.roomDao().getConnectedParticipantCount(roomId)
+    // Composite key (roomId, userId) guarantees the same user is never counted twice
+    database.roomDao().upsertParticipant(
+      RoomParticipantEntity(
+        roomId = roomId,
+        userId = user.id,
+        userLivoId = user.livoId,
+        userName = user.nickname,
+        userAvatar = user.avatarUrl,
+        joinedAt = now,
+        lastHeartbeatAt = now,
+        isConnected = true
+      )
+    )
+
+    val exactCount = database.roomDao().getConnectedParticipantCount(roomId)
+    val occupiedSeats = database.roomDao().getSeatsForRoom(roomId).count { it.userId != null }
+    val updatedRoom = room.copy(
+      listenersCount = exactCount,
+      occupiedSeatsCount = occupiedSeats,
+      lastHeartbeatAt = now,
+      status = "ACTIVE",
+      isActive = true
+    )
+    database.roomDao().updateRoom(updatedRoom)
+    _currentRoom.value = updatedRoom
+
+    // Anti-inflation: record at most one verified join log per user per room every 60 minutes
+    val lastJoin = database.roomDao().getLastJoinLog(roomId, user.id)
+    val oneHourAgo = now - 3_600_000L
+    if (lastJoin == null || lastJoin.startedAt < oneHourAgo) {
+      database.roomDao().insertActivityLog(
+        RoomActivityLogEntity(
+          roomId = roomId,
+          roomNumber = room.roomNumber,
+          roomTitle = room.title,
+          hostUserId = room.ownerId,
+          participantUserId = user.id,
+          activityType = "PARTICIPANT_JOIN",
+          durationSeconds = 0L,
+          points = 10L,
+          startedAt = now,
+          endedAt = now,
+          isVerified = true
+        )
+      )
+    }
+
+    // Start host session log if this user is the room owner
+    if (user.id == room.ownerId) {
+      val hostSession = RoomActivityLogEntity(
+        roomId = roomId,
+        roomNumber = room.roomNumber,
+        roomTitle = room.title,
+        hostUserId = user.id,
+        participantUserId = user.id,
+        activityType = "HOST_SESSION",
+        durationSeconds = 0L,
+        points = 0L,
+        startedAt = now,
+        endedAt = now,
+        isVerified = true
+      )
+      activeHostSessionId = hostSession.id
+      database.roomDao().insertActivityLog(hostSession)
+    }
+
+    // Connect audio & websocket
     voiceEngine.joinRoomVoice(roomId)
     webSocketClient.connectToRoom(roomId)
+    startHeartbeat(roomId, user.id)
 
-    val user = _currentUser.value
-    if (user != null) {
+    if (existingParticipant != exactCount) {
       database.roomDao().insertRoomMessage(
         RoomMessageEntity(
           roomId = roomId,
@@ -379,32 +519,189 @@ class LivoRepository(
         )
       )
     }
+    true
   }
 
-  fun leaveCurrentRoom() {
-    val room = _currentRoom.value ?: return
-    val user = _currentUser.value
-    repoScope.launch(Dispatchers.IO) {
-      if (user != null) {
-        // Free any occupied seat
-        val seats = database.roomDao().getSeatsForRoom(room.id)
-        seats.find { it.userId == user.id }?.let { occupied ->
-          database.roomDao().insertOrUpdateSeat(
-            occupied.copy(
-              userId = null,
-              userLivoId = null,
-              userName = null,
-              userAvatar = null,
-              userRole = null
+  private fun startHeartbeat(roomId: String, userId: String) {
+    heartbeatJob?.cancel()
+    heartbeatJob = repoScope.launch {
+      while (isActive) {
+        delay(15_000L)
+        val now = System.currentTimeMillis()
+        val room = database.roomDao().getRoomById(roomId) ?: break
+        if (!room.isActive || room.status != "ACTIVE") break
+        database.roomDao().updateParticipantHeartbeat(roomId, userId, now)
+        val exactCount = database.roomDao().getConnectedParticipantCount(roomId)
+        val occupied = database.roomDao().getSeatsForRoom(roomId).count { it.userId != null }
+        val updated = room.copy(
+          listenersCount = exactCount,
+          occupiedSeatsCount = occupied,
+          lastHeartbeatAt = now
+        )
+        database.roomDao().updateRoom(updated)
+        if (_currentRoom.value?.id == roomId) {
+          _currentRoom.value = updated
+        }
+
+        // Update host session duration if owner is active in room
+        if (userId == room.ownerId) {
+          val latestHostLog = database.roomDao().getLatestHostSession(roomId, userId)
+          if (latestHostLog != null) {
+            val durSec = ((now - latestHostLog.startedAt) / 1000L).coerceAtLeast(1L)
+            database.roomDao().updateActivityLog(
+              latestHostLog.copy(
+                durationSeconds = durSec,
+                endedAt = now
+              )
             )
+          }
+        }
+      }
+    }
+  }
+
+  private suspend fun leaveRoomInternal(roomId: String, userId: String?) {
+    heartbeatJob?.cancel()
+    heartbeatJob = null
+
+    val room = database.roomDao().getRoomById(roomId)
+    if (userId != null) {
+      // Finalize open host session if leaving as owner
+      if (room != null && userId == room.ownerId) {
+        val latestHostLog = database.roomDao().getLatestHostSession(roomId, userId)
+        if (latestHostLog != null) {
+          val now = System.currentTimeMillis()
+          val durSec = ((now - latestHostLog.startedAt) / 1000L).coerceAtLeast(1L)
+          database.roomDao().updateActivityLog(
+            latestHostLog.copy(durationSeconds = durSec, endedAt = now)
           )
         }
       }
-      database.roomDao().updateRoom(room.copy(listenersCount = (room.listenersCount - 1).coerceAtLeast(0)))
+      activeHostSessionId = null
+
+      // Free any occupied seat held by this user
+      val seats = database.roomDao().getSeatsForRoom(roomId)
+      seats.find { it.userId == userId }?.let { occupied ->
+        database.roomDao().insertOrUpdateSeat(
+          occupied.copy(
+            userId = null,
+            userLivoId = null,
+            userName = null,
+            userAvatar = null,
+            userRole = null
+          )
+        )
+      }
+
+      // Remove participant entry so online counter decrements accurately
+      database.roomDao().removeParticipant(roomId, userId)
     }
+
+    if (room != null) {
+      val exactCount = database.roomDao().getConnectedParticipantCount(roomId)
+      val occupiedSeats = database.roomDao().getSeatsForRoom(roomId).count { it.userId != null }
+      database.roomDao().updateRoom(
+        room.copy(
+          listenersCount = exactCount,
+          occupiedSeatsCount = occupiedSeats
+        )
+      )
+    }
+  }
+
+  fun leaveCurrentRoom() {
+    heartbeatJob?.cancel()
+    heartbeatJob = null
+    val room = _currentRoom.value ?: return
+    val user = _currentUser.value
     voiceEngine.leaveRoomVoice()
     webSocketClient.disconnect()
     _currentRoom.value = null
+    repoScope.launch(Dispatchers.IO) {
+      leaveRoomInternal(room.id, user?.id)
+    }
+  }
+
+  suspend fun leaveCurrentRoomSuspending() = withContext(Dispatchers.IO) {
+    val room = _currentRoom.value ?: return@withContext
+    val user = _currentUser.value
+    voiceEngine.leaveRoomVoice()
+    webSocketClient.disconnect()
+    _currentRoom.value = null
+    leaveRoomInternal(room.id, user?.id)
+  }
+
+  suspend fun detectAndCleanupInactiveRooms(staleCutoffMs: Long = 15 * 60_000L) = withContext(Dispatchers.IO) {
+    val now = System.currentTimeMillis()
+    // 1. Remove stale participant sessions whose heartbeats timed out (e.g., crash / abrupt kill)
+    val participantCutoff = now - 120_000L
+    database.roomDao().removeStaleParticipants(participantCutoff)
+
+    // 2. Reconcile online count and detect stale/inactive rooms
+    val active = database.roomDao().getActiveRoomsSnapshot()
+    active.forEach { r ->
+      val exactParticipants = database.roomDao().getConnectedParticipantCount(r.id)
+      val occupiedSeats = database.roomDao().getSeatsForRoom(r.id).count { it.userId != null }
+      val heartbeatAge = if (r.lastHeartbeatAt > 0L) now - r.lastHeartbeatAt else (now - r.createdAt)
+      if (exactParticipants == 0 && heartbeatAge > staleCutoffMs) {
+        database.roomDao().markRoomInactive(r.id)
+      } else if (r.listenersCount != exactParticipants || r.occupiedSeatsCount != occupiedSeats) {
+        database.roomDao().updateRoom(
+          r.copy(listenersCount = exactParticipants, occupiedSeatsCount = occupiedSeats)
+        )
+      }
+    }
+  }
+
+  suspend fun deleteRoom(roomId: String) = withContext(Dispatchers.IO) {
+    heartbeatJob?.cancel()
+    heartbeatJob = null
+    val room = database.roomDao().getRoomById(roomId)
+    if (room != null) {
+      val hostLog = database.roomDao().getLatestHostSession(roomId, room.ownerId)
+      if (hostLog != null) {
+        val now = System.currentTimeMillis()
+        database.roomDao().updateActivityLog(
+          hostLog.copy(
+            durationSeconds = ((now - hostLog.startedAt) / 1000L).coerceAtLeast(1L),
+            endedAt = now
+          )
+        )
+      }
+    }
+    database.roomDao().removeParticipantsForRoom(roomId)
+    database.roomDao().deleteSeatsForRoom(roomId)
+    database.roomDao().deleteRoom(roomId)
+    if (_currentRoom.value?.id == roomId) {
+      voiceEngine.leaveRoomVoice()
+      webSocketClient.disconnect()
+      _currentRoom.value = null
+    }
+  }
+
+  suspend fun closeRoom(roomId: String) = withContext(Dispatchers.IO) {
+    heartbeatJob?.cancel()
+    heartbeatJob = null
+    val room = database.roomDao().getRoomById(roomId)
+    if (room != null) {
+      val hostLog = database.roomDao().getLatestHostSession(roomId, room.ownerId)
+      if (hostLog != null) {
+        val now = System.currentTimeMillis()
+        database.roomDao().updateActivityLog(
+          hostLog.copy(
+            durationSeconds = ((now - hostLog.startedAt) / 1000L).coerceAtLeast(1L),
+            endedAt = now
+          )
+        )
+      }
+    }
+    database.roomDao().removeParticipantsForRoom(roomId)
+    database.roomDao().closeRoom(roomId)
+    if (_currentRoom.value?.id == roomId) {
+      voiceEngine.leaveRoomVoice()
+      webSocketClient.disconnect()
+      _currentRoom.value = null
+    }
   }
 
   suspend fun searchRooms(query: String): List<RoomEntity> = withContext(Dispatchers.IO) {
@@ -433,6 +730,16 @@ class LivoRepository(
       content = content.trim()
     )
     database.roomDao().insertRoomMessage(msg)
+  }
+
+  private suspend fun syncRoomOccupiedSeatsCount(roomId: String) {
+    val room = database.roomDao().getRoomById(roomId) ?: return
+    val occupied = database.roomDao().getSeatsForRoom(roomId).count { it.userId != null }
+    val updated = room.copy(occupiedSeatsCount = occupied)
+    database.roomDao().updateRoom(updated)
+    if (_currentRoom.value?.id == roomId) {
+      _currentRoom.value = updated
+    }
   }
 
   suspend fun takeSeat(seatIndex: Int): Boolean = withContext(Dispatchers.IO) {
@@ -469,6 +776,7 @@ class LivoRepository(
         isMuted = voiceEngine.isMuted.value
       )
     )
+    syncRoomOccupiedSeatsCount(room.id)
     true
   }
 
@@ -485,6 +793,7 @@ class LivoRepository(
         userRole = null
       )
     )
+    syncRoomOccupiedSeatsCount(room.id)
   }
 
   suspend fun moderateSeat(seatIndex: Int, lock: Boolean? = null, mute: Boolean? = null, kick: Boolean = false) =
@@ -512,6 +821,9 @@ class LivoRepository(
         )
       }
       database.roomDao().insertOrUpdateSeat(updated)
+      if (kick) {
+        syncRoomOccupiedSeatsCount(room.id)
+      }
     }
 
   suspend fun updateRoomSettings(title: String, announcement: String, coverUrl: String, backgroundUrl: String) =
@@ -852,9 +1164,18 @@ class LivoRepository(
   suspend fun sendGift(
     receiverId: String,
     giftId: String,
-    count: Int
+    count: Int,
+    idempotencyKey: String = "TX-GIFT-${UUID.randomUUID().toString().take(16)}"
   ): Result<SendGiftResponse> = withContext(Dispatchers.IO) {
     val sender = _currentUser.value ?: return@withContext Result.failure(IllegalStateException("Not logged in"))
+    if (count <= 0) return@withContext Result.failure(IllegalArgumentException("Gift quantity must be positive"))
+
+    // Duplicate transaction protection
+    val existingGiftTx = database.walletDao().getGiftTransactionByTxId(idempotencyKey)
+    if (existingGiftTx != null) {
+      return@withContext Result.failure(IllegalStateException("Duplicate gift transaction detected: $idempotencyKey"))
+    }
+
     val gift = giftCatalog.find { it.id == giftId }
       ?: return@withContext Result.failure(IllegalArgumentException("Invalid gift"))
 
@@ -870,8 +1191,9 @@ class LivoRepository(
     }
 
     // Atomic Ledger Operation
-    val txId = "TX-GIFT-${UUID.randomUUID().toString().take(16)}"
+    val txId = idempotencyKey
     val newSenderBalance = senderWallet.balance - totalCost
+    val now = System.currentTimeMillis()
 
     // 1. Debit sender wallet
     database.walletDao().insertTransaction(
@@ -883,14 +1205,15 @@ class LivoRepository(
         balanceAfter = newSenderBalance,
         type = "GIFT_SEND",
         referenceId = gift.id,
-        description = "Sent ${count}x ${gift.name} (${gift.iconEmoji}) to ${receiver.nickname}"
+        description = "Sent ${count}x ${gift.name} (${gift.iconEmoji}) to ${receiver.nickname}",
+        timestamp = now
       )
     )
     database.walletDao().insertOrUpdateWallet(
       senderWallet.copy(
         balance = newSenderBalance,
         totalSpent = senderWallet.totalSpent + totalCost,
-        updatedAt = System.currentTimeMillis()
+        updatedAt = now
       )
     )
 
@@ -901,7 +1224,7 @@ class LivoRepository(
     database.walletDao().insertOrUpdateWallet(
       receiverWallet.copy(
         diamondBalance = newReceiverDiamondBalance,
-        updatedAt = System.currentTimeMillis()
+        updatedAt = now
       )
     )
 
@@ -915,14 +1238,15 @@ class LivoRepository(
         balanceAfter = newReceiverDiamondBalance,
         type = "GIFT_REWARD",
         referenceId = gift.id,
-        description = "Received ${count}x ${gift.name} from ${sender.nickname}"
+        description = "Received ${count}x ${gift.name} from ${sender.nickname}",
+        timestamp = now
       )
     )
 
-
-    // 3. Record permanent gift transaction
+    // 3. Record permanent gift transaction with unique transactionId and COMPLETED status
     database.walletDao().insertGiftTransaction(
       GiftTransactionEntity(
+        transactionId = txId,
         senderId = sender.id,
         senderName = sender.nickname,
         receiverId = receiver.id,
@@ -931,7 +1255,10 @@ class LivoRepository(
         giftId = gift.id,
         giftName = gift.name,
         count = count,
-        totalCoins = totalCost
+        totalCoins = totalCost,
+        diamondReward = recipientDiamonds,
+        status = "COMPLETED",
+        timestamp = now
       )
     )
 
@@ -982,6 +1309,16 @@ class LivoRepository(
       )
     )
 
+    // 8. Record verified financial ledger & evaluate Owner-configured commissions
+    enterprise.recordVerifiedGiftLedgerAndCommissions(
+      txId = txId,
+      senderId = sender.id,
+      receiverId = receiver.id,
+      coinCost = totalCost,
+      diamondReward = recipientDiamonds,
+      roomId = _currentRoom.value?.id
+    )
+
     Result.success(
       SendGiftResponse(
         success = true,
@@ -998,9 +1335,17 @@ class LivoRepository(
   suspend fun sendLuckyGift(
     receiverId: String,
     luckyGiftId: String,
-    count: Int = 1
+    count: Int = 1,
+    idempotencyKey: String = "TX-LUCKY-${UUID.randomUUID().toString().take(16)}"
   ): Result<SendGiftResponse> = withContext(Dispatchers.IO) {
     val sender = _currentUser.value ?: return@withContext Result.failure(IllegalStateException("Not logged in"))
+    if (count <= 0) return@withContext Result.failure(IllegalArgumentException("Gift quantity must be positive"))
+
+    val existingGiftTx = database.walletDao().getGiftTransactionByTxId(idempotencyKey)
+    if (existingGiftTx != null) {
+      return@withContext Result.failure(IllegalStateException("Duplicate lucky gift transaction detected: $idempotencyKey"))
+    }
+
     val luckyGift = luckyGiftCatalog.find { it.id == luckyGiftId }
       ?: return@withContext Result.failure(IllegalArgumentException("Invalid lucky gift"))
 
@@ -1015,8 +1360,9 @@ class LivoRepository(
       return@withContext Result.failure(IllegalStateException("Insufficient coin balance. Required: $totalCost, Available: ${senderWallet.balance}"))
     }
 
-    val txId = "TX-LUCKY-${UUID.randomUUID().toString().take(16)}"
+    val txId = idempotencyKey
     val newSenderBalance = senderWallet.balance - totalCost
+    val now = System.currentTimeMillis()
 
     // 1. Deduct sender Coins
     database.walletDao().insertTransaction(
@@ -1028,14 +1374,15 @@ class LivoRepository(
         balanceAfter = newSenderBalance,
         type = "GIFT_SEND",
         referenceId = luckyGift.id,
-        description = "Sent ${count}x Lucky Gift ${luckyGift.name} (${luckyGift.iconEmoji}) to ${receiver.nickname}"
+        description = "Sent ${count}x Lucky Gift ${luckyGift.name} (${luckyGift.iconEmoji}) to ${receiver.nickname}",
+        timestamp = now
       )
     )
     database.walletDao().insertOrUpdateWallet(
       senderWallet.copy(
         balance = newSenderBalance,
         totalSpent = senderWallet.totalSpent + totalCost,
-        updatedAt = System.currentTimeMillis()
+        updatedAt = now
       )
     )
 
@@ -1047,7 +1394,7 @@ class LivoRepository(
     database.walletDao().insertOrUpdateWallet(
       receiverWallet.copy(
         diamondBalance = newReceiverDiamondBalance,
-        updatedAt = System.currentTimeMillis()
+        updatedAt = now
       )
     )
     database.walletDao().insertDiamondTransaction(
@@ -1059,7 +1406,8 @@ class LivoRepository(
         balanceAfter = newReceiverDiamondBalance,
         type = "GIFT_REWARD",
         referenceId = luckyGift.id,
-        description = "Received ${count}x Lucky Gift ${luckyGift.name} from ${sender.nickname}"
+        description = "Received ${count}x Lucky Gift ${luckyGift.name} from ${sender.nickname}",
+        timestamp = now
       )
     )
 
@@ -1073,13 +1421,15 @@ class LivoRepository(
         action = "LUCKY_GIFT_DISTRIBUTION",
         targetType = "GIFT",
         targetId = luckyGift.id,
-        details = "Price: $totalCost Coins | Receiver: $totalReceiverDiamonds Diamonds | Platform Commission: $platformCommission Coins | Promo Pool: $promoPoolAllocation Coins"
+        details = "Price: $totalCost Coins | Receiver: $totalReceiverDiamonds Diamonds | Platform Commission: $platformCommission Coins | Promo Pool: $promoPoolAllocation Coins",
+        timestamp = now
       )
     )
 
     // 4. Record permanent gift transaction
     database.walletDao().insertGiftTransaction(
       GiftTransactionEntity(
+        transactionId = txId,
         senderId = sender.id,
         senderName = sender.nickname,
         receiverId = receiver.id,
@@ -1088,7 +1438,10 @@ class LivoRepository(
         giftId = luckyGift.id,
         giftName = luckyGift.name,
         count = count,
-        totalCoins = totalCost
+        totalCoins = totalCost,
+        diamondReward = totalReceiverDiamonds,
+        status = "COMPLETED",
+        timestamp = now
       )
     )
 
@@ -1127,6 +1480,16 @@ class LivoRepository(
         )
       )
     }
+
+    enterprise.recordVerifiedGiftLedgerAndCommissions(
+      txId = txId,
+      senderId = sender.id,
+      receiverId = receiver.id,
+      coinCost = totalCost,
+      diamondReward = totalReceiverDiamonds,
+      roomId = _currentRoom.value?.id,
+      platformRevenueCoins = platformCommission
+    )
 
     Result.success(
       SendGiftResponse(
@@ -1274,65 +1637,300 @@ class LivoRepository(
 
 
   // ==========================================================================
-  // Rankings (Real Database Aggregation)
+  // Rankings (Real-Time Database Aggregation Across Time Boundaries)
   // ==========================================================================
-  suspend fun getRankings(type: RankingType, period: RankingPeriod): List<RankingItem> =
-    withContext(Dispatchers.IO) {
-      val users = database.userDao().observeAllUsers().firstOrNull() ?: emptyList()
-      when (type) {
-        RankingType.WEALTH -> {
-          users.sortedByDescending { it.wealthScore }
-            .take(30)
-            .mapIndexed { idx, u ->
-              RankingItem(
-                rank = idx + 1,
-                entityId = u.id,
-                numericId = u.livoId,
-                name = u.nickname,
-                avatarUrl = u.avatarUrl,
-                score = u.wealthScore,
-                level = u.level,
-                role = u.role,
-                frameId = u.equippedFrameId
-              )
-            }
+  fun getPeriodStartMillis(period: RankingPeriod, nowMillis: Long = System.currentTimeMillis()): Long {
+    if (period == RankingPeriod.ALL_TIME) return 0L
+    val cal = Calendar.getInstance().apply {
+      timeInMillis = nowMillis
+      set(Calendar.HOUR_OF_DAY, 0)
+      set(Calendar.MINUTE, 0)
+      set(Calendar.SECOND, 0)
+      set(Calendar.MILLISECOND, 0)
+    }
+    when (period) {
+      RankingPeriod.DAILY -> Unit
+      RankingPeriod.WEEKLY -> cal.set(Calendar.DAY_OF_WEEK, cal.firstDayOfWeek)
+      RankingPeriod.MONTHLY -> cal.set(Calendar.DAY_OF_MONTH, 1)
+      RankingPeriod.ALL_TIME -> return 0L
+    }
+    return cal.timeInMillis
+  }
+
+  private fun formatHostingDuration(totalSeconds: Long): String {
+    val hours = totalSeconds / 3600L
+    val mins = (totalSeconds % 3600L) / 60L
+    val secs = totalSeconds % 60L
+    return when {
+      hours > 0 -> "${hours}h ${mins}m hosted"
+      mins > 0 -> "${mins}m ${secs}s hosted"
+      else -> "${secs}s hosted"
+    }
+  }
+
+  private fun computeRankingsFromSnapshot(
+    type: RankingType,
+    period: RankingPeriod,
+    users: List<UserEntity>,
+    activeRooms: List<RoomEntity>,
+    allRooms: List<RoomEntity>,
+    giftTransactions: List<GiftTransactionEntity>,
+    activityLogs: List<RoomActivityLogEntity>,
+    nowMillis: Long = System.currentTimeMillis()
+  ): List<RankingItem> {
+    val periodStart = getPeriodStartMillis(period, nowMillis)
+    val userMap = users.filter { !it.isBanned }.associateBy { it.id }
+    val completedGiftsInPeriod = giftTransactions.filter {
+      it.status == "COMPLETED" && it.timestamp >= periodStart && it.totalCoins > 0L
+    }
+    val logsInPeriod = activityLogs.filter { it.isVerified && it.endedAt >= periodStart }
+
+    return when (type) {
+      RankingType.WEALTH -> {
+        val wealthBySender = completedGiftsInPeriod
+          .groupBy { it.senderId }
+          .mapValues { (_, txs) -> txs.sumOf { it.totalCoins } }
+
+        wealthBySender.entries
+          .mapNotNull { (senderId, score) ->
+            val u = userMap[senderId] ?: return@mapNotNull null
+            if (score <= 0L) return@mapNotNull null
+            u to score
+          }
+          .sortedByDescending { it.second }
+          .take(30)
+          .mapIndexed { idx, (u, score) ->
+            RankingItem(
+              rank = idx + 1,
+              entityId = u.id,
+              numericId = u.livoId,
+              name = u.nickname,
+              avatarUrl = u.avatarUrl,
+              score = score,
+              level = u.level,
+              role = u.role,
+              frameId = u.equippedFrameId,
+              subtitle = "Coins spent on gifts"
+            )
+          }
+      }
+
+      RankingType.CHARM -> {
+        val charmByReceiver = completedGiftsInPeriod
+          .groupBy { it.receiverId }
+          .mapValues { (_, txs) -> txs.sumOf { it.totalCoins } }
+
+        charmByReceiver.entries
+          .mapNotNull { (receiverId, score) ->
+            val u = userMap[receiverId] ?: return@mapNotNull null
+            if (score <= 0L) return@mapNotNull null
+            u to score
+          }
+          .sortedByDescending { it.second }
+          .take(30)
+          .mapIndexed { idx, (u, score) ->
+            RankingItem(
+              rank = idx + 1,
+              entityId = u.id,
+              numericId = u.livoId,
+              name = u.nickname,
+              avatarUrl = u.avatarUrl,
+              score = score,
+              level = u.level,
+              role = u.role,
+              frameId = u.equippedFrameId,
+              subtitle = "Gift value received"
+            )
+          }
+      }
+
+      RankingType.ROOM -> {
+        val giftsByRoom = completedGiftsInPeriod
+          .filter { !it.roomId.isNullOrBlank() }
+          .groupBy { it.roomId!! }
+          .mapValues { (_, txs) -> txs.sumOf { it.totalCoins } }
+
+        val logsByRoom = logsInPeriod.groupBy { it.roomId }
+
+        activeRooms.mapNotNull { room ->
+          val roomGifts = giftsByRoom[room.id] ?: 0L
+          val roomLogs = logsByRoom[room.id].orEmpty()
+          // Anti-inflation: cap join log points per participant to max 50 pts in the period
+          val engagementPts = roomLogs
+            .filter { it.activityType == "PARTICIPANT_JOIN" }
+            .groupBy { it.participantUserId }
+            .values
+            .sumOf { list -> list.sumOf { it.points }.coerceAtMost(50L) }
+          val hostSessionPts = roomLogs
+            .filter { it.activityType == "HOST_SESSION" }
+            .sumOf { (it.durationSeconds / 10L).coerceAtMost(3600L) }
+          val liveParticipantPts = room.listenersCount.toLong() * 10L
+
+          val totalScore = roomGifts + engagementPts + hostSessionPts + liveParticipantPts
+          if (totalScore <= 0L) return@mapNotNull null
+
+          Triple(room, totalScore, roomGifts)
         }
-        RankingType.CHARM -> {
-          users.sortedByDescending { it.charmScore }
-            .take(30)
-            .mapIndexed { idx, u ->
-              RankingItem(
-                rank = idx + 1,
-                entityId = u.id,
-                numericId = u.livoId,
-                name = u.nickname,
-                avatarUrl = u.avatarUrl,
-                score = u.charmScore,
-                level = u.level,
-                role = u.role,
-                frameId = u.equippedFrameId
-              )
+          .sortedByDescending { it.second }
+          .take(30)
+          .mapIndexed { idx, (r, score, roomGifts) ->
+            RankingItem(
+              rank = idx + 1,
+              entityId = r.id,
+              numericId = r.roomNumber,
+              name = r.title,
+              avatarUrl = r.coverUrl.ifBlank { r.ownerAvatar },
+              score = score,
+              level = 1,
+              role = UserRole.USER,
+              subtitle = "${r.listenersCount} online • ${String.format("%,d", roomGifts)} gift pts",
+              secondaryMetric = roomGifts
+            )
+          }
+      }
+
+      RankingType.HOST -> {
+        val roomOwnerMap = allRooms.associate { it.id to it.ownerId }
+        val hostStats = mutableMapOf<String, Triple<Long, Long, Long>>() // hostId -> (durationSec, giftPts, joinPts)
+
+        logsInPeriod.forEach { log ->
+          val hId = log.hostUserId
+          val prev = hostStats[hId] ?: Triple(0L, 0L, 0L)
+          when (log.activityType) {
+            "HOST_SESSION" -> {
+              hostStats[hId] = prev.copy(first = prev.first + log.durationSeconds.coerceAtLeast(1L))
             }
-        }
-        RankingType.ROOM -> {
-          val rooms = database.roomDao().observeActiveRooms().firstOrNull() ?: emptyList()
-          rooms.sortedByDescending { it.listenersCount }
-            .take(30)
-            .mapIndexed { idx, r ->
-              RankingItem(
-                rank = idx + 1,
-                entityId = r.id,
-                numericId = r.roomNumber,
-                name = r.title,
-                avatarUrl = r.coverUrl,
-                score = r.listenersCount.toLong(),
-                level = 1,
-                role = UserRole.USER
-              )
+            "PARTICIPANT_JOIN" -> {
+              hostStats[hId] = prev.copy(third = prev.third + log.points.coerceAtMost(20L))
             }
+          }
         }
+
+        completedGiftsInPeriod.forEach { tx ->
+          val ownerId = tx.roomId?.let { roomOwnerMap[it] } ?: tx.receiverId
+          val prev = hostStats[ownerId] ?: Triple(0L, 0L, 0L)
+          hostStats[ownerId] = prev.copy(second = prev.second + tx.totalCoins)
+        }
+
+        hostStats.entries.mapNotNull { (hostId, metrics) ->
+          val u = userMap[hostId] ?: return@mapNotNull null
+          val (durationSec, giftActivity, joinEngagement) = metrics
+          val totalScore = (durationSec * 2L) + giftActivity + joinEngagement
+          if (totalScore <= 0L) return@mapNotNull null
+          Triple(u, totalScore, durationSec)
+        }
+          .sortedByDescending { it.second }
+          .take(30)
+          .mapIndexed { idx, (u, score, durationSec) ->
+            RankingItem(
+              rank = idx + 1,
+              entityId = u.id,
+              numericId = u.livoId,
+              name = u.nickname,
+              avatarUrl = u.avatarUrl,
+              score = score,
+              level = u.level,
+              role = u.role,
+              frameId = u.equippedFrameId,
+              subtitle = formatHostingDuration(durationSec),
+              secondaryMetric = durationSec
+            )
+          }
       }
     }
+  }
+
+  fun observeRankings(type: RankingType, period: RankingPeriod): Flow<List<RankingItem>> {
+    val periodStart = getPeriodStartMillis(period)
+    return combine(
+      database.userDao().observeAllUsers(),
+      database.roomDao().observeActiveRooms(),
+      database.walletDao().observeAllGiftTransactions(),
+      database.roomDao().observeActivityLogsSince(periodStart)
+    ) { users, activeRooms, gifts, logs ->
+      computeRankingsFromSnapshot(
+        type = type,
+        period = period,
+        users = users,
+        activeRooms = activeRooms,
+        allRooms = activeRooms,
+        giftTransactions = gifts,
+        activityLogs = logs
+      )
+    }.flowOn(Dispatchers.IO)
+  }
+
+  fun observeHomeTopRankings(): Flow<List<RankingItem>> {
+    return combine(
+      database.userDao().observeAllUsers(),
+      database.walletDao().observeAllGiftTransactions()
+    ) { users, gifts ->
+      val userMap = users.filter { !it.isBanned }.associateBy { it.id }
+      val completedGifts = gifts.filter { it.status == "COMPLETED" && it.totalCoins > 0L }
+      if (completedGifts.isEmpty()) return@combine emptyList()
+
+      val scoreByUser = mutableMapOf<String, Long>()
+      completedGifts.forEach { tx ->
+        scoreByUser[tx.senderId] = (scoreByUser[tx.senderId] ?: 0L) + tx.totalCoins
+        scoreByUser[tx.receiverId] = (scoreByUser[tx.receiverId] ?: 0L) + tx.totalCoins
+      }
+
+      scoreByUser.entries
+        .mapNotNull { (userId, totalScore) ->
+          val u = userMap[userId] ?: return@mapNotNull null
+          if (totalScore <= 0L) return@mapNotNull null
+          u to totalScore
+        }
+        .sortedByDescending { it.second }
+        .take(3)
+        .mapIndexed { idx, (u, score) ->
+          RankingItem(
+            rank = idx + 1,
+            entityId = u.id,
+            numericId = u.livoId,
+            name = u.nickname,
+            avatarUrl = u.avatarUrl,
+            score = score,
+            level = u.level,
+            role = u.role,
+            frameId = u.equippedFrameId
+          )
+        }
+    }.flowOn(Dispatchers.IO)
+  }
+
+  suspend fun getRankings(
+    type: RankingType,
+    period: RankingPeriod,
+    nowMillis: Long = System.currentTimeMillis()
+  ): List<RankingItem> = withContext(Dispatchers.IO) {
+    val periodStart = getPeriodStartMillis(period, nowMillis)
+    val users = database.userDao().observeAllUsers().firstOrNull() ?: emptyList()
+    val activeRooms = database.roomDao().getActiveRoomsSnapshot()
+    val allRooms = database.roomDao().getAllRooms()
+    val gifts = database.walletDao().getCompletedGiftTransactionsSince(periodStart)
+    val logs = database.roomDao().getActivityLogsSince(periodStart)
+
+    computeRankingsFromSnapshot(
+      type = type,
+      period = period,
+      users = users,
+      activeRooms = activeRooms,
+      allRooms = allRooms,
+      giftTransactions = gifts,
+      activityLogs = logs,
+      nowMillis = nowMillis
+    )
+  }
+
+  suspend fun recordProfileVisit(userId: String) = withContext(Dispatchers.IO) {
+    val user = database.userDao().getUserById(userId) ?: return@withContext
+    val updated = user.copy(visitorsCount = user.visitorsCount + 1)
+    database.userDao().updateUser(updated)
+    if (_currentUser.value?.id == userId) {
+      _currentUser.value = updated
+    }
+  }
 
   // ==========================================================================
   // Direct Messages
@@ -2016,185 +2614,75 @@ class LivoRepository(
   // Initial Catalog Seeding (Production-quality bootstrap)
   // ==========================================================================
   private suspend fun seedInitialDataIfNeeded() {
-    val existingCount = database.userDao().observeAllUsers().firstOrNull()?.size ?: 0
-    if (existingCount > 0) return
+    // 1. Seed Official Owner Account (Shahroz / Livo Official Owner) if not already registered
+    val existingAdmin = database.userDao().getUserByEmail("shahrozmaher01@gmail.com")
+    val adminId = existingAdmin?.id ?: UUID.randomUUID().toString()
+    val ownerUser = if (existingAdmin == null) {
+      val created = UserEntity(
+        id = adminId,
+        livoId = 10001001L,
+        email = "shahrozmaher01@gmail.com",
+        nickname = "Shahroz Maher",
+        avatarUrl = "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=200",
+        bio = "Founder & Official Owner of Livo Enterprise Voice Platform.",
+        role = UserRole.OFFICIAL,
+        level = 1,
+        experiencePoints = 0L,
+        wealthScore = 0L,
+        charmScore = 0L,
+        followersCount = 0,
+        followingCount = 0,
+        visitorsCount = 0,
+        equippedFrameId = "frame_super_admin"
+      )
+      database.userDao().insertUser(created)
+      syncWalletForUser(adminId)
 
-    // 1. Seed Official Admin Account (Shahroz / Livo Official)
-    val adminId = UUID.randomUUID().toString()
-    val adminUser = UserEntity(
-      id = adminId,
-      livoId = 10001001L,
-      email = "shahrozmaher01@gmail.com",
-      nickname = "Shahroz Maher",
-      avatarUrl = "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=200",
-      bio = "Founder & Architect of Livo Voice Platform. Welcome to the future of voice communities!",
-      role = UserRole.SUPER_ADMIN,
-      level = 1,
-      experiencePoints = 0L,
-      wealthScore = 0L,
-      charmScore = 0L,
-      followersCount = 0,
-      followingCount = 0,
-      visitorsCount = 0,
-      equippedFrameId = "frame_super_admin"
-    )
-    database.userDao().insertUser(adminUser)
-    syncWalletForUser(adminId)
-
-    // Seed Secondary testable profile for switching accounts
-    val hostId = UUID.randomUUID().toString()
-    val hostUser = UserEntity(
-      id = hostId,
-      livoId = 10842918L,
-      email = "livo.vip.host@livo.live",
-      nickname = "Elena Voice Star",
-      avatarUrl = "https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=200",
-      bio = "Singing acoustic covers and late night chatting. Join my room every evening!",
-      role = UserRole.HOST,
-      level = 1,
-      experiencePoints = 0L,
-      wealthScore = 0L,
-      charmScore = 0L,
-      followersCount = 0,
-      followingCount = 0,
-      visitorsCount = 0,
-      equippedFrameId = "frame_royal_crystal"
-    )
-    database.userDao().insertUser(hostUser)
-    syncWalletForUser(hostId)
-
-    // 2. Seed Initial Voice Rooms
-    val room1Id = UUID.randomUUID().toString()
-    val room1 = RoomEntity(
-      id = room1Id,
-      roomNumber = 889210L,
-      title = "Global Acoustic Lounge & Chill",
-      ownerId = hostId,
-      ownerLivoId = hostUser.livoId,
-      ownerName = hostUser.nickname,
-      ownerAvatar = hostUser.avatarUrl,
-      coverUrl = "https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=400",
-      backgroundUrl = "",
-      announcement = "Welcome to Elena's Acoustic Lounge! Respect all guests and enjoy the music vibes.",
-      category = RoomCategory.MUSIC,
-      seatCount = 8,
-      listenersCount = 1
-    )
-    database.roomDao().insertRoom(room1)
-
-    // Seed Seats for Room 1
-    val seats1 = (0 until 8).map { i ->
-      if (i == 0) {
-        RoomSeatEntity(
-          roomId = room1Id,
-          seatIndex = 0,
-          userId = hostId,
-          userLivoId = hostUser.livoId,
-          userName = hostUser.nickname,
-          userAvatar = hostUser.avatarUrl,
-          userRole = hostUser.role,
-          equippedFrameId = hostUser.equippedFrameId
-        )
-      } else {
-        RoomSeatEntity(roomId = room1Id, seatIndex = i)
-      }
-    }
-    database.roomDao().insertSeats(seats1)
-
-    val room2Id = UUID.randomUUID().toString()
-    val room2 = RoomEntity(
-      id = room2Id,
-      roomNumber = 554320L,
-      title = "Livo Official Community Townhall",
-      ownerId = adminId,
-      ownerLivoId = adminUser.livoId,
-      ownerName = adminUser.nickname,
-      ownerAvatar = adminUser.avatarUrl,
-      coverUrl = "https://images.unsplash.com/photo-1470225620780-dba8ba36b745?w=400",
-      backgroundUrl = "",
-      announcement = "Official questions, agency onboarding and platform roadmap discussion.",
-      category = RoomCategory.CHAT,
-      seatCount = 10,
-      listenersCount = 1
-    )
-    database.roomDao().insertRoom(room2)
-    val seats2 = (0 until 10).map { i ->
-      if (i == 0) {
-        RoomSeatEntity(
-          roomId = room2Id,
-          seatIndex = 0,
+      database.socialDao().insertInventoryItem(
+        UserInventoryEntity(
           userId = adminId,
-          userLivoId = adminUser.livoId,
-          userName = adminUser.nickname,
-          userAvatar = adminUser.avatarUrl,
-          userRole = adminUser.role,
-          equippedFrameId = adminUser.equippedFrameId
+          itemId = "frame_super_admin",
+          itemName = "Super Admin Elite",
+          itemType = "AVATAR_FRAME",
+          isEquipped = true
         )
-      } else {
-        RoomSeatEntity(roomId = room2Id, seatIndex = i)
-      }
+      )
+
+      database.socialDao().insertNotification(
+        NotificationEntity(
+          userId = adminId,
+          title = "Welcome to Livo Enterprise",
+          content = "Your 12-level management system is configured with RBAC security and real SQL ledger.",
+          type = "SYSTEM"
+        )
+      )
+      created
+    } else if (existingAdmin.role != UserRole.OFFICIAL) {
+      val upgraded = existingAdmin.copy(role = UserRole.OFFICIAL)
+      database.userDao().updateUser(upgraded)
+      upgraded
+    } else {
+      existingAdmin
     }
-    database.roomDao().insertSeats(seats2)
+    enterprise.ensureOwnerPanelBootstrapped(ownerUser)
 
-    // 3. Seed Agencies
-    val agency1 = AgencyEntity(
-      id = UUID.randomUUID().toString(),
-      agencyCode = "LIVO88",
-      name = "Infinity Star Entertainment",
-      ownerId = adminId,
-      ownerName = adminUser.nickname,
-      description = "Premier verified agency for high-performing voice hosts and talent.",
-      commissionRate = 12.0,
-      totalMembers = 1,
-      totalMonthlyDiamonds = 0L
-    )
-    database.socialDao().insertAgency(agency1)
-
-    // 4. Seed User Inventory
-    database.socialDao().insertInventoryItem(
-      UserInventoryEntity(
-        userId = adminId,
-        itemId = "frame_super_admin",
-        itemName = "Super Admin Elite",
-        itemType = "AVATAR_FRAME",
-        isEquipped = true
+    // 2. Seed System Currency Settings (1 USD = 400,000 Coins, 30% diamond fee, 70 Coins/100 Diamonds)
+    if (database.panelDao().getCurrencySettings() == null) {
+      database.panelDao().insertCurrencySettings(
+        SystemCurrencySettingsEntity(
+          id = "global_currency_settings",
+          referenceRateCoinsPerUsd = 400000L,
+          diamondExchangeFeePercent = 30,
+          exchangeOutputCoinsPer100Diamonds = 70,
+          minExchangeDiamonds = 100L,
+          maxDailyExchangeDiamonds = 10000000L,
+          resellerDiscountPercent = 5,
+          updatedAt = System.currentTimeMillis()
+        )
       )
-    )
-    database.socialDao().insertInventoryItem(
-      UserInventoryEntity(
-        userId = hostId,
-        itemId = "frame_royal_crystal",
-        itemName = "Royal Crown",
-        itemType = "AVATAR_FRAME",
-        isEquipped = true
-      )
-    )
+    }
 
-    // 5. Seed Welcome Notification
-    database.socialDao().insertNotification(
-      NotificationEntity(
-        userId = adminId,
-        title = "Welcome to Livo Production",
-        content = "Your production voice chat ecosystem is configured with real SQL persistence and audio routing.",
-        type = "SYSTEM"
-      )
-    )
-
-    // 6. Seed System Currency Settings (1 USD = 400,000 Coins, 30% diamond fee, 70 Coins/100 Diamonds)
-    database.panelDao().insertCurrencySettings(
-      SystemCurrencySettingsEntity(
-        id = "global_currency_settings",
-        referenceRateCoinsPerUsd = 400000L,
-        diamondExchangeFeePercent = 30,
-        exchangeOutputCoinsPer100Diamonds = 70,
-        minExchangeDiamonds = 100L,
-        maxDailyExchangeDiamonds = 10000000L,
-        resellerDiscountPercent = 5,
-        updatedAt = System.currentTimeMillis()
-      )
-    )
-
-    // 7. Seed Default Panel Configurations for All 8 Core Panels
+    // 3. Seed Default Panel Configurations for All 12 Hierarchy Panels
     val defaultModules = listOf(
       "dashboard" to "Dashboard",
       "users" to "User Management",
@@ -2214,16 +2702,14 @@ class LivoRepository(
       val modules = defaultModules.map { (id, name) ->
         val isFin = id.contains("coin")
         val scope = when (pType) {
-          PanelType.OFFICIAL, PanelType.SUPER_ADMIN -> "GLOBAL"
-          PanelType.MANAGER -> "ASSIGNED_ONLY"
-          PanelType.BD -> "ASSIGNED_ONLY"
-          PanelType.AGENCY -> "SELF_ONLY"
-          PanelType.HOSTING -> "SELF_ONLY"
+          PanelType.OFFICIAL, PanelType.SUPER_ADMIN, PanelType.ADMIN_LEADER -> "GLOBAL"
+          PanelType.MANAGER, PanelType.ADMIN, PanelType.BD, PanelType.BD_LEADER -> "ASSIGNED_ONLY"
+          PanelType.AGENCY, PanelType.AGENCY_LEADER, PanelType.HOSTING -> "SELF_ONLY"
           PanelType.COIN_RESELLER, PanelType.SUPER_COIN_RESELLER -> "ASSIGNED_ONLY"
         }
         val actions = if (pType == PanelType.OFFICIAL) {
           listOf("VIEW", "CREATE", "EDIT", "DELETE", "APPROVE", "ASSIGN", "EXPORT", "MANAGE_PERMISSIONS")
-        } else if (pType == PanelType.SUPER_ADMIN) {
+        } else if (pType == PanelType.MANAGER || pType == PanelType.SUPER_ADMIN) {
           listOf("VIEW", "CREATE", "EDIT", "APPROVE", "ASSIGN", "EXPORT")
         } else {
           listOf("VIEW", "CREATE", "EDIT")
@@ -2310,102 +2796,9 @@ class LivoRepository(
 
 
   // ==========================================================================
-  // 13. Reels, Stories, Likes, Comments & Video Upload System
+  // 13. Reels, Stories, Likes, Comments & Video Upload System (User-Only)
   // ==========================================================================
-  private val _reelsList = MutableStateFlow<List<ReelEntity>>(
-    listOf(
-      ReelEntity(
-        id = "reel_1",
-        creatorId = "user_dreamer",
-        creatorName = "dreamer_girl",
-        creatorAvatar = "reel_bg_dreamer_girl",
-        coverDrawableName = "reel_bg_dreamer_girl",
-        caption = "Some moments are just special... ♥",
-        hashtags = "#sunset #vibes #peace #lvoice",
-        musicTitle = "Original Audio - dreamer_girl",
-        durationSec = 28,
-        viewsCount = 0,
-        likesCount = 0,
-        commentsCount = 0,
-        sharesCount = 0,
-        isLiked = false,
-        isSaved = false,
-        isFollowing = false
-      ),
-      ReelEntity(
-        id = "reel_2",
-        creatorId = "user_silent",
-        creatorName = "silent_wanderer",
-        creatorAvatar = "reel_thumb_silence",
-        coverDrawableName = "reel_thumb_silence",
-        caption = "Sometimes silence speaks louder than words... ♥",
-        hashtags = "#mountains #citylights #night",
-        musicTitle = "Night Whispers Lo-Fi",
-        durationSec = 28,
-        viewsCount = 0,
-        likesCount = 0,
-        commentsCount = 0,
-        sharesCount = 0,
-        isLiked = false,
-        isSaved = false,
-        isFollowing = false
-      ),
-      ReelEntity(
-        id = "reel_3",
-        creatorId = "user_melodic",
-        creatorName = "melodic_soul",
-        creatorAvatar = "reel_thumb_music",
-        coverDrawableName = "reel_thumb_music",
-        caption = "Good music\nBetter mood... 🎵",
-        hashtags = "#sunsetbeats #musiclover",
-        musicTitle = "Acoustic Sunset Melody 🎸",
-        durationSec = 36,
-        viewsCount = 0,
-        likesCount = 0,
-        commentsCount = 0,
-        sharesCount = 0,
-        isLiked = false,
-        isSaved = false,
-        isFollowing = false
-      ),
-      ReelEntity(
-        id = "reel_4",
-        creatorId = "user_squad",
-        creatorName = "golden_squad",
-        creatorAvatar = "reel_thumb_friendship",
-        coverDrawableName = "reel_thumb_friendship",
-        caption = "Friendship\nForever... ♥",
-        hashtags = "#squadgoals #forever #goldenhour",
-        musicTitle = "Memories of Summer 🌅",
-        durationSec = 31,
-        viewsCount = 0,
-        likesCount = 0,
-        commentsCount = 0,
-        sharesCount = 0,
-        isLiked = false,
-        isSaved = false,
-        isFollowing = false
-      ),
-      ReelEntity(
-        id = "reel_5",
-        creatorId = "user_cozy",
-        creatorName = "cozy_diaries",
-        creatorAvatar = "reel_thumb_dreams",
-        coverDrawableName = "reel_thumb_dreams",
-        caption = "Small steps\nBig dreams... ✨",
-        hashtags = "#latte #cozyvibes #journaling",
-        musicTitle = "Coffee Shop Acoustic Notes ☕",
-        durationSec = 22,
-        viewsCount = 0,
-        likesCount = 0,
-        commentsCount = 0,
-        sharesCount = 0,
-        isLiked = false,
-        isSaved = false,
-        isFollowing = false
-      )
-    )
-  )
+  private val _reelsList = MutableStateFlow<List<ReelEntity>>(emptyList())
   val reels: StateFlow<List<ReelEntity>> = _reelsList.asStateFlow()
 
   private val _storiesList = MutableStateFlow<List<StoryEntity>>(emptyList())
@@ -2417,37 +2810,66 @@ class LivoRepository(
   // Clean Up Legacy Demo & Placeholder Data From Database
   // ==========================================================================
   suspend fun cleanUpLegacyDemoData() = withContext(Dispatchers.IO) {
+    // 1. Remove all fake / demo user accounts (Elena Voice Star, test accounts, etc.)
     val users = database.userDao().observeAllUsers().firstOrNull() ?: emptyList()
     users.forEach { u ->
-      val realFollowers = database.userDao().getFollowersCount(u.id)
-      val realFollowing = database.userDao().getFollowingCount(u.id)
-      val hasFakeFollowers = u.followersCount != realFollowers || u.followingCount != realFollowing
-      val hasFakeWealthOrCharm = (u.wealthScore >= 2400000L && (u.email.contains("shahroz") || u.email.contains("host"))) ||
-                                (u.charmScore >= 8500000L && (u.email.contains("shahroz") || u.email.contains("host"))) ||
-                                (u.experiencePoints >= 98000L && (u.email.contains("shahroz") || u.email.contains("host")))
-      if (hasFakeFollowers || hasFakeWealthOrCharm) {
-        val exp = if (hasFakeWealthOrCharm) 0L else u.experiencePoints
-        val level = calculateLevel(exp)
-        val sanitized = u.copy(
-          followersCount = realFollowers,
-          followingCount = realFollowing,
-          wealthScore = if (hasFakeWealthOrCharm) 0L else u.wealthScore,
-          charmScore = if (hasFakeWealthOrCharm) 0L else u.charmScore,
-          experiencePoints = exp,
-          level = level,
-          visitorsCount = 0
-        )
-        database.userDao().updateUser(sanitized)
+      val isFakeDemoUser = u.email == "livo.vip.host@livo.live" ||
+                           u.nickname.contains("Elena Voice Star", ignoreCase = true) ||
+                           u.livoId == 10842918L ||
+                           u.email.contains("demo.user", ignoreCase = true) ||
+                           u.email.contains("fake.user", ignoreCase = true)
+
+      if (isFakeDemoUser) {
+        database.roomDao().removeParticipantsForUser(u.id)
+        database.userDao().deleteUser(u.id)
         if (_currentUser.value?.id == u.id) {
-          _currentUser.value = sanitized
+          _currentUser.value = null
+        }
+      } else {
+        val realFollowers = database.userDao().getFollowersCount(u.id)
+        val realFollowing = database.userDao().getFollowingCount(u.id)
+        val hasFakeFollowers = u.followersCount != realFollowers || u.followingCount != realFollowing
+        val hasFakeWealthOrCharm = (u.wealthScore >= 2400000L && (u.email.contains("shahroz") || u.email.contains("host"))) ||
+                                  (u.charmScore >= 8500000L && (u.email.contains("shahroz") || u.email.contains("host"))) ||
+                                  (u.experiencePoints >= 98000L && (u.email.contains("shahroz") || u.email.contains("host")))
+        if (hasFakeFollowers || hasFakeWealthOrCharm) {
+          val exp = if (hasFakeWealthOrCharm) 0L else u.experiencePoints
+          val level = calculateLevel(exp)
+          val sanitized = u.copy(
+            followersCount = realFollowers,
+            followingCount = realFollowing,
+            wealthScore = if (hasFakeWealthOrCharm) 0L else u.wealthScore,
+            charmScore = if (hasFakeWealthOrCharm) 0L else u.charmScore,
+            experiencePoints = exp,
+            level = level,
+            visitorsCount = 0
+          )
+          database.userDao().updateUser(sanitized)
+          if (_currentUser.value?.id == u.id) {
+            _currentUser.value = sanitized
+          }
         }
       }
     }
 
-    val rooms = database.roomDao().observeActiveRooms().firstOrNull() ?: emptyList()
-    rooms.forEach { r ->
-      if (r.listenersCount == 142 || r.listenersCount == 389) {
-        database.roomDao().updateRoom(r.copy(listenersCount = 1))
+    // 2. Remove all pre-created demo rooms across ALL rooms (active or inactive)
+    val allRooms = database.roomDao().getAllRooms()
+    allRooms.forEach { r ->
+      val isDemoRoom = r.roomNumber in listOf(889210L, 554320L) ||
+                       r.title.contains("Global Acoustic Lounge", ignoreCase = true) ||
+                       r.title.contains("Livo Official Community", ignoreCase = true) ||
+                       r.ownerName.contains("Elena", ignoreCase = true) ||
+                       r.listenersCount in listOf(142, 389)
+
+      if (isDemoRoom) {
+        database.roomDao().removeParticipantsForRoom(r.id)
+        database.roomDao().deleteSeatsForRoom(r.id)
+        database.roomDao().deleteRoom(r.id)
+        if (_currentRoom.value?.id == r.id) {
+          voiceEngine.leaveRoomVoice()
+          webSocketClient.disconnect()
+          _currentRoom.value = null
+        }
       }
     }
 

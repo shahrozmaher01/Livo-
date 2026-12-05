@@ -24,7 +24,6 @@ sealed class Screen(val route: String) {
 enum class BottomTab(val title: String) {
   HOME("Home"),
   MOMENT("Moment"),
-  EXPLORE("Explore"),
   CHAT("Chat"),
   ME("Me");
 

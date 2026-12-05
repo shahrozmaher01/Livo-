@@ -1,0 +1,449 @@
+package com.example.ui.screens.enterprise
+
+import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.data.model.*
+import com.example.data.repository.LivoRepository
+import com.example.ui.screens.admin.*
+import kotlinx.coroutines.launch
+
+private fun navIconFor(section: EnterpriseNavSection): ImageVector = when (section) {
+  EnterpriseNavSection.DASHBOARD -> Icons.Default.Dashboard
+  EnterpriseNavSection.MANAGEMENT -> Icons.Default.AdminPanelSettings
+  EnterpriseNavSection.USERS -> Icons.Default.People
+  EnterpriseNavSection.AGENCIES -> Icons.Default.Groups
+  EnterpriseNavSection.BD -> Icons.Default.BusinessCenter
+  EnterpriseNavSection.HOSTING -> Icons.Default.Mic
+  EnterpriseNavSection.COIN_RESELLERS -> Icons.Default.MonetizationOn
+  EnterpriseNavSection.FINANCE -> Icons.Default.AccountBalance
+  EnterpriseNavSection.REQUESTS -> Icons.Default.Approval
+  EnterpriseNavSection.REPORTS -> Icons.Default.Assessment
+  EnterpriseNavSection.NOTIFICATIONS -> Icons.Default.Notifications
+  EnterpriseNavSection.SETTINGS -> Icons.Default.Settings
+}
+
+private fun authorizedSectionsForPanel(panel: EnterprisePanelEntity): List<EnterpriseNavSection> {
+  val panelType = runCatching { PanelType.valueOf(panel.panelType) }.getOrDefault(PanelType.HOSTING)
+  val perms = if (panelType == PanelType.OFFICIAL) EnterprisePermission.ALL else EnterprisePermission.fromCsv(panel.permissionsCsv)
+
+  val list = mutableListOf(EnterpriseNavSection.DASHBOARD)
+  when (panelType) {
+    PanelType.OFFICIAL -> return EnterpriseNavSection.values().toList()
+    PanelType.MANAGER, PanelType.SUPER_ADMIN -> {
+      list += EnterpriseNavSection.MANAGEMENT
+      if (perms.contains(EnterprisePermission.USER_MANAGEMENT)) list += EnterpriseNavSection.USERS
+      if (perms.contains(EnterprisePermission.AGENCY_MANAGEMENT)) list += EnterpriseNavSection.AGENCIES
+      list += EnterpriseNavSection.BD
+      if (perms.contains(EnterprisePermission.HOST_MANAGEMENT)) list += EnterpriseNavSection.HOSTING
+      if (perms.contains(EnterprisePermission.COIN_MANAGEMENT)) list += EnterpriseNavSection.COIN_RESELLERS
+      if (perms.contains(EnterprisePermission.FINANCIAL_ACCESS)) list += EnterpriseNavSection.FINANCE
+      list += EnterpriseNavSection.REQUESTS
+      if (perms.contains(EnterprisePermission.REPORTS_ACCESS)) list += EnterpriseNavSection.REPORTS
+      list += EnterpriseNavSection.NOTIFICATIONS
+      list += EnterpriseNavSection.SETTINGS
+    }
+    PanelType.ADMIN, PanelType.ADMIN_LEADER -> {
+      list += EnterpriseNavSection.MANAGEMENT
+      if (perms.contains(EnterprisePermission.USER_MANAGEMENT)) list += EnterpriseNavSection.USERS
+      list += EnterpriseNavSection.REQUESTS
+      if (perms.contains(EnterprisePermission.REPORTS_ACCESS)) list += EnterpriseNavSection.REPORTS
+      list += EnterpriseNavSection.NOTIFICATIONS
+    }
+    PanelType.BD, PanelType.BD_LEADER -> {
+      list += EnterpriseNavSection.BD
+      list += EnterpriseNavSection.AGENCIES
+      if (perms.contains(EnterprisePermission.FINANCIAL_ACCESS)) list += EnterpriseNavSection.FINANCE
+      list += EnterpriseNavSection.REQUESTS
+      if (perms.contains(EnterprisePermission.REPORTS_ACCESS)) list += EnterpriseNavSection.REPORTS
+      list += EnterpriseNavSection.NOTIFICATIONS
+    }
+    PanelType.AGENCY, PanelType.AGENCY_LEADER -> {
+      list += EnterpriseNavSection.AGENCIES
+      list += EnterpriseNavSection.HOSTING
+      list += EnterpriseNavSection.REQUESTS
+      if (perms.contains(EnterprisePermission.REPORTS_ACCESS)) list += EnterpriseNavSection.REPORTS
+      list += EnterpriseNavSection.NOTIFICATIONS
+    }
+    PanelType.HOSTING -> {
+      list += EnterpriseNavSection.HOSTING
+      list += EnterpriseNavSection.REQUESTS
+      if (perms.contains(EnterprisePermission.REPORTS_ACCESS)) list += EnterpriseNavSection.REPORTS
+      list += EnterpriseNavSection.NOTIFICATIONS
+    }
+    PanelType.COIN_RESELLER, PanelType.SUPER_COIN_RESELLER -> {
+      list += EnterpriseNavSection.COIN_RESELLERS
+      if (perms.contains(EnterprisePermission.FINANCIAL_ACCESS)) list += EnterpriseNavSection.FINANCE
+      list += EnterpriseNavSection.REQUESTS
+      if (perms.contains(EnterprisePermission.REPORTS_ACCESS)) list += EnterpriseNavSection.REPORTS
+      list += EnterpriseNavSection.NOTIFICATIONS
+    }
+  }
+  return list.distinct()
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun EnterpriseHubScreen(
+  repository: LivoRepository,
+  onBackClick: () -> Unit
+) {
+  val currentUser by repository.currentUser.collectAsState()
+  val scope = rememberCoroutineScope()
+
+  // Live DB streams
+  val allPanels by repository.enterprise.observeAllPanels().collectAsState(initial = emptyList())
+  val departments by repository.enterprise.observeDepartments().collectAsState(initial = emptyList())
+  val bdProfiles by repository.enterprise.observeBdProfiles().collectAsState(initial = emptyList())
+  val hostProfiles by repository.enterprise.observeHostProfiles().collectAsState(initial = emptyList())
+  val resellerProfiles by repository.enterprise.observeResellerProfiles().collectAsState(initial = emptyList())
+  val ledger by repository.enterprise.observeFinancialLedger().collectAsState(initial = emptyList())
+  val commissionPlans by repository.enterprise.observeCommissionPlans().collectAsState(initial = emptyList())
+  val commissionRecords by repository.enterprise.observeCommissionRecords().collectAsState(initial = emptyList())
+  val workflowRequests by repository.enterprise.observeWorkflowRequests().collectAsState(initial = emptyList())
+  val loginSessions by repository.enterprise.observeLoginSessions().collectAsState(initial = emptyList())
+  val announcements by repository.enterprise.observeAnnouncements().collectAsState(initial = emptyList())
+
+  val allUsers by repository.observeAllUsers().collectAsState(initial = emptyList())
+  val allRooms by repository.activeRooms.collectAsState(initial = emptyList())
+  val allAgencies by repository.observeAgencies().collectAsState(initial = emptyList())
+  val allReports by repository.observeReports().collectAsState(initial = emptyList())
+  val auditLogs by repository.observeAuditLogs().collectAsState(initial = emptyList())
+  val notifications by repository.observeNotifications(currentUser?.id ?: "").collectAsState(initial = emptyList())
+
+  val panelConfigs by repository.observeAllPanelConfigs().collectAsState(initial = emptyList())
+  val panelTemplates by repository.observeAllPanelTemplates().collectAsState(initial = emptyList())
+  val currencySettings by repository.observeCurrencySettings().collectAsState(initial = null)
+
+  var ownerMetrics by remember { mutableStateOf(OwnerDashboardMetrics()) }
+  var refreshTrigger by remember { mutableStateOf(0) }
+
+  LaunchedEffect(currentUser?.id, refreshTrigger, allPanels.size, workflowRequests.size, ledger.size) {
+    repository.enterprise.evaluatePanelExpirations()
+    ownerMetrics = repository.enterprise.getOwnerDashboardMetrics()
+  }
+
+  val myActivePanels = remember(currentUser, allPanels) {
+    val user = currentUser ?: return@remember emptyList()
+    val now = System.currentTimeMillis()
+    val active = allPanels.filter { it.userId == user.id && it.status == "ACTIVE" && (it.expiresAt <= 0L || it.expiresAt > now) }
+    if (user.role == UserRole.OFFICIAL && active.none { it.panelType == PanelType.OFFICIAL.name }) {
+      listOf(
+        EnterprisePanelEntity(
+          panelId = "PNL-L1-OWNER",
+          accountId = "ACC-${user.livoId}",
+          userId = user.id,
+          userLivoId = user.livoId,
+          userName = user.nickname,
+          userAvatar = user.avatarUrl,
+          panelType = PanelType.OFFICIAL.name,
+          hierarchyLevel = 1,
+          permissionsCsv = EnterprisePermission.toCsv(EnterprisePermission.ALL),
+          status = "ACTIVE"
+        )
+      ) + active
+    } else {
+      active
+    }
+  }
+
+  if (currentUser == null || myActivePanels.isEmpty()) {
+    NonPrivilegedPortalScreen(
+      currentUser = currentUser,
+      repository = repository,
+      onBackClick = onBackClick
+    )
+    return
+  }
+
+  var selectedPanelId by remember(myActivePanels) { mutableStateOf(myActivePanels.first().panelId) }
+  val activePanel = myActivePanels.firstOrNull { it.panelId == selectedPanelId } ?: myActivePanels.first()
+  val authorizedSections = remember(activePanel) { authorizedSectionsForPanel(activePanel) }
+  var currentSection by remember(activePanel.panelId) { mutableStateOf(authorizedSections.first()) }
+  if (!authorizedSections.contains(currentSection)) {
+    currentSection = authorizedSections.first()
+  }
+
+  var ownerToolTab by remember { mutableStateOf(0) } // Used inside Owner Settings/Tools subtabs
+
+  BoxWithConstraints(
+    modifier = Modifier
+      .fillMaxSize()
+      .background(EnterpriseColors.BgDark)
+  ) {
+    val isExpandedScreen = maxWidth >= 840.dp
+
+    Row(modifier = Modifier.fillMaxSize()) {
+      if (isExpandedScreen) {
+        NavigationRail(
+          containerColor = EnterpriseColors.SurfaceSidebar,
+          contentColor = EnterpriseColors.TextMain,
+          modifier = Modifier.statusBarsPadding().navigationBarsPadding()
+        ) {
+          IconButton(onClick = onBackClick) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = EnterpriseColors.GoldBright)
+          }
+          Spacer(modifier = Modifier.height(6.dp))
+          authorizedSections.forEach { sec ->
+            NavigationRailItem(
+              selected = currentSection == sec,
+              onClick = { currentSection = sec },
+              icon = { Icon(navIconFor(sec), contentDescription = sec.title) },
+              label = { Text(sec.title, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+              colors = NavigationRailItemDefaults.colors(
+                selectedIconColor = EnterpriseColors.GoldBright,
+                selectedTextColor = EnterpriseColors.GoldBright,
+                indicatorColor = EnterpriseColors.GoldPrimary.copy(alpha = 0.2f),
+                unselectedIconColor = EnterpriseColors.TextMuted,
+                unselectedTextColor = EnterpriseColors.TextMuted
+              )
+            )
+          }
+        }
+      }
+
+      Scaffold(
+        containerColor = EnterpriseColors.BgDark,
+        topBar = {
+          Surface(
+            color = EnterpriseColors.SurfaceSidebar,
+            border = BorderStroke(0.8.dp, EnterpriseColors.BorderSubtle),
+            modifier = Modifier.fillMaxWidth()
+          ) {
+            Column(modifier = Modifier.fillMaxWidth().statusBarsPadding()) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)
+              ) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                  if (!isExpandedScreen) {
+                    IconButton(onClick = onBackClick, modifier = Modifier.testTag("enterprise_back_button")) {
+                      Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = EnterpriseColors.TextMain)
+                    }
+                  }
+                  Column {
+                    val pType = runCatching { PanelType.valueOf(activePanel.panelType) }.getOrNull()
+                    Text(
+                      text = pType?.displayName ?: activePanel.panelType,
+                      color = EnterpriseColors.GoldBright,
+                      fontWeight = FontWeight.Black,
+                      fontSize = 15.sp,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                      text = "Panel: ${activePanel.panelId} • Acct: ${activePanel.accountId} • Exp: ${formatEnterpriseDate(activePanel.expiresAt)}",
+                      color = EnterpriseColors.TextMuted,
+                      fontSize = 10.sp,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis
+                    )
+                  }
+                }
+                EnterpriseStatusPill("L${activePanel.hierarchyLevel}", EnterpriseColors.GoldPrimary)
+              }
+
+              // Multi-panel switcher if user holds more than one authorized role panel
+              if (myActivePanels.size > 1) {
+                LazyRow(
+                  horizontalArrangement = Arrangement.spacedBy(6.dp),
+                  contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                ) {
+                  items(myActivePanels) { p ->
+                    FilterChip(
+                      selected = p.panelId == activePanel.panelId,
+                      onClick = { selectedPanelId = p.panelId },
+                      label = { Text("L${p.hierarchyLevel} ${p.panelType}", fontSize = 10.sp) }
+                    )
+                  }
+                }
+              }
+
+              if (!isExpandedScreen) {
+                ScrollableTabRow(
+                  selectedTabIndex = authorizedSections.indexOf(currentSection).coerceAtLeast(0),
+                  containerColor = EnterpriseColors.SurfaceSidebar,
+                  contentColor = EnterpriseColors.GoldBright,
+                  edgePadding = 8.dp,
+                  divider = {}
+                ) {
+                  authorizedSections.forEach { sec ->
+                    Tab(
+                      selected = currentSection == sec,
+                      onClick = { currentSection = sec },
+                      text = {
+                        Text(
+                          text = sec.title,
+                          fontSize = 11.5.sp,
+                          fontWeight = if (currentSection == sec) FontWeight.Bold else FontWeight.Normal,
+                          color = if (currentSection == sec) EnterpriseColors.GoldBright else EnterpriseColors.TextMuted
+                        )
+                      }
+                    )
+                  }
+                }
+              }
+            }
+          }
+        }
+      ) { paddingVals ->
+        Box(modifier = Modifier.fillMaxSize().padding(paddingVals)) {
+          when (currentSection) {
+            EnterpriseNavSection.DASHBOARD -> {
+              when (activePanel.panelType) {
+                PanelType.OFFICIAL.name -> OwnerMasterDashboardView(
+                  repository = repository,
+                  metrics = ownerMetrics,
+                  panels = allPanels,
+                  departments = departments,
+                  onRefreshMetrics = { refreshTrigger++ }
+                )
+                PanelType.BD.name, PanelType.BD_LEADER.name -> BdOperationsView(activePanel, repository, bdProfiles, allAgencies)
+                PanelType.AGENCY.name, PanelType.AGENCY_LEADER.name -> AgencyOperationsView(activePanel, repository, allAgencies, hostProfiles)
+                PanelType.HOSTING.name -> HostingOperationsView(activePanel, repository, hostProfiles, allAgencies)
+                PanelType.COIN_RESELLER.name, PanelType.SUPER_COIN_RESELLER.name -> CoinResellerOperationsView(activePanel, repository, resellerProfiles, ledger)
+                else -> ManagementTierView(activePanel, repository, allPanels, allUsers, allRooms, allReports, departments)
+              }
+            }
+            EnterpriseNavSection.MANAGEMENT, EnterpriseNavSection.USERS -> {
+              ManagementTierView(activePanel, repository, allPanels, allUsers, allRooms, allReports, departments)
+            }
+            EnterpriseNavSection.BD -> BdOperationsView(activePanel, repository, bdProfiles, allAgencies)
+            EnterpriseNavSection.AGENCIES -> AgencyOperationsView(activePanel, repository, allAgencies, hostProfiles)
+            EnterpriseNavSection.HOSTING -> HostingOperationsView(activePanel, repository, hostProfiles, allAgencies)
+            EnterpriseNavSection.COIN_RESELLERS -> CoinResellerOperationsView(activePanel, repository, resellerProfiles, ledger)
+            EnterpriseNavSection.FINANCE -> FinanceAndCommissionsView(activePanel, repository, ledger, commissionPlans, commissionRecords)
+            EnterpriseNavSection.REQUESTS -> WorkflowRequestsView(activePanel, repository, workflowRequests)
+            EnterpriseNavSection.REPORTS -> EnterpriseReportsView(repository)
+            EnterpriseNavSection.NOTIFICATIONS -> NotificationsAndSecurityView(true, activePanel, repository, notifications, announcements, loginSessions, auditLogs)
+            EnterpriseNavSection.SETTINGS -> {
+              if (activePanel.panelType == PanelType.OFFICIAL.name) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                  ScrollableTabRow(
+                    selectedTabIndex = ownerToolTab,
+                    containerColor = EnterpriseColors.SurfaceSidebar,
+                    contentColor = EnterpriseColors.GoldBright
+                  ) {
+                    listOf("Security & Audit", "Currency & Payouts", "Panel Builder", "Gifts", "Lucky Gifts", "Frames", "Rankings").forEachIndexed { idx, lbl ->
+                      Tab(selected = ownerToolTab == idx, onClick = { ownerToolTab = idx }, text = { Text(lbl, fontSize = 11.sp) })
+                    }
+                  }
+                  when (ownerToolTab) {
+                    0 -> NotificationsAndSecurityView(false, activePanel, repository, notifications, announcements, loginSessions, auditLogs)
+                    1 -> CurrencyManagementAdminView(repository, currencySettings)
+                    2 -> DynamicPanelBuilderView(repository, panelConfigs, panelTemplates)
+                    3 -> GiftManagementAdminView(repository)
+                    4 -> LuckyGiftManagementAdminView(repository)
+                    5 -> FrameManagementAdminView(repository)
+                    else -> RankingManagementAdminView(repository)
+                  }
+                }
+              } else {
+                NotificationsAndSecurityView(false, activePanel, repository, notifications, announcements, loginSessions, auditLogs)
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun NonPrivilegedPortalScreen(
+  currentUser: UserEntity?,
+  repository: LivoRepository,
+  onBackClick: () -> Unit
+) {
+  val context = LocalContext.current
+  val scope = rememberCoroutineScope()
+  var selectedReqType by remember { mutableStateOf(WorkflowRequestType.NEW_HOST_APP) }
+  var notes by remember { mutableStateOf("") }
+
+  Scaffold(
+    containerColor = EnterpriseColors.BgDark,
+    topBar = {
+      TopAppBar(
+        title = { Text("Management Access & Applications", color = EnterpriseColors.GoldBright, fontWeight = FontWeight.Bold) },
+        navigationIcon = {
+          IconButton(onClick = onBackClick) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = EnterpriseColors.TextMain)
+          }
+        },
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = EnterpriseColors.SurfaceSidebar)
+      )
+    }
+  ) { pad ->
+    LazyColumn(
+      contentPadding = PaddingValues(16.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+      modifier = Modifier.fillMaxSize().padding(pad)
+    ) {
+      item {
+        EnterpriseSectionBanner(
+          title = "No Active Management Panel Assigned",
+          subtitle = "RBAC Protection: Your account (${currentUser?.livoId ?: "Guest"}) does not hold an active management panel. Submit an application below for review.",
+          badgeText = "STANDARD USER",
+          icon = Icons.Default.Lock
+        )
+      }
+
+      item {
+        Card(
+          colors = CardDefaults.cardColors(containerColor = EnterpriseColors.SurfaceCard),
+          border = BorderStroke(0.8.dp, EnterpriseColors.GoldBorder),
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Apply for Management / Host / Agency / BD Role", color = EnterpriseColors.GoldBright, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+              items(listOf(WorkflowRequestType.NEW_HOST_APP, WorkflowRequestType.NEW_AGENCY_APP, WorkflowRequestType.NEW_BD_APP, WorkflowRequestType.PANEL_CREATION)) { wt ->
+                FilterChip(selected = selectedReqType == wt, onClick = { selectedReqType = wt }, label = { Text(wt.displayName, fontSize = 10.5.sp) })
+              }
+            }
+            OutlinedTextField(
+              value = notes,
+              onValueChange = { notes = it },
+              label = { Text("Application Details / Contact / Experience") },
+              colors = enterpriseTextFieldColors(),
+              modifier = Modifier.fillMaxWidth()
+            )
+            Button(
+              onClick = {
+                scope.launch {
+                  val res = repository.enterprise.submitWorkflowRequest(selectedReqType, notes = notes)
+                  Toast.makeText(context, res.fold({ "Submitted ${it.requestCode}" }, { it.message ?: "Error" }), Toast.LENGTH_SHORT).show()
+                  notes = ""
+                }
+              },
+              colors = ButtonDefaults.buttonColors(containerColor = EnterpriseColors.GoldPrimary, contentColor = Color.Black),
+              modifier = Modifier.fillMaxWidth().height(48.dp)
+            ) { Text("Submit Application", fontWeight = FontWeight.Bold) }
+          }
+        }
+      }
+    }
+  }
+}

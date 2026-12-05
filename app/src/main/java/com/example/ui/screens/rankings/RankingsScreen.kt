@@ -1,5 +1,6 @@
 package com.example.ui.screens.rankings
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -9,16 +10,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.EmojiEvents
-import androidx.compose.material.icons.filled.MeetingRoom
-import androidx.compose.material.icons.filled.MilitaryTech
-import androidx.compose.material.icons.filled.VolunteerActivism
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.RankingItem
@@ -28,6 +28,7 @@ import com.example.data.model.UserEntity
 import com.example.data.repository.LivoRepository
 import com.example.ui.components.*
 import com.example.ui.theme.*
+import kotlinx.coroutines.launch
 
 @Composable
 fun RankingsScreen(
@@ -35,16 +36,12 @@ fun RankingsScreen(
   onOpenUserProfile: (UserEntity) -> Unit,
   onOpenRoom: (String) -> Unit
 ) {
+  val coroutineScope = rememberCoroutineScope()
   var selectedType by remember { mutableStateOf(RankingType.WEALTH) }
   var selectedPeriod by remember { mutableStateOf(RankingPeriod.ALL_TIME) }
-  var rankings by remember { mutableStateOf<List<RankingItem>>(emptyList()) }
-  var isLoading by remember { mutableStateOf(false) }
-
-  LaunchedEffect(selectedType, selectedPeriod) {
-    isLoading = true
-    rankings = repository.getRankings(selectedType, selectedPeriod)
-    isLoading = false
-  }
+  val rankings by remember(selectedType, selectedPeriod) {
+    repository.observeRankings(selectedType, selectedPeriod)
+  }.collectAsState(initial = emptyList())
 
   Scaffold(
     topBar = {
@@ -61,26 +58,36 @@ fun RankingsScreen(
           }
         )
 
-        // Type Tabs: Top Wealth, Top Charm, Top Room
-        TabRow(
+        // 4 Ranking Categories: Wealth, Charm, Rooms, Host
+        ScrollableTabRow(
           selectedTabIndex = selectedType.ordinal,
           containerColor = DarkBackground,
-          contentColor = TextPrimary
+          contentColor = TextPrimary,
+          edgePadding = 8.dp
         ) {
           Tab(
             selected = selectedType == RankingType.WEALTH,
             onClick = { selectedType = RankingType.WEALTH },
-            text = { Text("Top Wealth 🪙", fontWeight = FontWeight.Bold, fontSize = 13.sp) }
+            modifier = Modifier.testTag("ranking_tab_wealth"),
+            text = { Text("Wealth 🪙", fontWeight = FontWeight.Bold, fontSize = 13.sp) }
           )
           Tab(
             selected = selectedType == RankingType.CHARM,
             onClick = { selectedType = RankingType.CHARM },
-            text = { Text("Top Charm ✨", fontWeight = FontWeight.Bold, fontSize = 13.sp) }
+            modifier = Modifier.testTag("ranking_tab_charm"),
+            text = { Text("Charm ✨", fontWeight = FontWeight.Bold, fontSize = 13.sp) }
           )
           Tab(
             selected = selectedType == RankingType.ROOM,
             onClick = { selectedType = RankingType.ROOM },
-            text = { Text("Top Rooms 🎙️", fontWeight = FontWeight.Bold, fontSize = 13.sp) }
+            modifier = Modifier.testTag("ranking_tab_room"),
+            text = { Text("Rooms 🎙️", fontWeight = FontWeight.Bold, fontSize = 13.sp) }
+          )
+          Tab(
+            selected = selectedType == RankingType.HOST,
+            onClick = { selectedType = RankingType.HOST },
+            modifier = Modifier.testTag("ranking_tab_host"),
+            text = { Text("Host 🌟", fontWeight = FontWeight.Bold, fontSize = 13.sp) }
           )
         }
 
@@ -98,6 +105,7 @@ fun RankingsScreen(
               modifier = Modifier
                 .clickable { selectedPeriod = period }
                 .padding(horizontal = 4.dp)
+                .testTag("ranking_period_${period.name.lowercase()}")
             ) {
               Text(
                 text = period.name.replace("_", " ").lowercase().replaceFirstChar { it.uppercase() },
@@ -118,16 +126,11 @@ fun RankingsScreen(
         .fillMaxSize()
         .padding(innerPadding)
     ) {
-      if (isLoading) {
-        CircularProgressIndicator(
-          color = LivoViolet,
-          modifier = Modifier.align(Alignment.Center)
-        )
-      } else if (rankings.isEmpty()) {
+      if (rankings.isEmpty()) {
         EmptyStateView(
           icon = Icons.Default.EmojiEvents,
-          title = "No ranking data yet",
-          description = "Rankings will appear as users send gifts, participate in voice rooms, and gain charm."
+          title = "No Rankings Yet",
+          description = "Ranking data will appear when users become active."
         )
       } else {
         LazyColumn(
@@ -135,7 +138,7 @@ fun RankingsScreen(
           verticalArrangement = Arrangement.spacedBy(8.dp),
           modifier = Modifier.fillMaxSize()
         ) {
-          items(rankings) { item ->
+          items(rankings, key = { "${selectedType}_${selectedPeriod}_${it.entityId}" }) { item ->
             RankingRow(
               item = item,
               rankingType = selectedType,
@@ -143,16 +146,12 @@ fun RankingsScreen(
                 if (selectedType == RankingType.ROOM) {
                   onOpenRoom(item.entityId)
                 } else {
-                  val u = UserEntity(
-                    id = item.entityId,
-                    livoId = item.numericId,
-                    email = "",
-                    nickname = item.name,
-                    avatarUrl = item.avatarUrl,
-                    level = item.level,
-                    role = item.role
-                  )
-                  onOpenUserProfile(u)
+                  coroutineScope.launch {
+                    val realUser = repository.getUserById(item.entityId)
+                    if (realUser != null) {
+                      onOpenUserProfile(realUser)
+                    }
+                  }
                 }
               }
             )
@@ -179,7 +178,7 @@ fun RankingRow(
   Card(
     shape = RoundedCornerShape(16.dp),
     colors = CardDefaults.cardColors(containerColor = DarkSurfaceCard),
-    border = if (item.rank <= 3) androidx.compose.foundation.BorderStroke(1.dp, rankBadgeColor.copy(alpha = 0.5f)) else null,
+    border = if (item.rank <= 3) BorderStroke(1.dp, rankBadgeColor.copy(alpha = 0.5f)) else null,
     modifier = Modifier
       .fillMaxWidth()
       .clickable(onClick = onClick)
@@ -220,15 +219,26 @@ fun RankingRow(
             text = item.name,
             color = TextPrimary,
             fontWeight = FontWeight.Bold,
-            fontSize = 14.sp
+            fontSize = 14.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
           )
-          Spacer(modifier = Modifier.width(6.dp))
-          LevelBadge(level = item.level)
+          if (rankingType != RankingType.ROOM) {
+            Spacer(modifier = Modifier.width(6.dp))
+            LevelBadge(level = item.level)
+          }
         }
         Text(
-          text = if (rankingType == RankingType.ROOM) "Room ID: ${item.numericId}" else "Livo ID: ${item.numericId}",
+          text = buildString {
+            append(if (rankingType == RankingType.ROOM) "Room ID: ${item.numericId}" else "Livo ID: ${item.numericId}")
+            if (!item.subtitle.isNullOrBlank()) {
+              append(" • ${item.subtitle}")
+            }
+          },
           color = TextTertiary,
-          fontSize = 11.sp
+          fontSize = 11.sp,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis
         )
       }
 
@@ -236,11 +246,16 @@ fun RankingRow(
         val scoreLabel = when (rankingType) {
           RankingType.WEALTH -> "🪙 ${String.format("%,d", item.score)}"
           RankingType.CHARM -> "✨ ${String.format("%,d", item.score)}"
-          RankingType.ROOM -> "🎙️ ${item.score} pts"
+          RankingType.ROOM -> "🎙️ ${String.format("%,d", item.score)} pts"
+          RankingType.HOST -> "🌟 ${String.format("%,d", item.score)} pts"
         }
         Text(
           text = scoreLabel,
-          color = if (rankingType == RankingType.WEALTH) LivoGold else LivoRose,
+          color = when (rankingType) {
+            RankingType.WEALTH, RankingType.HOST -> LivoGold
+            RankingType.ROOM -> SpeakingGreen
+            RankingType.CHARM -> LivoRose
+          },
           fontWeight = FontWeight.Bold,
           fontSize = 13.sp
         )
