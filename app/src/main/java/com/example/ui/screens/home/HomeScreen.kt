@@ -10,11 +10,12 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -33,13 +34,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.data.model.HomeBannerEntity
 import com.example.data.model.ReelEntity
 import com.example.data.model.RoomCategory
 import com.example.data.model.RoomEntity
+import com.example.data.model.UserEntity
 import com.example.data.repository.LivoRepository
 import com.example.ui.components.*
 import com.example.ui.screens.reels.ReelsScreen
 import com.example.ui.theme.*
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -52,7 +56,10 @@ fun HomeScreen(
   onOpenNotifications: () -> Unit,
   onOpenEvents: () -> Unit,
   onOpenAgency: () -> Unit,
-  onOpenReels: () -> Unit = {}
+  onOpenReels: () -> Unit = {},
+  onOpenVipCenter: () -> Unit = {},
+  onOpenCpDetails: () -> Unit = {},
+  onOpenUserProfile: (UserEntity) -> Unit = {}
 ) {
   val context = LocalContext.current
   val coroutineScope = rememberCoroutineScope()
@@ -65,6 +72,7 @@ fun HomeScreen(
   val topRankedUsers by remember {
     repository.observeHomeTopRankings()
   }.collectAsState(initial = emptyList())
+  val visibleBanners by repository.banners.observeVisibleBanners().collectAsState(initial = emptyList())
   val allUsers by repository.observeAllUsers().collectAsState(initial = emptyList())
   val reelsList by repository.reels.collectAsState()
   val ownerCountryById = remember(allUsers) {
@@ -75,6 +83,7 @@ fun HomeScreen(
   var showCreateRoomDialog by remember { mutableStateOf(false) }
   var showAllRoomsDialog by remember { mutableStateOf(false) }
   var selectedReelIndex by remember { mutableStateOf<Int?>(null) }
+  var selectedBannerDetails by remember { mutableStateOf<HomeBannerEntity?>(null) }
 
   val filteredRooms = remember(activeRooms, selectedCategory, ownerCountryById) {
     when (selectedCategory) {
@@ -115,24 +124,24 @@ fun HomeScreen(
       contentPadding = PaddingValues(bottom = 24.dp),
       modifier = Modifier.fillMaxSize()
     ) {
-      // 1. Top Search Bar
+      // 1. Top Search Bar (compact mobile sizing)
       item {
         Column(
           modifier = Modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .padding(horizontal = 14.dp, vertical = 4.dp)
         ) {
           Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
               .fillMaxWidth()
-              .height(44.dp)
-              .clip(RoundedCornerShape(24.dp))
+              .height(42.dp)
+              .clip(RoundedCornerShape(22.dp))
               .background(Color(0xFF141419))
-              .border(BorderStroke(1.dp, BorderSubtle), RoundedCornerShape(24.dp))
+              .border(BorderStroke(1.dp, BorderSubtle), RoundedCornerShape(22.dp))
               .clickable { onOpenSearch() }
-              .padding(horizontal = 16.dp)
+              .padding(horizontal = 14.dp)
           ) {
             Icon(
               imageVector = Icons.Default.Search,
@@ -140,98 +149,84 @@ fun HomeScreen(
               tint = Color(0xFF7A7A85),
               modifier = Modifier.size(18.dp)
             )
-            Spacer(modifier = Modifier.width(10.dp))
+            Spacer(modifier = Modifier.width(8.dp))
             Text(
               text = "Search...",
               color = Color(0xFF7A7A85),
-              fontSize = 14.sp
+              fontSize = 13.sp
             )
           }
         }
       }
 
-      // 2. Header Bar: Crowned 'L' + "L Voice" on left, Home & Reel icons on right
+      // 2. Clean Brand Header (Crowned 'L' + "L Voice" only, unwanted video/shortcut icons removed)
       item {
         Row(
           verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.SpaceBetween,
+          horizontalArrangement = Arrangement.Start,
           modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .padding(horizontal = 14.dp, vertical = 4.dp)
         ) {
-          // Brand Logo: Crowned golden L + golden italic script "L Voice"
           Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.clickable { onOpenEvents() }
+            modifier = Modifier.clickable { onOpenVipCenter() }
           ) {
             Image(
               painter = painterResource(id = R.drawable.ic_l_voice_crown),
               contentDescription = "L Voice Emblem",
               contentScale = ContentScale.Fit,
-              modifier = Modifier.size(42.dp)
+              modifier = Modifier.size(38.dp)
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
               text = "L Voice",
               color = Color(0xFFF3C775),
-              fontSize = 24.sp,
+              fontSize = 22.sp,
               fontWeight = FontWeight.Bold,
               fontStyle = FontStyle.Italic,
               letterSpacing = 0.5.sp
             )
           }
-
-          // Right Icons: Home & Reel clapperboard
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp)
-          ) {
-            IconButton(
-              onClick = { /* Stay on Home */ },
-              modifier = Modifier.size(28.dp)
-            ) {
-              Icon(
-                imageVector = Icons.Outlined.Home,
-                contentDescription = "Home",
-                tint = Color.White.copy(alpha = 0.9f),
-                modifier = Modifier.size(24.dp)
-              )
-            }
-
-            IconButton(
-              onClick = onOpenReels,
-              modifier = Modifier.size(28.dp)
-            ) {
-              Icon(
-                painter = painterResource(id = R.drawable.ic_reel),
-                contentDescription = "Reel",
-                tint = Color.White.copy(alpha = 0.9f),
-                modifier = Modifier.size(22.dp)
-              )
-            }
-          }
         }
       }
 
-      // 3. Featured Hero Event Banner: "Good Vibes Better Conversations ♥"
-      item {
-        Box(
-          modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp)
-            .height(160.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .border(
-              BorderStroke(0.6.dp, GoldAccent.copy(alpha = 0.35f)),
-              RoundedCornerShape(16.dp)
-            )
-            .clickable { onOpenEvents() }
-        ) {
-          Image(
-            painter = painterResource(id = R.drawable.banner_good_vibes),
-            contentDescription = "Good Vibes Better Conversations",
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
+      // 3. Dynamic Database-Driven Home Banner Carousel
+      if (visibleBanners.isNotEmpty()) {
+        item {
+          HomeBannerCarousel(
+            banners = visibleBanners,
+            onImpression = { bannerId ->
+              coroutineScope.launch { repository.banners.recordImpression(bannerId) }
+            },
+            onBannerClick = { banner ->
+              coroutineScope.launch {
+                repository.banners.recordClick(banner.id)
+                when (banner.actionType) {
+                  "ROOM" -> if (banner.targetValue.isNotBlank()) {
+                    val byNum = banner.targetValue.toLongOrNull()?.let { repository.getRoomByNumber(it) }
+                    if (byNum != null) onOpenRoom(byNum.id) else onOpenRoom(banner.targetValue)
+                  }
+                  "USER_PROFILE" -> {
+                    val user = banner.targetValue.toLongOrNull()?.let { livoId ->
+                      allUsers.firstOrNull { it.livoId == livoId }
+                    } ?: repository.getUserById(banner.targetValue)
+                    if (user != null) onOpenUserProfile(user)
+                  }
+                  "REELS" -> onOpenReels()
+                  "EVENT" -> onOpenEvents()
+                  "INTERNAL_PAGE" -> when (banner.targetValue.lowercase()) {
+                    "vip_center" -> onOpenVipCenter()
+                    "rankings" -> onOpenRankings()
+                    "wallet" -> onOpenWallet()
+                    "cp_details" -> onOpenCpDetails()
+                    "agency" -> onOpenAgency()
+                    else -> selectedBannerDetails = banner
+                  }
+                  else -> selectedBannerDetails = banner
+                }
+              }
+            }
           )
         }
       }
@@ -723,6 +718,26 @@ fun HomeScreen(
       )
     }
 
+    if (selectedBannerDetails != null) {
+      val b = selectedBannerDetails!!
+      AlertDialog(
+        onDismissRequest = { selectedBannerDetails = null },
+        containerColor = DarkCardBg,
+        title = { Text(b.title, color = Color.White, fontWeight = FontWeight.Bold) },
+        text = {
+          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (b.subtitle.isNotBlank()) Text(b.subtitle, color = TextSecondary, fontSize = 13.sp)
+            if (b.targetValue.isNotBlank()) Text(b.targetValue, color = LivoCyanLight, fontSize = 12.sp)
+          }
+        },
+        confirmButton = {
+          Button(onClick = { selectedBannerDetails = null }, colors = ButtonDefaults.buttonColors(containerColor = GoldAccent)) {
+            Text("Close", color = Color.Black, fontWeight = FontWeight.Bold)
+          }
+        }
+      )
+    }
+
     // All Rooms / More Categories Dialog
     if (showAllRoomsDialog) {
       AlertDialog(
@@ -1119,4 +1134,125 @@ fun CreateRoomDialog(
       }
     }
   )
+}
+
+@Composable
+private fun HomeBannerCarousel(
+  banners: List<HomeBannerEntity>,
+  onImpression: (String) -> Unit,
+  onBannerClick: (HomeBannerEntity) -> Unit
+) {
+  val pagerState = rememberPagerState(pageCount = { banners.size })
+
+  LaunchedEffect(banners.size) {
+    if (banners.size > 1) {
+      while (true) {
+        delay(4500L)
+        val next = (pagerState.currentPage + 1) % banners.size
+        pagerState.animateScrollToPage(next)
+      }
+    }
+  }
+
+  LaunchedEffect(pagerState.currentPage, banners) {
+    banners.getOrNull(pagerState.currentPage)?.let { onImpression(it.id) }
+  }
+
+  Column(
+    horizontalAlignment = Alignment.CenterHorizontally,
+    modifier = Modifier
+      .fillMaxWidth()
+      .padding(horizontal = 14.dp, vertical = 6.dp)
+  ) {
+    HorizontalPager(
+      state = pagerState,
+      modifier = Modifier
+        .fillMaxWidth()
+        .height(136.dp)
+        .testTag("home_banner_pager")
+    ) { page ->
+      val banner = banners[page]
+      val bgBrush = Brush.horizontalGradient(
+        listOf(Color(banner.primaryColorHex), Color(banner.secondaryColorHex))
+      )
+      Card(
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(0.8.dp, Color(0xFFF5BA42).copy(alpha = 0.45f)),
+        colors = CardDefaults.cardColors(containerColor = Color.Transparent),
+        modifier = Modifier
+          .fillMaxSize()
+          .clickable { onBannerClick(banner) }
+      ) {
+        Box(modifier = Modifier.fillMaxSize().background(bgBrush)) {
+          if (banner.imageUrl.isNotBlank()) {
+            AsyncImage(
+              model = banner.imageUrl,
+              contentDescription = banner.title,
+              contentScale = ContentScale.Crop,
+              modifier = Modifier.fillMaxSize()
+            )
+            Box(
+              modifier = Modifier
+                .fillMaxSize()
+                .background(Brush.horizontalGradient(listOf(Color(0xBB000000), Color(0x33000000))))
+            )
+          }
+          Column(
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier
+              .fillMaxSize()
+              .padding(horizontal = 16.dp, vertical = 12.dp)
+          ) {
+            Surface(
+              shape = RoundedCornerShape(8.dp),
+              color = Color.Black.copy(alpha = 0.35f)
+            ) {
+              Text(
+                text = banner.badgeText,
+                color = Color(0xFFFDE047),
+                fontSize = 10.sp,
+                fontWeight = FontWeight.ExtraBold,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+              )
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+              text = banner.title,
+              color = Color.White,
+              fontSize = 17.sp,
+              fontWeight = FontWeight.ExtraBold,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis
+            )
+            if (banner.subtitle.isNotBlank()) {
+              Spacer(modifier = Modifier.height(3.dp))
+              Text(
+                text = banner.subtitle,
+                color = Color.White.copy(alpha = 0.9f),
+                fontSize = 11.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+              )
+            }
+          }
+        }
+      }
+    }
+
+    if (banners.size > 1) {
+      Spacer(modifier = Modifier.height(6.dp))
+      Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        repeat(banners.size) { idx ->
+          val active = pagerState.currentPage == idx
+          Box(
+            modifier = Modifier
+              .height(5.dp)
+              .width(if (active) 16.dp else 5.dp)
+              .clip(CircleShape)
+              .background(if (active) Color(0xFFF5BA42) else Color(0xFF475569))
+          )
+        }
+      }
+    }
+  }
 }

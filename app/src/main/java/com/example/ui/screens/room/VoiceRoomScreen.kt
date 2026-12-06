@@ -23,6 +23,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.example.data.model.*
 import com.example.data.repository.LivoRepository
+import com.example.ui.components.CpLevelUpOverlay
+import com.example.ui.components.VipEntryBannerOverlay
 import com.example.ui.theme.DarkBackground
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -122,6 +124,25 @@ fun VoiceRoomScreen(
   val staffByUser = remember(staffList) { staffList.associateBy { it.userId } }
   val usersById = remember(allUsers) { allUsers.associateBy { it.id } }
   val userLevelsById = remember(allUsers) { allUsers.associate { it.id to it.level } }
+
+  val allUserVips by repository.vip.observeAllUserVips().collectAsState(initial = emptyList())
+  val myVip by repository.vip.observeUserVip(userId).collectAsState(initial = null)
+  val vipLevelsById = remember(allUserVips) {
+    val now = System.currentTimeMillis()
+    allUserVips.filter { it.status == "ACTIVE" && it.expiresAt > now }.associate { it.userId to it.vipLevel }
+  }
+  var showEntryBanner by remember(roomId) { mutableStateOf(false) }
+  val cpLevelUpEvent by repository.cp.levelUpEvents.collectAsState(initial = null)
+  var dismissedLevelUp by remember { mutableStateOf<CpLevelUpEvent?>(null) }
+
+  LaunchedEffect(hasJoinedRoom, myVip) {
+    if (hasJoinedRoom) {
+      val vipLvl = myVip?.let { if (it.status == "ACTIVE" && it.expiresAt > System.currentTimeMillis()) it.vipLevel else 0 } ?: 0
+      if (vipLvl > 0 && (myVip?.showEntryAnimation != false)) {
+        showEntryBanner = true
+      }
+    }
+  }
 
   // Evaluate access & join
   suspend fun attemptJoin() {
@@ -331,11 +352,25 @@ fun VoiceRoomScreen(
 
         RoomGiftAnimationBanner(bannerText = latestGiftBanner)
 
+        val activeMyVipLevel = myVip?.let {
+          if (it.status == "ACTIVE" && it.expiresAt > System.currentTimeMillis()) it.vipLevel else 0
+        } ?: 0
+        if (activeMyVipLevel > 0) {
+          VipEntryBannerOverlay(
+            nickname = currentUser?.nickname ?: "VIP Guest",
+            vipLevel = activeMyVipLevel,
+            avatarUrl = currentUser?.avatarUrl.orEmpty(),
+            visible = showEntryBanner,
+            onFinished = { showEntryBanner = false }
+          )
+        }
+
         RoomSeatsSection(
           room = currentRoom,
           seats = seats,
           roomPermissionsByUser = staffByUser,
           userLevelsById = userLevelsById,
+          vipLevelsById = vipLevelsById,
           currentUserId = userId,
           speakingLevel = speakingLevel,
           isCurrentUserMuted = isMuted,
@@ -345,6 +380,7 @@ fun VoiceRoomScreen(
         RoomChatStream(
           messages = messages,
           listState = chatListState,
+          vipLevelsById = vipLevelsById,
           modifier = Modifier.weight(1f),
           onMessageClick = { selectedMessageMenu = it },
           onSenderClick = { senderId ->
@@ -646,5 +682,13 @@ fun VoiceRoomScreen(
       onDismiss = { activeSheet = RoomModalSheet.NONE }
     )
     RoomModalSheet.NONE -> Unit
+  }
+
+  val activeLevelUp = cpLevelUpEvent?.takeIf { it != dismissedLevelUp }
+  if (activeLevelUp != null) {
+    CpLevelUpOverlay(
+      event = activeLevelUp,
+      onDismiss = { dismissedLevelUp = activeLevelUp }
+    )
   }
 }

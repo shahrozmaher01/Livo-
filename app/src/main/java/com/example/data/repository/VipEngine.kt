@@ -1,0 +1,541 @@
+package com.example.data.repository
+
+import com.example.data.local.LivoDatabase
+import com.example.data.model.*
+import com.example.data.remote.cloud.LivoCloudWriters
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
+import java.util.UUID
+
+class VipEngine(
+  private val database: LivoDatabase,
+  private val getCurrentUser: () -> UserEntity?,
+  private val onUserMutated: suspend (String) -> Unit,
+  private val cloudWriters: () -> LivoCloudWriters? = { null }
+) {
+  private val dao = database.growthAndBannerDao()
+
+  suspend fun ensureDefaultsSeeded() = withContext(Dispatchers.IO) {
+    if (dao.getVipLevels().isEmpty()) {
+      val levels = VipCatalog.tiers.map { style ->
+        VipLevelConfigEntity(
+          level = style.level,
+          name = style.name,
+          tagLabel = style.tag,
+          subtitle = style.entranceTitle,
+          base30DayCoins = style.base30dCoins,
+          primaryColorHex = style.primaryHex,
+          secondaryColorHex = style.secondaryHex,
+          glowColorHex = style.glowHex,
+          nameColorHex = style.nameColorHex,
+          badgeIcon = style.badgeEmoji,
+          frameName = "VIP ${style.level} Frame",
+          entranceStyle = style.entranceTitle,
+          benefitsSummary = style.perks.joinToString(" • ")
+        )
+      }
+      dao.insertVipLevels(levels)
+
+      val benefits = mutableListOf<VipBenefitEntity>()
+      VipCatalog.tiers.forEach { style ->
+        style.perks.forEachIndexed { idx, perk ->
+          benefits.add(
+            VipBenefitEntity(
+              id = "vip_${style.level}_perk_$idx",
+              vipLevel = style.level,
+              title = perk,
+              description = "Unlocked automatically with VIP ${style.level}",
+              iconEmoji = style.badgeEmoji,
+              sortOrder = idx
+            )
+          )
+        }
+      }
+      dao.insertVipBenefits(benefits)
+    }
+
+    if (dao.getAllVipPackages().isEmpty()) {
+      val levels = dao.getVipLevels()
+      val packages = levels.flatMap { buildPackagesForLevel(it.level, it.base30DayCoins) }
+      dao.insertVipPackages(packages)
+    }
+  }
+
+  private fun buildPackagesForLevel(level: Int, base30DayCoins: Long): List<VipPackageEntity> {
+    val specs = listOf(
+      Triple(7, 0.30, 0),
+      Triple(30, 1.00, 0),
+      Triple(90, 2.70, 10),
+      Triple(180, 5.10, 15),
+      Triple(365, 9.60, 20)
+    )
+    return specs.map { (days, multiplier, discount) ->
+      VipPackageEntity(
+        id = "vip_${level}_${days}d",
+        vipLevel = level,
+        durationDays = days,
+        label = "$days Days",
+        coinPrice = (base30DayCoins * multiplier).toLong().coerceAtLeast(1000L),
+        discountPercent = discount,
+        isPopular = days == 30,
+        isEnabled = true
+      )
+    }
+  }
+
+  fun observeVipLevels(): Flow<List<VipLevelConfigEntity>> = dao.observeVipLevels()
+  fun observeVipPackages(): Flow<List<VipPackageEntity>> = dao.observeVipPackages()
+  fun observeVipBenefits(): Flow<List<VipBenefitEntity>> = dao.observeVipBenefits()
+  fun observeAllUserVips(): Flow<List<UserVipMembershipEntity>> = dao.observeAllUserVips()
+  fun observeVipInventory(userId: String): Flow<List<VipInventoryEntity>> = dao.observeVipInventory(userId)
+  fun observeVipTransactions(userId: String): Flow<List<VipTransactionEntity>> = dao.observeVipTransactionsForUser(userId)
+  fun observeVipNotifications(userId: String): Flow<List<VipNotificationEntity>> = dao.observeVipNotifications(userId)
+  fun observeAdminLogs(): Flow<List<VipAdminLogEntity>> = dao.observeVipAdminLogs()
+
+  fun observeActiveVipLevel(userId: String): Flow<Int> =
+    dao.observeUserVip(userId).map { vip ->
+      val now = System.currentTimeMillis()
+      if (vip != null && vip.status == "ACTIVE" && vip.expiresAt > now) vip.vipLevel else 0
+    }
+
+  fun observeUserVip(userId: String): Flow<UserVipMembershipEntity?> =
+    dao.observeUserVip(userId).map { vip ->
+      val now = System.currentTimeMillis()
+      if (vip != null && vip.status == "ACTIVE" && vip.expiresAt <= now) {
+        vip.copy(status = "EXPIRED", vipLevel = 0)
+      } else {
+        vip
+      }
+    }
+
+  suspend fun getActiveVipLevel(userId: String, now: Long = System.currentTimeMillis()): Int = withContext(Dispatchers.IO) {
+    val vip = dao.getUserVip(userId) ?: return@withContext 0
+    if (vip.status == "ACTIVE" && vip.expiresAt > now) vip.vipLevel else 0
+  }
+
+  fun calculateProratedCredit(current: UserVipMembershipEntity?, targetLevel: Int, now: Long = System.currentTimeMillis()): Long {
+    if (current == null || current.status != "ACTIVE" || current.expiresAt <= now) return 0L
+    if (targetLevel <= current.vipLevel) return 0L
+    if (current.lastPaidCoins <= 0L) return 0L
+    val totalWindow = (current.expiresAt - current.startedAt).coerceAtLeast(1L)
+    val remaining = (current.expiresAt - now).coerceAtLeast(0L)
+    val ratio = remaining.toDouble() / totalWindow.toDouble()
+    return (current.lastPaidCoins * ratio).toLong().coerceAtLeast(0L)
+  }
+
+  suspend fun purchaseOrUpgradeVip(
+    targetLevel: Int,
+    durationDays: Int
+  ): Result<UserVipMembershipEntity> = withContext(Dispatchers.IO) {
+    ensureDefaultsSeeded()
+    val user = getCurrentUser() ?: return@withContext Result.failure(IllegalStateException("Please sign in first"))
+    if (targetLevel !in 1..7) return@withContext Result.failure(IllegalArgumentException("Invalid VIP tier"))
+    if (durationDays <= 0) return@withContext Result.failure(IllegalArgumentException("Invalid package duration"))
+
+    val pkg = dao.getAllVipPackages().firstOrNull { it.vipLevel == targetLevel && it.durationDays == durationDays }
+      ?: return@withContext Result.failure(IllegalArgumentException("Selected VIP package unavailable"))
+
+    val now = System.currentTimeMillis()
+    val existing = dao.getUserVip(user.id)
+    val isCurrentlyActive = existing != null && existing.status == "ACTIVE" && existing.expiresAt > now
+
+    if (isCurrentlyActive && existing != null && targetLevel < existing.vipLevel) {
+      return@withContext Result.failure(
+        IllegalStateException("Active VIP ${existing.vipLevel} cannot downgrade to VIP $targetLevel until expiry")
+      )
+    }
+
+    val actionType = when {
+      !isCurrentlyActive -> "PURCHASE"
+      existing!!.vipLevel == targetLevel -> "RENEW"
+      else -> "UPGRADE"
+    }
+
+    val proratedCredit = if (actionType == "UPGRADE") calculateProratedCredit(existing, targetLevel, now) else 0L
+    val netCoins = (pkg.coinPrice - proratedCredit).coerceAtLeast(0L)
+
+    val wallet = database.walletDao().getWallet(user.id) ?: CoinWalletEntity(userId = user.id)
+    if (wallet.balance < netCoins) {
+      return@withContext Result.failure(
+        IllegalStateException("Insufficient Coins. Needed: ${String.format("%,d", netCoins)}, Available: ${String.format("%,d", wallet.balance)}")
+      )
+    }
+
+    val newBalance = wallet.balance - netCoins
+    if (netCoins > 0L) {
+      val updatedWallet = wallet.copy(
+        balance = newBalance,
+        totalSpent = wallet.totalSpent + netCoins,
+        updatedAt = now
+      )
+      database.walletDao().insertOrUpdateWallet(updatedWallet)
+      val coinTx = CoinTransactionEntity(
+        transactionId = "TX-VIP-${UUID.randomUUID().toString().take(12).uppercase()}",
+        userId = user.id,
+        amount = -netCoins,
+        balanceBefore = wallet.balance,
+        balanceAfter = newBalance,
+        type = "VIP_PURCHASE",
+        referenceId = pkg.id,
+        description = "VIP $targetLevel ($actionType • $durationDays Days)",
+        timestamp = now
+      )
+      database.walletDao().insertTransaction(coinTx)
+      cloudWriters()?.syncWallet(updatedWallet)
+      cloudWriters()?.syncCoinTransaction(coinTx)
+    }
+
+    val durationMillis = durationDays.toLong() * 86_400_000L
+    val newExpiresAt = if (actionType == "RENEW" && existing != null) {
+      existing.expiresAt + durationMillis
+    } else {
+      now + durationMillis
+    }
+
+    val membership = UserVipMembershipEntity(
+      userId = user.id,
+      userLivoId = user.livoId,
+      vipLevel = targetLevel,
+      status = "ACTIVE",
+      startedAt = if (actionType == "RENEW" && existing != null) existing.startedAt else now,
+      expiresAt = newExpiresAt,
+      lastPackageDurationDays = durationDays,
+      lastPaidCoins = netCoins,
+      showEntryAnimation = existing?.showEntryAnimation ?: true,
+      showBadgeInRooms = existing?.showBadgeInRooms ?: true,
+      grantedByAdminId = null,
+      expiryWarningSent = false,
+      updatedAt = now
+    )
+    dao.upsertUserVip(membership)
+
+    val vipTx = VipTransactionEntity(
+      userId = user.id,
+      userLivoId = user.livoId,
+      vipLevel = targetLevel,
+      actionType = actionType,
+      durationDays = durationDays,
+      grossCoins = pkg.coinPrice,
+      proratedCreditCoins = proratedCredit,
+      netCoinsCharged = netCoins,
+      notes = if (proratedCredit > 0L) "Prorated credit ${String.format("%,d", proratedCredit)} Coins applied" else "Direct VIP activation"
+    )
+    dao.insertVipTransaction(vipTx)
+
+    unlockVipBackpackItems(user.id, targetLevel, newExpiresAt, autoEquip = true)
+
+    val notifType = when (actionType) {
+      "RENEW" -> "RENEWED"
+      "UPGRADE" -> "UPGRADED"
+      else -> "ACTIVATED"
+    }
+    dao.insertVipNotification(
+      VipNotificationEntity(
+        userId = user.id,
+        vipLevel = targetLevel,
+        title = "VIP $targetLevel $notifType!",
+        message = "Your VIP $targetLevel membership is active for $durationDays days with full badge, frame, and entrance privileges.",
+        notificationType = notifType
+      )
+    )
+    val sysNotif = NotificationEntity(
+      userId = user.id,
+      title = "VIP $targetLevel Activated",
+      content = "You are now VIP $targetLevel ($actionType). Exclusive VIP frame and room entrance unlocked in Backpack.",
+      type = "SYSTEM"
+    )
+    database.socialDao().insertNotification(sysNotif)
+
+    cloudWriters()?.syncVipMembership(membership)
+    cloudWriters()?.syncVipTransaction(vipTx)
+    cloudWriters()?.syncNotification(sysNotif)
+
+    onUserMutated(user.id)
+    Result.success(membership)
+  }
+
+  private suspend fun unlockVipBackpackItems(userId: String, level: Int, expiresAt: Long, autoEquip: Boolean) {
+    val style = VipCatalog.styleFor(level)
+    val frameId = "vip_frame_$level"
+    val badgeId = "vip_badge_$level"
+    val entranceId = "vip_entrance_$level"
+    val bubbleId = "vip_bubble_$level"
+
+    if (autoEquip) {
+      dao.unequipVipCategory(userId, "VIP_FRAME")
+      dao.unequipVipCategory(userId, "VIP_BADGE")
+      dao.unequipVipCategory(userId, "VIP_ENTRANCE")
+      dao.unequipVipCategory(userId, "VIP_CHAT_BUBBLE")
+    }
+
+    val items = buildList {
+      add(VipInventoryEntity(userId, frameId, level, "VIP $level Crown Frame", "VIP_FRAME", style.badgeEmoji, isEquipped = autoEquip, expiresAt = expiresAt))
+      add(VipInventoryEntity(userId, badgeId, level, "VIP $level Crest Badge", "VIP_BADGE", style.badgeEmoji, isEquipped = autoEquip, expiresAt = expiresAt))
+      add(VipInventoryEntity(userId, entranceId, level, style.entranceTitle, "VIP_ENTRANCE", "✨", isEquipped = autoEquip, expiresAt = expiresAt))
+      if (level >= 3) {
+        add(VipInventoryEntity(userId, bubbleId, level, "VIP $level Chat Bubble", "VIP_CHAT_BUBBLE", "💬", isEquipped = autoEquip, expiresAt = expiresAt))
+      }
+    }
+    items.forEach { dao.upsertVipInventoryItem(it) }
+
+    if (autoEquip) {
+      val user = database.userDao().getUserById(userId)
+      if (user != null) {
+        database.userDao().updateUser(user.copy(equippedFrameId = frameId))
+      }
+    }
+  }
+
+  suspend fun equipVipInventoryItem(itemId: String): Result<Unit> = withContext(Dispatchers.IO) {
+    val user = getCurrentUser() ?: return@withContext Result.failure(IllegalStateException("Not logged in"))
+    val now = System.currentTimeMillis()
+    val items = dao.getVipInventory(user.id)
+    val target = items.firstOrNull { it.itemId == itemId }
+      ?: return@withContext Result.failure(IllegalArgumentException("VIP item not found"))
+    if (target.expiresAt <= now) {
+      return@withContext Result.failure(IllegalStateException("This VIP item expired. Renew VIP ${target.vipLevel} to reactivate."))
+    }
+
+    dao.unequipVipCategory(user.id, target.itemCategory)
+    dao.equipVipItem(user.id, target.itemId)
+
+    if (target.itemCategory == "VIP_FRAME") {
+      database.userDao().updateUser(user.copy(equippedFrameId = target.itemId))
+      onUserMutated(user.id)
+    }
+    Result.success(Unit)
+  }
+
+  suspend fun toggleEntryAnimation(enabled: Boolean) = withContext(Dispatchers.IO) {
+    val user = getCurrentUser() ?: return@withContext
+    val vip = dao.getUserVip(user.id) ?: return@withContext
+    val updated = vip.copy(showEntryAnimation = enabled, updatedAt = System.currentTimeMillis())
+    dao.upsertUserVip(updated)
+    cloudWriters()?.syncVipMembership(updated)
+  }
+
+  suspend fun toggleRoomBadge(enabled: Boolean) = withContext(Dispatchers.IO) {
+    val user = getCurrentUser() ?: return@withContext
+    val vip = dao.getUserVip(user.id) ?: return@withContext
+    val updated = vip.copy(showBadgeInRooms = enabled, updatedAt = System.currentTimeMillis())
+    dao.upsertUserVip(updated)
+    cloudWriters()?.syncVipMembership(updated)
+  }
+
+  suspend fun evaluateExpirations(now: Long = System.currentTimeMillis()) = withContext(Dispatchers.IO) {
+    val activeList = dao.getActiveUserVips()
+    val threeDaysMillis = 3L * 86_400_000L
+    activeList.forEach { vip ->
+      if (vip.expiresAt <= now) {
+        val expiredVip = vip.copy(status = "EXPIRED", updatedAt = now)
+        dao.upsertUserVip(expiredVip)
+        cloudWriters()?.syncVipMembership(expiredVip)
+        val items = dao.getVipInventory(vip.userId)
+        items.filter { it.isEquipped }.forEach { item ->
+          dao.upsertVipInventoryItem(item.copy(isEquipped = false))
+        }
+        val user = database.userDao().getUserById(vip.userId)
+        if (user != null && user.equippedFrameId?.startsWith("vip_frame_") == true) {
+          database.userDao().updateUser(user.copy(equippedFrameId = "frame_none"))
+          onUserMutated(user.id)
+        }
+        dao.insertVipNotification(
+          VipNotificationEntity(
+            userId = vip.userId,
+            vipLevel = vip.vipLevel,
+            title = "VIP ${vip.vipLevel} Expired",
+            message = "Your VIP ${vip.vipLevel} membership has expired. Renew anytime in VIP Center to restore privileges.",
+            notificationType = "EXPIRED"
+          )
+        )
+      } else if (!vip.expiryWarningSent && (vip.expiresAt - now) <= threeDaysMillis) {
+        dao.upsertUserVip(vip.copy(expiryWarningSent = true, updatedAt = now))
+        dao.insertVipNotification(
+          VipNotificationEntity(
+            userId = vip.userId,
+            vipLevel = vip.vipLevel,
+            title = "VIP ${vip.vipLevel} Expiring Soon",
+            message = "Your VIP ${vip.vipLevel} expires within 72 hours. Renew to keep your VIP frame and entrance effects!",
+            notificationType = "EXPIRING_SOON"
+          )
+        )
+      }
+    }
+  }
+
+  // ============================================================================
+  // Official Admin VIP Controls & Audit
+  // ============================================================================
+  private fun requireOfficialAdmin(): Result<UserEntity> {
+    val actor = getCurrentUser() ?: return Result.failure(IllegalStateException("Not logged in"))
+    if (actor.role != UserRole.OFFICIAL) {
+      return Result.failure(IllegalStateException("Only Official Admin can perform VIP system operations"))
+    }
+    return Result.success(actor)
+  }
+
+  suspend fun adminAssignOrExtendVip(
+    targetLivoId: Long,
+    vipLevel: Int,
+    durationDays: Int,
+    reason: String
+  ): Result<UserVipMembershipEntity> = withContext(Dispatchers.IO) {
+    ensureDefaultsSeeded()
+    val actor = requireOfficialAdmin().getOrElse { return@withContext Result.failure(it) }
+    if (vipLevel !in 1..7) return@withContext Result.failure(IllegalArgumentException("VIP level must be 1..7"))
+    if (durationDays <= 0) return@withContext Result.failure(IllegalArgumentException("Duration must be positive"))
+
+    val target = database.userDao().getUserByLivoId(targetLivoId)
+      ?: return@withContext Result.failure(IllegalArgumentException("No registered user found with Livo ID $targetLivoId"))
+
+    val now = System.currentTimeMillis()
+    val existing = dao.getUserVip(target.id)
+    val isExtendingSame = existing != null && existing.status == "ACTIVE" && existing.expiresAt > now && existing.vipLevel == vipLevel
+    val durationMillis = durationDays.toLong() * 86_400_000L
+    val newExpiresAt = if (isExtendingSame && existing != null) existing.expiresAt + durationMillis else now + durationMillis
+
+    val membership = UserVipMembershipEntity(
+      userId = target.id,
+      userLivoId = target.livoId,
+      vipLevel = vipLevel,
+      status = "ACTIVE",
+      startedAt = if (isExtendingSame && existing != null) existing.startedAt else now,
+      expiresAt = newExpiresAt,
+      lastPackageDurationDays = durationDays,
+      lastPaidCoins = 0L,
+      showEntryAnimation = existing?.showEntryAnimation ?: true,
+      showBadgeInRooms = existing?.showBadgeInRooms ?: true,
+      grantedByAdminId = actor.id,
+      expiryWarningSent = false,
+      updatedAt = now
+    )
+    dao.upsertUserVip(membership)
+
+    val actionType = if (isExtendingSame) "ADMIN_EXTEND" else "ADMIN_ASSIGN"
+    val vipTx = VipTransactionEntity(
+      userId = target.id,
+      userLivoId = target.livoId,
+      vipLevel = vipLevel,
+      actionType = actionType,
+      durationDays = durationDays,
+      grossCoins = 0L,
+      proratedCreditCoins = 0L,
+      netCoinsCharged = 0L,
+      notes = "Assigned by ${actor.nickname}: ${reason.ifBlank { "Official Grant" }}"
+    )
+    dao.insertVipTransaction(vipTx)
+    unlockVipBackpackItems(target.id, vipLevel, newExpiresAt, autoEquip = true)
+    cloudWriters()?.syncVipMembership(membership)
+    cloudWriters()?.syncVipTransaction(vipTx, asAdminAction = true)
+
+    dao.insertVipNotification(
+      VipNotificationEntity(
+        userId = target.id,
+        vipLevel = vipLevel,
+        title = "VIP $vipLevel Granted by Official",
+        message = "Official granted you VIP $vipLevel for $durationDays days (${reason.ifBlank { "Official Gift" }}).",
+        notificationType = "ADMIN_GRANTED"
+      )
+    )
+
+    dao.insertVipAdminLog(
+      VipAdminLogEntity(
+        adminUserId = actor.id,
+        adminName = actor.nickname,
+        targetUserId = target.id,
+        targetLivoId = target.livoId,
+        action = if (isExtendingSame) "EXTEND_VIP" else "ASSIGN_VIP",
+        previousValue = existing?.let { "VIP ${it.vipLevel} (${it.status})" } ?: "NONE",
+        newValue = "VIP $vipLevel ($durationDays days)",
+        reason = reason.ifBlank { "Official VIP allocation" }
+      )
+    )
+    onUserMutated(target.id)
+    Result.success(membership)
+  }
+
+  suspend fun adminRevokeVip(targetLivoId: Long, reason: String): Result<Unit> = withContext(Dispatchers.IO) {
+    val actor = requireOfficialAdmin().getOrElse { return@withContext Result.failure(it) }
+    val target = database.userDao().getUserByLivoId(targetLivoId)
+      ?: return@withContext Result.failure(IllegalArgumentException("User not found for Livo ID $targetLivoId"))
+
+    val existing = dao.getUserVip(target.id)
+      ?: return@withContext Result.failure(IllegalStateException("User has no VIP record"))
+    val now = System.currentTimeMillis()
+    val revoked = existing.copy(status = "REVOKED", expiresAt = now, updatedAt = now)
+    dao.upsertUserVip(revoked)
+    cloudWriters()?.syncVipMembership(revoked)
+    dao.getVipInventory(target.id).forEach {
+      dao.upsertVipInventoryItem(it.copy(isEquipped = false, expiresAt = now))
+    }
+    if (target.equippedFrameId?.startsWith("vip_frame_") == true) {
+      database.userDao().updateUser(target.copy(equippedFrameId = "frame_none"))
+      onUserMutated(target.id)
+    }
+
+    val revokeTx = VipTransactionEntity(
+      userId = target.id,
+      userLivoId = target.livoId,
+      vipLevel = existing.vipLevel,
+      actionType = "ADMIN_REVOKE",
+      durationDays = 0,
+      grossCoins = 0L,
+      netCoinsCharged = 0L,
+      notes = "Revoked by ${actor.nickname}: ${reason.ifBlank { "Policy action" }}"
+    )
+    dao.insertVipTransaction(revokeTx)
+    cloudWriters()?.syncVipTransaction(revokeTx, asAdminAction = true)
+    dao.insertVipAdminLog(
+      VipAdminLogEntity(
+        adminUserId = actor.id,
+        adminName = actor.nickname,
+        targetUserId = target.id,
+        targetLivoId = target.livoId,
+        action = "REVOKE_VIP",
+        previousValue = "VIP ${existing.vipLevel}",
+        newValue = "REVOKED",
+        reason = reason.ifBlank { "Revoked by Official" }
+      )
+    )
+    Result.success(Unit)
+  }
+
+  suspend fun adminUpdateVipConfig(
+    level: Int,
+    name: String,
+    tagLabel: String,
+    base30DayCoins: Long,
+    benefitsSummary: String
+  ): Result<VipLevelConfigEntity> = withContext(Dispatchers.IO) {
+    ensureDefaultsSeeded()
+    val actor = requireOfficialAdmin().getOrElse { return@withContext Result.failure(it) }
+    val existing = dao.getVipLevel(level) ?: return@withContext Result.failure(IllegalArgumentException("Invalid VIP level $level"))
+    if (base30DayCoins < 1000L) return@withContext Result.failure(IllegalArgumentException("Base 30-day Coins must be >= 1,000"))
+
+    val updated = existing.copy(
+      name = name.trim().ifBlank { existing.name },
+      tagLabel = tagLabel.trim().ifBlank { existing.tagLabel },
+      base30DayCoins = base30DayCoins,
+      benefitsSummary = benefitsSummary.trim().ifBlank { existing.benefitsSummary },
+      updatedAt = System.currentTimeMillis()
+    )
+    dao.upsertVipLevel(updated)
+    dao.insertVipPackages(buildPackagesForLevel(level, base30DayCoins))
+
+    dao.insertVipAdminLog(
+      VipAdminLogEntity(
+        adminUserId = actor.id,
+        adminName = actor.nickname,
+        targetUserId = null,
+        targetLivoId = null,
+        action = "EDIT_PRICE_PERKS",
+        previousValue = "${existing.name} (${existing.base30DayCoins} Coins/30d)",
+        newValue = "${updated.name} (${updated.base30DayCoins} Coins/30d)",
+        reason = "Updated VIP $level configuration"
+      )
+    )
+    Result.success(updated)
+  }
+}

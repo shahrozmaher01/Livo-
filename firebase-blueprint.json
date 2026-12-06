@@ -1,0 +1,583 @@
+{
+  "entities": {
+    "AdminGrant": {
+      "title": "AdminGrant",
+      "description": "Trusted Official/Admin role record keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "email": { "type": "string" },
+        "role": { "type": "string" },
+        "hierarchyLevel": { "type": "integer" },
+        "grantedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" }
+      },
+      "required": ["userId", "role", "hierarchyLevel", "createdAt", "updatedAt"]
+    },
+    "UserAccountPrivate": {
+      "title": "UserAccountPrivate",
+      "description": "Private user account document containing PII (email, googleSubId) accessible only to owner and admins.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "livoId": { "type": "integer" },
+        "email": { "type": "string" },
+        "nickname": { "type": "string" },
+        "avatarUrl": { "type": "string" },
+        "bio": { "type": "string" },
+        "gender": { "type": "string" },
+        "countryCode": { "type": "string" },
+        "role": { "type": "string" },
+        "level": { "type": "integer" },
+        "experiencePoints": { "type": "integer" },
+        "wealthScore": { "type": "integer" },
+        "charmScore": { "type": "integer" },
+        "followersCount": { "type": "integer" },
+        "followingCount": { "type": "integer" },
+        "visitorsCount": { "type": "integer" },
+        "equippedFrameId": { "type": "string" },
+        "isOnline": { "type": "boolean" },
+        "isBanned": { "type": "boolean" },
+        "banReason": { "type": "string" },
+        "googleSubId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" }
+      },
+      "required": ["userId", "livoId", "email", "nickname", "role", "level", "createdAt", "updatedAt"]
+    },
+    "PublicProfile": {
+      "title": "PublicProfile",
+      "description": "Non-PII public user profile used for rooms, rankings, CP, and search.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "livoId": { "type": "integer" },
+        "nickname": { "type": "string" },
+        "avatarUrl": { "type": "string" },
+        "bio": { "type": "string" },
+        "countryCode": { "type": "string" },
+        "role": { "type": "string" },
+        "level": { "type": "integer" },
+        "experiencePoints": { "type": "integer" },
+        "wealthScore": { "type": "integer" },
+        "charmScore": { "type": "integer" },
+        "followersCount": { "type": "integer" },
+        "followingCount": { "type": "integer" },
+        "visitorsCount": { "type": "integer" },
+        "equippedFrameId": { "type": "string" },
+        "isOnline": { "type": "boolean" },
+        "isBanned": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["ACTIVE", "BANNED"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" }
+      },
+      "required": ["userId", "livoId", "nickname", "role", "level", "status", "createdAt", "updatedAt"]
+    },
+    "CoinWallet": {
+      "title": "CoinWallet",
+      "description": "User coin & diamond wallet stored under /users/{userId}/wallet/{walletId}.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "balance": { "type": "integer" },
+        "diamondBalance": { "type": "integer" },
+        "totalRecharged": { "type": "integer" },
+        "totalSpent": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" }
+      },
+      "required": ["userId", "balance", "diamondBalance", "totalRecharged", "totalSpent", "createdAt", "updatedAt"]
+    },
+    "UserLedgerTransaction": {
+      "title": "UserLedgerTransaction",
+      "description": "Coin, diamond, or VIP ledger entry scoped under /users/{userId}/...",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "transactionId": { "type": "string" },
+        "amount": { "type": "integer" },
+        "balanceBefore": { "type": "integer" },
+        "balanceAfter": { "type": "integer" },
+        "type": { "type": "string" },
+        "referenceId": { "type": "string" },
+        "description": { "type": "string" },
+        "status": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" }
+      },
+      "required": ["userId", "transactionId", "amount", "type", "description", "status", "createdAt"]
+    },
+    "UserNotification": {
+      "title": "UserNotification",
+      "description": "Per-user notification scoped under /users/{userId}/notifications/{notifId}.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "content": { "type": "string" },
+        "type": { "type": "string" },
+        "isRead": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" }
+      },
+      "required": ["userId", "title", "content", "type", "isRead", "createdAt"]
+    },
+    "UserInventory": {
+      "title": "UserInventory",
+      "description": "Per-user backpack & VIP inventory item under /users/{userId}/inventory/{itemId}.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "itemId": { "type": "string" },
+        "itemName": { "type": "string" },
+        "itemType": { "type": "string" },
+        "vipLevel": { "type": "integer" },
+        "isEquipped": { "type": "boolean" },
+        "expiresAtMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" }
+      },
+      "required": ["userId", "itemId", "itemName", "itemType", "isEquipped", "createdAt", "updatedAt"]
+    },
+    "VoiceRoom": {
+      "title": "VoiceRoom",
+      "description": "Real user-created voice room stored in /rooms/{roomId}.",
+      "type": "object",
+      "properties": {
+        "roomNumber": { "type": "integer" },
+        "title": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "ownerLivoId": { "type": "integer" },
+        "ownerName": { "type": "string" },
+        "ownerAvatar": { "type": "string" },
+        "coverUrl": { "type": "string" },
+        "backgroundUrl": { "type": "string" },
+        "announcement": { "type": "string" },
+        "category": { "type": "string" },
+        "seatCount": { "type": "integer" },
+        "isLocked": { "type": "boolean" },
+        "isActive": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["ACTIVE", "CLOSED", "INACTIVE"] },
+        "listenersCount": { "type": "integer" },
+        "occupiedSeatsCount": { "type": "integer" },
+        "popularityScore": { "type": "integer" },
+        "roomLevel": { "type": "integer" },
+        "themeId": { "type": "string" },
+        "wallpaperEffect": { "type": "string" },
+        "seatStyle": { "type": "string" },
+        "accessType": { "type": "string" },
+        "isChatEnabled": { "type": "boolean" },
+        "slowModeSeconds": { "type": "integer" },
+        "chatRestriction": { "type": "string" },
+        "lastHeartbeatAt": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" }
+      },
+      "required": ["roomNumber", "title", "ownerId", "ownerLivoId", "ownerName", "category", "seatCount", "isActive", "status", "listenersCount", "occupiedSeatsCount", "lastHeartbeatAt", "createdAt", "updatedAt"]
+    },
+    "RoomParticipant": {
+      "title": "RoomParticipant",
+      "description": "Real-time connected participant inside /rooms/{roomId}/participants/{participantId}.",
+      "type": "object",
+      "properties": {
+        "roomId": { "type": "string" },
+        "userId": { "type": "string" },
+        "userLivoId": { "type": "integer" },
+        "userName": { "type": "string" },
+        "userAvatar": { "type": "string" },
+        "isConnected": { "type": "boolean" },
+        "lastHeartbeatAt": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" }
+      },
+      "required": ["roomId", "userId", "userLivoId", "userName", "isConnected", "lastHeartbeatAt", "createdAt", "updatedAt"]
+    },
+    "RoomSeat": {
+      "title": "RoomSeat",
+      "description": "Voice seat inside /rooms/{roomId}/seats/{seatId}.",
+      "type": "object",
+      "properties": {
+        "roomId": { "type": "string" },
+        "seatIndex": { "type": "integer" },
+        "userId": { "type": "string" },
+        "userLivoId": { "type": "integer" },
+        "userName": { "type": "string" },
+        "userAvatar": { "type": "string" },
+        "userRole": { "type": "string" },
+        "equippedFrameId": { "type": "string" },
+        "isLocked": { "type": "boolean" },
+        "isMuted": { "type": "boolean" },
+        "isSpeaking": { "type": "boolean" },
+        "isHostOrModMuted": { "type": "boolean" },
+        "lastSpokeAt": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" }
+      },
+      "required": ["roomId", "seatIndex", "isLocked", "isMuted", "isSpeaking", "isHostOrModMuted", "createdAt", "updatedAt"]
+    },
+    "RoomMessage": {
+      "title": "RoomMessage",
+      "description": "Real-time chat or gift broadcast inside /rooms/{roomId}/messages/{messageId}.",
+      "type": "object",
+      "properties": {
+        "roomId": { "type": "string" },
+        "senderId": { "type": "string" },
+        "senderName": { "type": "string" },
+        "senderAvatar": { "type": "string" },
+        "senderLivoId": { "type": "integer" },
+        "messageType": { "type": "string" },
+        "content": { "type": "string" },
+        "giftIcon": { "type": "string" },
+        "giftQuantity": { "type": "integer" },
+        "isPinned": { "type": "boolean" },
+        "isDeleted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" }
+      },
+      "required": ["roomId", "senderId", "senderName", "messageType", "content", "isPinned", "isDeleted", "createdAt", "updatedAt"]
+    },
+    "GiftTransaction": {
+      "title": "GiftTransaction",
+      "description": "Immutable verified gift transaction driving real rankings and CP progression.",
+      "type": "object",
+      "properties": {
+        "transactionId": { "type": "string" },
+        "senderId": { "type": "string" },
+        "senderName": { "type": "string" },
+        "receiverId": { "type": "string" },
+        "receiverName": { "type": "string" },
+        "roomId": { "type": "string" },
+        "giftId": { "type": "string" },
+        "giftName": { "type": "string" },
+        "count": { "type": "integer" },
+        "totalCoins": { "type": "integer" },
+        "diamondReward": { "type": "integer" },
+        "status": { "type": "string", "enum": ["COMPLETED", "CANCELLED", "FAILED"] },
+        "timestampMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" }
+      },
+      "required": ["transactionId", "senderId", "senderName", "receiverId", "receiverName", "giftId", "giftName", "count", "totalCoins", "diamondReward", "status", "timestampMillis", "createdAt"]
+    },
+    "RoomActivityLog": {
+      "title": "RoomActivityLog",
+      "description": "Verified host session and join activity log for Room and Host rankings.",
+      "type": "object",
+      "properties": {
+        "roomId": { "type": "string" },
+        "roomNumber": { "type": "integer" },
+        "roomTitle": { "type": "string" },
+        "hostUserId": { "type": "string" },
+        "participantUserId": { "type": "string" },
+        "activityType": { "type": "string" },
+        "durationSeconds": { "type": "integer" },
+        "points": { "type": "integer" },
+        "startedAtMillis": { "type": "integer" },
+        "endedAtMillis": { "type": "integer" },
+        "isVerified": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" }
+      },
+      "required": ["roomId", "roomNumber", "roomTitle", "hostUserId", "participantUserId", "activityType", "durationSeconds", "points", "isVerified", "createdAt", "updatedAt"]
+    },
+    "VipMembership": {
+      "title": "VipMembership",
+      "description": "User VIP 1-7 membership status and perks.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "userLivoId": { "type": "integer" },
+        "vipLevel": { "type": "integer" },
+        "status": { "type": "string", "enum": ["ACTIVE", "EXPIRED", "REVOKED"] },
+        "startedAtMillis": { "type": "integer" },
+        "expiresAtMillis": { "type": "integer" },
+        "lastPackageDurationDays": { "type": "integer" },
+        "lastPaidCoins": { "type": "integer" },
+        "showEntryAnimation": { "type": "boolean" },
+        "showBadgeInRooms": { "type": "boolean" },
+        "grantedByAdminId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" }
+      },
+      "required": ["userId", "userLivoId", "vipLevel", "status", "startedAtMillis", "expiresAtMillis", "createdAt", "updatedAt"]
+    },
+    "CpProfile": {
+      "title": "CpProfile",
+      "description": "Charm Power Lv.1-10 profile synchronized globally for leaderboards and room badges.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "userLivoId": { "type": "integer" },
+        "userName": { "type": "string" },
+        "userAvatar": { "type": "string" },
+        "totalCpPoints": { "type": "integer" },
+        "cpLevel": { "type": "integer" },
+        "giftCpPoints": { "type": "integer" },
+        "luckyGiftCpPoints": { "type": "integer" },
+        "adminAdjustmentPoints": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" }
+      },
+      "required": ["userId", "userLivoId", "userName", "totalCpPoints", "cpLevel", "createdAt", "updatedAt"]
+    },
+    "HomeBanner": {
+      "title": "HomeBanner",
+      "description": "Official & permitted Manager Home carousel banner.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "subtitle": { "type": "string" },
+        "badgeText": { "type": "string" },
+        "imageUrl": { "type": "string" },
+        "primaryColorHex": { "type": "integer" },
+        "secondaryColorHex": { "type": "integer" },
+        "actionType": { "type": "string" },
+        "targetValue": { "type": "string" },
+        "priorityOrder": { "type": "integer" },
+        "isEnabled": { "type": "boolean" },
+        "startTimeMillis": { "type": "integer" },
+        "endTimeMillis": { "type": "integer" },
+        "clickCount": { "type": "integer" },
+        "impressionCount": { "type": "integer" },
+        "createdByUserId": { "type": "string" },
+        "createdByName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" }
+      },
+      "required": ["title", "badgeText", "actionType", "priorityOrder", "isEnabled", "clickCount", "impressionCount", "createdByUserId", "createdAt", "updatedAt"]
+    },
+    "ReelPost": {
+      "title": "ReelPost",
+      "description": "User-created Reel item synced globally.",
+      "type": "object",
+      "properties": {
+        "creatorId": { "type": "string" },
+        "creatorName": { "type": "string" },
+        "creatorAvatar": { "type": "string" },
+        "coverDrawableName": { "type": "string" },
+        "videoUri": { "type": "string" },
+        "caption": { "type": "string" },
+        "hashtags": { "type": "string" },
+        "musicTitle": { "type": "string" },
+        "durationSec": { "type": "integer" },
+        "viewsCount": { "type": "integer" },
+        "likesCount": { "type": "integer" },
+        "commentsCount": { "type": "integer" },
+        "sharesCount": { "type": "integer" },
+        "privacy": { "type": "string", "enum": ["PUBLIC", "FRIENDS", "PRIVATE"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" }
+      },
+      "required": ["creatorId", "creatorName", "caption", "privacy", "likesCount", "commentsCount", "sharesCount", "createdAt", "updatedAt"]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "1-to-1 private conversation strictly scoped to participantIds.",
+      "type": "object",
+      "properties": {
+        "participantIds": { "type": "array" },
+        "senderId": { "type": "string" },
+        "senderName": { "type": "string" },
+        "senderAvatar": { "type": "string" },
+        "receiverId": { "type": "string" },
+        "receiverName": { "type": "string" },
+        "receiverAvatar": { "type": "string" },
+        "lastMessage": { "type": "string" },
+        "lastTimestampMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" }
+      },
+      "required": ["participantIds", "senderId", "receiverId", "lastMessage", "lastTimestampMillis", "createdAt", "updatedAt"]
+    },
+    "PrivateMessage": {
+      "title": "PrivateMessage",
+      "description": "Message inside /conversations/{convId}/messages/{messageId} with denormalized participantIds.",
+      "type": "object",
+      "properties": {
+        "conversationId": { "type": "string" },
+        "participantIds": { "type": "array" },
+        "senderId": { "type": "string" },
+        "receiverId": { "type": "string" },
+        "content": { "type": "string" },
+        "isRead": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" }
+      },
+      "required": ["conversationId", "participantIds", "senderId", "receiverId", "content", "isRead", "createdAt"]
+    },
+    "FollowRelation": {
+      "title": "FollowRelation",
+      "description": "Follower -> Following edge document.",
+      "type": "object",
+      "properties": {
+        "followerId": { "type": "string" },
+        "followingId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" }
+      },
+      "required": ["followerId", "followingId", "createdAt"]
+    },
+    "Agency": {
+      "title": "Agency",
+      "description": "Voice agency profile synced globally.",
+      "type": "object",
+      "properties": {
+        "agencyCode": { "type": "string" },
+        "name": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "ownerLivoId": { "type": "integer" },
+        "ownerName": { "type": "string" },
+        "description": { "type": "string" },
+        "commissionRate": { "type": "number" },
+        "status": { "type": "string" },
+        "totalMembers": { "type": "integer" },
+        "totalMonthlyDiamonds": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" }
+      },
+      "required": ["agencyCode", "name", "ownerId", "ownerName", "status", "totalMembers", "createdAt", "updatedAt"]
+    },
+    "EnterprisePanel": {
+      "title": "EnterprisePanel",
+      "description": "12-level management hierarchy panel assignment.",
+      "type": "object",
+      "properties": {
+        "panelId": { "type": "string" },
+        "accountId": { "type": "string" },
+        "userId": { "type": "string" },
+        "userLivoId": { "type": "integer" },
+        "userName": { "type": "string" },
+        "parentUserId": { "type": "string" },
+        "departmentId": { "type": "string" },
+        "panelType": { "type": "string" },
+        "hierarchyLevel": { "type": "integer" },
+        "permissionsCsv": { "type": "string" },
+        "status": { "type": "string" },
+        "coinInventoryLimit": { "type": "integer" },
+        "expiresAtMillis": { "type": "integer" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" }
+      },
+      "required": ["panelId", "accountId", "userId", "userLivoId", "userName", "panelType", "hierarchyLevel", "permissionsCsv", "status", "createdAt", "updatedAt"]
+    },
+    "PayoutRequest": {
+      "title": "PayoutRequest",
+      "description": "User diamond withdrawal request reviewed by Official/Admin.",
+      "type": "object",
+      "properties": {
+        "requestId": { "type": "string" },
+        "userId": { "type": "string" },
+        "userLivoId": { "type": "integer" },
+        "userName": { "type": "string" },
+        "diamondsAmount": { "type": "integer" },
+        "payoutUsdAmount": { "type": "number" },
+        "paymentMethod": { "type": "string" },
+        "accountDetails": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "adminNote": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" }
+      },
+      "required": ["requestId", "userId", "userLivoId", "userName", "diamondsAmount", "payoutUsdAmount", "paymentMethod", "accountDetails", "status", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{userId}": {
+      "schema": "AdminGrant",
+      "description": "Trusted admin & Official Owner directory."
+    },
+    "/users/{userId}": {
+      "schema": "UserAccountPrivate",
+      "description": "Private user profile with PII restricted to owner & Official admins."
+    },
+    "/public_profiles/{userId}": {
+      "schema": "PublicProfile",
+      "description": "Non-PII directory of active Livo users."
+    },
+    "/users/{userId}/wallet/{walletId}": {
+      "schema": "CoinWallet",
+      "description": "Owner-scoped Coin & Diamond wallet."
+    },
+    "/users/{userId}/coin_transactions/{txId}": {
+      "schema": "UserLedgerTransaction",
+      "description": "Owner-scoped coin transaction history."
+    },
+    "/users/{userId}/diamond_transactions/{txId}": {
+      "schema": "UserLedgerTransaction",
+      "description": "Owner-scoped diamond transaction history."
+    },
+    "/users/{userId}/vip_transactions/{txId}": {
+      "schema": "UserLedgerTransaction",
+      "description": "Owner-scoped VIP purchase/upgrade history."
+    },
+    "/users/{userId}/notifications/{notifId}": {
+      "schema": "UserNotification",
+      "description": "Owner-scoped notifications."
+    },
+    "/users/{userId}/inventory/{itemId}": {
+      "schema": "UserInventory",
+      "description": "Owner-scoped frames and VIP backpack decorations."
+    },
+    "/rooms/{roomId}": {
+      "schema": "VoiceRoom",
+      "description": "Global active & closed user-created voice rooms."
+    },
+    "/rooms/{roomId}/participants/{participantId}": {
+      "schema": "RoomParticipant",
+      "description": "Live connected participants inside a voice room."
+    },
+    "/rooms/{roomId}/seats/{seatId}": {
+      "schema": "RoomSeat",
+      "description": "Voice seats (8/12/16/20) inside a voice room."
+    },
+    "/rooms/{roomId}/messages/{messageId}": {
+      "schema": "RoomMessage",
+      "description": "Real-time room chat and gift broadcasts."
+    },
+    "/gift_transactions/{txId}": {
+      "schema": "GiftTransaction",
+      "description": "Verified completed gift ledger used for live rankings."
+    },
+    "/room_activity_logs/{logId}": {
+      "schema": "RoomActivityLog",
+      "description": "Verified host and participant activity logs for Room/Host rankings."
+    },
+    "/vip_memberships/{userId}": {
+      "schema": "VipMembership",
+      "description": "Global VIP 1-7 membership state."
+    },
+    "/cp_profiles/{userId}": {
+      "schema": "CpProfile",
+      "description": "Global Charm Power Lv.1-10 leaderboard profiles."
+    },
+    "/home_banners/{bannerId}": {
+      "schema": "HomeBanner",
+      "description": "Dynamic Home banners managed by Official & authorized Managers."
+    },
+    "/reels/{reelId}": {
+      "schema": "ReelPost",
+      "description": "User-published Reels synced globally."
+    },
+    "/conversations/{convId}": {
+      "schema": "Conversation",
+      "description": "Private 1-to-1 conversations scoped to participantIds."
+    },
+    "/conversations/{convId}/messages/{messageId}": {
+      "schema": "PrivateMessage",
+      "description": "Private 1-to-1 messages scoped to participantIds."
+    },
+    "/follows/{followId}": {
+      "schema": "FollowRelation",
+      "description": "Real user follower/following graph."
+    },
+    "/agencies/{agencyId}": {
+      "schema": "Agency",
+      "description": "Agencies synced globally."
+    },
+    "/enterprise_panels/{panelId}": {
+      "schema": "EnterprisePanel",
+      "description": "12-level management hierarchy panel assignments."
+    },
+    "/payout_requests/{reqId}": {
+      "schema": "PayoutRequest",
+      "description": "Diamond withdrawal payout requests."
+    }
+  }
+}

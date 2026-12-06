@@ -70,9 +70,25 @@ class Converters {
     RoomBanRestrictionEntity::class,
     RoomJoinRequestEntity::class,
     RoomAudioSettingsEntity::class,
-    RoomAppealEntity::class
+    RoomAppealEntity::class,
+    VipLevelConfigEntity::class,
+    VipPackageEntity::class,
+    UserVipMembershipEntity::class,
+    VipTransactionEntity::class,
+    VipBenefitEntity::class,
+    VipInventoryEntity::class,
+    VipNotificationEntity::class,
+    VipAdminLogEntity::class,
+    CpProfileEntity::class,
+    CpHistoryEntity::class,
+    CpLevelConfigEntity::class,
+    CpAdminLogEntity::class,
+    HomeBannerEntity::class,
+    BannerPermissionEntity::class,
+    BannerAnalyticsEntity::class,
+    BannerAuditLogEntity::class
   ],
-  version = 7,
+  version = 8,
   exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -86,6 +102,7 @@ abstract class LivoDatabase : RoomDatabase() {
   abstract fun panelDao(): PanelDao
   abstract fun enterpriseDao(): EnterpriseDao
   abstract fun roomAdvancedDao(): RoomAdvancedDao
+  abstract fun growthAndBannerDao(): GrowthAndBannerDao
 
   companion object {
     @Volatile
@@ -602,6 +619,289 @@ abstract class LivoDatabase : RoomDatabase() {
       }
     }
 
+    val MIGRATION_7_8 = object : Migration(7, 8) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `vip_levels` (
+            `level` INTEGER NOT NULL,
+            `name` TEXT NOT NULL,
+            `tagLabel` TEXT NOT NULL,
+            `subtitle` TEXT NOT NULL,
+            `base30DayCoins` INTEGER NOT NULL,
+            `primaryColorHex` INTEGER NOT NULL,
+            `secondaryColorHex` INTEGER NOT NULL,
+            `glowColorHex` INTEGER NOT NULL,
+            `nameColorHex` INTEGER NOT NULL,
+            `badgeIcon` TEXT NOT NULL,
+            `frameName` TEXT NOT NULL,
+            `entranceStyle` TEXT NOT NULL,
+            `benefitsSummary` TEXT NOT NULL,
+            `isEnabled` INTEGER NOT NULL,
+            `updatedAt` INTEGER NOT NULL,
+            PRIMARY KEY(`level`)
+          )
+          """.trimIndent()
+        )
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `vip_packages` (
+            `id` TEXT NOT NULL,
+            `vipLevel` INTEGER NOT NULL,
+            `durationDays` INTEGER NOT NULL,
+            `label` TEXT NOT NULL,
+            `coinPrice` INTEGER NOT NULL,
+            `discountPercent` INTEGER NOT NULL,
+            `isPopular` INTEGER NOT NULL,
+            `isEnabled` INTEGER NOT NULL,
+            PRIMARY KEY(`id`)
+          )
+          """.trimIndent()
+        )
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `user_vip_memberships` (
+            `userId` TEXT NOT NULL,
+            `userLivoId` INTEGER NOT NULL,
+            `vipLevel` INTEGER NOT NULL,
+            `status` TEXT NOT NULL,
+            `startedAt` INTEGER NOT NULL,
+            `expiresAt` INTEGER NOT NULL,
+            `lastPackageDurationDays` INTEGER NOT NULL,
+            `lastPaidCoins` INTEGER NOT NULL,
+            `showEntryAnimation` INTEGER NOT NULL,
+            `showBadgeInRooms` INTEGER NOT NULL,
+            `grantedByAdminId` TEXT,
+            `expiryWarningSent` INTEGER NOT NULL,
+            `updatedAt` INTEGER NOT NULL,
+            PRIMARY KEY(`userId`)
+          )
+          """.trimIndent()
+        )
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `vip_transactions` (
+            `id` TEXT NOT NULL,
+            `transactionId` TEXT NOT NULL,
+            `userId` TEXT NOT NULL,
+            `userLivoId` INTEGER NOT NULL,
+            `vipLevel` INTEGER NOT NULL,
+            `actionType` TEXT NOT NULL,
+            `durationDays` INTEGER NOT NULL,
+            `grossCoins` INTEGER NOT NULL,
+            `proratedCreditCoins` INTEGER NOT NULL,
+            `netCoinsCharged` INTEGER NOT NULL,
+            `status` TEXT NOT NULL,
+            `notes` TEXT NOT NULL,
+            `timestamp` INTEGER NOT NULL,
+            PRIMARY KEY(`id`)
+          )
+          """.trimIndent()
+        )
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `vip_benefits` (
+            `id` TEXT NOT NULL,
+            `vipLevel` INTEGER NOT NULL,
+            `title` TEXT NOT NULL,
+            `description` TEXT NOT NULL,
+            `iconEmoji` TEXT NOT NULL,
+            `sortOrder` INTEGER NOT NULL,
+            PRIMARY KEY(`id`)
+          )
+          """.trimIndent()
+        )
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `vip_inventory` (
+            `userId` TEXT NOT NULL,
+            `itemId` TEXT NOT NULL,
+            `vipLevel` INTEGER NOT NULL,
+            `itemName` TEXT NOT NULL,
+            `itemCategory` TEXT NOT NULL,
+            `previewEmoji` TEXT NOT NULL,
+            `isEquipped` INTEGER NOT NULL,
+            `unlockedAt` INTEGER NOT NULL,
+            `expiresAt` INTEGER NOT NULL,
+            PRIMARY KEY(`userId`, `itemId`)
+          )
+          """.trimIndent()
+        )
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `vip_notifications` (
+            `id` TEXT NOT NULL,
+            `userId` TEXT NOT NULL,
+            `vipLevel` INTEGER NOT NULL,
+            `title` TEXT NOT NULL,
+            `message` TEXT NOT NULL,
+            `notificationType` TEXT NOT NULL,
+            `isRead` INTEGER NOT NULL,
+            `timestamp` INTEGER NOT NULL,
+            PRIMARY KEY(`id`)
+          )
+          """.trimIndent()
+        )
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `vip_admin_logs` (
+            `id` TEXT NOT NULL,
+            `adminUserId` TEXT NOT NULL,
+            `adminName` TEXT NOT NULL,
+            `targetUserId` TEXT,
+            `targetLivoId` INTEGER,
+            `action` TEXT NOT NULL,
+            `previousValue` TEXT NOT NULL,
+            `newValue` TEXT NOT NULL,
+            `reason` TEXT NOT NULL,
+            `timestamp` INTEGER NOT NULL,
+            PRIMARY KEY(`id`)
+          )
+          """.trimIndent()
+        )
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `cp_profiles` (
+            `userId` TEXT NOT NULL,
+            `userLivoId` INTEGER NOT NULL,
+            `userName` TEXT NOT NULL,
+            `userAvatar` TEXT NOT NULL,
+            `totalCpPoints` INTEGER NOT NULL,
+            `cpLevel` INTEGER NOT NULL,
+            `giftCpPoints` INTEGER NOT NULL,
+            `luckyGiftCpPoints` INTEGER NOT NULL,
+            `adminAdjustmentPoints` INTEGER NOT NULL,
+            `lastLevelUpAt` INTEGER NOT NULL,
+            `updatedAt` INTEGER NOT NULL,
+            PRIMARY KEY(`userId`)
+          )
+          """.trimIndent()
+        )
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `cp_history` (
+            `id` TEXT NOT NULL,
+            `receiverUserId` TEXT NOT NULL,
+            `receiverLivoId` INTEGER NOT NULL,
+            `senderUserId` TEXT NOT NULL,
+            `senderName` TEXT NOT NULL,
+            `giftTransactionId` TEXT NOT NULL,
+            `giftId` TEXT NOT NULL,
+            `giftName` TEXT NOT NULL,
+            `giftCoinValue` INTEGER NOT NULL,
+            `cpEarned` INTEGER NOT NULL,
+            `levelBefore` INTEGER NOT NULL,
+            `levelAfter` INTEGER NOT NULL,
+            `sourceType` TEXT NOT NULL,
+            `timestamp` INTEGER NOT NULL,
+            PRIMARY KEY(`id`)
+          )
+          """.trimIndent()
+        )
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `cp_level_configs` (
+            `level` INTEGER NOT NULL,
+            `title` TEXT NOT NULL,
+            `minCpThreshold` INTEGER NOT NULL,
+            `badgeColorHex` INTEGER NOT NULL,
+            `accentColorHex` INTEGER NOT NULL,
+            `badgeEmoji` TEXT NOT NULL,
+            `perksDescription` TEXT NOT NULL,
+            `updatedAt` INTEGER NOT NULL,
+            PRIMARY KEY(`level`)
+          )
+          """.trimIndent()
+        )
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `cp_admin_logs` (
+            `id` TEXT NOT NULL,
+            `adminUserId` TEXT NOT NULL,
+            `adminName` TEXT NOT NULL,
+            `adminRole` TEXT NOT NULL,
+            `action` TEXT NOT NULL,
+            `targetUserId` TEXT,
+            `targetLivoId` INTEGER,
+            `previousValue` TEXT NOT NULL,
+            `newValue` TEXT NOT NULL,
+            `reason` TEXT NOT NULL,
+            `timestamp` INTEGER NOT NULL,
+            PRIMARY KEY(`id`)
+          )
+          """.trimIndent()
+        )
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `home_banners` (
+            `id` TEXT NOT NULL,
+            `title` TEXT NOT NULL,
+            `subtitle` TEXT NOT NULL,
+            `badgeText` TEXT NOT NULL,
+            `imageUrl` TEXT NOT NULL,
+            `primaryColorHex` INTEGER NOT NULL,
+            `secondaryColorHex` INTEGER NOT NULL,
+            `actionType` TEXT NOT NULL,
+            `targetValue` TEXT NOT NULL,
+            `priorityOrder` INTEGER NOT NULL,
+            `isEnabled` INTEGER NOT NULL,
+            `startTime` INTEGER NOT NULL,
+            `endTime` INTEGER NOT NULL,
+            `clickCount` INTEGER NOT NULL,
+            `impressionCount` INTEGER NOT NULL,
+            `createdByUserId` TEXT NOT NULL,
+            `createdByName` TEXT NOT NULL,
+            `createdAt` INTEGER NOT NULL,
+            `updatedAt` INTEGER NOT NULL,
+            PRIMARY KEY(`id`)
+          )
+          """.trimIndent()
+        )
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `banner_permissions` (
+            `userId` TEXT NOT NULL,
+            `userLivoId` INTEGER NOT NULL,
+            `userName` TEXT NOT NULL,
+            `canManageBanners` INTEGER NOT NULL,
+            `grantedByUserId` TEXT NOT NULL,
+            `grantedByName` TEXT NOT NULL,
+            `updatedAt` INTEGER NOT NULL,
+            PRIMARY KEY(`userId`)
+          )
+          """.trimIndent()
+        )
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `banner_analytics` (
+            `id` TEXT NOT NULL,
+            `bannerId` TEXT NOT NULL,
+            `userId` TEXT NOT NULL,
+            `eventType` TEXT NOT NULL,
+            `timestamp` INTEGER NOT NULL,
+            PRIMARY KEY(`id`)
+          )
+          """.trimIndent()
+        )
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `banner_audit_logs` (
+            `id` TEXT NOT NULL,
+            `actorUserId` TEXT NOT NULL,
+            `actorName` TEXT NOT NULL,
+            `actorRole` TEXT NOT NULL,
+            `action` TEXT NOT NULL,
+            `bannerId` TEXT,
+            `targetUserId` TEXT,
+            `details` TEXT NOT NULL,
+            `timestamp` INTEGER NOT NULL,
+            PRIMARY KEY(`id`)
+          )
+          """.trimIndent()
+        )
+      }
+    }
+
     fun getDatabase(context: Context): LivoDatabase {
       return INSTANCE ?: synchronized(this) {
         val instance = Room.databaseBuilder(
@@ -609,7 +909,7 @@ abstract class LivoDatabase : RoomDatabase() {
           LivoDatabase::class.java,
           "livo_production.db"
         )
-          .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+          .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
           .fallbackToDestructiveMigration()
           .build()
         INSTANCE = instance

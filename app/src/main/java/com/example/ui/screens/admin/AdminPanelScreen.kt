@@ -6,16 +6,17 @@ import com.example.ui.screens.enterprise.EnterpriseHubScreen
 
 /**
  * Unified 12-Level Enterprise Management Hub entry point.
- * Enforces strict RBAC per panel level (L1 Official Owner down to L12 Super Coin Reseller)
- * and restricts standard users to application submission only.
+ * Supports jumping directly to a specific assigned panel via initialPanelId.
  */
 @Composable
 fun AdminPanelScreen(
   repository: LivoRepository,
+  initialPanelId: String? = null,
   onBackClick: () -> Unit
 ) {
   EnterpriseHubScreen(
     repository = repository,
+    initialPanelId = initialPanelId,
     onBackClick = onBackClick
   )
 }

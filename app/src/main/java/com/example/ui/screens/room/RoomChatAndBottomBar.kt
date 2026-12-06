@@ -28,12 +28,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.*
+import com.example.ui.components.VipBadgePill
+import com.example.ui.components.vipNameColor
 import com.example.ui.theme.*
 
 @Composable
 fun RoomChatStream(
   messages: List<RoomMessageEntity>,
   listState: LazyListState,
+  vipLevelsById: Map<String, Int> = emptyMap(),
   modifier: Modifier = Modifier,
   onMessageClick: (RoomMessageEntity) -> Unit,
   onSenderClick: (String) -> Unit
@@ -166,14 +169,19 @@ fun RoomChatStream(
                   )
                 }
               }
+              val senderVipLevel = msg.senderId?.let { vipLevelsById[it] } ?: 0
               Row(verticalAlignment = Alignment.CenterVertically) {
                 if (msg.isPinned) {
                   Icon(Icons.Default.PushPin, contentDescription = null, tint = LivoGold, modifier = Modifier.size(11.dp))
                   Spacer(modifier = Modifier.width(4.dp))
                 }
+                if (senderVipLevel > 0) {
+                  VipBadgePill(vipLevel = senderVipLevel, compact = true)
+                  Spacer(modifier = Modifier.width(4.dp))
+                }
                 Text(
                   text = "${msg.senderName}: ",
-                  color = LivoGoldLight,
+                  color = vipNameColor(senderVipLevel, LivoGoldLight),
                   fontWeight = FontWeight.Bold,
                   fontSize = 12.sp,
                   modifier = Modifier.clickable { msg.senderId?.let(onSenderClick) }

@@ -306,7 +306,7 @@ data class GiftTransactionEntity(
 // ============================================================================
 // 7. Rankings & Leaderboards
 // ============================================================================
-enum class RankingType { WEALTH, CHARM, ROOM, HOST }
+enum class RankingType { WEALTH, CHARM, ROOM, HOST, CP }
 enum class RankingPeriod { DAILY, WEEKLY, MONTHLY, ALL_TIME }
 
 data class RankingItem(
@@ -525,7 +525,7 @@ data class CpPartnerInfo(
 // ============================================================================
 
 enum class PanelType(val displayName: String, val hierarchyLevel: Int, val linkedRole: UserRole) {
-  OFFICIAL("Official Owner Panel", 1, UserRole.OFFICIAL),
+  OFFICIAL("Official Panel", 1, UserRole.OFFICIAL),
   MANAGER("Manager Panel", 2, UserRole.MANAGER),
   SUPER_ADMIN("Super Admin Panel", 3, UserRole.SUPER_ADMIN),
   ADMIN("Admin Panel", 4, UserRole.ADMIN),

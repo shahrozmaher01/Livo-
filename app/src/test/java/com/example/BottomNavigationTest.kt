@@ -79,6 +79,9 @@ class BottomNavigationTest {
             onOpenAgency = {},
             onOpenBackpack = {},
             onOpenAdminPanel = {},
+            onOpenVipCenter = {},
+            onOpenCpDetails = {},
+            onOpenUserProfile = {},
             onOpenChat = {},
             onLogout = {}
           )
@@ -88,7 +91,7 @@ class BottomNavigationTest {
 
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithText("Home").assertIsDisplayed()
-    composeTestRule.onNodeWithText("Moment").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Reel").assertIsDisplayed()
     composeTestRule.onNodeWithText("Chat").assertIsDisplayed()
     composeTestRule.onNodeWithText("Me").assertIsDisplayed()
     composeTestRule.onNodeWithText("Explore").assertDoesNotExist()

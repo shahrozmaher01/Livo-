@@ -89,6 +89,31 @@ interface LivoApiService {
 
   @GET("api/v1/enterprise/commissions")
   suspend fun getCommissionRecords(): Response<List<CommissionRecordEntity>>
+
+  // VIP Endpoints
+  @GET("api/v1/vip/levels")
+  suspend fun getVipLevels(): Response<List<VipLevelConfigEntity>>
+
+  @POST("api/v1/vip/purchase")
+  suspend fun purchaseVip(@Body request: VipTransactionEntity): Response<UserVipMembershipEntity>
+
+  // CP Endpoints
+  @GET("api/v1/cp/profile/{userId}")
+  suspend fun getCpProfile(@Path("userId") userId: String): Response<CpProfileEntity>
+
+  @GET("api/v1/cp/rankings")
+  suspend fun getCpRankings(@Query("period") period: String): Response<List<RankingItem>>
+
+  // Home Banners Endpoints
+  @GET("api/v1/banners/active")
+  suspend fun getActiveBanners(): Response<List<HomeBannerEntity>>
+
+  @POST("api/v1/banners")
+  suspend fun upsertBanner(@Body banner: HomeBannerEntity): Response<HomeBannerEntity>
+
+  // Reseller Endpoints
+  @GET("api/v1/resellers")
+  suspend fun getResellerProfiles(): Response<List<ResellerProfileEntity>>
 }
 
 class LivoWebSocketClient {

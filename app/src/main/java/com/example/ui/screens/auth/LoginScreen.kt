@@ -1,101 +1,100 @@
 package com.example.ui.screens.auth
 
-import android.app.Activity
-import android.util.Log
 import android.widget.Toast
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountCircle
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.credentials.CredentialManager
-import androidx.credentials.GetCredentialRequest
-import androidx.credentials.exceptions.GetCredentialException
-import com.example.R
-import com.example.data.model.UserEntity
+import com.example.data.remote.cloud.FirestoreAuthManager
 import com.example.data.repository.LivoRepository
-import com.example.ui.components.*
+import com.example.ui.components.LivoBrandLogo
+import com.example.ui.components.LivoButton
 import com.example.ui.theme.*
-import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
-import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import com.google.firebase.auth.FirebaseUser
 import kotlinx.coroutines.launch
 
 @Composable
 fun LoginScreen(
   repository: LivoRepository,
-  onLoginSuccess: () -> Unit
+  onLoginSuccess: () -> Unit = {}
 ) {
   val context = LocalContext.current
   val coroutineScope = rememberCoroutineScope()
+  val credentialManager = remember(context) { CredentialManager.create(context) }
+
   var isLoading by remember { mutableStateOf(false) }
-  var accounts by remember { mutableStateOf<List<UserEntity>>(emptyList()) }
-  var showQuickAccountDialog by remember { mutableStateOf(false) }
+  var isCheckingAutoSignIn by remember { mutableStateOf(true) }
+  var errorMessage by remember { mutableStateOf<String?>(null) }
 
-  LaunchedEffect(Unit) {
-    accounts = repository.getAvailableAccounts()
-  }
-
-  fun performCredentialManagerSignIn() {
-    isLoading = true
-    val credentialManager = CredentialManager.create(context)
-
-    val googleIdOption = GetSignInWithGoogleOption.Builder("891829984847-android.apps.googleusercontent.com")
-      .build()
-
-    val request = GetCredentialRequest.Builder()
-      .addCredentialOption(googleIdOption)
-      .build()
-
+  fun handleAuthenticatedFirebaseUser(firebaseUser: FirebaseUser) {
     coroutineScope.launch {
-      try {
-        val result = credentialManager.getCredential(
-          request = request,
-          context = context as Activity
-        )
-        val credential = result.credential
-        if (credential is androidx.credentials.CustomCredential &&
-          credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
-        ) {
-          val googleIdTokenCredential = GoogleIdTokenCredential.createFrom(credential.data)
-          repository.loginWithGoogle(
-            email = googleIdTokenCredential.id,
-            displayName = googleIdTokenCredential.displayName ?: "Livo Star",
-            avatarUrl = googleIdTokenCredential.profilePictureUri?.toString()
-          )
-          Toast.makeText(context, "Welcome to Livo, ${googleIdTokenCredential.displayName}!", Toast.LENGTH_SHORT).show()
-          onLoginSuccess()
-        }
-      } catch (e: GetCredentialException) {
-        Log.w("LoginScreen", "Google Credential Manager handled: ${e.message}")
-        // If device has no Google Play Services accounts configured yet, show direct verified account onboarding
-        showQuickAccountDialog = true
-      } catch (e: Exception) {
-        Log.e("LoginScreen", "Sign in exception: ${e.message}", e)
-        showQuickAccountDialog = true
-      } finally {
-        isLoading = false
+      isLoading = true
+      errorMessage = null
+      val user = repository.bindAuthenticatedFirebaseUser(firebaseUser)
+      isLoading = false
+      if (user != null) {
+        Toast.makeText(context, "Welcome to Livo, ${user.nickname}!", Toast.LENGTH_SHORT).show()
+        onLoginSuccess()
+      } else {
+        errorMessage = "Unable to synchronize your Livo profile. Please try again."
       }
     }
+  }
+
+  LaunchedEffect(Unit) {
+    if (!FirestoreAuthManager.isFirebaseInitialized(context)) {
+      isCheckingAutoSignIn = false
+      return@LaunchedEffect
+    }
+    FirestoreAuthManager.attemptAutoSignIn(
+      context = context,
+      credentialManager = credentialManager,
+      onAuthSuccess = { firebaseUser ->
+        isCheckingAutoSignIn = false
+        handleAuthenticatedFirebaseUser(firebaseUser)
+      },
+      onUnauthenticated = {
+        isCheckingAutoSignIn = false
+      },
+      scope = coroutineScope
+    )
+  }
+
+  fun performGoogleSignIn() {
+    if (isLoading) return
+    errorMessage = null
+    if (!FirestoreAuthManager.isFirebaseInitialized(context)) {
+      errorMessage = "Cloud authentication service is unavailable. Please verify Firebase configuration."
+      return
+    }
+    isLoading = true
+    FirestoreAuthManager.onGoogleSignInClicked(
+      context = context,
+      credentialManager = credentialManager,
+      onAuthSuccess = { firebaseUser ->
+        handleAuthenticatedFirebaseUser(firebaseUser)
+      },
+      onAuthCancelled = {
+        isLoading = false
+      },
+      onAuthError = { message ->
+        isLoading = false
+        errorMessage = message
+      },
+      scope = coroutineScope
+    )
   }
 
   Box(
@@ -123,24 +122,24 @@ fun LoginScreen(
       // Top Branding Header
       Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.padding(top = 24.dp)
+        modifier = Modifier.padding(top = 36.dp)
       ) {
         LivoBrandLogo(
-          size = 100.dp,
+          size = 110.dp,
           showGlow = true
         )
 
-        Spacer(modifier = Modifier.height(20.dp))
+        Spacer(modifier = Modifier.height(22.dp))
 
         Text(
           text = "Livo",
-          fontSize = 38.sp,
+          fontSize = 40.sp,
           fontWeight = FontWeight.ExtraBold,
           color = TextPrimary,
           letterSpacing = 1.sp
         )
 
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(8.dp))
 
         Text(
           text = "Live Social Audio & Voice Communities",
@@ -150,74 +149,30 @@ fun LoginScreen(
         )
       }
 
-      // Previously Logged In Accounts on Device (Section 4 requirement: Account Switching & Remember Previously Used Accounts)
-      if (accounts.isNotEmpty()) {
-        Card(
-          shape = RoundedCornerShape(18.dp),
-          colors = CardDefaults.cardColors(containerColor = DarkSurfaceElevated),
-          modifier = Modifier.fillMaxWidth()
+      // Middle status / security reassurance card
+      Card(
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = DarkSurfaceElevated.copy(alpha = 0.85f)),
+        modifier = Modifier.fillMaxWidth()
+      ) {
+        Column(
+          horizontalAlignment = Alignment.CenterHorizontally,
+          modifier = Modifier.padding(20.dp)
         ) {
-          Column(modifier = Modifier.padding(16.dp)) {
-            Text(
-              text = "Saved Accounts on this Device",
-              fontSize = 12.sp,
-              fontWeight = FontWeight.Bold,
-              color = TextSecondary
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-            LazyColumn(
-              verticalArrangement = Arrangement.spacedBy(8.dp),
-              modifier = Modifier.heightIn(max = 160.dp)
-            ) {
-              items(accounts) { acc ->
-                Row(
-                  verticalAlignment = Alignment.CenterVertically,
-                  modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(DarkSurfaceCard)
-                    .clickable {
-                      coroutineScope.launch {
-                        repository.switchAccount(acc.id)
-                        Toast.makeText(context, "Switched to ${acc.nickname}", Toast.LENGTH_SHORT).show()
-                        onLoginSuccess()
-                      }
-                    }
-                    .padding(10.dp)
-                ) {
-                  AvatarWithFrame(
-                    avatarUrl = acc.avatarUrl,
-                    frameId = acc.equippedFrameId,
-                    size = 40.dp
-                  )
-                  Spacer(modifier = Modifier.width(12.dp))
-                  Column(modifier = Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                      Text(
-                        text = acc.nickname,
-                        color = TextPrimary,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp
-                      )
-                      Spacer(modifier = Modifier.width(6.dp))
-                      RoleBadge(role = acc.role)
-                    }
-                    Text(
-                      text = "ID: ${acc.livoId} • Lv.${acc.level}",
-                      color = TextTertiary,
-                      fontSize = 11.sp
-                    )
-                  }
-                  Text(
-                    text = "Continue",
-                    color = LivoCyan,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold
-                  )
-                }
-              }
-            }
-          }
+          Text(
+            text = "Global Cloud Account",
+            color = TextPrimary,
+            fontWeight = FontWeight.Bold,
+            fontSize = 15.sp
+          )
+          Spacer(modifier = Modifier.height(6.dp))
+          Text(
+            text = "Sign in with Google to sync your permanent Livo ID, wallet, VIP status, voice rooms, and chats across devices in real time.",
+            color = TextSecondary,
+            fontSize = 12.sp,
+            textAlign = TextAlign.Center,
+            lineHeight = 17.sp
+          )
         }
       }
 
@@ -226,32 +181,36 @@ fun LoginScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.fillMaxWidth()
       ) {
-        LivoButton(
-          text = "Continue with Google",
-          onClick = { performCredentialManagerSignIn() },
-          isLoading = isLoading,
-          containerColor = Color(0xFF4285F4)
-        )
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        OutlinedButton(
-          onClick = { showQuickAccountDialog = true },
-          shape = RoundedCornerShape(14.dp),
-          colors = ButtonDefaults.outlinedButtonColors(contentColor = TextPrimary),
-          modifier = Modifier
-            .fillMaxWidth()
-            .height(50.dp)
-        ) {
-          Icon(Icons.Default.AccountCircle, contentDescription = null, tint = LivoVioletLight)
-          Spacer(modifier = Modifier.width(8.dp))
-          Text("Sign in with Livo ID", fontWeight = FontWeight.SemiBold)
+        if (!errorMessage.isNullOrBlank()) {
+          Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = Color(0xFFEF4444).copy(alpha = 0.16f),
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(bottom = 12.dp)
+          ) {
+            Text(
+              text = errorMessage ?: "",
+              color = Color(0xFFFCA5A5),
+              fontSize = 12.sp,
+              textAlign = TextAlign.Center,
+              modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+            )
+          }
         }
+
+        LivoButton(
+          text = if (isCheckingAutoSignIn) "Checking Google Session..." else "Continue with Google",
+          onClick = { performGoogleSignIn() },
+          isLoading = isLoading || isCheckingAutoSignIn,
+          containerColor = Color(0xFF4285F4),
+          modifier = Modifier.testTag("google_sign_in_button")
+        )
 
         Spacer(modifier = Modifier.height(16.dp))
 
         Text(
-          text = "By signing in, you agree to Livo's Terms of Service and Privacy Policy. Financial rates: $1 = 28,000 Coins.",
+          text = "By signing in, you agree to Livo's Terms of Service and Privacy Policy.",
           fontSize = 11.sp,
           color = TextTertiary,
           textAlign = TextAlign.Center,
@@ -259,67 +218,5 @@ fun LoginScreen(
         )
       }
     }
-  }
-
-  // Account creation / fast switch dialog
-  if (showQuickAccountDialog) {
-    var emailInput by remember { mutableStateOf("") }
-    var nicknameInput by remember { mutableStateOf("") }
-
-    AlertDialog(
-      onDismissRequest = { showQuickAccountDialog = false },
-      containerColor = DarkSurfaceElevated,
-      title = {
-        Text("Livo Account Access", color = TextPrimary, fontWeight = FontWeight.Bold)
-      },
-      text = {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-          Text(
-            "Enter your email or username to login or create your permanent Livo identity with unique numeric ID.",
-            color = TextSecondary,
-            fontSize = 13.sp
-          )
-          OutlinedTextField(
-            value = emailInput,
-            onValueChange = { emailInput = it },
-            label = { Text("Email Address") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
-          )
-          OutlinedTextField(
-            value = nicknameInput,
-            onValueChange = { nicknameInput = it },
-            label = { Text("Display Nickname (optional)") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
-          )
-        }
-      },
-      confirmButton = {
-        Button(
-          onClick = {
-            if (emailInput.isNotBlank()) {
-              coroutineScope.launch {
-                repository.loginWithGoogle(
-                  email = emailInput.trim(),
-                  displayName = nicknameInput.trim().ifBlank { emailInput.substringBefore("@") },
-                  avatarUrl = null
-                )
-                showQuickAccountDialog = false
-                onLoginSuccess()
-              }
-            }
-          },
-          colors = ButtonDefaults.buttonColors(containerColor = LivoViolet)
-        ) {
-          Text("Continue")
-        }
-      },
-      dismissButton = {
-        TextButton(onClick = { showQuickAccountDialog = false }) {
-          Text("Cancel", color = TextSecondary)
-        }
-      }
-    )
   }
 }

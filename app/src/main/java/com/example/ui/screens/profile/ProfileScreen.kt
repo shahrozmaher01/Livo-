@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -55,7 +56,9 @@ fun ProfileScreen(
   onOpenWallet: () -> Unit,
   onOpenBackpack: () -> Unit,
   onOpenAgency: () -> Unit,
-  onOpenAdminPanel: () -> Unit,
+  onOpenAdminPanel: (String) -> Unit,
+  onOpenVipCenter: () -> Unit = {},
+  onOpenCpDetails: () -> Unit = {},
   onOpenRoom: (String) -> Unit = {},
   onLogout: () -> Unit
 ) {
@@ -63,6 +66,13 @@ fun ProfileScreen(
   val coroutineScope = rememberCoroutineScope()
   val currentUser by repository.currentUser.collectAsState()
   val wallet by repository.observeWallet(currentUser?.id ?: "").collectAsState(initial = null)
+  val activeVipLevel by repository.vip.observeActiveVipLevel(currentUser?.id ?: "").collectAsState(initial = 0)
+  val cpProfile by repository.cp.observeCpProfile(currentUser?.id ?: "").collectAsState(initial = null)
+  val userPanels by repository.enterprise.observePanelsForUser(currentUser?.id ?: "").collectAsState(initial = emptyList())
+  val nowMillis = System.currentTimeMillis()
+  val activeAssignedPanels = remember(userPanels, nowMillis) {
+    userPanels.filter { it.status == "ACTIVE" && (it.expiresAt <= 0L || it.expiresAt > nowMillis) }
+  }
 
   // Real statistics from database
   val followingCount by repository.observeFollowingCount(currentUser?.id ?: "").collectAsState(initial = 0)
@@ -79,7 +89,6 @@ fun ProfileScreen(
   var showStoreSheet by remember { mutableStateOf(false) }
   var showFeedbackDialog by remember { mutableStateOf(false) }
   var showSettingsSheet by remember { mutableStateOf(false) }
-  var showAccountSwitchDialog by remember { mutableStateOf(false) }
 
   // Zero-permission Photo Picker for avatar update
   val photoPickerLauncher = rememberLauncherForActivityResult(
@@ -113,7 +122,7 @@ fun ProfileScreen(
     Box(
       modifier = Modifier
         .fillMaxWidth()
-        .height(340.dp)
+        .height(290.dp)
     ) {
       Image(
         painter = painterResource(id = R.drawable.bg_profile_celestial),
@@ -133,7 +142,7 @@ fun ProfileScreen(
                 Color(0x66050814),
                 DeepDarkBg
               ),
-              startY = 100f
+              startY = 80f
             )
           )
       )
@@ -141,7 +150,7 @@ fun ProfileScreen(
 
     // 2. Scrollable Content
     LazyColumn(
-      contentPadding = PaddingValues(bottom = 80.dp),
+      contentPadding = PaddingValues(bottom = 72.dp),
       modifier = Modifier.fillMaxSize()
     ) {
       // Top Header with Neon "LIVO" Logo & Pendants
@@ -152,9 +161,9 @@ fun ProfileScreen(
           verticalAlignment = Alignment.CenterVertically,
           modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 10.dp)
+            .padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
-          // LIVO Logo with Crown matching screenshot & Quick Admin/Owner launcher
+          // LIVO Logo with Crown & Quick Official/Management launcher
           Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -164,19 +173,19 @@ fun ProfileScreen(
               verticalAlignment = Alignment.CenterVertically,
               modifier = Modifier
                 .clip(RoundedCornerShape(8.dp))
-                .clickable { onOpenAdminPanel() }
+                .clickable { onOpenAdminPanel("") }
                 .padding(4.dp)
             ) {
               Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
                   text = "👑",
-                  fontSize = 12.sp,
+                  fontSize = 11.sp,
                   modifier = Modifier.offset(y = 2.dp)
                 )
                 Text(
                   text = "LIVO",
                   color = Color.White,
-                  fontSize = 24.sp,
+                  fontSize = 22.sp,
                   fontWeight = FontWeight.Black,
                   letterSpacing = 2.sp,
                   style = MaterialTheme.typography.headlineMedium.copy(
@@ -192,19 +201,19 @@ fun ProfileScreen(
               }
             }
 
-            // Quick Shield Badge for Official Owner / Assigned Management Panels / Applications
-            val userPanels by repository.enterprise.observePanelsForUser(currentUser?.id ?: "").collectAsState(initial = emptyList())
-            val hasActivePanel = userPanels.any { it.status == "ACTIVE" && (it.expiresAt <= 0L || it.expiresAt > System.currentTimeMillis()) }
+            // Quick Shield Badge for Official / Assigned Management Panels / Applications
             val panelBadgeLabel = when {
-              currentUser?.role == UserRole.OFFICIAL -> "OWNER PANEL"
-              hasActivePanel || (currentUser?.role?.levelPriority ?: 0) >= UserRole.SUPER_COIN_RESELLER.levelPriority -> "MANAGEMENT"
+              currentUser?.role == UserRole.OFFICIAL -> "OFFICIAL PANEL"
+              activeAssignedPanels.isNotEmpty() || (currentUser?.role?.levelPriority ?: 0) >= UserRole.SUPER_COIN_RESELLER.levelPriority -> "MANAGEMENT"
               else -> "PANEL PORTAL"
             }
             Surface(
               shape = RoundedCornerShape(12.dp),
               color = Color(0xFF7C3AED).copy(alpha = 0.25f),
               border = BorderStroke(1.dp, Color(0xFFC084FC).copy(alpha = 0.4f)),
-              modifier = Modifier.clickable { onOpenAdminPanel() }
+              modifier = Modifier
+                .clickable { onOpenAdminPanel("") }
+                .testTag("profile_panel_shortcut_badge")
             ) {
               Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -230,39 +239,25 @@ fun ProfileScreen(
 
         }
 
-        Spacer(modifier = Modifier.height(18.dp))
+        Spacer(modifier = Modifier.height(10.dp))
       }
 
-      // User Profile Header: Avatar, Name, Crown, Edit, Badges, Livo ID
+      // User Profile Header: Avatar, Name, VIP Frame/Badge, CP Badge, Edit, Livo ID
       item {
         Row(
           verticalAlignment = Alignment.CenterVertically,
           modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp)
+            .padding(horizontal = 16.dp)
         ) {
-          // Large Circular Avatar with Glowing Neon Border Ring & Camera Edit Badge
+          // Large Circular Avatar with VIP 3D Frame (or Neon Ring) & Camera Edit Badge
           Box(
             contentAlignment = Alignment.BottomEnd,
-            modifier = Modifier.size(92.dp)
+            modifier = Modifier.size(86.dp)
           ) {
             Box(
               modifier = Modifier
-                .size(92.dp)
-                .clip(CircleShape)
-                .background(
-                  Brush.sweepGradient(
-                    listOf(
-                      Color(0xFF38BDF8),
-                      Color(0xFFA855F7),
-                      Color(0xFF6366F1),
-                      Color(0xFF38BDF8)
-                    )
-                  )
-                )
-                .padding(3.dp)
-                .clip(CircleShape)
-                .background(Color(0xFF0F172A))
+                .size(86.dp)
                 .clickable {
                   photoPickerLauncher.launch(
                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
@@ -270,22 +265,12 @@ fun ProfileScreen(
                 },
               contentAlignment = Alignment.Center
             ) {
-              val avatar = currentUser?.avatarUrl
-              if (!avatar.isNullOrBlank()) {
-                AsyncImage(
-                  model = avatar,
-                  contentDescription = "Profile Picture",
-                  contentScale = ContentScale.Crop,
-                  modifier = Modifier.fillMaxSize()
-                )
-              } else {
-                Icon(
-                  imageVector = Icons.Default.Person,
-                  contentDescription = "Avatar Placeholder",
-                  tint = Color(0xFF94A3B8),
-                  modifier = Modifier.size(52.dp)
-                )
-              }
+              VipFrameAvatar(
+                avatarUrl = currentUser?.avatarUrl ?: "",
+                vipLevel = activeVipLevel,
+                fallbackFrameId = currentUser?.equippedFrameId ?: "frame_none",
+                size = 84.dp
+              )
             }
 
             // Edit Pencil Circular Badge on Avatar
@@ -293,7 +278,7 @@ fun ProfileScreen(
               contentAlignment = Alignment.Center,
               modifier = Modifier
                 .offset(x = 2.dp, y = 2.dp)
-                .size(26.dp)
+                .size(24.dp)
                 .clip(CircleShape)
                 .background(Color(0xFF0B1120))
                 .border(1.5.dp, Color(0xFF38BDF8), CircleShape)
@@ -307,12 +292,12 @@ fun ProfileScreen(
                 imageVector = Icons.Default.Edit,
                 contentDescription = "Change Avatar",
                 tint = Color.White,
-                modifier = Modifier.size(13.dp)
+                modifier = Modifier.size(12.dp)
               )
             }
           }
 
-          Spacer(modifier = Modifier.width(16.dp))
+          Spacer(modifier = Modifier.width(14.dp))
 
           // Right Column: Name + Crown + Edit Icon, Badges Row, Livo ID
           Column(
@@ -331,127 +316,140 @@ fun ProfileScreen(
               ) {
                 Text(
                   text = (currentUser?.nickname ?: "SHERRY").uppercase(),
-                  color = Color.White,
-                  fontSize = 20.sp,
+                  color = vipNameColor(activeVipLevel, Color.White),
+                  fontSize = 18.sp,
                   fontWeight = FontWeight.ExtraBold,
                   letterSpacing = 0.5.sp
                 )
                 Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                  text = "👑",
-                  fontSize = 15.sp
-                )
+                if (activeVipLevel > 0) {
+                  VipBadgePill(vipLevel = activeVipLevel, compact = true)
+                } else {
+                  Text(text = "👑", fontSize = 14.sp)
+                }
               }
 
               // Edit profile icon button
               IconButton(
                 onClick = { showEditProfileDialog = true },
-                modifier = Modifier.size(28.dp)
+                modifier = Modifier.size(32.dp)
               ) {
                 Icon(
                   imageVector = Icons.Default.Edit,
                   contentDescription = "Edit Profile",
                   tint = Color.White,
-                  modifier = Modifier.size(18.dp)
+                  modifier = Modifier.size(17.dp)
                 )
               }
             }
 
             Spacer(modifier = Modifier.height(6.dp))
 
-            // Row 2: Badges (Green Hexagon, Purple Crown 19, Blue Gem 32, Cyan Wing 35)
-            Row(
+            // Row 2: Badges (CP Level, Honor, Level, Wealth, Charm) in LazyRow so narrow phones never clip
+            LazyRow(
               verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(6.dp),
+              horizontalArrangement = Arrangement.spacedBy(5.dp),
               modifier = Modifier.fillMaxWidth()
             ) {
-              // 1. Green Hexagon Badge
-              Surface(
-                shape = RoundedCornerShape(6.dp),
-                color = Color(0xFF065F46),
-                border = BorderStroke(0.8.dp, Color(0xFF34D399)),
-                modifier = Modifier.height(20.dp)
-              ) {
-                Row(
-                  verticalAlignment = Alignment.CenterVertically,
-                  modifier = Modifier.padding(horizontal = 5.dp)
+              item {
+                CpLevelBadge(
+                  cpLevel = cpProfile?.cpLevel ?: 1,
+                  compact = true,
+                  modifier = Modifier.clickable { onOpenCpDetails() }
+                )
+              }
+
+              item {
+                Surface(
+                  shape = RoundedCornerShape(6.dp),
+                  color = Color(0xFF065F46),
+                  border = BorderStroke(0.8.dp, Color(0xFF34D399)),
+                  modifier = Modifier.height(20.dp)
                 ) {
-                  Icon(
-                    imageVector = Icons.Default.Shield,
-                    contentDescription = "Honor Badge",
-                    tint = Color(0xFF34D399),
-                    modifier = Modifier.size(11.dp)
-                  )
+                  Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 5.dp)
+                  ) {
+                    Icon(
+                      imageVector = Icons.Default.Shield,
+                      contentDescription = "Honor Badge",
+                      tint = Color(0xFF34D399),
+                      modifier = Modifier.size(11.dp)
+                    )
+                  }
                 }
               }
 
-              // 2. Purple Crown Badge (19)
-              Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = Color(0xFF5B21B6),
-                border = BorderStroke(0.8.dp, Color(0xFFA78BFA)),
-                modifier = Modifier.height(20.dp)
-              ) {
-                Row(
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(2.dp),
-                  modifier = Modifier.padding(horizontal = 6.dp)
+              item {
+                Surface(
+                  shape = RoundedCornerShape(10.dp),
+                  color = Color(0xFF5B21B6),
+                  border = BorderStroke(0.8.dp, Color(0xFFA78BFA)),
+                  modifier = Modifier.height(20.dp)
                 ) {
-                  Text("👑", fontSize = 9.sp)
-                  Text(
-                    text = "${currentUser?.level ?: 1}",
-                    color = Color.White,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold
-                  )
+                  Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier.padding(horizontal = 6.dp)
+                  ) {
+                    Text("👑", fontSize = 9.sp)
+                    Text(
+                      text = "${currentUser?.level ?: 1}",
+                      color = Color.White,
+                      fontSize = 10.sp,
+                      fontWeight = FontWeight.Bold
+                    )
+                  }
                 }
               }
 
-              // 3. Blue Diamond Gem Badge (Real Wealth Level)
-              Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = Color(0xFF1E40AF),
-                border = BorderStroke(0.8.dp, Color(0xFF60A5FA)),
-                modifier = Modifier.height(20.dp)
-              ) {
-                Row(
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(2.dp),
-                  modifier = Modifier.padding(horizontal = 6.dp)
+              item {
+                Surface(
+                  shape = RoundedCornerShape(10.dp),
+                  color = Color(0xFF1E40AF),
+                  border = BorderStroke(0.8.dp, Color(0xFF60A5FA)),
+                  modifier = Modifier.height(20.dp)
                 ) {
-                  Text("💎", fontSize = 9.sp)
-                  val wealthScore = currentUser?.wealthScore ?: 0L
-                  val wealthLevel = if (wealthScore > 0) ((wealthScore / 50000L).toInt() + 1).coerceAtMost(100) else 0
-                  Text(
-                    text = "$wealthLevel",
-                    color = Color.White,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold
-                  )
+                  Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier.padding(horizontal = 6.dp)
+                  ) {
+                    Text("💎", fontSize = 9.sp)
+                    val wealthScore = currentUser?.wealthScore ?: 0L
+                    val wealthLevel = if (wealthScore > 0) ((wealthScore / 50000L).toInt() + 1).coerceAtMost(100) else 0
+                    Text(
+                      text = "$wealthLevel",
+                      color = Color.White,
+                      fontSize = 10.sp,
+                      fontWeight = FontWeight.Bold
+                    )
+                  }
                 }
               }
 
-              // 4. Cyan Wing Badge (Real Charm Level)
-              Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = Color(0xFF0E7490),
-                border = BorderStroke(0.8.dp, Color(0xFF22D3EE)),
-                modifier = Modifier.height(20.dp)
-              ) {
-                Row(
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(2.dp),
-                  modifier = Modifier.padding(horizontal = 6.dp)
+              item {
+                Surface(
+                  shape = RoundedCornerShape(10.dp),
+                  color = Color(0xFF0E7490),
+                  border = BorderStroke(0.8.dp, Color(0xFF22D3EE)),
+                  modifier = Modifier.height(20.dp)
                 ) {
-                  Text("🪽", fontSize = 9.sp)
-                  val charmScore = currentUser?.charmScore ?: 0L
-                  val charmLevel = if (charmScore > 0) ((charmScore / 50000L).toInt() + 1).coerceAtMost(100) else 0
-                  Text(
-                    text = "$charmLevel",
-                    color = Color.White,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold
-                  )
+                  Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier.padding(horizontal = 6.dp)
+                  ) {
+                    Text("🪽", fontSize = 9.sp)
+                    val charmScore = currentUser?.charmScore ?: 0L
+                    val charmLevel = if (charmScore > 0) ((charmScore / 50000L).toInt() + 1).coerceAtMost(100) else 0
+                    Text(
+                      text = "$charmLevel",
+                      color = Color.White,
+                      fontSize = 10.sp,
+                      fontWeight = FontWeight.Bold
+                    )
+                  }
                 }
               }
             }
@@ -488,7 +486,7 @@ fun ProfileScreen(
           }
         }
 
-        Spacer(modifier = Modifier.height(24.dp))
+        Spacer(modifier = Modifier.height(16.dp))
       }
 
       // 4-Column Horizontal Statistics (Following, Fans, Views, Visitors - 100% Real Database Persistence)
@@ -545,23 +543,23 @@ fun ProfileScreen(
           )
         }
 
-        Spacer(modifier = Modifier.height(18.dp))
+        Spacer(modifier = Modifier.height(14.dp))
       }
 
       // Action Cards Container 1 (My Level, My Wallet, My Agency, My Room)
       item {
         Card(
-          shape = RoundedCornerShape(22.dp),
+          shape = RoundedCornerShape(18.dp),
           colors = CardDefaults.cardColors(containerColor = CardSurfaceColor),
           border = BorderStroke(1.dp, CardBorderColor),
           modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp)
+            .padding(horizontal = 14.dp)
         ) {
           Row(
             modifier = Modifier
               .fillMaxWidth()
-              .padding(vertical = 18.dp, horizontal = 8.dp),
+              .padding(vertical = 14.dp, horizontal = 8.dp),
             horizontalArrangement = Arrangement.SpaceAround,
             verticalAlignment = Alignment.CenterVertically
           ) {
@@ -613,21 +611,41 @@ fun ProfileScreen(
           }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(12.dp))
       }
 
-      // Menu List Container 2 (Badge Center, CP List, Backpack, Store, Share Livo, Feedback, Setting)
+      // Menu List Container 2A (VIP Royalty Center, Charm Power, Badge Center, CP List)
       item {
         Card(
-          shape = RoundedCornerShape(22.dp),
+          shape = RoundedCornerShape(18.dp),
           colors = CardDefaults.cardColors(containerColor = CardSurfaceColor),
           border = BorderStroke(1.dp, CardBorderColor),
           modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp)
+            .padding(horizontal = 14.dp)
         ) {
           Column(modifier = Modifier.fillMaxWidth()) {
-            // 1. Badge Center
+            // VIP Center
+            MenuItemRow(
+              icon = Icons.Default.WorkspacePremium,
+              iconColor = Color(0xFFFBBF24),
+              title = if (activeVipLevel > 0) "VIP Royalty Center (VIP $activeVipLevel)" else "VIP Royalty Center",
+              onClick = onOpenVipCenter
+            )
+
+            HorizontalDivider(color = DividerColor, thickness = 0.8.dp)
+
+            // Charm Power (CP) Level & History
+            MenuItemRow(
+              icon = Icons.Default.AutoAwesome,
+              iconColor = Color(0xFF22D3EE),
+              title = "Charm Power (CP Lv.${cpProfile?.cpLevel ?: 1})",
+              onClick = onOpenCpDetails
+            )
+
+            HorizontalDivider(color = DividerColor, thickness = 0.8.dp)
+
+            // Badge Center
             MenuItemRow(
               icon = Icons.Default.Shield,
               iconColor = Color(0xFFA855F7),
@@ -637,17 +655,129 @@ fun ProfileScreen(
 
             HorizontalDivider(color = DividerColor, thickness = 0.8.dp)
 
-            // 2. CP List
+            // CP List
             MenuItemRow(
-              icon = Icons.Default.Savings, // Stacked coins / wealth icon
+              icon = Icons.Default.Savings,
               iconColor = Color(0xFFFBBF24),
               title = "CP List",
               onClick = { showCpSheet = true }
             )
+          }
+        }
 
-            HorizontalDivider(color = DividerColor, thickness = 0.8.dp)
+        Spacer(modifier = Modifier.height(12.dp))
+      }
 
-            // 3. Backpack
+      // MY ASSIGNED PANELS (Rendered directly below CP List & before Backpack when user holds active panels)
+      if (activeAssignedPanels.isNotEmpty()) {
+        item {
+          Card(
+            shape = RoundedCornerShape(18.dp),
+            colors = CardDefaults.cardColors(containerColor = CardSurfaceColor),
+            border = BorderStroke(1.dp, Color(0xFFFBBF24).copy(alpha = 0.45f)),
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 14.dp)
+              .testTag("my_assigned_panels_section")
+          ) {
+            Column(
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+              verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+              ) {
+                Text(
+                  text = "MY ASSIGNED PANELS",
+                  color = Color(0xFFFDE047),
+                  fontSize = 11.5.sp,
+                  fontWeight = FontWeight.ExtraBold,
+                  letterSpacing = 0.8.sp
+                )
+                Text(
+                  text = "${activeAssignedPanels.size} Active",
+                  color = Color(0xFF34D399),
+                  fontSize = 11.sp,
+                  fontWeight = FontWeight.Bold
+                )
+              }
+
+              activeAssignedPanels.forEach { pnl ->
+                val pType = runCatching { PanelType.valueOf(pnl.panelType) }.getOrNull()
+                val expiryLabel = if (pnl.expiresAt <= 0L) {
+                  "Permanent"
+                } else {
+                  val daysLeft = ((pnl.expiresAt - nowMillis) / 86_400_000L).coerceAtLeast(0L)
+                  "${daysLeft}d left"
+                }
+                Surface(
+                  shape = RoundedCornerShape(12.dp),
+                  color = Color(0xFF131D3A),
+                  border = BorderStroke(0.8.dp, Color(0xFF334155)),
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onOpenAdminPanel(pnl.panelId) }
+                    .testTag("assigned_panel_item_${pnl.panelId}")
+                ) {
+                  Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                  ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                      Icon(
+                        imageVector = Icons.Default.AdminPanelSettings,
+                        contentDescription = pType?.displayName ?: pnl.panelType,
+                        tint = Color(0xFFFDE047),
+                        modifier = Modifier.size(20.dp)
+                      )
+                      Spacer(modifier = Modifier.width(10.dp))
+                      Column {
+                        Text(
+                          text = pType?.displayName ?: pnl.panelType,
+                          color = Color.White,
+                          fontSize = 13.5.sp,
+                          fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                          text = "L${pnl.hierarchyLevel} • ${pnl.panelId} • $expiryLabel",
+                          color = Color(0xFF94A3B8),
+                          fontSize = 10.5.sp
+                        )
+                      }
+                    }
+                    Icon(
+                      imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                      contentDescription = "Open Panel",
+                      tint = Color(0xFFFDE047),
+                      modifier = Modifier.size(20.dp)
+                    )
+                  }
+                }
+              }
+            }
+          }
+
+          Spacer(modifier = Modifier.height(12.dp))
+        }
+      }
+
+      // Menu List Container 2B (Backpack, Store, Share Livo, Feedback, Setting)
+      item {
+        Card(
+          shape = RoundedCornerShape(18.dp),
+          colors = CardDefaults.cardColors(containerColor = CardSurfaceColor),
+          border = BorderStroke(1.dp, CardBorderColor),
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp)
+        ) {
+          Column(modifier = Modifier.fillMaxWidth()) {
+            // Backpack
             MenuItemRow(
               icon = Icons.Default.Backpack,
               iconColor = Color(0xFF38BDF8),
@@ -657,7 +787,7 @@ fun ProfileScreen(
 
             HorizontalDivider(color = DividerColor, thickness = 0.8.dp)
 
-            // 4. Store
+            // Store
             MenuItemRow(
               icon = Icons.Default.ShoppingBag,
               iconColor = Color(0xFFEC4899),
@@ -667,7 +797,7 @@ fun ProfileScreen(
 
             HorizontalDivider(color = DividerColor, thickness = 0.8.dp)
 
-            // 5. Share Livo
+            // Share Livo
             MenuItemRow(
               icon = Icons.Default.Share,
               iconColor = Color(0xFF34D399),
@@ -687,7 +817,7 @@ fun ProfileScreen(
 
             HorizontalDivider(color = DividerColor, thickness = 0.8.dp)
 
-            // 6. Feedback
+            // Feedback
             MenuItemRow(
               icon = Icons.Default.ChatBubbleOutline,
               iconColor = Color(0xFF818CF8),
@@ -697,7 +827,7 @@ fun ProfileScreen(
 
             HorizontalDivider(color = DividerColor, thickness = 0.8.dp)
 
-            // 7. Setting
+            // Setting
             MenuItemRow(
               icon = Icons.Default.Settings,
               iconColor = Color(0xFF60A5FA),
@@ -707,7 +837,7 @@ fun ProfileScreen(
           }
         }
 
-        Spacer(modifier = Modifier.height(20.dp))
+        Spacer(modifier = Modifier.height(16.dp))
       }
     }
   }
@@ -1274,36 +1404,36 @@ fun ProfileScreen(
         Text("App Settings", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         Spacer(modifier = Modifier.height(16.dp))
 
-        // Owner & Admin Panel Access (Prominent for Official/Super Admin or available to launch control)
+        // Official & Management Panel Access
         Button(
           onClick = {
             showSettingsSheet = false
-            onOpenAdminPanel()
+            onOpenAdminPanel("")
           },
           colors = ButtonDefaults.buttonColors(
             containerColor = Color(0xFF7C3AED)
           ),
           modifier = Modifier.fillMaxWidth()
         ) {
-          Icon(Icons.Default.AdminPanelSettings, contentDescription = "Owner Panel", tint = Color(0xFFFDE047))
+          Icon(Icons.Default.AdminPanelSettings, contentDescription = "Official Panel", tint = Color(0xFFFDE047))
           Spacer(modifier = Modifier.width(8.dp))
-          Text("👑 Owner & Admin Control Panel", color = Color.White, fontWeight = FontWeight.Bold)
+          Text("👑 Official & Management Control Panel", color = Color.White, fontWeight = FontWeight.Bold)
         }
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        // Switch Account
+        // Switch Google Account (triggers clean sign-out to select another Google account)
         Button(
           onClick = {
             showSettingsSheet = false
-            showAccountSwitchDialog = true
+            onLogout()
           },
           colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1E293B)),
           modifier = Modifier.fillMaxWidth()
         ) {
-          Icon(Icons.Default.SwitchAccount, contentDescription = "Switch Account", tint = Color(0xFF60A5FA))
+          Icon(Icons.Default.SwitchAccount, contentDescription = "Switch Google Account", tint = Color(0xFF60A5FA))
           Spacer(modifier = Modifier.width(8.dp))
-          Text("Switch Account (Admin / Host / User)", color = Color.White)
+          Text("Switch Google Account", color = Color.White)
         }
 
         Spacer(modifier = Modifier.height(10.dp))
@@ -1340,61 +1470,6 @@ fun ProfileScreen(
         Spacer(modifier = Modifier.height(24.dp))
       }
     }
-  }
-
-  // 9. Account Switch Dialog
-  if (showAccountSwitchDialog) {
-    val availableAccounts by repository.observeAllUsers().collectAsState(initial = emptyList())
-
-    AlertDialog(
-      onDismissRequest = { showAccountSwitchDialog = false },
-      containerColor = CardSurfaceColor,
-      title = { Text("Switch Active Account", color = Color.White, fontWeight = FontWeight.Bold) },
-      text = {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-          Text("Select account to test different role permissions:", color = Color(0xFF94A3B8), fontSize = 12.sp)
-          availableAccounts.forEach { acc ->
-            val isCurrent = currentUser?.id == acc.id
-            Card(
-              shape = RoundedCornerShape(10.dp),
-              colors = CardDefaults.cardColors(
-                containerColor = if (isCurrent) Color(0xFF38BDF8).copy(alpha = 0.2f) else Color(0xFF1E293B)
-              ),
-              border = BorderStroke(1.dp, if (isCurrent) Color(0xFF38BDF8) else Color.Transparent),
-              modifier = Modifier
-                .fillMaxWidth()
-                .clickable {
-                  coroutineScope.launch {
-                    repository.switchAccount(acc.id)
-                    showAccountSwitchDialog = false
-                    Toast.makeText(context, "Switched to ${acc.nickname} (${acc.role.displayName})", Toast.LENGTH_SHORT).show()
-                  }
-                }
-            ) {
-              Column(modifier = Modifier.padding(12.dp)) {
-                Text(
-                  text = "${acc.nickname} (${acc.role.displayName})",
-                  color = Color.White,
-                  fontWeight = FontWeight.Bold,
-                  fontSize = 14.sp
-                )
-                Text(
-                  text = "LIVO ID: ${acc.livoId} • ${acc.email}",
-                  color = Color(0xFF94A3B8),
-                  fontSize = 11.sp
-                )
-              }
-            }
-          }
-        }
-      },
-
-      confirmButton = {
-        TextButton(onClick = { showAccountSwitchDialog = false }) {
-          Text("Close", color = Color(0xFF94A3B8))
-        }
-      }
-    )
   }
 }
 
@@ -1446,24 +1521,24 @@ private fun ActionSquircleItem(
     Box(
       contentAlignment = Alignment.Center,
       modifier = Modifier
-        .size(56.dp)
-        .clip(RoundedCornerShape(16.dp))
+        .size(48.dp)
+        .clip(RoundedCornerShape(14.dp))
         .background(gradient)
     ) {
       Icon(
         imageVector = icon,
         contentDescription = title,
         tint = Color.White,
-        modifier = Modifier.size(28.dp)
+        modifier = Modifier.size(24.dp)
       )
     }
 
-    Spacer(modifier = Modifier.height(8.dp))
+    Spacer(modifier = Modifier.height(6.dp))
 
     Text(
       text = title,
       color = Color.White,
-      fontSize = 12.sp,
+      fontSize = 11.5.sp,
       fontWeight = FontWeight.Medium
     )
   }
@@ -1482,22 +1557,22 @@ private fun MenuItemRow(
     modifier = Modifier
       .fillMaxWidth()
       .clickable(onClick = onClick)
-      .padding(horizontal = 16.dp, vertical = 14.dp)
+      .padding(horizontal = 14.dp, vertical = 12.dp)
   ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
       Icon(
         imageVector = icon,
         contentDescription = title,
         tint = iconColor,
-        modifier = Modifier.size(22.dp)
+        modifier = Modifier.size(20.dp)
       )
 
-      Spacer(modifier = Modifier.width(14.dp))
+      Spacer(modifier = Modifier.width(12.dp))
 
       Text(
         text = title,
         color = Color.White,
-        fontSize = 15.sp,
+        fontSize = 14.sp,
         fontWeight = FontWeight.SemiBold
       )
     }
@@ -1506,7 +1581,7 @@ private fun MenuItemRow(
       imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
       contentDescription = "Open $title",
       tint = Color(0xFF64748B),
-      modifier = Modifier.size(20.dp)
+      modifier = Modifier.size(18.dp)
     )
   }
 }

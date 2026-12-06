@@ -22,36 +22,42 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.*
 import com.example.data.repository.LivoRepository
+import com.example.ui.screens.admin.ResellerDirectoryManageDialog
 import kotlinx.coroutines.launch
 
 /**
- * LEVEL 1: Official Owner Master Dashboard (18 Metrics + Panel Provisioner + Departments)
+ * LEVEL 1: Official Panel Master Dashboard (18 Metrics + Reseller Management + Panel Provisioner + Departments)
  */
 @Composable
 fun OwnerMasterDashboardView(
   repository: LivoRepository,
   metrics: OwnerDashboardMetrics,
   panels: List<EnterprisePanelEntity>,
+  resellers: List<ResellerProfileEntity>,
   departments: List<DepartmentEntity>,
+  onOpenSettingsSubTab: (Int) -> Unit = {},
   onRefreshMetrics: () -> Unit
 ) {
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
   var showCreatePanelDialog by remember { mutableStateOf(false) }
+  var preselectedCreatePanelType by remember { mutableStateOf<PanelType?>(null) }
   var showCreateDeptDialog by remember { mutableStateOf(false) }
+  var showManageCoinResellers by remember { mutableStateOf(false) }
+  var showManageSuperResellers by remember { mutableStateOf(false) }
   var editingPanel by remember { mutableStateOf<EnterprisePanelEntity?>(null) }
   var filterRole by remember { mutableStateOf("ALL") }
 
   LazyColumn(
-    contentPadding = PaddingValues(16.dp),
-    verticalArrangement = Arrangement.spacedBy(14.dp),
+    contentPadding = PaddingValues(14.dp),
+    verticalArrangement = Arrangement.spacedBy(12.dp),
     modifier = Modifier.fillMaxSize()
   ) {
     item {
       EnterpriseSectionBanner(
-        title = "Level 1 — Official Owner Master Control",
-        subtitle = "Full authority over all 12 management tiers, RBAC permissions, limits, departments, and financial governance.",
-        badgeText = "LEVEL 1 • OWNER",
+        title = "Level 1 — Official Panel Master Control",
+        subtitle = "Full authority over all 12 management tiers, VIP, Charm Power, Home Banners, Coin Resellers, and financial governance.",
+        badgeText = "LEVEL 1 • OFFICIAL",
         icon = Icons.Default.VerifiedUser
       )
     }
@@ -59,32 +65,136 @@ fun OwnerMasterDashboardView(
     // Quick Action Row
     item {
       Row(
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.fillMaxWidth()
       ) {
         Button(
-          onClick = { showCreatePanelDialog = true },
+          onClick = {
+            preselectedCreatePanelType = null
+            showCreatePanelDialog = true
+          },
           colors = ButtonDefaults.buttonColors(containerColor = EnterpriseColors.GoldPrimary, contentColor = Color.Black),
           modifier = Modifier
             .weight(1f)
-            .height(48.dp)
+            .height(46.dp)
             .testTag("owner_create_panel_button")
         ) {
-          Icon(Icons.Default.AddModerator, contentDescription = "Create Panel", modifier = Modifier.size(18.dp))
-          Spacer(modifier = Modifier.width(6.dp))
-          Text("Create / Assign Panel", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+          Icon(Icons.Default.AddModerator, contentDescription = "Create Panel", modifier = Modifier.size(17.dp))
+          Spacer(modifier = Modifier.width(5.dp))
+          Text("Create / Assign Panel", fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
         }
         OutlinedButton(
           onClick = { showCreateDeptDialog = true },
           border = BorderStroke(1.dp, EnterpriseColors.GoldBorder),
           modifier = Modifier
             .weight(1f)
-            .height(48.dp)
+            .height(46.dp)
             .testTag("owner_create_department_button")
         ) {
-          Icon(Icons.Default.Apartment, contentDescription = "Add Department", tint = EnterpriseColors.GoldBright, modifier = Modifier.size(18.dp))
-          Spacer(modifier = Modifier.width(6.dp))
-          Text("Add Department", color = EnterpriseColors.GoldBright, fontSize = 12.sp)
+          Icon(Icons.Default.Apartment, contentDescription = "Add Department", tint = EnterpriseColors.GoldBright, modifier = Modifier.size(17.dp))
+          Spacer(modifier = Modifier.width(5.dp))
+          Text("Add Department", color = EnterpriseColors.GoldBright, fontSize = 11.5.sp)
+        }
+      }
+    }
+
+    // Official Quick Controls: VIP 1-7, CP 1-10, Home Banners
+    item {
+      Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth()
+      ) {
+        OutlinedButton(
+          onClick = { onOpenSettingsSubTab(7) },
+          border = BorderStroke(0.9.dp, EnterpriseColors.GoldBorder),
+          contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+          modifier = Modifier.weight(1f).testTag("official_quick_vip_admin_btn")
+        ) {
+          Text("👑 VIP Admin", color = EnterpriseColors.GoldBright, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        }
+        OutlinedButton(
+          onClick = { onOpenSettingsSubTab(8) },
+          border = BorderStroke(0.9.dp, EnterpriseColors.Sky.copy(alpha = 0.6f)),
+          contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+          modifier = Modifier.weight(1f).testTag("official_quick_cp_admin_btn")
+        ) {
+          Text("⭐ CP Config", color = EnterpriseColors.Sky, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        }
+        OutlinedButton(
+          onClick = { onOpenSettingsSubTab(9) },
+          border = BorderStroke(0.9.dp, EnterpriseColors.Violet.copy(alpha = 0.6f)),
+          contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+          modifier = Modifier.weight(1f).testTag("official_quick_banners_btn")
+        ) {
+          Text("🖼️ Banners", color = EnterpriseColors.Violet, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        }
+      }
+    }
+
+    // Dedicated Reseller Management Hub (Strict Coin Reseller vs Super Coin Reseller separation)
+    item {
+      Card(
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = EnterpriseColors.SurfaceCard),
+        border = BorderStroke(1.dp, EnterpriseColors.GoldBorder),
+        modifier = Modifier.fillMaxWidth()
+      ) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth()
+          ) {
+            Text("Reseller Management Hub", color = EnterpriseColors.GoldBright, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            Text(
+              text = "Resellers: ${resellers.count { !it.isSuperReseller }} • Super: ${resellers.count { it.isSuperReseller }}",
+              color = EnterpriseColors.Sky,
+              fontSize = 11.sp,
+              fontWeight = FontWeight.SemiBold
+            )
+          }
+          Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            Button(
+              onClick = {
+                preselectedCreatePanelType = PanelType.COIN_RESELLER
+                showCreatePanelDialog = true
+              },
+              colors = ButtonDefaults.buttonColors(containerColor = EnterpriseColors.Sky, contentColor = Color.Black),
+              contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+              modifier = Modifier.weight(1f).testTag("official_send_coin_reseller_btn")
+            ) {
+              Text("Send Coin Reseller", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+            Button(
+              onClick = {
+                preselectedCreatePanelType = PanelType.SUPER_COIN_RESELLER
+                showCreatePanelDialog = true
+              },
+              colors = ButtonDefaults.buttonColors(containerColor = EnterpriseColors.GoldPrimary, contentColor = Color.Black),
+              contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+              modifier = Modifier.weight(1f).testTag("official_send_super_reseller_btn")
+            ) {
+              Text("Send Super Reseller", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+          }
+          Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(
+              onClick = { showManageCoinResellers = true },
+              border = BorderStroke(0.9.dp, EnterpriseColors.Sky),
+              contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+              modifier = Modifier.weight(1f).testTag("official_manage_coin_resellers_btn")
+            ) {
+              Text("Manage Coin Resellers", color = EnterpriseColors.Sky, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+            }
+            OutlinedButton(
+              onClick = { showManageSuperResellers = true },
+              border = BorderStroke(0.9.dp, EnterpriseColors.GoldBorder),
+              contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+              modifier = Modifier.weight(1f).testTag("official_manage_super_resellers_btn")
+            ) {
+              Text("Manage Super Resellers", color = EnterpriseColors.GoldBright, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+            }
+          }
         }
       }
     }
@@ -216,7 +326,11 @@ fun OwnerMasterDashboardView(
       allowedTypes = PanelType.values().filter { it != PanelType.OFFICIAL },
       parentPermissions = EnterprisePermission.ALL,
       departments = departments,
-      onDismiss = { showCreatePanelDialog = false },
+      initialSelectedType = preselectedCreatePanelType,
+      onDismiss = {
+        showCreatePanelDialog = false
+        preselectedCreatePanelType = null
+      },
       onSubmit = { livoId, panelType, days, perms, deptId, maxAcct, coinLim, note ->
         scope.launch {
           val res = repository.enterprise.createOrAssignPanel(
@@ -231,6 +345,7 @@ fun OwnerMasterDashboardView(
           )
           res.onSuccess {
             showCreatePanelDialog = false
+            preselectedCreatePanelType = null
             Toast.makeText(context, "Created ${it.panelType} (${it.panelId})", Toast.LENGTH_SHORT).show()
             onRefreshMetrics()
           }.onFailure {
@@ -238,6 +353,28 @@ fun OwnerMasterDashboardView(
           }
         }
       }
+    )
+  }
+
+  if (showManageCoinResellers) {
+    ResellerDirectoryManageDialog(
+      isSuperResellerTier = false,
+      resellers = resellers,
+      panels = panels,
+      repository = repository,
+      onDismiss = { showManageCoinResellers = false },
+      onMutated = onRefreshMetrics
+    )
+  }
+
+  if (showManageSuperResellers) {
+    ResellerDirectoryManageDialog(
+      isSuperResellerTier = true,
+      resellers = resellers,
+      panels = panels,
+      repository = repository,
+      onDismiss = { showManageSuperResellers = false },
+      onMutated = onRefreshMetrics
     )
   }
 
@@ -408,11 +545,18 @@ fun CreatePanelDialog(
   allowedTypes: List<PanelType>,
   parentPermissions: Set<EnterprisePermission>,
   departments: List<DepartmentEntity>,
+  initialSelectedType: PanelType? = null,
   onDismiss: () -> Unit,
   onSubmit: (Long, PanelType, Int, Set<EnterprisePermission>, String, Int, Long, String) -> Unit
 ) {
   var livoIdText by remember { mutableStateOf("") }
-  var selectedType by remember { mutableStateOf(allowedTypes.firstOrNull() ?: PanelType.ADMIN) }
+  var selectedType by remember(initialSelectedType) {
+    mutableStateOf(
+      initialSelectedType?.takeIf { allowedTypes.contains(it) }
+        ?: allowedTypes.firstOrNull()
+        ?: PanelType.ADMIN
+    )
+  }
   var durationDays by remember { mutableStateOf(30) }
   var customDaysText by remember { mutableStateOf("") }
   var deptId by remember { mutableStateOf("GLOBAL") }

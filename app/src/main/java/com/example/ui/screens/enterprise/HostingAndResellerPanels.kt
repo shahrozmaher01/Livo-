@@ -237,10 +237,22 @@ fun CoinResellerOperationsView(
   var targetLivoText by remember { mutableStateOf("") }
   var coinAmountText by remember { mutableStateOf("") }
   var orderNote by remember { mutableStateOf("") }
+  var resellerTierFilter by remember { mutableStateOf("ALL") }
+  var ledgerFilter by remember { mutableStateOf("ALL") }
+  var ledgerSearch by remember { mutableStateOf("") }
 
   var showRequestStockDialog by remember { mutableStateOf(false) }
   var showAllocateChildDialog by remember { mutableStateOf(false) }
   var selectedChildUserId by remember { mutableStateOf<String?>(null) }
+
+  val startOfToday = remember {
+    java.util.Calendar.getInstance().apply {
+      set(java.util.Calendar.HOUR_OF_DAY, 0)
+      set(java.util.Calendar.MINUTE, 0)
+      set(java.util.Calendar.SECOND, 0)
+      set(java.util.Calendar.MILLISECOND, 0)
+    }.timeInMillis
+  }
 
   val myOrders = remember(ledger, activePanel) {
     ledger.filter {
@@ -248,26 +260,46 @@ fun CoinResellerOperationsView(
         (isHigherAdmin || it.senderId == activePanel.userId || it.receiverId == activePanel.userId)
     }
   }
+  val totalReceivedStock = remember(myOrders, activePanel.userId) {
+    myOrders.filter { it.transactionType == "COIN_ALLOCATION" && it.receiverId == activePanel.userId }.sumOf { it.amount }
+  }
+  val todayTxCount = remember(myOrders, startOfToday) {
+    myOrders.count { it.timestamp >= startOfToday }
+  }
+  val filteredOrders = remember(myOrders, ledgerFilter, ledgerSearch) {
+    val q = ledgerSearch.trim()
+    myOrders.filter { tx ->
+      (ledgerFilter == "ALL" || tx.transactionType == ledgerFilter) &&
+        (q.isBlank() || tx.transactionId.contains(q, true) || tx.receiverId.contains(q, true) || tx.approvalNote.contains(q, true))
+    }
+  }
 
   LazyColumn(
-    contentPadding = PaddingValues(16.dp),
-    verticalArrangement = Arrangement.spacedBy(12.dp),
+    contentPadding = PaddingValues(14.dp),
+    verticalArrangement = Arrangement.spacedBy(10.dp),
     modifier = Modifier.fillMaxSize()
   ) {
     item {
       EnterpriseSectionBanner(
         title = if (isSuperReseller) "Level 12 — Super Coin Reseller Panel" else if (isHigherAdmin) "Reseller Network Control" else "Level 11 — Coin Reseller Panel",
-        subtitle = "Coins come strictly from verified inventory allocations. Resellers cannot mint coins out of thin air.",
-        badgeText = if (isSuperReseller) "LEVEL 12 • SUPER" else "LEVEL 11 • RESELLER",
+        subtitle = if (isSuperReseller) "Wholesale stock & downstream Coin Reseller provisioning." else "Coins come strictly from verified inventory allocations. Resellers cannot mint coins out of thin air.",
+        badgeText = if (isSuperReseller) "LEVEL 12 • SUPER" else if (isHigherAdmin) "NETWORK CONTROL" else "LEVEL 11 • RESELLER",
         icon = Icons.Default.MonetizationOn
       )
     }
 
     item {
-      Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-        EnterpriseMetricCard("Available Stock", formatCompactNumber(myReseller?.availableCoinInventory ?: 0L), EnterpriseColors.GoldBright, Modifier.weight(1f))
-        EnterpriseMetricCard("Total Distributed", formatCompactNumber(myReseller?.totalDistributedCoins ?: 0L), EnterpriseColors.Emerald, Modifier.weight(1f))
-        EnterpriseMetricCard("Orders (Ok/Fail)", "${myReseller?.successfulOrders ?: 0}/${myReseller?.failedOrders ?: 0}", EnterpriseColors.Sky, Modifier.weight(1f))
+      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+          EnterpriseMetricCard("Available Stock", formatCompactNumber(myReseller?.availableCoinInventory ?: 0L), EnterpriseColors.GoldBright, Modifier.weight(1f))
+          EnterpriseMetricCard("Received Stock", formatCompactNumber(totalReceivedStock), EnterpriseColors.Sky, Modifier.weight(1f))
+          EnterpriseMetricCard("Distributed", formatCompactNumber(myReseller?.totalDistributedCoins ?: 0L), EnterpriseColors.Emerald, Modifier.weight(1f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+          EnterpriseMetricCard("Today Tx", "$todayTxCount", EnterpriseColors.Violet, Modifier.weight(1f))
+          EnterpriseMetricCard("Total Tx", "${myOrders.size}", EnterpriseColors.Sky, Modifier.weight(1f))
+          EnterpriseMetricCard("Orders (Ok/Fail)", "${myReseller?.successfulOrders ?: 0}/${myReseller?.failedOrders ?: 0}", EnterpriseColors.GoldPrimary, Modifier.weight(1f))
+        }
       }
     }
 
@@ -277,7 +309,7 @@ fun CoinResellerOperationsView(
         OutlinedButton(
           onClick = { showRequestStockDialog = true },
           border = BorderStroke(1.dp, EnterpriseColors.GoldBorder),
-          modifier = Modifier.fillMaxWidth().height(48.dp).testTag("reseller_request_stock_button")
+          modifier = Modifier.fillMaxWidth().height(46.dp).testTag("reseller_request_stock_button")
         ) {
           Icon(Icons.Default.RequestQuote, contentDescription = "Request Coin Allocation", tint = EnterpriseColors.GoldBright)
           Spacer(modifier = Modifier.width(6.dp))
@@ -292,13 +324,14 @@ fun CoinResellerOperationsView(
           border = BorderStroke(1.dp, EnterpriseColors.GoldBorder),
           modifier = Modifier.fillMaxWidth()
         ) {
-          Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Distribute Coins to User ID", color = EnterpriseColors.GoldBright, fontWeight = FontWeight.Bold, fontSize = 14.sp)
             OutlinedTextField(
               value = targetLivoText,
               onValueChange = { targetLivoText = it.filter { c -> c.isDigit() } },
               label = { Text("Recipient User LIVO ID") },
               colors = enterpriseTextFieldColors(),
+              singleLine = true,
               modifier = Modifier.fillMaxWidth().testTag("reseller_target_livo_input")
             )
             OutlinedTextField(
@@ -306,6 +339,7 @@ fun CoinResellerOperationsView(
               onValueChange = { coinAmountText = it.filter { c -> c.isDigit() } },
               label = { Text("Coins to Deliver") },
               colors = enterpriseTextFieldColors(),
+              singleLine = true,
               modifier = Modifier.fillMaxWidth().testTag("reseller_coin_amount_input")
             )
             OutlinedTextField(
@@ -313,6 +347,7 @@ fun CoinResellerOperationsView(
               onValueChange = { orderNote = it },
               label = { Text("Customer Payment Reference / Note") },
               colors = enterpriseTextFieldColors(),
+              singleLine = true,
               modifier = Modifier.fillMaxWidth()
             )
             Button(
@@ -338,7 +373,7 @@ fun CoinResellerOperationsView(
                 }
               },
               colors = ButtonDefaults.buttonColors(containerColor = EnterpriseColors.GoldPrimary, contentColor = Color.Black),
-              modifier = Modifier.fillMaxWidth().height(48.dp).testTag("reseller_send_coins_button")
+              modifier = Modifier.fillMaxWidth().height(46.dp).testTag("reseller_send_coins_button")
             ) {
               Text("Deliver Coins & Generate Receipt", fontWeight = FontWeight.Bold)
             }
@@ -347,15 +382,32 @@ fun CoinResellerOperationsView(
       }
     }
 
-    // Super Coin Reseller & Owner Oversight of Downstream Resellers
+    // Strictly Separated Super Coin Resellers vs Coin Resellers Lists
     if (isSuperReseller || isHigherAdmin) {
-      item {
-        Text("Coin Reseller Network (${resellers.size})", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+      val visibleResellers = resellers.filter {
+        when (resellerTierFilter) {
+          "COIN_RESELLER" -> !it.isSuperReseller
+          "SUPER_RESELLER" -> it.isSuperReseller
+          else -> true
+        }
       }
-      items(resellers, key = { it.resellerId }) { r ->
+      item {
+        Text("Reseller Directory (${visibleResellers.size})", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+        Spacer(modifier = Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+          listOf("ALL" to "All (${resellers.size})", "COIN_RESELLER" to "Coin Resellers (${resellers.count { !it.isSuperReseller }})", "SUPER_RESELLER" to "Super (${resellers.count { it.isSuperReseller }})").forEach { (key, lbl) ->
+            FilterChip(
+              selected = resellerTierFilter == key,
+              onClick = { resellerTierFilter = key },
+              label = { Text(lbl, fontSize = 10.5.sp) }
+            )
+          }
+        }
+      }
+      items(visibleResellers, key = { it.resellerId }) { r ->
         Card(
           colors = CardDefaults.cardColors(containerColor = EnterpriseColors.SurfaceCard),
-          border = BorderStroke(0.8.dp, EnterpriseColors.BorderSubtle),
+          border = BorderStroke(0.8.dp, if (r.isSuperReseller) EnterpriseColors.GoldBorder else EnterpriseColors.BorderSubtle),
           modifier = Modifier.fillMaxWidth()
         ) {
           Row(
@@ -365,10 +417,10 @@ fun CoinResellerOperationsView(
           ) {
             Column(modifier = Modifier.weight(1f)) {
               Text("${r.name} (${r.resellerId})", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-              Text("${if (r.isSuperReseller) "Super Reseller" else "Coin Reseller"} • LIVO ${r.userLivoId}", color = EnterpriseColors.TextMuted, fontSize = 11.sp)
+              Text("${if (r.isSuperReseller) "Level 12 Super Reseller" else "Level 11 Coin Reseller"} • LIVO ${r.userLivoId}", color = EnterpriseColors.TextMuted, fontSize = 11.sp)
               Text("Stock: ${formatCompactNumber(r.availableCoinInventory)} • Limit: ${if (r.assignedCoinLimit == 0L) "Unlimited" else formatCompactNumber(r.assignedCoinLimit)}", color = EnterpriseColors.GoldBright, fontSize = 11.sp)
             }
-            if (r.userId != activePanel.userId || isHigherAdmin) {
+            if ((isHigherAdmin || !r.isSuperReseller) && (r.userId != activePanel.userId || isHigherAdmin)) {
               Button(
                 onClick = {
                   selectedChildUserId = r.userId
@@ -383,11 +435,26 @@ fun CoinResellerOperationsView(
       }
     }
 
-    // Reseller Transaction & Receipt History
+    // Reseller Transaction & Receipt History with Filters
     item {
-      Text("Reseller Inventory & Delivery Ledger (${myOrders.size})", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+      Text("Reseller Inventory & Delivery Ledger (${filteredOrders.size})", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+      Spacer(modifier = Modifier.height(6.dp))
+      OutlinedTextField(
+        value = ledgerSearch,
+        onValueChange = { ledgerSearch = it },
+        label = { Text("Filter by Ref ID or Note") },
+        colors = enterpriseTextFieldColors(),
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth()
+      )
+      Spacer(modifier = Modifier.height(6.dp))
+      Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        listOf("ALL" to "All", "COIN_ALLOCATION" to "Received Stock", "RESELLER_SALE" to "Deliveries").forEach { (key, lbl) ->
+          FilterChip(selected = ledgerFilter == key, onClick = { ledgerFilter = key }, label = { Text(lbl, fontSize = 10.5.sp) })
+        }
+      }
     }
-    items(myOrders, key = { it.id }) { tx ->
+    items(filteredOrders, key = { it.id }) { tx ->
       Card(colors = CardDefaults.cardColors(containerColor = EnterpriseColors.SurfaceCard), modifier = Modifier.fillMaxWidth()) {
         Row(
           verticalAlignment = Alignment.CenterVertically,

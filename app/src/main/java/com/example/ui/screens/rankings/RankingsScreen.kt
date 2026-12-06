@@ -58,7 +58,7 @@ fun RankingsScreen(
           }
         )
 
-        // 4 Ranking Categories: Wealth, Charm, Rooms, Host
+        // 5 Ranking Categories: Wealth, Charm, Rooms, Host, CP
         ScrollableTabRow(
           selectedTabIndex = selectedType.ordinal,
           containerColor = DarkBackground,
@@ -88,6 +88,12 @@ fun RankingsScreen(
             onClick = { selectedType = RankingType.HOST },
             modifier = Modifier.testTag("ranking_tab_host"),
             text = { Text("Host 🌟", fontWeight = FontWeight.Bold, fontSize = 13.sp) }
+          )
+          Tab(
+            selected = selectedType == RankingType.CP,
+            onClick = { selectedType = RankingType.CP },
+            modifier = Modifier.testTag("ranking_tab_cp"),
+            text = { Text("CP ⭐", fontWeight = FontWeight.Bold, fontSize = 13.sp) }
           )
         }
 
@@ -223,7 +229,10 @@ fun RankingRow(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
           )
-          if (rankingType != RankingType.ROOM) {
+          if (rankingType == RankingType.CP) {
+            Spacer(modifier = Modifier.width(6.dp))
+            CpLevelBadge(cpLevel = item.level, compact = true)
+          } else if (rankingType != RankingType.ROOM) {
             Spacer(modifier = Modifier.width(6.dp))
             LevelBadge(level = item.level)
           }
@@ -248,11 +257,12 @@ fun RankingRow(
           RankingType.CHARM -> "✨ ${String.format("%,d", item.score)}"
           RankingType.ROOM -> "🎙️ ${String.format("%,d", item.score)} pts"
           RankingType.HOST -> "🌟 ${String.format("%,d", item.score)} pts"
+          RankingType.CP -> "👑 ${String.format("%,d", item.score)} CP"
         }
         Text(
           text = scoreLabel,
           color = when (rankingType) {
-            RankingType.WEALTH, RankingType.HOST -> LivoGold
+            RankingType.WEALTH, RankingType.HOST, RankingType.CP -> LivoGold
             RankingType.ROOM -> SpeakingGreen
             RankingType.CHARM -> LivoRose
           },

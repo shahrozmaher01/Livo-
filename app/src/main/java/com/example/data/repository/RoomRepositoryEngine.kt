@@ -5,6 +5,7 @@ import com.example.data.audio.VoiceAudioConfig
 import com.example.data.audio.VoiceEngine
 import com.example.data.local.LivoDatabase
 import com.example.data.model.*
+import com.example.data.remote.cloud.LivoCloudWriters
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.firstOrNull
@@ -21,7 +22,8 @@ class RoomRepositoryEngine(
   private val getCurrentUser: () -> UserEntity?,
   private val getCurrentRoom: () -> RoomEntity?,
   private val setCurrentRoom: (RoomEntity?) -> Unit,
-  private val getPeriodStartMillis: (RankingPeriod, Long) -> Long
+  private val getPeriodStartMillis: (RankingPeriod, Long) -> Long,
+  private val cloudWriters: () -> LivoCloudWriters? = { null }
 ) {
   private val roomDao = database.roomDao()
   private val advDao = database.roomAdvancedDao()
@@ -204,6 +206,7 @@ class RoomRepositoryEngine(
     val updated = room.copy(seatCount = newSeatCount, occupiedSeatsCount = occupiedCount)
     roomDao.updateRoom(updated)
     if (getCurrentRoom()?.id == roomId) setCurrentRoom(updated)
+    cloudWriters()?.syncSeatLayout(roomId, newSeatCount, finalSeats)
 
     writeAudit(
       actor = actor,
@@ -237,23 +240,26 @@ class RoomRepositoryEngine(
       return@withContext Result.failure(IllegalStateException("Seat #${seatIndex + 1} is already occupied"))
     }
 
+    val isOwnerOrAdmin = room.ownerId == user.id || user.role == UserRole.OFFICIAL || user.role == UserRole.SUPER_ADMIN
     // Clear user's previous seat in this room if moving
     seats.find { it.userId == user.id && it.seatIndex != seatIndex }?.let { prev ->
-      roomDao.insertOrUpdateSeat(clearSeatData(prev))
+      val clearedPrev = clearSeatData(prev)
+      roomDao.insertOrUpdateSeat(clearedPrev)
+      cloudWriters()?.upsertRoomSeat(clearedPrev, isOwnerOrAdmin = isOwnerOrAdmin)
     }
 
-    roomDao.insertOrUpdateSeat(
-      targetSeat.copy(
-        userId = user.id,
-        userLivoId = user.livoId,
-        userName = user.nickname,
-        userAvatar = user.avatarUrl,
-        userRole = user.role,
-        equippedFrameId = user.equippedFrameId,
-        isMuted = voiceEngine.isMuted.value,
-        isHostOrModMuted = false
-      )
+    val updatedTarget = targetSeat.copy(
+      userId = user.id,
+      userLivoId = user.livoId,
+      userName = user.nickname,
+      userAvatar = user.avatarUrl,
+      userRole = user.role,
+      equippedFrameId = user.equippedFrameId,
+      isMuted = voiceEngine.isMuted.value,
+      isHostOrModMuted = false
     )
+    roomDao.insertOrUpdateSeat(updatedTarget)
+    cloudWriters()?.upsertRoomSeat(updatedTarget, isOwnerOrAdmin = isOwnerOrAdmin)
     lastUserSeatIndex["$roomId:${user.id}"] = seatIndex
     advDao.cancelPendingInvitationsForUser(roomId, user.id)
     advDao.clearPendingSeatRequestsForUser(roomId, user.id)
@@ -263,6 +269,7 @@ class RoomRepositoryEngine(
 
   suspend fun leaveSeat(roomId: String, seatIndex: Int): Result<Boolean> = withContext(Dispatchers.IO) {
     val user = getCurrentUser() ?: return@withContext Result.failure(IllegalStateException("Not logged in"))
+    val room = roomDao.getRoomById(roomId)
     val seats = roomDao.getSeatsForRoom(roomId)
     val seat = seats.find { it.seatIndex == seatIndex }
       ?: return@withContext Result.failure(IllegalArgumentException("Seat not found"))
@@ -275,7 +282,10 @@ class RoomRepositoryEngine(
     if (seat.userId == user.id) {
       voiceEngine.setMuted(true)
     }
-    roomDao.insertOrUpdateSeat(clearSeatData(seat))
+    val cleared = clearSeatData(seat)
+    roomDao.insertOrUpdateSeat(cleared)
+    val isOwnerOrAdmin = room?.ownerId == user.id || user.role == UserRole.OFFICIAL || user.role == UserRole.SUPER_ADMIN
+    cloudWriters()?.upsertRoomSeat(cleared, isOwnerOrAdmin = isOwnerOrAdmin)
     syncRoomCounts(roomId)
     Result.success(true)
   }
@@ -323,21 +333,25 @@ class RoomRepositoryEngine(
       ?: seats.firstOrNull { !it.isLocked && it.userId == null }
       ?: return@withContext Result.failure(IllegalStateException("No unlocked empty seats available"))
 
+    val room = roomDao.getRoomById(req.roomId)
+    val isOwnerOrAdmin = room?.ownerId == actor.id || actor.role == UserRole.OFFICIAL || actor.role == UserRole.SUPER_ADMIN
     seats.find { it.userId == requester.id }?.let { prev ->
-      roomDao.insertOrUpdateSeat(clearSeatData(prev))
+      val clearedPrev = clearSeatData(prev)
+      roomDao.insertOrUpdateSeat(clearedPrev)
+      cloudWriters()?.upsertRoomSeat(clearedPrev, isOwnerOrAdmin = isOwnerOrAdmin)
     }
-    roomDao.insertOrUpdateSeat(
-      preferred.copy(
-        userId = requester.id,
-        userLivoId = requester.livoId,
-        userName = requester.nickname,
-        userAvatar = requester.avatarUrl,
-        userRole = requester.role,
-        equippedFrameId = requester.equippedFrameId,
-        isMuted = true,
-        isHostOrModMuted = false
-      )
+    val updatedPreferred = preferred.copy(
+      userId = requester.id,
+      userLivoId = requester.livoId,
+      userName = requester.nickname,
+      userAvatar = requester.avatarUrl,
+      userRole = requester.role,
+      equippedFrameId = requester.equippedFrameId,
+      isMuted = true,
+      isHostOrModMuted = false
     )
+    roomDao.insertOrUpdateSeat(updatedPreferred)
+    cloudWriters()?.upsertRoomSeat(updatedPreferred, isOwnerOrAdmin = isOwnerOrAdmin)
     advDao.updateSeatRequestStatus(requestId, "APPROVED")
     syncRoomCounts(req.roomId)
     Result.success("${requester.nickname} placed on seat #${preferred.seatIndex + 1}")
@@ -410,21 +424,25 @@ class RoomRepositoryEngine(
       ?: seats.firstOrNull { !it.isLocked && it.userId == null }
       ?: return@withContext Result.failure(IllegalStateException("Seat is no longer available"))
 
+    val room = roomDao.getRoomById(inv.roomId)
+    val isOwnerOrAdmin = room?.ownerId == user.id || user.role == UserRole.OFFICIAL || user.role == UserRole.SUPER_ADMIN
     seats.find { it.userId == user.id }?.let { prev ->
-      roomDao.insertOrUpdateSeat(clearSeatData(prev))
+      val clearedPrev = clearSeatData(prev)
+      roomDao.insertOrUpdateSeat(clearedPrev)
+      cloudWriters()?.upsertRoomSeat(clearedPrev, isOwnerOrAdmin = isOwnerOrAdmin)
     }
-    roomDao.insertOrUpdateSeat(
-      seat.copy(
-        userId = user.id,
-        userLivoId = user.livoId,
-        userName = user.nickname,
-        userAvatar = user.avatarUrl,
-        userRole = user.role,
-        equippedFrameId = user.equippedFrameId,
-        isMuted = voiceEngine.isMuted.value,
-        isHostOrModMuted = false
-      )
+    val updatedSeat = seat.copy(
+      userId = user.id,
+      userLivoId = user.livoId,
+      userName = user.nickname,
+      userAvatar = user.avatarUrl,
+      userRole = user.role,
+      equippedFrameId = user.equippedFrameId,
+      isMuted = voiceEngine.isMuted.value,
+      isHostOrModMuted = false
     )
+    roomDao.insertOrUpdateSeat(updatedSeat)
+    cloudWriters()?.upsertRoomSeat(updatedSeat, isOwnerOrAdmin = isOwnerOrAdmin)
     lastUserSeatIndex["${inv.roomId}:${user.id}"] = seat.seatIndex
     advDao.updateSeatInvitationStatus(invitationId, "ACCEPTED")
     syncRoomCounts(inv.roomId)
@@ -436,12 +454,16 @@ class RoomRepositoryEngine(
     if (!hasPermission(roomId, actor.id, RoomPermission.REMOVE_FROM_SEAT)) {
       return@withContext Result.failure(IllegalStateException("No permission to remove users from seats"))
     }
+    val room = roomDao.getRoomById(roomId)
     val seat = roomDao.getSeatsForRoom(roomId).find { it.seatIndex == seatIndex }
       ?: return@withContext Result.failure(IllegalArgumentException("Seat not found"))
     val removedName = seat.userName ?: return@withContext Result.success("Seat is already empty")
     val removedId = seat.userId!!
     lastUserSeatIndex["$roomId:$removedId"] = seatIndex
-    roomDao.insertOrUpdateSeat(clearSeatData(seat))
+    val cleared = clearSeatData(seat)
+    roomDao.insertOrUpdateSeat(cleared)
+    val isOwnerOrAdmin = room?.ownerId == actor.id || actor.role == UserRole.OFFICIAL || actor.role == UserRole.SUPER_ADMIN
+    cloudWriters()?.upsertRoomSeat(cleared, isOwnerOrAdmin = isOwnerOrAdmin)
     if (removedId == actor.id) {
       voiceEngine.setMuted(true)
     }
@@ -463,9 +485,15 @@ class RoomRepositoryEngine(
     if (!hasPermission(roomId, actor.id, requiredPerm)) {
       return@withContext Result.failure(IllegalStateException("Missing permission: ${requiredPerm.displayName}"))
     }
+    val room = roomDao.getRoomById(roomId)
     val seat = roomDao.getSeatsForRoom(roomId).find { it.seatIndex == seatIndex }
       ?: return@withContext Result.failure(IllegalArgumentException("Seat not found"))
-    roomDao.insertOrUpdateSeat(seat.copy(isLocked = locked))
+    val updated = seat.copy(isLocked = locked)
+    roomDao.insertOrUpdateSeat(updated)
+    val isOwnerOrAdmin = room?.ownerId == actor.id || actor.role == UserRole.OFFICIAL || actor.role == UserRole.SUPER_ADMIN
+    if (isOwnerOrAdmin) {
+      cloudWriters()?.upsertRoomSeat(updated, isOwnerOrAdmin = true)
+    }
     writeAudit(
       actor = actor,
       action = if (locked) "SEAT_LOCK" else "SEAT_UNLOCK",
@@ -491,13 +519,15 @@ class RoomRepositoryEngine(
     }
 
     val modFlag = if (!isSelf) muted else false
-    roomDao.insertOrUpdateSeat(
-      seat.copy(
-        isMuted = muted,
-        isHostOrModMuted = modFlag,
-        isSpeaking = if (muted) false else seat.isSpeaking
-      )
+    val updatedSeat = seat.copy(
+      isMuted = muted,
+      isHostOrModMuted = modFlag,
+      isSpeaking = if (muted) false else seat.isSpeaking
     )
+    roomDao.insertOrUpdateSeat(updatedSeat)
+    val room = roomDao.getRoomById(roomId)
+    val isOwnerOrAdmin = room?.ownerId == actor.id || actor.role == UserRole.OFFICIAL || actor.role == UserRole.SUPER_ADMIN
+    cloudWriters()?.upsertRoomSeat(updatedSeat, isOwnerOrAdmin = isOwnerOrAdmin)
     if (isSelf) {
       voiceEngine.setMuted(muted)
     }
@@ -516,6 +546,7 @@ class RoomRepositoryEngine(
 
   suspend fun transferSeat(roomId: String, fromSeatIndex: Int, toSeatIndex: Int): Result<String> = withContext(Dispatchers.IO) {
     val actor = getCurrentUser() ?: return@withContext Result.failure(IllegalStateException("Not logged in"))
+    val room = roomDao.getRoomById(roomId)
     val seats = roomDao.getSeatsForRoom(roomId)
     val fromSeat = seats.find { it.seatIndex == fromSeatIndex }
       ?: return@withContext Result.failure(IllegalArgumentException("Source seat not found"))
@@ -534,20 +565,23 @@ class RoomRepositoryEngine(
       return@withContext Result.failure(IllegalStateException("Destination seat #${toSeatIndex + 1} is locked"))
     }
 
-    roomDao.insertOrUpdateSeat(clearSeatData(fromSeat))
-    roomDao.insertOrUpdateSeat(
-      toSeat.copy(
-        userId = fromSeat.userId,
-        userLivoId = fromSeat.userLivoId,
-        userName = fromSeat.userName,
-        userAvatar = fromSeat.userAvatar,
-        userRole = fromSeat.userRole,
-        equippedFrameId = fromSeat.equippedFrameId,
-        isMuted = fromSeat.isMuted,
-        isHostOrModMuted = fromSeat.isHostOrModMuted,
-        isSpeaking = fromSeat.isSpeaking
-      )
+    val clearedFrom = clearSeatData(fromSeat)
+    val updatedTo = toSeat.copy(
+      userId = fromSeat.userId,
+      userLivoId = fromSeat.userLivoId,
+      userName = fromSeat.userName,
+      userAvatar = fromSeat.userAvatar,
+      userRole = fromSeat.userRole,
+      equippedFrameId = fromSeat.equippedFrameId,
+      isMuted = fromSeat.isMuted,
+      isHostOrModMuted = fromSeat.isHostOrModMuted,
+      isSpeaking = fromSeat.isSpeaking
     )
+    roomDao.insertOrUpdateSeat(clearedFrom)
+    roomDao.insertOrUpdateSeat(updatedTo)
+    val isOwnerOrAdmin = room?.ownerId == actor.id || actor.role == UserRole.OFFICIAL || actor.role == UserRole.SUPER_ADMIN
+    cloudWriters()?.upsertRoomSeat(clearedFrom, isOwnerOrAdmin = isOwnerOrAdmin)
+    cloudWriters()?.upsertRoomSeat(updatedTo, isOwnerOrAdmin = isOwnerOrAdmin)
     lastUserSeatIndex["$roomId:$occupantId"] = toSeatIndex
     syncRoomCounts(roomId)
     writeAudit(
@@ -567,6 +601,7 @@ class RoomRepositoryEngine(
     if (targetUserId != actor.id && !hasPermission(roomId, actor.id, RoomPermission.INVITE_USERS)) {
       return@withContext Result.failure(IllegalStateException("No permission to return user to seat"))
     }
+    val room = roomDao.getRoomById(roomId)
     val target = userDao.getUserById(targetUserId) ?: return@withContext Result.failure(IllegalArgumentException("User not found"))
     val seats = roomDao.getSeatsForRoom(roomId)
     if (seats.any { it.userId == targetUserId }) {
@@ -577,18 +612,19 @@ class RoomRepositoryEngine(
       ?: seats.firstOrNull { !it.isLocked && it.userId == null }
       ?: return@withContext Result.failure(IllegalStateException("No unlocked empty seat available"))
 
-    roomDao.insertOrUpdateSeat(
-      dest.copy(
-        userId = target.id,
-        userLivoId = target.livoId,
-        userName = target.nickname,
-        userAvatar = target.avatarUrl,
-        userRole = target.role,
-        equippedFrameId = target.equippedFrameId,
-        isMuted = true,
-        isHostOrModMuted = false
-      )
+    val updatedDest = dest.copy(
+      userId = target.id,
+      userLivoId = target.livoId,
+      userName = target.nickname,
+      userAvatar = target.avatarUrl,
+      userRole = target.role,
+      equippedFrameId = target.equippedFrameId,
+      isMuted = true,
+      isHostOrModMuted = false
     )
+    roomDao.insertOrUpdateSeat(updatedDest)
+    val isOwnerOrAdmin = room?.ownerId == actor.id || actor.role == UserRole.OFFICIAL || actor.role == UserRole.SUPER_ADMIN
+    cloudWriters()?.upsertRoomSeat(updatedDest, isOwnerOrAdmin = isOwnerOrAdmin)
     syncRoomCounts(roomId)
     Result.success("${target.nickname} returned to Seat #${dest.seatIndex + 1}")
   }
@@ -599,17 +635,18 @@ class RoomRepositoryEngine(
       return@withContext Result.failure(IllegalStateException("Missing permission: Mute Users"))
     }
     val room = roomDao.getRoomById(roomId) ?: return@withContext Result.failure(IllegalArgumentException("Room not found"))
+    val isOwnerOrAdmin = room.ownerId == actor.id || actor.role == UserRole.OFFICIAL || actor.role == UserRole.SUPER_ADMIN
     val seats = roomDao.getSeatsForRoom(roomId)
     var count = 0
     seats.forEach { seat ->
       if (seat.userId != null && seat.userId != room.ownerId) {
-        roomDao.insertOrUpdateSeat(
-          seat.copy(
-            isMuted = muteAll,
-            isHostOrModMuted = muteAll,
-            isSpeaking = if (muteAll) false else seat.isSpeaking
-          )
+        val updatedSeat = seat.copy(
+          isMuted = muteAll,
+          isHostOrModMuted = muteAll,
+          isSpeaking = if (muteAll) false else seat.isSpeaking
         )
+        roomDao.insertOrUpdateSeat(updatedSeat)
+        cloudWriters()?.upsertRoomSeat(updatedSeat, isOwnerOrAdmin = isOwnerOrAdmin)
         if (seat.userId == actor.id) {
           voiceEngine.setMuted(muteAll)
         }
@@ -633,13 +670,15 @@ class RoomRepositoryEngine(
     val isSpeakingNow = !isMuted && speakingLevel > 0.08f
     val now = System.currentTimeMillis()
     if (mySeat.isMuted != isMuted || mySeat.isSpeaking != isSpeakingNow) {
-      roomDao.insertOrUpdateSeat(
-        mySeat.copy(
-          isMuted = isMuted,
-          isSpeaking = isSpeakingNow,
-          lastSpokeAt = if (isSpeakingNow) now else mySeat.lastSpokeAt
-        )
+      val updatedSeat = mySeat.copy(
+        isMuted = isMuted,
+        isSpeaking = isSpeakingNow,
+        lastSpokeAt = if (isSpeakingNow) now else mySeat.lastSpokeAt
       )
+      roomDao.insertOrUpdateSeat(updatedSeat)
+      val room = roomDao.getRoomById(roomId)
+      val isOwnerOrAdmin = room?.ownerId == user.id || user.role == UserRole.OFFICIAL || user.role == UserRole.SUPER_ADMIN
+      cloudWriters()?.upsertRoomSeat(updatedSeat, isOwnerOrAdmin = isOwnerOrAdmin)
     }
   }
 
@@ -854,6 +893,7 @@ class RoomRepositoryEngine(
     )
     roomDao.insertRoomMessage(msg)
     lastUserChatAt["$roomId:${user.id}"] = now
+    cloudWriters()?.sendRoomMessage(msg)
     Result.success(msg)
   }
 
@@ -865,6 +905,7 @@ class RoomRepositoryEngine(
       return@withContext Result.failure(IllegalStateException("No permission to delete messages"))
     }
     advDao.softDeleteMessage(messageId)
+    cloudWriters()?.updateRoomMessageFlags(roomId, messageId, isDeleted = true)
     if (!isAuthor) {
       writeAudit(
         actor = actor,
@@ -886,6 +927,7 @@ class RoomRepositoryEngine(
     val msg = advDao.getMessageById(messageId) ?: return@withContext Result.failure(IllegalArgumentException("Message not found"))
     val nextPinned = !msg.isPinned
     advDao.setMessagePinned(messageId, nextPinned)
+    cloudWriters()?.updateRoomMessageFlags(roomId, messageId, isPinned = nextPinned)
     Result.success(nextPinned)
   }
 
@@ -907,6 +949,16 @@ class RoomRepositoryEngine(
     )
     roomDao.updateRoom(updated)
     if (getCurrentRoom()?.id == roomId) setCurrentRoom(updated)
+    if (room.ownerId == actor.id || actor.role == UserRole.OFFICIAL || actor.role == UserRole.SUPER_ADMIN) {
+      cloudWriters()?.updateRoomFields(
+        roomId,
+        mapOf(
+          "isChatEnabled" to updated.isChatEnabled,
+          "slowModeSeconds" to updated.slowModeSeconds,
+          "chatRestriction" to updated.chatRestriction
+        )
+      )
+    }
     writeAudit(
       actor = actor,
       action = "UPDATE_CHAT_CONTROLS",
@@ -964,6 +1016,23 @@ class RoomRepositoryEngine(
     )
     roomDao.updateRoom(updated)
     if (getCurrentRoom()?.id == roomId) setCurrentRoom(updated)
+    if (room.ownerId == actor.id || actor.role == UserRole.OFFICIAL || actor.role == UserRole.SUPER_ADMIN) {
+      cloudWriters()?.updateRoomFields(
+        roomId,
+        mapOf(
+          "title" to updated.title,
+          "announcement" to updated.announcement,
+          "category" to updated.category.name,
+          "coverUrl" to updated.coverUrl,
+          "backgroundUrl" to updated.backgroundUrl,
+          "themeId" to updated.themeId,
+          "wallpaperEffect" to updated.wallpaperEffect,
+          "seatStyle" to updated.seatStyle,
+          "accessType" to updated.accessType,
+          "isLocked" to updated.isLocked
+        )
+      )
+    }
     writeAudit(
       actor = actor,
       action = "ROOM_CUSTOMIZE",
@@ -983,6 +1052,14 @@ class RoomRepositoryEngine(
     val now = System.currentTimeMillis()
     val updated = room.copy(isActive = true, status = "ACTIVE", reopenedAt = now, lastHeartbeatAt = now)
     roomDao.updateRoom(updated)
+    cloudWriters()?.updateRoomFields(
+      roomId,
+      mapOf(
+        "isActive" to true,
+        "status" to "ACTIVE",
+        "lastHeartbeatAt" to now
+      )
+    )
     Result.success(updated)
   }
 
@@ -1021,17 +1098,20 @@ class RoomRepositoryEngine(
         val updatedRoom = room.copy(announcement = cleanContent)
         roomDao.updateRoom(updatedRoom)
         if (getCurrentRoom()?.id == roomId) setCurrentRoom(updatedRoom)
+        if (room.ownerId == actor.id || actor.role == UserRole.OFFICIAL || actor.role == UserRole.SUPER_ADMIN) {
+          cloudWriters()?.updateRoomFields(roomId, mapOf("announcement" to cleanContent))
+        }
       }
-      roomDao.insertRoomMessage(
-        RoomMessageEntity(
-          roomId = roomId,
-          senderId = actor.id,
-          senderName = actor.nickname,
-          senderLivoId = actor.livoId,
-          messageType = "ANNOUNCEMENT",
-          content = "${item.title}: $cleanContent"
-        )
+      val annMsg = RoomMessageEntity(
+        roomId = roomId,
+        senderId = actor.id,
+        senderName = actor.nickname,
+        senderLivoId = actor.livoId,
+        messageType = "ANNOUNCEMENT",
+        content = "${item.title}: $cleanContent"
       )
+      roomDao.insertRoomMessage(annMsg)
+      cloudWriters()?.sendRoomMessage(annMsg)
     }
     Result.success(item)
   }
@@ -1173,10 +1253,14 @@ class RoomRepositoryEngine(
     )
 
     if (restrictionType in listOf("KICKED", "BANNED")) {
+      val isOwnerOrAdmin = room.ownerId == actor.id || actor.role == UserRole.OFFICIAL || actor.role == UserRole.SUPER_ADMIN
       roomDao.getSeatsForRoom(roomId).find { it.userId == targetUserId }?.let { seat ->
-        roomDao.insertOrUpdateSeat(clearSeatData(seat))
+        val cleared = clearSeatData(seat)
+        roomDao.insertOrUpdateSeat(cleared)
+        cloudWriters()?.upsertRoomSeat(cleared, isOwnerOrAdmin = isOwnerOrAdmin)
       }
       roomDao.removeParticipant(roomId, targetUserId)
+      cloudWriters()?.removeRoomParticipant(roomId, targetUserId)
       syncRoomCounts(roomId)
     }
 
@@ -1406,17 +1490,17 @@ class RoomRepositoryEngine(
       RoomRoleType.MODERATOR -> "[Mod] "
       RoomRoleType.USER -> ""
     }
-    roomDao.insertRoomMessage(
-      RoomMessageEntity(
-        roomId = roomId,
-        senderId = user.id,
-        senderName = "$badgePrefix${user.nickname}",
-        senderAvatar = user.avatarUrl,
-        senderLivoId = user.livoId,
-        messageType = "JOIN",
-        content = "joined the room (ID: ${user.livoId})"
-      )
+    val joinMsg = RoomMessageEntity(
+      roomId = roomId,
+      senderId = user.id,
+      senderName = "$badgePrefix${user.nickname}",
+      senderAvatar = user.avatarUrl,
+      senderLivoId = user.livoId,
+      messageType = "JOIN",
+      content = "joined the room (ID: ${user.livoId})"
     )
+    roomDao.insertRoomMessage(joinMsg)
+    cloudWriters()?.sendRoomMessage(joinMsg)
     voiceEngine.playJoinSound()
   }
 
@@ -1427,17 +1511,17 @@ class RoomRepositoryEngine(
     if (now - last < 45_000L) return
     recentJoinBroadcastAt[key] = now
 
-    roomDao.insertRoomMessage(
-      RoomMessageEntity(
-        roomId = roomId,
-        senderId = user.id,
-        senderName = user.nickname,
-        senderAvatar = user.avatarUrl,
-        senderLivoId = user.livoId,
-        messageType = "LEAVE",
-        content = "left the room"
-      )
+    val leaveMsg = RoomMessageEntity(
+      roomId = roomId,
+      senderId = user.id,
+      senderName = user.nickname,
+      senderAvatar = user.avatarUrl,
+      senderLivoId = user.livoId,
+      messageType = "LEAVE",
+      content = "left the room"
     )
+    roomDao.insertRoomMessage(leaveMsg)
+    cloudWriters()?.sendRoomMessage(leaveMsg)
   }
 
   suspend fun syncRoomCounts(roomId: String) {
@@ -1457,6 +1541,19 @@ class RoomRepositoryEngine(
     )
     roomDao.updateRoom(updated)
     if (getCurrentRoom()?.id == roomId) setCurrentRoom(updated)
+    if (room.isActive && room.status == "ACTIVE") {
+      val actor = getCurrentUser()
+      val isOwnerOrAdmin = actor != null && (actor.id == room.ownerId || actor.role == UserRole.OFFICIAL || actor.role == UserRole.SUPER_ADMIN)
+      val payload = mutableMapOf<String, Any?>(
+        "listenersCount" to online,
+        "occupiedSeatsCount" to occupied,
+        "popularityScore" to popularity
+      )
+      if (isOwnerOrAdmin) {
+        payload["roomLevel"] = level
+      }
+      cloudWriters()?.updateRoomFields(roomId, payload)
+    }
   }
 
   // ==========================================================================

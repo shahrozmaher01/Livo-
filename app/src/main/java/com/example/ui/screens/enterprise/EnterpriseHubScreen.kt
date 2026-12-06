@@ -106,7 +106,8 @@ private fun authorizedSectionsForPanel(panel: EnterprisePanelEntity): List<Enter
 @Composable
 fun EnterpriseHubScreen(
   repository: LivoRepository,
-  onBackClick: () -> Unit
+  onBackClick: () -> Unit,
+  initialPanelId: String? = null
 ) {
   val currentUser by repository.currentUser.collectAsState()
   val scope = rememberCoroutineScope()
@@ -176,7 +177,15 @@ fun EnterpriseHubScreen(
     return
   }
 
-  var selectedPanelId by remember(myActivePanels) { mutableStateOf(myActivePanels.first().panelId) }
+  val activeUserId = currentUser?.id ?: ""
+  val canManageBanners by repository.banners.observeCanManageBanners(activeUserId).collectAsState(initial = false)
+
+  var selectedPanelId by remember(myActivePanels, initialPanelId) {
+    mutableStateOf(
+      initialPanelId?.takeIf { id -> myActivePanels.any { it.panelId == id } }
+        ?: myActivePanels.first().panelId
+    )
+  }
   val activePanel = myActivePanels.firstOrNull { it.panelId == selectedPanelId } ?: myActivePanels.first()
   val authorizedSections = remember(activePanel) { authorizedSectionsForPanel(activePanel) }
   var currentSection by remember(activePanel.panelId) { mutableStateOf(authorizedSections.first()) }
@@ -184,7 +193,7 @@ fun EnterpriseHubScreen(
     currentSection = authorizedSections.first()
   }
 
-  var ownerToolTab by remember { mutableStateOf(0) } // Used inside Owner Settings/Tools subtabs
+  var ownerToolTab by remember { mutableStateOf(0) } // Used inside Owner/Manager Settings subtabs
 
   BoxWithConstraints(
     modifier = Modifier
@@ -316,7 +325,12 @@ fun EnterpriseHubScreen(
                   repository = repository,
                   metrics = ownerMetrics,
                   panels = allPanels,
+                  resellers = resellerProfiles,
                   departments = departments,
+                  onOpenSettingsSubTab = { idx ->
+                    ownerToolTab = idx
+                    currentSection = EnterpriseNavSection.SETTINGS
+                  },
                   onRefreshMetrics = { refreshTrigger++ }
                 )
                 PanelType.BD.name, PanelType.BD_LEADER.name -> BdOperationsView(activePanel, repository, bdProfiles, allAgencies)
@@ -341,11 +355,22 @@ fun EnterpriseHubScreen(
               if (activePanel.panelType == PanelType.OFFICIAL.name) {
                 Column(modifier = Modifier.fillMaxSize()) {
                   ScrollableTabRow(
-                    selectedTabIndex = ownerToolTab,
+                    selectedTabIndex = ownerToolTab.coerceIn(0, 9),
                     containerColor = EnterpriseColors.SurfaceSidebar,
                     contentColor = EnterpriseColors.GoldBright
                   ) {
-                    listOf("Security & Audit", "Currency & Payouts", "Panel Builder", "Gifts", "Lucky Gifts", "Frames", "Rankings").forEachIndexed { idx, lbl ->
+                    listOf(
+                      "Security & Audit",
+                      "Currency & Payouts",
+                      "Panel Builder",
+                      "Gifts",
+                      "Lucky Gifts",
+                      "Frames",
+                      "Rankings",
+                      "VIP Admin",
+                      "CP Config",
+                      "Home Banners"
+                    ).forEachIndexed { idx, lbl ->
                       Tab(selected = ownerToolTab == idx, onClick = { ownerToolTab = idx }, text = { Text(lbl, fontSize = 11.sp) })
                     }
                   }
@@ -356,7 +381,39 @@ fun EnterpriseHubScreen(
                     3 -> GiftManagementAdminView(repository)
                     4 -> LuckyGiftManagementAdminView(repository)
                     5 -> FrameManagementAdminView(repository)
-                    else -> RankingManagementAdminView(repository)
+                    6 -> RankingManagementAdminView(repository)
+                    7 -> OfficialVipAdminView(repository)
+                    8 -> CpConfigAdminView(repository)
+                    else -> LazyColumn(contentPadding = PaddingValues(14.dp), modifier = Modifier.fillMaxSize()) {
+                      item { BannerManagementSection(repository, isOfficialOwner = true) }
+                    }
+                  }
+                }
+              } else if (activePanel.panelType == PanelType.MANAGER.name || activePanel.panelType == PanelType.SUPER_ADMIN.name) {
+                val subtabs = remember(canManageBanners) {
+                  buildList {
+                    add("Security & Audit")
+                    add("CP Config")
+                    if (canManageBanners) add("Home Banners")
+                  }
+                }
+                val safeIdx = ownerToolTab.coerceIn(0, subtabs.lastIndex)
+                Column(modifier = Modifier.fillMaxSize()) {
+                  ScrollableTabRow(
+                    selectedTabIndex = safeIdx,
+                    containerColor = EnterpriseColors.SurfaceSidebar,
+                    contentColor = EnterpriseColors.GoldBright
+                  ) {
+                    subtabs.forEachIndexed { idx, lbl ->
+                      Tab(selected = safeIdx == idx, onClick = { ownerToolTab = idx }, text = { Text(lbl, fontSize = 11.sp) })
+                    }
+                  }
+                  when (subtabs[safeIdx]) {
+                    "CP Config" -> CpConfigAdminView(repository)
+                    "Home Banners" -> LazyColumn(contentPadding = PaddingValues(14.dp), modifier = Modifier.fillMaxSize()) {
+                      item { BannerManagementSection(repository, isOfficialOwner = false) }
+                    }
+                    else -> NotificationsAndSecurityView(false, activePanel, repository, notifications, announcements, loginSessions, auditLogs)
                   }
                 }
               } else {

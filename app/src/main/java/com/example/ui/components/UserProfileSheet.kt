@@ -50,6 +50,8 @@ fun UserProfileSheet(
 
   val liveUser by repository.observeUserById(user.id).collectAsState(initial = user)
   val targetUser = liveUser ?: user
+  val targetVipLevel by repository.vip.observeActiveVipLevel(targetUser.id).collectAsState(initial = 0)
+  val targetCpProfile by repository.cp.observeCpProfile(targetUser.id).collectAsState(initial = null)
   val cpPartner = remember(targetUser.id) { repository.getCpPartner(targetUser.id) }
 
   LaunchedEffect(user.id) {
@@ -69,25 +71,33 @@ fun UserProfileSheet(
       horizontalAlignment = Alignment.CenterHorizontally,
       modifier = Modifier
         .fillMaxWidth()
-        .padding(horizontal = 20.dp, vertical = 16.dp)
+        .padding(horizontal = 20.dp, vertical = 14.dp)
     ) {
-      AvatarWithFrame(
+      VipFrameAvatar(
         avatarUrl = targetUser.avatarUrl,
-        frameId = targetUser.equippedFrameId,
-        size = 80.dp
+        vipLevel = targetVipLevel,
+        fallbackFrameId = targetUser.equippedFrameId,
+        size = 78.dp
       )
 
-      Spacer(modifier = Modifier.height(12.dp))
+      Spacer(modifier = Modifier.height(10.dp))
 
       Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
           text = targetUser.nickname,
-          color = TextPrimary,
+          color = vipNameColor(targetVipLevel, TextPrimary),
           fontWeight = FontWeight.Bold,
           fontSize = 17.sp
         )
         Spacer(modifier = Modifier.width(6.dp))
         LevelBadge(level = targetUser.level)
+        Spacer(modifier = Modifier.width(4.dp))
+        CpLevelBadge(cpLevel = targetCpProfile?.cpLevel ?: 1, compact = true)
+      }
+
+      if (targetVipLevel > 0) {
+        Spacer(modifier = Modifier.height(4.dp))
+        VipBadgePill(vipLevel = targetVipLevel)
       }
 
       Spacer(modifier = Modifier.height(4.dp))
@@ -169,8 +179,8 @@ fun UserProfileSheet(
           Text(text = "Wealth 🪙", color = TextTertiary, fontSize = 11.sp)
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-          Text(text = String.format("%,d", targetUser.charmScore), color = LivoRose, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-          Text(text = "Charm ✨", color = TextTertiary, fontSize = 11.sp)
+          Text(text = String.format("%,d", targetCpProfile?.totalCpPoints ?: targetUser.charmScore), color = LivoRose, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+          Text(text = "CP Lv.${targetCpProfile?.cpLevel ?: 1} ✨", color = TextTertiary, fontSize = 11.sp)
         }
       }
 

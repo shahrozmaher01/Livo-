@@ -1,0 +1,479 @@
+package com.example.ui.screens.admin
+
+import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.data.model.*
+import com.example.data.repository.LivoRepository
+import com.example.ui.screens.enterprise.EnterpriseColors
+import com.example.ui.screens.enterprise.enterpriseTextFieldColors
+import com.example.ui.screens.enterprise.formatCompactNumber
+import kotlinx.coroutines.launch
+
+@Composable
+fun OfficialVipAdminView(repository: LivoRepository) {
+  val context = LocalContext.current
+  val scope = rememberCoroutineScope()
+  val vipLevels by repository.vip.observeVipLevels().collectAsState(initial = emptyList())
+  val allVips by repository.vip.observeAllUserVips().collectAsState(initial = emptyList())
+  val adminLogs by repository.vip.observeAdminLogs().collectAsState(initial = emptyList())
+
+  var targetLivoText by remember { mutableStateOf("") }
+  var selectedTier by remember { mutableStateOf(1) }
+  var daysText by remember { mutableStateOf("30") }
+  var reasonText by remember { mutableStateOf("") }
+  var editingConfig by remember { mutableStateOf<VipLevelConfigEntity?>(null) }
+
+  val now = System.currentTimeMillis()
+  val activeSubscribers = allVips.filter { it.status == "ACTIVE" && it.expiresAt > now }
+
+  LazyColumn(
+    contentPadding = PaddingValues(14.dp),
+    verticalArrangement = Arrangement.spacedBy(10.dp),
+    modifier = Modifier.fillMaxSize()
+  ) {
+    item {
+      Card(
+        colors = CardDefaults.cardColors(containerColor = EnterpriseColors.SurfaceCard),
+        border = BorderStroke(1.dp, EnterpriseColors.GoldBorder),
+        modifier = Modifier.fillMaxWidth()
+      ) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          Text("Assign, Extend or Revoke User VIP", color = EnterpriseColors.GoldBright, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+          OutlinedTextField(
+            value = targetLivoText,
+            onValueChange = { targetLivoText = it.filter(Char::isDigit) },
+            label = { Text("Target User LIVO ID") },
+            colors = enterpriseTextFieldColors(),
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().testTag("admin_vip_livo_input")
+          )
+          LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            items((1..7).toList()) { lv ->
+              FilterChip(
+                selected = selectedTier == lv,
+                onClick = { selectedTier = lv },
+                label = { Text("VIP $lv", fontSize = 11.sp) }
+              )
+            }
+          }
+          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+              value = daysText,
+              onValueChange = { daysText = it.filter(Char::isDigit) },
+              label = { Text("Days") },
+              colors = enterpriseTextFieldColors(),
+              singleLine = true,
+              modifier = Modifier.weight(0.45f)
+            )
+            OutlinedTextField(
+              value = reasonText,
+              onValueChange = { reasonText = it },
+              label = { Text("Reason / Note") },
+              colors = enterpriseTextFieldColors(),
+              singleLine = true,
+              modifier = Modifier.weight(1f)
+            )
+          }
+          Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            Button(
+              onClick = {
+                val id = targetLivoText.toLongOrNull() ?: return@Button
+                val days = daysText.toIntOrNull()?.coerceAtLeast(1) ?: 30
+                scope.launch {
+                  val res = repository.vip.adminAssignOrExtendVip(id, selectedTier, days, reasonText)
+                  Toast.makeText(context, res.fold({ "Assigned VIP ${it.vipLevel} to $id" }, { it.message ?: "Error" }), Toast.LENGTH_SHORT).show()
+                }
+              },
+              colors = ButtonDefaults.buttonColors(containerColor = EnterpriseColors.GoldPrimary, contentColor = Color.Black),
+              modifier = Modifier.weight(1f).testTag("admin_vip_assign_button")
+            ) { Text("Assign / Extend", fontWeight = FontWeight.Bold, fontSize = 12.sp) }
+
+            Button(
+              onClick = {
+                val id = targetLivoText.toLongOrNull() ?: return@Button
+                scope.launch {
+                  val res = repository.vip.adminRevokeVip(id, reasonText)
+                  Toast.makeText(context, res.fold({ "Revoked VIP for $id" }, { it.message ?: "Error" }), Toast.LENGTH_SHORT).show()
+                }
+              },
+              colors = ButtonDefaults.buttonColors(containerColor = EnterpriseColors.Crimson),
+              modifier = Modifier.weight(0.8f).testTag("admin_vip_revoke_button")
+            ) { Text("Revoke", fontWeight = FontWeight.Bold, fontSize = 12.sp) }
+          }
+        }
+      }
+    }
+
+    item {
+      Text("VIP 1–7 Pricing & Tier Perks", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+    }
+    items(vipLevels, key = { it.level }) { cfg ->
+      Card(
+        colors = CardDefaults.cardColors(containerColor = EnterpriseColors.SurfaceCard),
+        border = BorderStroke(0.8.dp, Color(cfg.primaryColorHex).copy(alpha = 0.65f)),
+        modifier = Modifier.fillMaxWidth()
+      ) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+          modifier = Modifier.padding(12.dp).fillMaxWidth()
+        ) {
+          Column(modifier = Modifier.weight(1f)) {
+            Text("${cfg.badgeIcon} VIP ${cfg.level} • ${cfg.name} (${cfg.tagLabel})", color = Color(cfg.nameColorHex), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            Text("30d Price: ${formatCompactNumber(cfg.base30DayCoins)} Coins", color = EnterpriseColors.GoldBright, fontSize = 11.sp)
+            Text(cfg.benefitsSummary, color = EnterpriseColors.TextMuted, fontSize = 10.sp, maxLines = 2)
+          }
+          OutlinedButton(onClick = { editingConfig = cfg }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
+            Text("Edit", fontSize = 11.sp, color = EnterpriseColors.Sky)
+          }
+        }
+      }
+    }
+
+    item {
+      Text("Active VIP Subscribers (${activeSubscribers.size})", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+    }
+    items(activeSubscribers, key = { it.userId }) { sub ->
+      val daysLeft = ((sub.expiresAt - now) / 86_400_000L).coerceAtLeast(0L)
+      Surface(shape = RoundedCornerShape(10.dp), color = EnterpriseColors.SurfaceCard, modifier = Modifier.fillMaxWidth()) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+          modifier = Modifier.padding(10.dp).fillMaxWidth()
+        ) {
+          Text("LIVO ${sub.userLivoId} • VIP ${sub.vipLevel}", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+          Text("${daysLeft}d remaining", color = EnterpriseColors.Emerald, fontSize = 11.sp)
+        }
+      }
+    }
+
+    if (adminLogs.isNotEmpty()) {
+      item { Text("VIP Audit Logs", color = EnterpriseColors.TextMuted, fontWeight = FontWeight.Bold, fontSize = 12.sp) }
+      items(adminLogs.take(10), key = { it.id }) { log ->
+        Surface(shape = RoundedCornerShape(8.dp), color = EnterpriseColors.SurfaceCard, modifier = Modifier.fillMaxWidth()) {
+          Column(modifier = Modifier.padding(8.dp)) {
+            Text("${log.action} • ${log.adminName}", color = EnterpriseColors.GoldBright, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Text("${log.previousValue} -> ${log.newValue} (${log.reason})", color = EnterpriseColors.TextMuted, fontSize = 10.sp)
+          }
+        }
+      }
+    }
+  }
+
+  editingConfig?.let { cfg ->
+    var nameInput by remember(cfg) { mutableStateOf(cfg.name) }
+    var tagInput by remember(cfg) { mutableStateOf(cfg.tagLabel) }
+    var priceInput by remember(cfg) { mutableStateOf(cfg.base30DayCoins.toString()) }
+    var perksInput by remember(cfg) { mutableStateOf(cfg.benefitsSummary) }
+    AlertDialog(
+      onDismissRequest = { editingConfig = null },
+      containerColor = EnterpriseColors.SurfaceCard,
+      title = { Text("Edit VIP ${cfg.level} Tier", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold) },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          OutlinedTextField(value = nameInput, onValueChange = { nameInput = it }, label = { Text("Tier Name") }, colors = enterpriseTextFieldColors())
+          OutlinedTextField(value = tagInput, onValueChange = { tagInput = it }, label = { Text("Tag Label") }, colors = enterpriseTextFieldColors())
+          OutlinedTextField(value = priceInput, onValueChange = { priceInput = it.filter(Char::isDigit) }, label = { Text("30-Day Coins Price") }, colors = enterpriseTextFieldColors())
+          OutlinedTextField(value = perksInput, onValueChange = { perksInput = it }, label = { Text("Benefits Summary") }, colors = enterpriseTextFieldColors(), maxLines = 3)
+        }
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            scope.launch {
+              val price = priceInput.toLongOrNull() ?: cfg.base30DayCoins
+              val res = repository.vip.adminUpdateVipConfig(cfg.level, nameInput, tagInput, price, perksInput)
+              Toast.makeText(context, res.fold({ "Saved VIP ${cfg.level}" }, { it.message ?: "Error" }), Toast.LENGTH_SHORT).show()
+              editingConfig = null
+            }
+          },
+          colors = ButtonDefaults.buttonColors(containerColor = EnterpriseColors.GoldPrimary, contentColor = Color.Black)
+        ) { Text("Save") }
+      },
+      dismissButton = { TextButton(onClick = { editingConfig = null }) { Text("Cancel", color = EnterpriseColors.TextMuted) } }
+    )
+  }
+}
+
+@Composable
+fun CpConfigAdminView(repository: LivoRepository) {
+  val context = LocalContext.current
+  val scope = rememberCoroutineScope()
+  val configs by repository.cp.observeCpLevelConfigs().collectAsState(initial = emptyList())
+  val logs by repository.cp.observeCpAdminLogs().collectAsState(initial = emptyList())
+
+  var livoIdText by remember { mutableStateOf("") }
+  var deltaText by remember { mutableStateOf("") }
+  var reasonText by remember { mutableStateOf("") }
+  var editingLevel by remember { mutableStateOf<CpLevelConfigEntity?>(null) }
+
+  LazyColumn(
+    contentPadding = PaddingValues(14.dp),
+    verticalArrangement = Arrangement.spacedBy(10.dp),
+    modifier = Modifier.fillMaxSize()
+  ) {
+    item {
+      Card(
+        colors = CardDefaults.cardColors(containerColor = EnterpriseColors.SurfaceCard),
+        border = BorderStroke(1.dp, EnterpriseColors.Sky.copy(alpha = 0.5f)),
+        modifier = Modifier.fillMaxWidth()
+      ) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          Text("Manual Charm Power (CP) Adjustment", color = EnterpriseColors.Sky, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+              value = livoIdText,
+              onValueChange = { livoIdText = it.filter(Char::isDigit) },
+              label = { Text("User LIVO ID") },
+              colors = enterpriseTextFieldColors(),
+              singleLine = true,
+              modifier = Modifier.weight(1f).testTag("admin_cp_livo_input")
+            )
+            OutlinedTextField(
+              value = deltaText,
+              onValueChange = { deltaText = it.filter { c -> c.isDigit() || c == '-' } },
+              label = { Text("+/- CP") },
+              colors = enterpriseTextFieldColors(),
+              singleLine = true,
+              modifier = Modifier.weight(0.75f)
+            )
+          }
+          OutlinedTextField(
+            value = reasonText,
+            onValueChange = { reasonText = it },
+            label = { Text("Adjustment Reason (Logged)") },
+            colors = enterpriseTextFieldColors(),
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+          )
+          Button(
+            onClick = {
+              val id = livoIdText.toLongOrNull() ?: return@Button
+              val delta = deltaText.toLongOrNull() ?: return@Button
+              scope.launch {
+                val res = repository.cp.adminAdjustUserCp(id, delta, reasonText)
+                Toast.makeText(context, res.fold({ "Updated CP Lv.${it.cpLevel} (${it.totalCpPoints})" }, { it.message ?: "Error" }), Toast.LENGTH_SHORT).show()
+              }
+            },
+            colors = ButtonDefaults.buttonColors(containerColor = EnterpriseColors.Sky, contentColor = Color.Black),
+            modifier = Modifier.fillMaxWidth().testTag("admin_cp_adjust_button")
+          ) { Text("Apply CP Adjustment", fontWeight = FontWeight.Bold) }
+        }
+      }
+    }
+
+    item { Text("CP Level 1–10 Thresholds", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 13.sp) }
+    items(configs, key = { it.level }) { cfg ->
+      Card(
+        colors = CardDefaults.cardColors(containerColor = EnterpriseColors.SurfaceCard),
+        border = BorderStroke(0.8.dp, Color(cfg.badgeColorHex).copy(alpha = 0.6f)),
+        modifier = Modifier.fillMaxWidth()
+      ) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+          modifier = Modifier.padding(12.dp).fillMaxWidth()
+        ) {
+          Column(modifier = Modifier.weight(1f)) {
+            Text("${cfg.badgeEmoji} Lv.${cfg.level} ${cfg.title}", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            Text("Threshold: ${formatCompactNumber(cfg.minCpThreshold)} CP", color = EnterpriseColors.GoldBright, fontSize = 11.sp)
+            Text(cfg.perksDescription, color = EnterpriseColors.TextMuted, fontSize = 10.sp)
+          }
+          OutlinedButton(onClick = { editingLevel = cfg }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
+            Text("Edit", fontSize = 11.sp, color = EnterpriseColors.Sky)
+          }
+        }
+      }
+    }
+
+    if (logs.isNotEmpty()) {
+      item { Text("CP Audit Logs", color = EnterpriseColors.TextMuted, fontWeight = FontWeight.Bold, fontSize = 12.sp) }
+      items(logs.take(10), key = { it.id }) { log ->
+        Surface(shape = RoundedCornerShape(8.dp), color = EnterpriseColors.SurfaceCard, modifier = Modifier.fillMaxWidth()) {
+          Column(modifier = Modifier.padding(8.dp)) {
+            Text("${log.action} • ${log.adminName} (${log.adminRole})", color = EnterpriseColors.Sky, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Text("${log.previousValue} -> ${log.newValue} (${log.reason})", color = EnterpriseColors.TextMuted, fontSize = 10.sp)
+          }
+        }
+      }
+    }
+  }
+
+  editingLevel?.let { cfg ->
+    var titleInput by remember(cfg) { mutableStateOf(cfg.title) }
+    var thresholdInput by remember(cfg) { mutableStateOf(cfg.minCpThreshold.toString()) }
+    var perksInput by remember(cfg) { mutableStateOf(cfg.perksDescription) }
+    AlertDialog(
+      onDismissRequest = { editingLevel = null },
+      containerColor = EnterpriseColors.SurfaceCard,
+      title = { Text("Edit CP Level ${cfg.level}", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold) },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          OutlinedTextField(value = titleInput, onValueChange = { titleInput = it }, label = { Text("Title") }, colors = enterpriseTextFieldColors())
+          OutlinedTextField(value = thresholdInput, onValueChange = { thresholdInput = it.filter(Char::isDigit) }, label = { Text("Min CP Threshold") }, colors = enterpriseTextFieldColors())
+          OutlinedTextField(value = perksInput, onValueChange = { perksInput = it }, label = { Text("Perks Description") }, colors = enterpriseTextFieldColors())
+        }
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            scope.launch {
+              val th = thresholdInput.toLongOrNull() ?: cfg.minCpThreshold
+              val res = repository.cp.adminUpdateCpConfig(cfg.level, titleInput, th, perksInput)
+              Toast.makeText(context, res.fold({ "Updated CP Lv.${cfg.level}" }, { it.message ?: "Error" }), Toast.LENGTH_SHORT).show()
+              editingLevel = null
+            }
+          },
+          colors = ButtonDefaults.buttonColors(containerColor = EnterpriseColors.Sky, contentColor = Color.Black)
+        ) { Text("Save") }
+      },
+      dismissButton = { TextButton(onClick = { editingLevel = null }) { Text("Cancel", color = EnterpriseColors.TextMuted) } }
+    )
+  }
+}
+
+@Composable
+fun ResellerDirectoryManageDialog(
+  isSuperResellerTier: Boolean,
+  resellers: List<ResellerProfileEntity>,
+  panels: List<EnterprisePanelEntity>,
+  repository: LivoRepository,
+  onDismiss: () -> Unit,
+  onMutated: () -> Unit
+) {
+  val context = LocalContext.current
+  val scope = rememberCoroutineScope()
+  var query by remember { mutableStateOf("") }
+  var allocTargetUserId by remember { mutableStateOf<String?>(null) }
+  var allocAmountText by remember { mutableStateOf("") }
+
+  val filtered = resellers.filter {
+    it.isSuperReseller == isSuperResellerTier &&
+      (query.isBlank() || it.userLivoId.toString().contains(query.trim()) || it.name.contains(query.trim(), true))
+  }
+  val panelById = panels.associateBy { it.panelId }
+
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    containerColor = EnterpriseColors.SurfaceCard,
+    title = {
+      Text(
+        text = if (isSuperResellerTier) "Manage Super Coin Resellers (${filtered.size})" else "Manage Coin Resellers (${filtered.size})",
+        color = EnterpriseColors.GoldBright,
+        fontWeight = FontWeight.Bold,
+        fontSize = 15.sp
+      )
+    },
+    text = {
+      Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.heightIn(max = 420.dp)) {
+        OutlinedTextField(
+          value = query,
+          onValueChange = { query = it },
+          label = { Text("Search LIVO ID or Name") },
+          colors = enterpriseTextFieldColors(),
+          singleLine = true,
+          modifier = Modifier.fillMaxWidth()
+        )
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          if (filtered.isEmpty()) {
+            item { Text("No resellers in this tier yet.", color = EnterpriseColors.TextMuted, fontSize = 12.sp) }
+          }
+          items(filtered, key = { it.resellerId }) { r ->
+            val pnl = panelById[r.panelId]
+            Surface(shape = RoundedCornerShape(10.dp), color = Color(0xFF0A1022), border = BorderStroke(0.7.dp, EnterpriseColors.BorderSubtle)) {
+              Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("${r.name} (LIVO ${r.userLivoId})", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                Text("Stock: ${formatCompactNumber(r.availableCoinInventory)} • Sold: ${formatCompactNumber(r.totalDistributedCoins)}", color = EnterpriseColors.GoldBright, fontSize = 11.sp)
+                Text("Status: ${pnl?.status ?: r.status} • Panel: ${r.panelId}", color = EnterpriseColors.TextMuted, fontSize = 10.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                  Button(
+                    onClick = { allocTargetUserId = r.userId },
+                    colors = ButtonDefaults.buttonColors(containerColor = EnterpriseColors.Sky, contentColor = Color.Black),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                    modifier = Modifier.weight(1f)
+                  ) { Text("Allocate", fontSize = 10.5.sp, fontWeight = FontWeight.Bold) }
+
+                  OutlinedButton(
+                    onClick = {
+                      scope.launch {
+                        val res = repository.enterprise.extendPanelExpiry(r.panelId, 30)
+                        Toast.makeText(context, res.fold({ it }, { it.message ?: "Error" }), Toast.LENGTH_SHORT).show()
+                        onMutated()
+                      }
+                    },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                    modifier = Modifier.weight(0.7f)
+                  ) { Text("+30d", fontSize = 10.5.sp, color = EnterpriseColors.GoldBright) }
+
+                  OutlinedButton(
+                    onClick = {
+                      scope.launch {
+                        val next = if ((pnl?.status ?: r.status) == "ACTIVE") "SUSPENDED" else "ACTIVE"
+                        val res = repository.enterprise.updatePanelStatus(r.panelId, next, "Official Reseller status change")
+                        Toast.makeText(context, res.fold({ it }, { it.message ?: "Error" }), Toast.LENGTH_SHORT).show()
+                        onMutated()
+                      }
+                    },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                    modifier = Modifier.weight(0.8f)
+                  ) { Text(if ((pnl?.status ?: r.status) == "ACTIVE") "Suspend" else "Restore", fontSize = 10.5.sp) }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    confirmButton = { TextButton(onClick = onDismiss) { Text("Close", color = EnterpriseColors.TextMuted) } }
+  )
+
+  if (allocTargetUserId != null) {
+    AlertDialog(
+      onDismissRequest = { allocTargetUserId = null },
+      containerColor = EnterpriseColors.SurfaceCard,
+      title = { Text("Allocate Coin Stock", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold) },
+      text = {
+        OutlinedTextField(
+          value = allocAmountText,
+          onValueChange = { allocAmountText = it.filter(Char::isDigit) },
+          label = { Text("Coins to Allocate") },
+          colors = enterpriseTextFieldColors()
+        )
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            val amt = allocAmountText.toLongOrNull() ?: return@Button
+            val targetId = allocTargetUserId ?: return@Button
+            scope.launch {
+              val res = repository.enterprise.allocateInventoryToReseller(targetId, amt, "Official allocation")
+              Toast.makeText(context, res.fold({ it }, { it.message ?: "Error" }), Toast.LENGTH_SHORT).show()
+              allocTargetUserId = null
+              allocAmountText = ""
+              onMutated()
+            }
+          },
+          colors = ButtonDefaults.buttonColors(containerColor = EnterpriseColors.GoldPrimary, contentColor = Color.Black)
+        ) { Text("Send Stock") }
+      },
+      dismissButton = { TextButton(onClick = { allocTargetUserId = null }) { Text("Cancel") } }
+    )
+  }
+}

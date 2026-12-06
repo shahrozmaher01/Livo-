@@ -29,11 +29,13 @@ import androidx.navigation.navArgument
 import com.example.R
 import com.example.data.model.RoomPermission
 import com.example.data.model.UserEntity
+import com.example.data.remote.cloud.FirestoreAuthManager
 import com.example.data.repository.LivoRepository
 import com.example.ui.components.UserProfileSheet
 import com.example.ui.screens.admin.AdminPanelScreen
 import com.example.ui.screens.agency.AgencyScreen
 import com.example.ui.screens.auth.LoginScreen
+import com.example.ui.screens.cp.CpOverviewAndHistoryScreen
 import com.example.ui.screens.events.EventsScreen
 import com.example.ui.screens.home.HomeScreen
 import com.example.ui.screens.home.SearchScreen
@@ -45,6 +47,7 @@ import com.example.ui.screens.profile.ProfileScreen
 import com.example.ui.screens.rankings.RankingsScreen
 import com.example.ui.screens.reels.ReelsScreen
 import com.example.ui.screens.room.VoiceRoomScreen
+import com.example.ui.screens.vip.VipCenterScreen
 import com.example.ui.screens.wallet.WalletScreen
 import com.example.ui.theme.*
 import kotlinx.coroutines.launch
@@ -59,9 +62,50 @@ fun LivoNavGraph(
 ) {
   val context = LocalContext.current
   val coroutineScope = rememberCoroutineScope()
+  val isFirebaseActive = remember(context) { FirestoreAuthManager.isFirebaseInitialized(context) }
+  val firebaseUser by remember(context, isFirebaseActive) {
+    FirestoreAuthManager.authStateFlow(context)
+  }.collectAsState(initial = FirestoreAuthManager.currentFirebaseUserOrNull(context))
+
   val currentUser by repository.currentUser.collectAsState()
   val currentRoom by repository.currentRoom.collectAsState()
   var inspectedUser by remember { mutableStateOf<UserEntity?>(null) }
+
+  // Gate root navigation strictly on Firebase Auth when Firebase is initialized
+  if (isFirebaseActive) {
+    val activeAuthUser = firebaseUser
+    if (activeAuthUser == null) {
+      LoginScreen(
+        repository = repository,
+        onLoginSuccess = {}
+      )
+      return
+    }
+
+    LaunchedEffect(activeAuthUser.uid) {
+      repository.bindAuthenticatedFirebaseUser(activeAuthUser)
+    }
+
+    if (currentUser?.id != activeAuthUser.uid) {
+      Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+          .fillMaxSize()
+          .background(DarkBackground)
+      ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+          CircularProgressIndicator(color = LivoVioletLight)
+          Spacer(modifier = Modifier.height(14.dp))
+          Text(
+            text = "Syncing your Livo account...",
+            color = TextSecondary,
+            fontSize = 13.sp
+          )
+        }
+      }
+      return
+    }
+  }
 
   LaunchedEffect(deepLinkRoomNumber, currentUser?.id) {
     val roomNum = deepLinkRoomNumber
@@ -78,6 +122,7 @@ fun LivoNavGraph(
 
   val startDestination = if (currentUser != null) Screen.Main.route else Screen.Login.route
 
+  key(firebaseUser?.uid ?: currentUser?.id ?: "unauthenticated") {
   Box(modifier = modifier.fillMaxSize()) {
     NavHost(
       navController = navController,
@@ -107,12 +152,20 @@ fun LivoNavGraph(
           onOpenEvents = { navController.navigate(Screen.Events.route) },
           onOpenAgency = { navController.navigate(Screen.Agency.route) },
           onOpenBackpack = { navController.navigate(Screen.Backpack.route) },
-          onOpenAdminPanel = { navController.navigate(Screen.AdminPanel.route) },
+          onOpenAdminPanel = { panelId -> navController.navigate(Screen.AdminPanel.createRoute(panelId)) },
+          onOpenVipCenter = { navController.navigate(Screen.VipCenter.route) },
+          onOpenCpDetails = { navController.navigate(Screen.CpDetails.route) },
+          onOpenUserProfile = { user -> inspectedUser = user },
           onOpenChat = { peerId -> navController.navigate(Screen.ChatDetail.createRoute(peerId)) },
           onLogout = {
-            repository.logout()
-            navController.navigate(Screen.Login.route) {
-              popUpTo(Screen.Main.route) { inclusive = true }
+            coroutineScope.launch {
+              inspectedUser = null
+              repository.logoutWithFirebaseAuth(context)
+              if (!isFirebaseActive) {
+                navController.navigate(Screen.Login.route) {
+                  popUpTo(Screen.Main.route) { inclusive = true }
+                }
+              }
             }
           }
         )
@@ -180,10 +233,15 @@ fun LivoNavGraph(
         )
       }
 
-      // 9. Admin Panel Screen
-      composable(Screen.AdminPanel.route) {
+      // 9. Admin Panel Screen (supports optional direct panelId)
+      composable(
+        route = Screen.AdminPanel.route,
+        arguments = listOf(navArgument("panelId") { type = NavType.StringType; defaultValue = "" })
+      ) { backStackEntry ->
+        val panelId = backStackEntry.arguments?.getString("panelId")?.takeIf { it.isNotBlank() }
         AdminPanelScreen(
           repository = repository,
+          initialPanelId = panelId,
           onBackClick = { navController.popBackStack() }
         )
       }
@@ -220,6 +278,24 @@ fun LivoNavGraph(
           onOpenSearch = { navController.navigate(Screen.Search.route) },
           onOpenNotifications = { navController.navigate(Screen.Notifications.route) },
           onBackClick = { navController.popBackStack() }
+        )
+      }
+
+      // 14. VIP Center Screen
+      composable(Screen.VipCenter.route) {
+        VipCenterScreen(
+          repository = repository,
+          onBackClick = { navController.popBackStack() },
+          onNavigateToWallet = { navController.navigate(Screen.Wallet.route) }
+        )
+      }
+
+      // 15. CP Overview & History Screen
+      composable(Screen.CpDetails.route) {
+        CpOverviewAndHistoryScreen(
+          repository = repository,
+          onBackClick = { navController.popBackStack() },
+          onOpenCpRankings = { navController.navigate(Screen.Rankings.route) }
         )
       }
     }
@@ -267,6 +343,7 @@ fun LivoNavGraph(
       )
     }
   }
+  }
 }
 
 @Composable
@@ -280,7 +357,10 @@ fun MainTabContainer(
   onOpenEvents: () -> Unit,
   onOpenAgency: () -> Unit,
   onOpenBackpack: () -> Unit,
-  onOpenAdminPanel: () -> Unit,
+  onOpenAdminPanel: (String) -> Unit,
+  onOpenVipCenter: () -> Unit,
+  onOpenCpDetails: () -> Unit,
+  onOpenUserProfile: (UserEntity) -> Unit,
   onOpenChat: (String) -> Unit,
   onLogout: () -> Unit
 ) {
@@ -304,7 +384,7 @@ fun MainTabContainer(
           modifier = Modifier
             .fillMaxWidth()
             .windowInsetsPadding(WindowInsets.navigationBars)
-            .height(58.dp)
+            .height(56.dp)
         ) {
           // 1. Home Tab
           BottomTabItem(
@@ -320,14 +400,14 @@ fun MainTabContainer(
                 imageVector = Icons.Filled.Home,
                 contentDescription = "Home",
                 tint = if (selectedTab == BottomTab.HOME) Color.White else Color(0xFF718096),
-                modifier = Modifier.size(22.dp)
+                modifier = Modifier.size(21.dp)
               )
             }
           )
 
-          // 2. Moment Tab
+          // 2. Reel Tab
           BottomTabItem(
-            label = "Moment",
+            label = "Reel",
             isSelected = selectedTab == BottomTab.MOMENT,
             activeColor = Color(0xFF818CF8),
             inactiveColor = Color(0xFF718096),
@@ -337,7 +417,7 @@ fun MainTabContainer(
             icon = {
               Icon(
                 imageVector = Icons.Filled.AutoAwesome,
-                contentDescription = "Moment",
+                contentDescription = "Reel",
                 tint = if (selectedTab == BottomTab.MOMENT) Color.White else Color(0xFF718096),
                 modifier = Modifier.size(20.dp)
               )
@@ -411,7 +491,10 @@ fun MainTabContainer(
             onOpenNotifications = onOpenNotifications,
             onOpenEvents = onOpenEvents,
             onOpenAgency = onOpenAgency,
-            onOpenReels = { selectedTab = BottomTab.MOMENT }
+            onOpenReels = { selectedTab = BottomTab.MOMENT },
+            onOpenVipCenter = onOpenVipCenter,
+            onOpenCpDetails = onOpenCpDetails,
+            onOpenUserProfile = onOpenUserProfile
           )
         }
         BottomTab.MOMENT -> {
@@ -435,6 +518,8 @@ fun MainTabContainer(
             onOpenBackpack = onOpenBackpack,
             onOpenAgency = onOpenAgency,
             onOpenAdminPanel = onOpenAdminPanel,
+            onOpenVipCenter = onOpenVipCenter,
+            onOpenCpDetails = onOpenCpDetails,
             onOpenRoom = onOpenRoom,
             onLogout = onLogout
           )

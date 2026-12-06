@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Build
 import com.example.data.local.LivoDatabase
 import com.example.data.model.*
+import com.example.data.remote.cloud.LivoCloudWriters
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.firstOrNull
@@ -23,7 +24,8 @@ class EnterpriseManagementEngine(
   private val context: Context,
   private val database: LivoDatabase,
   private val getCurrentUser: () -> UserEntity?,
-  private val onUserMutated: suspend (String) -> Unit
+  private val onUserMutated: suspend (String) -> Unit,
+  private val cloudWriters: () -> LivoCloudWriters? = { null }
 ) {
   private val enterpriseDao = database.enterpriseDao()
   private val socialDao = database.socialDao()
@@ -87,6 +89,9 @@ class EnterpriseManagementEngine(
         createdBy = "SYSTEM"
       )
       enterpriseDao.upsertPanel(ownerPanel)
+      cloudWriters()?.syncEnterprisePanel(ownerPanel)
+    } else {
+      cloudWriters()?.syncEnterprisePanel(existing)
     }
   }
 
@@ -398,14 +403,15 @@ class EnterpriseManagementEngine(
       else -> {}
     }
 
-    socialDao.insertNotification(
-      NotificationEntity(
-        userId = targetUser.id,
-        title = "${panelType.displayName} Activated",
-        content = "Panel ID: $panelId • Validity: ${if (durationDays > 0) "$durationDays days" else "Permanent"}.",
-        type = "ADMIN"
-      )
+    val notif = NotificationEntity(
+      userId = targetUser.id,
+      title = "${panelType.displayName} Activated",
+      content = "Panel ID: $panelId • Validity: ${if (durationDays > 0) "$durationDays days" else "Permanent"}.",
+      type = "ADMIN"
     )
+    socialDao.insertNotification(notif)
+    cloudWriters()?.syncEnterprisePanel(newPanel)
+    cloudWriters()?.syncNotification(notif)
 
     recordAudit(
       actorId = actor.id,
@@ -441,16 +447,17 @@ class EnterpriseManagementEngine(
     }
 
     val prev = panel.status
-    enterpriseDao.upsertPanel(panel.copy(status = newStatus))
-
-    socialDao.insertNotification(
-      NotificationEntity(
-        userId = panel.userId,
-        title = "Panel Status Updated: $newStatus",
-        content = "Your ${panel.panelType} ($panelId) status changed from $prev to $newStatus. Reason: $reason",
-        type = "ADMIN"
-      )
+    val updatedPanel = panel.copy(status = newStatus)
+    enterpriseDao.upsertPanel(updatedPanel)
+    val notif = NotificationEntity(
+      userId = panel.userId,
+      title = "Panel Status Updated: $newStatus",
+      content = "Your ${panel.panelType} ($panelId) status changed from $prev to $newStatus. Reason: $reason",
+      type = "ADMIN"
     )
+    socialDao.insertNotification(notif)
+    cloudWriters()?.syncEnterprisePanel(updatedPanel)
+    cloudWriters()?.syncNotification(notif)
 
     recordAudit(
       actorId = actor.id,
@@ -484,14 +491,14 @@ class EnterpriseManagementEngine(
     val base = if (panel.expiresAt > now) panel.expiresAt else now
     val newExpiry = base + additionalDays.toLong() * 86_400_000L
     val updatedDays = if (panel.durationDays > 0) panel.durationDays + additionalDays else additionalDays
-    enterpriseDao.upsertPanel(
-      panel.copy(
-        expiresAt = newExpiry,
-        durationDays = updatedDays,
-        status = "ACTIVE",
-        expiryWarningSent = false
-      )
+    val updatedPanel = panel.copy(
+      expiresAt = newExpiry,
+      durationDays = updatedDays,
+      status = "ACTIVE",
+      expiryWarningSent = false
     )
+    enterpriseDao.upsertPanel(updatedPanel)
+    cloudWriters()?.syncEnterprisePanel(updatedPanel)
 
     recordAudit(
       actorId = actor.id,
@@ -530,13 +537,13 @@ class EnterpriseManagementEngine(
 
     val prev = "perms=${panel.permissionsCsv};maxAcct=${panel.maxAccountLimit};coinLim=${panel.coinInventoryLimit}"
     val newCsv = EnterprisePermission.toCsv(validated)
-    enterpriseDao.upsertPanel(
-      panel.copy(
-        permissionsCsv = newCsv,
-        maxAccountLimit = maxAccountLimit,
-        coinInventoryLimit = coinInventoryLimit
-      )
+    val updatedPanel = panel.copy(
+      permissionsCsv = newCsv,
+      maxAccountLimit = maxAccountLimit,
+      coinInventoryLimit = coinInventoryLimit
     )
+    enterpriseDao.upsertPanel(updatedPanel)
+    cloudWriters()?.syncEnterprisePanel(updatedPanel)
 
     enterpriseDao.getResellerByUserId(panel.userId)?.let { reseller ->
       enterpriseDao.upsertResellerProfile(reseller.copy(assignedCoinLimit = coinInventoryLimit))
@@ -572,6 +579,7 @@ class EnterpriseManagementEngine(
     }
 
     enterpriseDao.deletePanel(panelId)
+    cloudWriters()?.deleteEnterprisePanel(panelId)
     recordAudit(
       actorId = actor.id,
       actorName = actor.nickname,
@@ -661,6 +669,7 @@ class EnterpriseManagementEngine(
       createdAt = now
     )
     socialDao.insertAgency(agency)
+    cloudWriters()?.syncAgency(agency)
 
     recordAudit(
       actorId = actor.id,
@@ -685,7 +694,9 @@ class EnterpriseManagementEngine(
 
     val prev = agency.status
     val finalStatus = if (newStatus == "APPROVED") "ACTIVE" else newStatus
-    socialDao.updateAgency(agency.copy(status = finalStatus))
+    val updatedAgency = agency.copy(status = finalStatus)
+    socialDao.updateAgency(updatedAgency)
+    cloudWriters()?.syncAgency(updatedAgency)
     recordAudit(
       actorId = actor.id,
       actorName = actor.nickname,
@@ -736,7 +747,9 @@ class EnterpriseManagementEngine(
       )
     )
     val count = socialDao.getActiveMemberCount(agency.id)
-    socialDao.updateAgency(agency.copy(totalMembers = count))
+    val updatedAgency = agency.copy(totalMembers = count)
+    socialDao.updateAgency(updatedAgency)
+    cloudWriters()?.syncAgency(updatedAgency)
 
     val existingHost = enterpriseDao.getHostByUserId(hostUser.id)
     enterpriseDao.upsertHostProfile(
@@ -794,7 +807,9 @@ class EnterpriseManagementEngine(
       )
       socialDao.getAgencyById(prevMembership.agencyId)?.let { prevAgency ->
         val cnt = socialDao.getActiveMemberCount(prevAgency.id)
-        socialDao.updateAgency(prevAgency.copy(totalMembers = cnt))
+        val updatedPrev = prevAgency.copy(totalMembers = cnt)
+        socialDao.updateAgency(updatedPrev)
+        cloudWriters()?.syncAgency(updatedPrev)
       }
     }
 
@@ -812,7 +827,9 @@ class EnterpriseManagementEngine(
       )
     )
     val newCnt = socialDao.getActiveMemberCount(targetAgency.id)
-    socialDao.updateAgency(targetAgency.copy(totalMembers = newCnt))
+    val updatedTarget = targetAgency.copy(totalMembers = newCnt)
+    socialDao.updateAgency(updatedTarget)
+    cloudWriters()?.syncAgency(updatedTarget)
 
     val existingHost = enterpriseDao.getHostByUserId(hostUser.id)
     enterpriseDao.upsertHostProfile(
@@ -847,7 +864,9 @@ class EnterpriseManagementEngine(
     )
     socialDao.getAgencyById(agencyId)?.let { ag ->
       val cnt = socialDao.getActiveMemberCount(agencyId)
-      socialDao.updateAgency(ag.copy(totalMembers = cnt))
+      val updatedAg = ag.copy(totalMembers = cnt)
+      socialDao.updateAgency(updatedAg)
+      cloudWriters()?.syncAgency(updatedAg)
     }
     enterpriseDao.getHostByUserId(hostUserId)?.let { hp ->
       enterpriseDao.upsertHostProfile(hp.copy(agencyId = null))
@@ -990,14 +1009,14 @@ class EnterpriseManagementEngine(
       )
     )
 
-    socialDao.insertNotification(
-      NotificationEntity(
-        userId = resellerUserId,
-        title = "Coin Inventory Credited",
-        content = "Received ${String.format(Locale.US, "%,d", coinAmount)} Coins into Reseller Inventory. Ref: $txId",
-        type = "COIN"
-      )
+    val notif = NotificationEntity(
+      userId = resellerUserId,
+      title = "Coin Inventory Credited",
+      content = "Received ${String.format(Locale.US, "%,d", coinAmount)} Coins into Reseller Inventory. Ref: $txId",
+      type = "COIN"
     )
+    socialDao.insertNotification(notif)
+    cloudWriters()?.syncNotification(notif)
 
     recordAudit(
       actorId = actor.id,
@@ -1057,29 +1076,27 @@ class EnterpriseManagementEngine(
       )
     )
 
-    walletDao.insertOrUpdateWallet(
-      targetWallet.copy(
-        balance = newBalance,
-        totalRecharged = targetWallet.totalRecharged + coinAmount,
-        updatedAt = now
-      )
+    val updatedWallet = targetWallet.copy(
+      balance = newBalance,
+      totalRecharged = targetWallet.totalRecharged + coinAmount,
+      updatedAt = now
     )
+    walletDao.insertOrUpdateWallet(updatedWallet)
 
-    walletDao.insertTransaction(
-      CoinTransactionEntity(
-        transactionId = txId,
-        userId = targetUser.id,
-        amount = coinAmount,
-        balanceBefore = targetWallet.balance,
-        balanceAfter = newBalance,
-        type = "RESELLER_TOPUP",
-        referenceId = reseller.resellerId,
-        description = "Reseller Coin Delivery from ${reseller.name} (${reseller.resellerId}): $paymentNote",
-        paymentProvider = "OFFICIAL_RESELLER",
-        status = "COMPLETED",
-        timestamp = now
-      )
+    val coinTx = CoinTransactionEntity(
+      transactionId = txId,
+      userId = targetUser.id,
+      amount = coinAmount,
+      balanceBefore = targetWallet.balance,
+      balanceAfter = newBalance,
+      type = "RESELLER_TOPUP",
+      referenceId = reseller.resellerId,
+      description = "Reseller Coin Delivery from ${reseller.name} (${reseller.resellerId}): $paymentNote",
+      paymentProvider = "OFFICIAL_RESELLER",
+      status = "COMPLETED",
+      timestamp = now
     )
+    walletDao.insertTransaction(coinTx)
 
     val ledgerEntry = FinancialLedgerEntity(
       transactionId = txId,
@@ -1107,14 +1124,16 @@ class EnterpriseManagementEngine(
       beneficiaryCandidates = listOf(actor.id to actorPanel.panelType)
     )
 
-    socialDao.insertNotification(
-      NotificationEntity(
-        userId = targetUser.id,
-        title = "Coins Delivered by Reseller",
-        content = "Received ${String.format(Locale.US, "%,d", coinAmount)} Coins from ${reseller.name}. Receipt: $txId",
-        type = "COIN"
-      )
+    val notif = NotificationEntity(
+      userId = targetUser.id,
+      title = "Coins Delivered by Reseller",
+      content = "Received ${String.format(Locale.US, "%,d", coinAmount)} Coins from ${reseller.name}. Receipt: $txId",
+      type = "COIN"
     )
+    socialDao.insertNotification(notif)
+    cloudWriters()?.syncWallet(updatedWallet, asAdminAction = true)
+    cloudWriters()?.syncCoinTransaction(coinTx, asAdminAction = true)
+    cloudWriters()?.syncNotification(notif)
 
     recordAudit(
       actorId = actor.id,
@@ -1232,34 +1251,38 @@ class EnterpriseManagementEngine(
       FinancialBucket.USER_COINS -> {
         prevVal = wallet.balance
         newVal = (prevVal + deltaAmount).coerceAtLeast(0L)
-        walletDao.insertOrUpdateWallet(wallet.copy(balance = newVal, updatedAt = System.currentTimeMillis()))
-        walletDao.insertTransaction(
-          CoinTransactionEntity(
-            transactionId = txId,
-            userId = target.id,
-            amount = deltaAmount,
-            balanceBefore = prevVal,
-            balanceAfter = newVal,
-            type = "ADMIN_ADJUST",
-            description = "Authorized Ledger Adjustment (${actor.nickname}): $reason"
-          )
+        val updatedWallet = wallet.copy(balance = newVal, updatedAt = System.currentTimeMillis())
+        val coinTx = CoinTransactionEntity(
+          transactionId = txId,
+          userId = target.id,
+          amount = deltaAmount,
+          balanceBefore = prevVal,
+          balanceAfter = newVal,
+          type = "ADMIN_ADJUST",
+          description = "Authorized Ledger Adjustment (${actor.nickname}): $reason"
         )
+        walletDao.insertOrUpdateWallet(updatedWallet)
+        walletDao.insertTransaction(coinTx)
+        cloudWriters()?.syncWallet(updatedWallet, asAdminAction = true)
+        cloudWriters()?.syncCoinTransaction(coinTx, asAdminAction = true)
       }
       FinancialBucket.USER_DIAMONDS -> {
         prevVal = wallet.diamondBalance
         newVal = (prevVal + deltaAmount).coerceAtLeast(0L)
-        walletDao.insertOrUpdateWallet(wallet.copy(diamondBalance = newVal, updatedAt = System.currentTimeMillis()))
-        walletDao.insertDiamondTransaction(
-          DiamondTransactionEntity(
-            transactionId = txId,
-            userId = target.id,
-            amount = deltaAmount,
-            balanceBefore = prevVal,
-            balanceAfter = newVal,
-            type = "ADMIN_ADJUST",
-            description = "Authorized Diamond Adjustment (${actor.nickname}): $reason"
-          )
+        val updatedWallet = wallet.copy(diamondBalance = newVal, updatedAt = System.currentTimeMillis())
+        val diaTx = DiamondTransactionEntity(
+          transactionId = txId,
+          userId = target.id,
+          amount = deltaAmount,
+          balanceBefore = prevVal,
+          balanceAfter = newVal,
+          type = "ADMIN_ADJUST",
+          description = "Authorized Diamond Adjustment (${actor.nickname}): $reason"
         )
+        walletDao.insertOrUpdateWallet(updatedWallet)
+        walletDao.insertDiamondTransaction(diaTx)
+        cloudWriters()?.syncWallet(updatedWallet, asAdminAction = true)
+        cloudWriters()?.syncDiamondTransaction(diaTx, asAdminAction = true)
       }
       FinancialBucket.RESELLER_INVENTORY -> {
         val reseller = enterpriseDao.getResellerByUserId(target.id)
@@ -1471,20 +1494,20 @@ class EnterpriseManagementEngine(
     if (approve) {
       val wallet = walletDao.getWallet(record.beneficiaryUserId) ?: CoinWalletEntity(userId = record.beneficiaryUserId)
       val newBal = wallet.balance + record.commissionAmount
-      walletDao.insertOrUpdateWallet(wallet.copy(balance = newBal, updatedAt = now))
+      val updatedWallet = wallet.copy(balance = newBal, updatedAt = now)
+      walletDao.insertOrUpdateWallet(updatedWallet)
       val txId = "COM-STL-${UUID.randomUUID().toString().take(8).uppercase()}"
-      walletDao.insertTransaction(
-        CoinTransactionEntity(
-          transactionId = txId,
-          userId = record.beneficiaryUserId,
-          amount = record.commissionAmount,
-          balanceBefore = wallet.balance,
-          balanceAfter = newBal,
-          type = "COMMISSION_SETTLEMENT",
-          referenceId = record.id,
-          description = "Commission Settlement (${record.planName}) from ${record.sourceTransactionId}"
-        )
+      val coinTx = CoinTransactionEntity(
+        transactionId = txId,
+        userId = record.beneficiaryUserId,
+        amount = record.commissionAmount,
+        balanceBefore = wallet.balance,
+        balanceAfter = newBal,
+        type = "COMMISSION_SETTLEMENT",
+        referenceId = record.id,
+        description = "Commission Settlement (${record.planName}) from ${record.sourceTransactionId}"
       )
+      walletDao.insertTransaction(coinTx)
       enterpriseDao.insertLedgerEntry(
         FinancialLedgerEntity(
           transactionId = txId,
@@ -1513,14 +1536,16 @@ class EnterpriseManagementEngine(
           )
         )
       }
-      socialDao.insertNotification(
-        NotificationEntity(
-          userId = record.beneficiaryUserId,
-          title = "Commission Settled",
-          content = "Commission of ${record.commissionAmount} settled to your account (${record.planName}).",
-          type = "COIN"
-        )
+      val notif = NotificationEntity(
+        userId = record.beneficiaryUserId,
+        title = "Commission Settled",
+        content = "Commission of ${record.commissionAmount} settled to your account (${record.planName}).",
+        type = "COIN"
       )
+      socialDao.insertNotification(notif)
+      cloudWriters()?.syncWallet(updatedWallet, asAdminAction = true)
+      cloudWriters()?.syncCoinTransaction(coinTx, asAdminAction = true)
+      cloudWriters()?.syncNotification(notif)
     }
 
     recordAudit(
@@ -1682,7 +1707,10 @@ class EnterpriseManagementEngine(
               updatePanelStatus(it.panelId, "ACTIVE", reviewNote)
             }
             userDao.getUserById(req.requesterId)?.let { u ->
-              if (u.isBanned) userDao.updateUser(u.copy(isBanned = false, banReason = null))
+              if (u.isBanned) {
+                userDao.updateUser(u.copy(isBanned = false, banReason = null))
+                onUserMutated(u.id)
+              }
             }
           }
         }

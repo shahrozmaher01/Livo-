@@ -320,19 +320,22 @@ class RealRoomAndRankingSystemTest {
   }
 
   @Test
-  fun homeScreenShowsEmptyRoomsAndEmptyRankingsMessagesWhenNoRealDataExists() {
+  fun homeScreenShowsEmptyRoomsAndEmptyRankingsMessagesWhenNoRealDataExists() = runBlocking {
+    val showUi = androidx.compose.runtime.mutableStateOf(true)
     composeTestRule.setContent {
       MyApplicationTheme {
-        HomeScreen(
-          repository = repository,
-          onOpenRoom = {},
-          onOpenSearch = {},
-          onOpenWallet = {},
-          onOpenRankings = {},
-          onOpenNotifications = {},
-          onOpenEvents = {},
-          onOpenAgency = {}
-        )
+        if (showUi.value) {
+          HomeScreen(
+            repository = repository,
+            onOpenRoom = {},
+            onOpenSearch = {},
+            onOpenWallet = {},
+            onOpenRankings = {},
+            onOpenNotifications = {},
+            onOpenEvents = {},
+            onOpenAgency = {}
+          )
+        }
       }
     }
 
@@ -340,5 +343,9 @@ class RealRoomAndRankingSystemTest {
     composeTestRule.onNodeWithText("No Live Rooms Available").assertIsDisplayed()
     composeTestRule.onNodeWithText("+ Create Room").assertIsDisplayed()
     composeTestRule.onNodeWithText("Ranking data will appear when users become active.").assertIsDisplayed()
+
+    showUi.value = false
+    composeTestRule.waitForIdle()
+    delay(150)
   }
 }

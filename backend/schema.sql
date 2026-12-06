@@ -449,3 +449,77 @@ CREATE TABLE IF NOT EXISTS workflow_requests (
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 
+-- 23. VIP Membership System (VIP 1 - VIP 7)
+CREATE TABLE IF NOT EXISTS vip_levels (
+    level INT PRIMARY KEY CHECK (level BETWEEN 1 AND 7),
+    name VARCHAR(80) NOT NULL,
+    tag_label VARCHAR(20) NOT NULL,
+    base_30day_coins BIGINT NOT NULL,
+    benefits_summary TEXT NOT NULL,
+    is_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS user_vip_memberships (
+    user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    vip_level INT NOT NULL REFERENCES vip_levels(level),
+    status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
+    started_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    expires_at BIGINT NOT NULL,
+    show_entry_animation BOOLEAN NOT NULL DEFAULT TRUE,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS vip_transactions (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    transaction_id VARCHAR(64) UNIQUE NOT NULL,
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    vip_level INT NOT NULL,
+    action_type VARCHAR(30) NOT NULL,
+    duration_days INT NOT NULL,
+    net_coins_charged BIGINT NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 24. CP (Charm Power) Level System (Level 1 - Level 10)
+CREATE TABLE IF NOT EXISTS cp_profiles (
+    user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    total_cp_points BIGINT NOT NULL DEFAULT 0,
+    cp_level INT NOT NULL DEFAULT 1 CHECK (cp_level BETWEEN 1 AND 10),
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS cp_history (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    receiver_user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    sender_user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    gift_transaction_id VARCHAR(64) NOT NULL,
+    cp_earned BIGINT NOT NULL,
+    level_before INT NOT NULL,
+    level_after INT NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 25. Dynamic Home Banners & Manager Permissions
+CREATE TABLE IF NOT EXISTS home_banners (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    title VARCHAR(150) NOT NULL,
+    subtitle TEXT,
+    image_url TEXT,
+    action_type VARCHAR(30) NOT NULL DEFAULT 'DETAILS',
+    target_value TEXT,
+    priority_order INT NOT NULL DEFAULT 1,
+    is_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+    start_time BIGINT NOT NULL DEFAULT 0,
+    end_time BIGINT NOT NULL,
+    click_count BIGINT NOT NULL DEFAULT 0,
+    impression_count BIGINT NOT NULL DEFAULT 0,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS banner_permissions (
+    user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    can_manage_banners BOOLEAN NOT NULL DEFAULT FALSE,
+    granted_by_user_id UUID REFERENCES users(id),
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);

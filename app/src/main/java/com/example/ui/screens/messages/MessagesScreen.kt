@@ -257,7 +257,7 @@ fun MessagesScreen(
                 .padding(horizontal = 16.dp, vertical = 6.dp)
             ) {
               Text(
-                text = "Moments",
+                text = "Reels",
                 color = Color(0xFF94A3B8),
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold

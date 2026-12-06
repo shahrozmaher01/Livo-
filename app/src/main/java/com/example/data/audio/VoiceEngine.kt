@@ -174,16 +174,15 @@ class VoiceEngine(private val context: Context) {
   private fun applyPreferredDevices(cfg: VoiceAudioConfig) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
     try {
-      val devices = audioManager.getDevices(AudioManager.GET_DEVICES_ALL)
       if (cfg.micInputDeviceId != -1) {
-        devices.firstOrNull { it.id == cfg.micInputDeviceId && it.isSource }?.let { dev ->
-          audioRecord?.preferredDevice = dev
-        }
+        audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS)
+          .firstOrNull { it.id == cfg.micInputDeviceId }
+          ?.let { dev -> audioRecord?.preferredDevice = dev }
       }
       if (cfg.audioOutputDeviceId != -1) {
-        devices.firstOrNull { it.id == cfg.audioOutputDeviceId && it.isSink }?.let { dev ->
-          audioTrack?.preferredDevice = dev
-        }
+        audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+          .firstOrNull { it.id == cfg.audioOutputDeviceId }
+          ?.let { dev -> audioTrack?.preferredDevice = dev }
       }
     } catch (_: Exception) {
     }

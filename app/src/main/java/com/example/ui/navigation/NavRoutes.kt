@@ -13,17 +13,21 @@ sealed class Screen(val route: String) {
   object Wallet : Screen("wallet")
   object Backpack : Screen("backpack")
   object Agency : Screen("agency")
-  object AdminPanel : Screen("admin_panel")
+  object AdminPanel : Screen("admin_panel?panelId={panelId}") {
+    fun createRoute(panelId: String = "") = if (panelId.isBlank()) "admin_panel" else "admin_panel?panelId=$panelId"
+  }
   object Events : Screen("events")
   object Notifications : Screen("notifications")
   object EditProfile : Screen("edit_profile")
   object Rankings : Screen("rankings")
   object Reels : Screen("reels")
+  object VipCenter : Screen("vip_center")
+  object CpDetails : Screen("cp_details")
 }
 
 enum class BottomTab(val title: String) {
   HOME("Home"),
-  MOMENT("Moment"),
+  MOMENT("Reel"),
   CHAT("Chat"),
   ME("Me");
 

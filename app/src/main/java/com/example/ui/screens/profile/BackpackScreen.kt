@@ -4,6 +4,8 @@ import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items as rowItems
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -32,7 +34,9 @@ fun BackpackScreen(
   val context = LocalContext.current
   val coroutineScope = rememberCoroutineScope()
   val currentUser by repository.currentUser.collectAsState()
-  var selectedFrameId by remember { mutableStateOf(currentUser?.equippedFrameId ?: "frame_none") }
+  val vipInventory by repository.vip.observeVipInventory(currentUser?.id ?: "").collectAsState(initial = emptyList())
+  var selectedFrameId by remember(currentUser?.equippedFrameId) { mutableStateOf(currentUser?.equippedFrameId ?: "frame_none") }
+  val now = System.currentTimeMillis()
 
   Scaffold(
     topBar = {
@@ -42,7 +46,7 @@ fun BackpackScreen(
           .statusBarsPadding()
       ) {
         LivoTopBar(
-          title = "Backpack & Frames",
+          title = "Backpack & VIP Items",
           onBackClick = onBackClick,
           actions = {
             LivoBrandLogo(size = 30.dp, showGlow = false)
@@ -57,12 +61,11 @@ fun BackpackScreen(
       modifier = Modifier
         .fillMaxSize()
         .padding(innerPadding)
-        .padding(16.dp),
+        .padding(14.dp),
       horizontalAlignment = Alignment.CenterHorizontally
     ) {
-      // Live Avatar Preview with equipped frame
       Card(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = DarkSurfaceElevated),
         modifier = Modifier.fillMaxWidth()
       ) {
@@ -70,44 +73,104 @@ fun BackpackScreen(
           horizontalAlignment = Alignment.CenterHorizontally,
           modifier = Modifier
             .fillMaxWidth()
-            .padding(20.dp)
+            .padding(14.dp)
         ) {
           AvatarWithFrame(
             avatarUrl = currentUser?.avatarUrl ?: "",
             frameId = if (selectedFrameId == "frame_none") null else selectedFrameId,
-            size = 96.dp
+            size = 80.dp
           )
-          Spacer(modifier = Modifier.height(12.dp))
-          Text(
-            text = "Avatar Frame Preview",
-            color = TextPrimary,
-            fontWeight = FontWeight.Bold,
-            fontSize = 15.sp
-          )
-          Text(
-            text = "Select a frame below to decorate your avatar in rooms and rankings",
-            color = TextTertiary,
-            fontSize = 11.sp
-          )
+          Spacer(modifier = Modifier.height(8.dp))
+          Text("Active Frame Preview", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+          Text("Equip VIP & standard frames for rooms and rankings", color = TextTertiary, fontSize = 11.sp)
         }
       }
 
-      Spacer(modifier = Modifier.height(20.dp))
+      if (vipInventory.isNotEmpty()) {
+        Spacer(modifier = Modifier.height(12.dp))
+        Text(
+          text = "Unlocked VIP Perks & Decorations",
+          color = LivoGold,
+          fontWeight = FontWeight.Bold,
+          fontSize = 14.sp,
+          modifier = Modifier.align(Alignment.Start)
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        LazyRow(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          rowItems(vipInventory, key = { it.itemId }) { vipItem ->
+            val expired = vipItem.expiresAt <= now
+            val daysLeft = ((vipItem.expiresAt - now) / 86_400_000L).coerceAtLeast(0L)
+            Card(
+              shape = RoundedCornerShape(12.dp),
+              colors = CardDefaults.cardColors(
+                containerColor = if (vipItem.isEquipped && !expired) LivoViolet.copy(alpha = 0.25f) else DarkSurfaceCard
+              ),
+              border = if (vipItem.isEquipped && !expired) androidx.compose.foundation.BorderStroke(1.2.dp, LivoGold) else null,
+              modifier = Modifier
+                .width(134.dp)
+                .clickable(enabled = !expired) {
+                  coroutineScope.launch {
+                    val res = repository.vip.equipVipInventoryItem(vipItem.itemId)
+                    res.onSuccess {
+                      if (vipItem.itemCategory == "VIP_FRAME") selectedFrameId = vipItem.itemId
+                      Toast.makeText(context, "Equipped ${vipItem.itemName}", Toast.LENGTH_SHORT).show()
+                    }.onFailure { err ->
+                      Toast.makeText(context, err.message ?: "Failed", Toast.LENGTH_SHORT).show()
+                    }
+                  }
+                }
+            ) {
+              Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.padding(10.dp)
+              ) {
+                Text(vipItem.previewEmoji, fontSize = 24.sp)
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(vipItem.itemName, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 11.sp, maxLines = 1)
+                Text(
+                  text = if (expired) "Expired" else "${daysLeft}d left",
+                  color = if (expired) LivoRose else SpeakingGreen,
+                  fontSize = 9.sp,
+                  fontWeight = FontWeight.SemiBold
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Surface(
+                  shape = RoundedCornerShape(6.dp),
+                  color = if (vipItem.isEquipped && !expired) SpeakingGreen else DarkSurfaceBorder
+                ) {
+                  Text(
+                    text = if (expired) "Locked" else if (vipItem.isEquipped) "Equipped" else "Equip",
+                    color = Color.White,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                  )
+                }
+              }
+            }
+          }
+        }
+      }
+
+      Spacer(modifier = Modifier.height(14.dp))
 
       Text(
-        text = "Available Avatar Frames",
+        text = "Standard Avatar Frames",
         color = TextPrimary,
         fontWeight = FontWeight.Bold,
-        fontSize = 16.sp,
+        fontSize = 14.sp,
         modifier = Modifier.align(Alignment.Start)
       )
 
-      Spacer(modifier = Modifier.height(12.dp))
+      Spacer(modifier = Modifier.height(8.dp))
 
       LazyVerticalGrid(
         columns = GridCells.Fixed(2),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.weight(1f)
       ) {
         items(repository.availableFrames) { frame ->
@@ -130,19 +193,19 @@ fun BackpackScreen(
           ) {
             Column(
               horizontalAlignment = Alignment.CenterHorizontally,
-              modifier = Modifier.padding(14.dp)
+              modifier = Modifier.padding(12.dp)
             ) {
               AvatarWithFrame(
                 avatarUrl = currentUser?.avatarUrl ?: "",
                 frameId = if (frame.id == "frame_none") null else frame.id,
-                size = 56.dp
+                size = 52.dp
               )
-              Spacer(modifier = Modifier.height(8.dp))
+              Spacer(modifier = Modifier.height(6.dp))
               Text(
                 text = frame.name,
                 color = TextPrimary,
                 fontWeight = FontWeight.Bold,
-                fontSize = 13.sp
+                fontSize = 12.sp
               )
               Text(
                 text = frame.description,

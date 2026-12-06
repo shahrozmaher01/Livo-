@@ -51,6 +51,33 @@ class LivoRepository(
     )
   }
 
+  val vip: VipEngine by lazy {
+    VipEngine(
+      database = database,
+      getCurrentUser = { _currentUser.value },
+      onUserMutated = { mutatedId ->
+        if (_currentUser.value?.id == mutatedId) {
+          _currentUser.value = database.userDao().getUserById(mutatedId)
+        }
+      }
+    )
+  }
+
+  val cp: CpEngine by lazy {
+    CpEngine(
+      database = database,
+      getCurrentUser = { _currentUser.value },
+      getPeriodStartMillis = { period, now -> getPeriodStartMillis(period, now) }
+    )
+  }
+
+  val banners: BannerEngine by lazy {
+    BannerEngine(
+      database = database,
+      getCurrentUser = { _currentUser.value }
+    )
+  }
+
   private val _currentRoom = MutableStateFlow<RoomEntity?>(null)
   val currentRoom: StateFlow<RoomEntity?> = _currentRoom.asStateFlow()
 
@@ -218,9 +245,13 @@ class LivoRepository(
     repoScope.launch {
       try {
         seedInitialDataIfNeeded()
+        vip.ensureDefaultsSeeded()
+        cp.ensureDefaultsSeeded()
+        banners.ensureInitialBannerSeeded()
         cleanUpLegacyDemoData()
         detectAndCleanupInactiveRooms()
         enterprise.evaluatePanelExpirations()
+        vip.evaluateExpirations()
         restoreLatestSession()
       } finally {
         _roomsInitialized.value = true
@@ -1276,6 +1307,18 @@ class LivoRepository(
       roomId = _currentRoom.value?.id
     )
 
+    // 9. Record Charm Power (CP) progression for gift receiver
+    cp.recordVerifiedGiftCp(
+      receiver = receiver,
+      senderId = sender.id,
+      senderName = sender.nickname,
+      giftTransactionId = txId,
+      giftId = gift.id,
+      giftName = gift.name,
+      giftCoinValue = totalCost,
+      isLuckyGift = false
+    )
+
     Result.success(
       SendGiftResponse(
         success = true,
@@ -1448,6 +1491,18 @@ class LivoRepository(
       diamondReward = totalReceiverDiamonds,
       roomId = _currentRoom.value?.id,
       platformRevenueCoins = platformCommission
+    )
+
+    // Record Charm Power (CP) progression for lucky gift receiver
+    cp.recordVerifiedGiftCp(
+      receiver = receiver,
+      senderId = sender.id,
+      senderName = sender.nickname,
+      giftTransactionId = txId,
+      giftId = luckyGift.id,
+      giftName = luckyGift.name,
+      giftCoinValue = totalCost,
+      isLuckyGift = true
     )
 
     Result.success(
@@ -1796,10 +1851,15 @@ class LivoRepository(
             )
           }
       }
+
+      RankingType.CP -> emptyList()
     }
   }
 
   fun observeRankings(type: RankingType, period: RankingPeriod): Flow<List<RankingItem>> {
+    if (type == RankingType.CP) {
+      return cp.observeCpRankings(period)
+    }
     val periodStart = getPeriodStartMillis(period)
     return combine(
       database.userDao().observeAllUsers(),
@@ -1870,6 +1930,9 @@ class LivoRepository(
     val gifts = database.walletDao().getCompletedGiftTransactionsSince(periodStart)
     val logs = database.roomDao().getActivityLogsSince(periodStart)
 
+    if (type == RankingType.CP) {
+      return@withContext cp.observeCpRankings(period).first()
+    }
     computeRankingsFromSnapshot(
       type = type,
       period = period,

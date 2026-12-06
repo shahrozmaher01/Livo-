@@ -432,13 +432,13 @@ class EnterpriseManagementSystemTest {
       }
     }
     composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithText("Level 1 — Official Owner Master Control").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Level 1 — Official Panel Master Control").assertIsDisplayed()
 
     // 2. Switching to Regular User immediately isolates UI to NonPrivilegedPortalScreen
     repository.switchAccount(regularUser.id)
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithText("No Active Management Panel Assigned").assertIsDisplayed()
-    composeTestRule.onNodeWithText("Level 1 — Official Owner Master Control").assertDoesNotExist()
+    composeTestRule.onNodeWithText("Level 1 — Official Panel Master Control").assertDoesNotExist()
 
     // Unmount composables before @After closes in-memory database
     showUi.value = false

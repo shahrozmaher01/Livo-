@@ -29,7 +29,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.*
-import com.example.ui.components.AvatarWithFrame
+import com.example.ui.components.VipBadgePill
+import com.example.ui.components.VipFrameAvatar
+import com.example.ui.components.vipNameColor
 import com.example.ui.theme.*
 
 @Composable
@@ -38,6 +40,7 @@ fun RoomSeatsSection(
   seats: List<RoomSeatEntity>,
   roomPermissionsByUser: Map<String, RoomMemberPermissionEntity>,
   userLevelsById: Map<String, Int>,
+  vipLevelsById: Map<String, Int> = emptyMap(),
   currentUserId: String?,
   speakingLevel: Float,
   isCurrentUserMuted: Boolean,
@@ -74,6 +77,7 @@ fun RoomSeatsSection(
         }
       }
       val userLevel = seat.userId?.let { userLevelsById[it] } ?: 1
+      val vipLevel = seat.userId?.let { vipLevelsById[it] } ?: 0
 
       VoiceSeatCard(
         seat = seat,
@@ -81,6 +85,7 @@ fun RoomSeatsSection(
         isOwner = seat.userId != null && seat.userId == room?.ownerId,
         staffRole = staffRole,
         userLevel = userLevel,
+        vipLevel = vipLevel,
         isMuted = effectiveMuted,
         isSpeaking = activeSpeaking,
         speakingLevel = if (isMeOnSeat) speakingLevel else if (activeSpeaking) 0.55f else 0f,
@@ -97,6 +102,7 @@ private fun VoiceSeatCard(
   isOwner: Boolean,
   staffRole: RoomRoleType?,
   userLevel: Int,
+  vipLevel: Int,
   isMuted: Boolean,
   isSpeaking: Boolean,
   speakingLevel: Float,
@@ -145,12 +151,12 @@ private fun VoiceSeatCard(
               .border(2.2.dp, SpeakingGreen, ringShape)
           )
         }
-        AvatarWithFrame(
+        VipFrameAvatar(
           avatarUrl = seat.userAvatar.orEmpty(),
-          frameId = seat.equippedFrameId,
+          vipLevel = vipLevel,
+          fallbackFrameId = seat.equippedFrameId,
           size = 50.dp,
-          isSpeaking = isSpeaking,
-          speakingLevel = speakingLevel
+          isSpeaking = isSpeaking
         )
 
         // Mute / Unmute Mic Badge
@@ -244,7 +250,7 @@ private fun VoiceSeatCard(
       ) {
         Text(
           text = seat.userName.orEmpty(),
-          color = Color.White,
+          color = vipNameColor(vipLevel, Color.White),
           fontSize = 10.sp,
           fontWeight = FontWeight.SemiBold,
           maxLines = 1,

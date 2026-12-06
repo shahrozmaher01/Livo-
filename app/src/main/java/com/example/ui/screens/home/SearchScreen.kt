@@ -165,6 +165,8 @@ fun SearchScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp)
           ) {
             items(userResults) { user ->
+              val vipLevel by repository.vip.observeActiveVipLevel(user.id).collectAsState(initial = 0)
+              val cpProfile by repository.cp.observeCpProfile(user.id).collectAsState(initial = null)
               Card(
                 shape = RoundedCornerShape(14.dp),
                 colors = CardDefaults.cardColors(containerColor = DarkSurfaceCard),
@@ -175,24 +177,29 @@ fun SearchScreen(
               ) {
                 Row(
                   verticalAlignment = Alignment.CenterVertically,
-                  modifier = Modifier.padding(14.dp)
+                  modifier = Modifier.padding(12.dp)
                 ) {
-                  AvatarWithFrame(
+                  VipFrameAvatar(
                     avatarUrl = user.avatarUrl,
-                    frameId = user.equippedFrameId,
-                    size = 50.dp
+                    vipLevel = vipLevel,
+                    fallbackFrameId = user.equippedFrameId,
+                    size = 48.dp
                   )
                   Spacer(modifier = Modifier.width(12.dp))
                   Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                       Text(
                         text = user.nickname,
-                        color = TextPrimary,
+                        color = vipNameColor(vipLevel, TextPrimary),
                         fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp
+                        fontSize = 14.sp
                       )
                       Spacer(modifier = Modifier.width(6.dp))
-                      LevelBadge(level = user.level)
+                      if (vipLevel > 0) {
+                        VipBadgePill(vipLevel = vipLevel, compact = true)
+                        Spacer(modifier = Modifier.width(4.dp))
+                      }
+                      CpLevelBadge(cpLevel = cpProfile?.cpLevel ?: 1, compact = true)
                       Spacer(modifier = Modifier.width(4.dp))
                       RoleBadge(role = user.role)
                     }

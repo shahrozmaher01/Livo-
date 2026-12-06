@@ -138,7 +138,16 @@ fun AvatarWithFrame(
     label = "scale"
   )
 
+  val isVipFrame = frameId?.startsWith("vip_frame_") == true
+  val vipLevelFromFrame = frameId?.removePrefix("vip_frame_")?.toIntOrNull() ?: 0
   val frameBorderColor = when (frameId) {
+    "vip_frame_1" -> Brush.sweepGradient(listOf(Color(0xFFD97706), Color(0xFFFDE68A), Color(0xFF78350F), Color(0xFFD97706)))
+    "vip_frame_2" -> Brush.sweepGradient(listOf(Color(0xFFCBD5E1), Color(0xFF475569), Color(0xFFF8FAFC), Color(0xFFCBD5E1)))
+    "vip_frame_3" -> Brush.sweepGradient(listOf(Color(0xFFF59E0B), Color(0xFFFEF08A), Color(0xFFB45309), Color(0xFFF59E0B)))
+    "vip_frame_4" -> Brush.sweepGradient(listOf(Color(0xFFA855F7), Color(0xFFE9D5FF), Color(0xFF6B21A8), Color(0xFFA855F7)))
+    "vip_frame_5" -> Brush.sweepGradient(listOf(Color(0xFF06B6D4), Color(0xFF67E8F9), Color(0xFF1E3A8A), Color(0xFF06B6D4)))
+    "vip_frame_6" -> Brush.sweepGradient(listOf(Color(0xFFEC4899), Color(0xFFF9A8D4), Color(0xFF831843), Color(0xFFEC4899)))
+    "vip_frame_7" -> Brush.sweepGradient(listOf(Color(0xFFFACC15), Color(0xFFEF4444), Color(0xFFFEF08A), Color(0xFFF59E0B), Color(0xFFFACC15)))
     "frame_super_admin" -> Brush.sweepGradient(listOf(Color(0xFFEF4444), Color(0xFFF59E0B), Color(0xFFEC4899), Color(0xFFEF4444)))
     "frame_royal_crystal" -> Brush.sweepGradient(listOf(LivoViolet, LivoRose, LivoCyan, LivoViolet))
     "frame_neon_cyber" -> Brush.sweepGradient(listOf(LivoCyan, Color(0xFF3B82F6), LivoCyan))
@@ -163,25 +172,33 @@ fun AvatarWithFrame(
       )
     }
 
-    // Avatar image
+    // Avatar image (circular, center always transparent/open for avatar)
     AsyncImage(
       model = avatarUrl.ifBlank { "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200" },
       contentDescription = "User Avatar",
       contentScale = ContentScale.Crop,
       modifier = Modifier
-        .size(if (frameBorderColor != null) size - 6.dp else size)
+        .size(if (frameBorderColor != null) size - (if (isVipFrame) 8.dp else 6.dp) else size)
         .clip(CircleShape)
         .background(DarkSurfaceElevated)
     )
 
-    // Decorative frame overlay
+    // Decorative outer + inner 3D ring overlay
     if (frameBorderColor != null) {
       Box(
         modifier = Modifier
           .fillMaxSize()
           .clip(CircleShape)
-          .border(3.dp, frameBorderColor, CircleShape)
+          .border(if (vipLevelFromFrame >= 5) 3.5.dp else 3.dp, frameBorderColor, CircleShape)
       )
+      if (isVipFrame && vipLevelFromFrame >= 3) {
+        Box(
+          modifier = Modifier
+            .size(size - 4.dp)
+            .clip(CircleShape)
+            .border(1.dp, Color.White.copy(alpha = 0.45f), CircleShape)
+        )
+      }
     }
   }
 }
@@ -708,6 +725,8 @@ fun GiftSendingModalSheet(
   val totalCost = if (selectedTab == 0) standardGift.coinPrice * selectedMultiplier
   else luckyGift.coinPrice * selectedMultiplier
 
+  val targetVipLevel by repository.vip.observeActiveVipLevel(targetUser.id).collectAsState(initial = 0)
+  val targetCpProfile by repository.cp.observeCpProfile(targetUser.id).collectAsState(initial = null)
   val userBalance = wallet?.balance ?: 0L
 
   ModalBottomSheet(
@@ -727,28 +746,35 @@ fun GiftSendingModalSheet(
         horizontalArrangement = Arrangement.SpaceBetween,
         modifier = Modifier.fillMaxWidth()
       ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-          AvatarWithFrame(
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+          VipFrameAvatar(
             avatarUrl = targetUser.avatarUrl,
-            frameId = targetUser.equippedFrameId,
-            size = 46.dp
+            vipLevel = targetVipLevel,
+            fallbackFrameId = targetUser.equippedFrameId,
+            size = 44.dp
           )
           Spacer(modifier = Modifier.width(10.dp))
           Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
               Text(
-                text = "Send Gift to ${targetUser.nickname}",
-                color = Color.White,
+                text = "Send to ${targetUser.nickname}",
+                color = vipNameColor(targetVipLevel, Color.White),
                 fontWeight = FontWeight.Bold,
-                fontSize = 14.sp
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
               )
-              Spacer(modifier = Modifier.width(6.dp))
-              LevelBadge(level = targetUser.level)
+              Spacer(modifier = Modifier.width(4.dp))
+              if (targetVipLevel > 0) {
+                VipBadgePill(vipLevel = targetVipLevel, compact = true)
+                Spacer(modifier = Modifier.width(4.dp))
+              }
+              CpLevelBadge(cpLevel = targetCpProfile?.cpLevel ?: 1, compact = true)
             }
             Text(
-              text = "ID: ${targetUser.livoId} • Recipient earns Diamonds 💎",
+              text = "ID: ${targetUser.livoId} • Earns 💎 + Charm Power",
               color = Color(0xFF67E8F9),
-              fontSize = 11.sp
+              fontSize = 10.sp
             )
           }
         }
