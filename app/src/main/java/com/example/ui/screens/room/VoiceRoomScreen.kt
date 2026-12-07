@@ -46,7 +46,8 @@ private enum class RoomModalSheet {
   CHAT_HISTORY,
   SAFETY_APPEALS,
   MORE_OPTIONS,
-  ROOM_INFO
+  ROOM_INFO,
+  GAMES_CENTER
 }
 
 @Composable
@@ -126,14 +127,27 @@ fun VoiceRoomScreen(
   val userLevelsById = remember(allUsers) { allUsers.associate { it.id to it.level } }
 
   val allUserVips by repository.vip.observeAllUserVips().collectAsState(initial = emptyList())
+  val allCpProfiles by repository.cp.observeAllCpProfiles().collectAsState(initial = emptyList())
   val myVip by repository.vip.observeUserVip(userId).collectAsState(initial = null)
   val vipLevelsById = remember(allUserVips) {
     val now = System.currentTimeMillis()
     allUserVips.filter { it.status == "ACTIVE" && it.expiresAt > now }.associate { it.userId to it.vipLevel }
   }
+  val cpLevelsById = remember(allCpProfiles) {
+    allCpProfiles.associate { it.userId to it.cpLevel }
+  }
   var showEntryBanner by remember(roomId) { mutableStateOf(false) }
   val cpLevelUpEvent by repository.cp.levelUpEvents.collectAsState(initial = null)
   var dismissedLevelUp by remember { mutableStateOf<CpLevelUpEvent?>(null) }
+  var activeGiftAnimation by remember(roomId) { mutableStateOf<RoomGiftAnimationEvent?>(null) }
+
+  LaunchedEffect(roomId) {
+    repository.giftEngine.roomGiftAnimations.collect { evt ->
+      if (evt.roomId == roomId) {
+        activeGiftAnimation = evt
+      }
+    }
+  }
 
   LaunchedEffect(hasJoinedRoom, myVip) {
     if (hasJoinedRoom) {
@@ -371,6 +385,7 @@ fun VoiceRoomScreen(
           roomPermissionsByUser = staffByUser,
           userLevelsById = userLevelsById,
           vipLevelsById = vipLevelsById,
+          cpLevelsById = cpLevelsById,
           currentUserId = userId,
           speakingLevel = speakingLevel,
           isCurrentUserMuted = isMuted,
@@ -381,6 +396,7 @@ fun VoiceRoomScreen(
           messages = messages,
           listState = chatListState,
           vipLevelsById = vipLevelsById,
+          cpLevelsById = cpLevelsById,
           modifier = Modifier.weight(1f),
           onMessageClick = { selectedMessageMenu = it },
           onSenderClick = { senderId ->
@@ -430,6 +446,7 @@ fun VoiceRoomScreen(
             giftRecipientId = currentRoom?.ownerId
             activeSheet = RoomModalSheet.GIFT_BACKPACK
           },
+          onOpenGamesSheet = { activeSheet = RoomModalSheet.GAMES_CENTER },
           onOpenMoreOptions = { activeSheet = RoomModalSheet.MORE_OPTIONS }
         )
       }
@@ -681,8 +698,19 @@ fun VoiceRoomScreen(
       },
       onDismiss = { activeSheet = RoomModalSheet.NONE }
     )
+    RoomModalSheet.GAMES_CENTER -> RoomGamesSheet(
+      room = room,
+      currentUserId = userId,
+      repository = repository,
+      onDismiss = { activeSheet = RoomModalSheet.NONE }
+    )
     RoomModalSheet.NONE -> Unit
   }
+
+  RoomFullScreenGiftAnimationOverlay(
+    event = activeGiftAnimation,
+    onFinished = { activeGiftAnimation = null }
+  )
 
   val activeLevelUp = cpLevelUpEvent?.takeIf { it != dismissedLevelUp }
   if (activeLevelUp != null) {

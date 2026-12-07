@@ -29,6 +29,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.*
+import com.example.ui.components.CpLevelBadge
 import com.example.ui.components.VipBadgePill
 import com.example.ui.components.VipFrameAvatar
 import com.example.ui.components.vipNameColor
@@ -41,6 +42,7 @@ fun RoomSeatsSection(
   roomPermissionsByUser: Map<String, RoomMemberPermissionEntity>,
   userLevelsById: Map<String, Int>,
   vipLevelsById: Map<String, Int> = emptyMap(),
+  cpLevelsById: Map<String, Int> = emptyMap(),
   currentUserId: String?,
   speakingLevel: Float,
   isCurrentUserMuted: Boolean,
@@ -51,9 +53,9 @@ fun RoomSeatsSection(
   }.getOrDefault(RoomSeatStyle.CIRCLE_NEON)
 
   val gridHeight = when {
-    seats.size <= 8 -> 178.dp
-    seats.size <= 12 -> 218.dp
-    else -> 244.dp
+    seats.size <= 8 -> 188.dp
+    seats.size <= 12 -> 228.dp
+    else -> 252.dp
   }
 
   LazyVerticalGrid(
@@ -78,6 +80,7 @@ fun RoomSeatsSection(
       }
       val userLevel = seat.userId?.let { userLevelsById[it] } ?: 1
       val vipLevel = seat.userId?.let { vipLevelsById[it] } ?: 0
+      val cpLevel = seat.userId?.let { cpLevelsById[it] } ?: 1
 
       VoiceSeatCard(
         seat = seat,
@@ -86,6 +89,7 @@ fun RoomSeatsSection(
         staffRole = staffRole,
         userLevel = userLevel,
         vipLevel = vipLevel,
+        cpLevel = cpLevel,
         isMuted = effectiveMuted,
         isSpeaking = activeSpeaking,
         speakingLevel = if (isMeOnSeat) speakingLevel else if (activeSpeaking) 0.55f else 0f,
@@ -103,6 +107,7 @@ private fun VoiceSeatCard(
   staffRole: RoomRoleType?,
   userLevel: Int,
   vipLevel: Int,
+  cpLevel: Int,
   isMuted: Boolean,
   isSpeaking: Boolean,
   speakingLevel: Float,
@@ -271,6 +276,10 @@ private fun VoiceSeatCard(
         fontSize = 8.sp,
         maxLines = 1
       )
+      if (cpLevel >= 2) {
+        Spacer(modifier = Modifier.height(1.5.dp))
+        CpLevelBadge(cpLevel = cpLevel, compact = true)
+      }
     } else {
       Text(
         text = if (seat.isLocked) "Locked" else "Seat ${seat.seatIndex + 1}",

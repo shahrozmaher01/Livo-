@@ -136,6 +136,15 @@ interface GrowthAndBannerDao {
   @Query("SELECT * FROM cp_admin_logs ORDER BY timestamp DESC LIMIT 200")
   fun observeCpAdminLogs(): Flow<List<CpAdminLogEntity>>
 
+  @Query("SELECT * FROM cp_system_config WHERE id = 'current' LIMIT 1")
+  fun observeCpSystemConfig(): Flow<CpSystemConfigEntity?>
+
+  @Query("SELECT * FROM cp_system_config WHERE id = 'current' LIMIT 1")
+  suspend fun getCpSystemConfig(): CpSystemConfigEntity?
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun upsertCpSystemConfig(config: CpSystemConfigEntity)
+
   // ============================================================================
   // Dynamic Home Banners & Permissions DAO
   // ============================================================================

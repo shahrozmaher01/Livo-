@@ -256,6 +256,22 @@ data class BannerAuditLogEntity(
   val timestamp: Long = System.currentTimeMillis()
 )
 
+@Entity(tableName = "cp_system_config")
+data class CpSystemConfigEntity(
+  @PrimaryKey val id: String = "current",
+  val isCpEnabled: Boolean = true,
+  val maximumLevel: Int = 10,
+  val coinsPerCpPoint: Long = 1L,
+  val luckyGiftCpMultiplier: Double = 1.0,
+  val countSelfGifts: Boolean = false,
+  val reverseCpOnRefund: Boolean = true,
+  val level10FrameEnabled: Boolean = true,
+  val level10EntranceEffectEnabled: Boolean = true,
+  val level10BenefitsSummary: String = "Monarch Crown Crest, Special Profile Frame, Room Entrance Spotlight & Top Leaderboard Honor",
+  val updatedBy: String = "SYSTEM",
+  val updatedAt: Long = System.currentTimeMillis()
+)
+
 // ============================================================================
 // 4. Visual Identity Catalogs (VIP 1-7 & CP 1-10)
 // ============================================================================

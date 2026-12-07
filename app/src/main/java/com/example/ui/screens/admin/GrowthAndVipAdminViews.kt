@@ -217,7 +217,17 @@ fun CpConfigAdminView(repository: LivoRepository) {
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
   val configs by repository.cp.observeCpLevelConfigs().collectAsState(initial = emptyList())
+  val sysConfig by repository.cp.observeCpSystemConfig().collectAsState(initial = CpSystemConfigEntity())
   val logs by repository.cp.observeCpAdminLogs().collectAsState(initial = emptyList())
+  val giftTxs by repository.observeAllGiftTransactions().collectAsState(initial = emptyList())
+
+  var isCpEnabled by remember(sysConfig) { mutableStateOf(sysConfig.isCpEnabled) }
+  var coinsPerCpStr by remember(sysConfig) { mutableStateOf(sysConfig.coinsPerCpPoint.toString()) }
+  var luckyMultStr by remember(sysConfig) { mutableStateOf(sysConfig.luckyGiftCpMultiplier.toString()) }
+  var countSelfGifts by remember(sysConfig) { mutableStateOf(sysConfig.countSelfGifts) }
+  var reverseOnRefund by remember(sysConfig) { mutableStateOf(sysConfig.reverseCpOnRefund) }
+  var lv10Frame by remember(sysConfig) { mutableStateOf(sysConfig.level10FrameEnabled) }
+  var lv10Entrance by remember(sysConfig) { mutableStateOf(sysConfig.level10EntranceEffectEnabled) }
 
   var livoIdText by remember { mutableStateOf("") }
   var deltaText by remember { mutableStateOf("") }
@@ -229,6 +239,60 @@ fun CpConfigAdminView(repository: LivoRepository) {
     verticalArrangement = Arrangement.spacedBy(10.dp),
     modifier = Modifier.fillMaxSize()
   ) {
+    item {
+      Card(
+        colors = CardDefaults.cardColors(containerColor = EnterpriseColors.SurfaceCard),
+        border = BorderStroke(1.dp, EnterpriseColors.GoldBorder),
+        modifier = Modifier.fillMaxWidth()
+      ) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+          Text("CP System Master Rules (Max Level 10)", color = EnterpriseColors.GoldBright, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+          AdminSwitchRow("Enable CP Level System", isCpEnabled) { isCpEnabled = it }
+          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+              value = coinsPerCpStr,
+              onValueChange = { coinsPerCpStr = it.filter(Char::isDigit) },
+              label = { Text("Coins / 1 CP") },
+              colors = enterpriseTextFieldColors(),
+              singleLine = true,
+              modifier = Modifier.weight(1f)
+            )
+            OutlinedTextField(
+              value = luckyMultStr,
+              onValueChange = { luckyMultStr = it.filter { c -> c.isDigit() || c == '.' } },
+              label = { Text("Lucky Multiplier") },
+              colors = enterpriseTextFieldColors(),
+              singleLine = true,
+              modifier = Modifier.weight(1f)
+            )
+          }
+          AdminSwitchRow("Count Self-Gifts Toward CP", countSelfGifts) { countSelfGifts = it }
+          AdminSwitchRow("Reverse CP on Gift Refund", reverseOnRefund) { reverseOnRefund = it }
+          AdminSwitchRow("CP Level 10 Monarch Frame", lv10Frame) { lv10Frame = it }
+          AdminSwitchRow("CP Level 10 Entrance Spotlight", lv10Entrance) { lv10Entrance = it }
+          Button(
+            onClick = {
+              scope.launch {
+                val updated = sysConfig.copy(
+                  isCpEnabled = isCpEnabled,
+                  coinsPerCpPoint = (coinsPerCpStr.toLongOrNull() ?: 1L).coerceAtLeast(1L),
+                  luckyGiftCpMultiplier = (luckyMultStr.toDoubleOrNull() ?: 1.0).coerceIn(0.1, 10.0),
+                  countSelfGifts = countSelfGifts,
+                  reverseCpOnRefund = reverseOnRefund,
+                  level10FrameEnabled = lv10Frame,
+                  level10EntranceEffectEnabled = lv10Entrance
+                )
+                val res = repository.cp.officialUpdateCpSystemConfig(updated)
+                Toast.makeText(context, res.fold({ "CP system rules saved" }, { it.message ?: "Error" }), Toast.LENGTH_SHORT).show()
+              }
+            },
+            colors = ButtonDefaults.buttonColors(containerColor = EnterpriseColors.GoldPrimary, contentColor = Color.Black),
+            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("admin_cp_save_system_button")
+          ) { Text("Save CP System Configuration", fontWeight = FontWeight.Bold) }
+        }
+      }
+    }
+
     item {
       Card(
         colors = CardDefaults.cardColors(containerColor = EnterpriseColors.SurfaceCard),
@@ -298,6 +362,36 @@ fun CpConfigAdminView(repository: LivoRepository) {
           }
           OutlinedButton(onClick = { editingLevel = cfg }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
             Text("Edit", fontSize = 11.sp, color = EnterpriseColors.Sky)
+          }
+        }
+      }
+    }
+
+    if (giftTxs.isNotEmpty()) {
+      item { Text("Gift Refunds & Automatic CP Reversal (${giftTxs.take(12).size})", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 13.sp) }
+      items(giftTxs.take(12), key = { it.transactionId }) { tx ->
+        val isRefunded = tx.status == "REFUNDED"
+        Surface(shape = RoundedCornerShape(10.dp), color = EnterpriseColors.SurfaceCard, modifier = Modifier.fillMaxWidth()) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.padding(10.dp)
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text("${tx.giftName} x${tx.count} (${formatCompactNumber(tx.totalCoins)} 🪙)", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+              Text("${tx.senderName} -> ${tx.receiverName} • ${tx.status}", color = if (isRefunded) EnterpriseColors.Crimson else EnterpriseColors.TextMuted, fontSize = 10.sp)
+            }
+            if (!isRefunded) {
+              OutlinedButton(
+                onClick = {
+                  scope.launch {
+                    val res = repository.refundGiftTransaction(tx.transactionId, "Official refund & CP reversal")
+                    Toast.makeText(context, res.fold({ it }, { it.message ?: "Error" }), Toast.LENGTH_SHORT).show()
+                  }
+                },
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+              ) { Text("Refund & Reverse", fontSize = 10.sp, color = EnterpriseColors.Crimson) }
+            }
           }
         }
       }

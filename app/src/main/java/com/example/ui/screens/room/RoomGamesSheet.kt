@@ -1,0 +1,249 @@
+package com.example.ui.screens.room
+
+import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.SportsEsports
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.data.model.RoomEntity
+import com.example.data.repository.LivoRepository
+import com.example.ui.theme.*
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun RoomGamesSheet(
+  room: RoomEntity,
+  currentUserId: String,
+  repository: LivoRepository,
+  onDismiss: () -> Unit
+) {
+  val context = LocalContext.current
+  val scope = rememberCoroutineScope()
+
+  val games by repository.gamesEngine.observeGameCatalog().collectAsState(initial = emptyList())
+  val settings by repository.gamesEngine.observeGameSettings().collectAsState(initial = com.example.data.model.GameSystemSettingsEntity())
+  val sessions by repository.gamesEngine.observeRoomSessions(room.id).collectAsState(initial = emptyList())
+  val roomHistory by repository.gamesEngine.observeRoomHistory(room.id).collectAsState(initial = emptyList())
+
+  val categories = remember {
+    listOf(
+      "ALL" to "All Games",
+      "POPULAR" to "Popular",
+      "MULTIPLAYER" to "Multiplayer",
+      "TEAM" to "Team",
+      "TWO_PLAYER" to "2 Players",
+      "ROOM_CHALLENGES" to "Challenges",
+      "HISTORY" to "History",
+      "RANKINGS" to "Rankings"
+    )
+  }
+  var selectedTab by remember { mutableStateOf("ALL") }
+
+  val activeSession = remember(sessions) {
+    sessions.firstOrNull { it.status == "ACTIVE" || it.status == "WAITING" }
+      ?: sessions.firstOrNull { it.status == "COMPLETED" }
+  }
+
+  ModalBottomSheet(
+    onDismissRequest = onDismiss,
+    containerColor = DarkSurfaceElevated
+  ) {
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .heightIn(max = 620.dp)
+        .padding(horizontal = 16.dp, vertical = 8.dp)
+        .testTag("room_games_sheet")
+    ) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier.fillMaxWidth()
+      ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          Icon(Icons.Default.SportsEsports, contentDescription = null, tint = LivoGold, modifier = Modifier.size(22.dp))
+          Spacer(modifier = Modifier.width(8.dp))
+          Column {
+            Text("Livo Room Games", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            Text(
+              text = if (!settings.isGamesMasterEnabled) "Disabled by Official" else if (!room.areGamesEnabled) "Disabled by Room Owner" else "${games.count { it.isEnabledByOfficial }} interactive games live",
+              color = if (settings.isGamesMasterEnabled && room.areGamesEnabled) SpeakingGreen else LivoRose,
+              fontSize = 11.sp
+            )
+          }
+        }
+        IconButton(onClick = onDismiss, modifier = Modifier.size(44.dp)) {
+          Icon(Icons.Default.Close, contentDescription = "Close Games", tint = TextSecondary)
+        }
+      }
+
+      Spacer(modifier = Modifier.height(6.dp))
+
+      LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        items(categories, key = { it.first }) { (key, label) ->
+          FilterChip(
+            selected = selectedTab == key,
+            onClick = { selectedTab = key },
+            label = { Text(label, fontSize = 11.sp) }
+          )
+        }
+      }
+
+      Spacer(modifier = Modifier.height(8.dp))
+
+      LazyColumn(
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        contentPadding = PaddingValues(bottom = 16.dp),
+        modifier = Modifier.fillMaxWidth().weight(1f, fill = false)
+      ) {
+        if (activeSession != null && selectedTab !in listOf("HISTORY", "RANKINGS")) {
+          item(key = "active_${activeSession.sessionId}") {
+            InteractiveRoomGameBoard(
+              session = activeSession,
+              currentUserId = currentUserId,
+              repository = repository,
+              onJoinSession = { team ->
+                scope.launch {
+                  val res = repository.gamesEngine.joinSession(activeSession.sessionId, team)
+                  if (res.isFailure) {
+                    Toast.makeText(context, res.exceptionOrNull()?.message ?: "Cannot join", Toast.LENGTH_SHORT).show()
+                  }
+                }
+              },
+              onPerformAction = { action, value ->
+                scope.launch {
+                  val res = repository.gamesEngine.performGameAction(activeSession.sessionId, action, value)
+                  if (res.isFailure) {
+                    Toast.makeText(context, res.exceptionOrNull()?.message ?: "Action failed", Toast.LENGTH_SHORT).show()
+                  }
+                }
+              }
+            )
+          }
+        }
+
+        when (selectedTab) {
+          "HISTORY" -> {
+            if (roomHistory.isEmpty()) {
+              item {
+                Text("No game rounds finished in this room yet.", color = TextTertiary, fontSize = 13.sp, modifier = Modifier.padding(16.dp))
+              }
+            } else {
+              items(roomHistory, key = { it.id }) { h ->
+                Surface(shape = RoundedCornerShape(12.dp), color = DarkSurfaceCard, modifier = Modifier.fillMaxWidth()) {
+                  Column(modifier = Modifier.padding(12.dp)) {
+                    Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                      Text(h.gameName, color = LivoGoldLight, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                      if (h.rewardCoinsAwarded > 0) {
+                        Text("+${h.rewardCoinsAwarded} 🪙", color = SpeakingGreen, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                      }
+                    }
+                    Text(h.summaryText, color = Color.White, fontSize = 12.sp)
+                    Text("Winner: ${h.winnerName}", color = LivoCyanLight, fontSize = 11.sp)
+                  }
+                }
+              }
+            }
+          }
+          "RANKINGS" -> {
+            val topWinners = roomHistory
+              .filter { it.winnerId.isNotBlank() }
+              .groupBy { it.winnerName }
+              .mapValues { (_, list) -> list.size to list.sumOf { it.rewardCoinsAwarded } }
+              .entries.sortedByDescending { it.value.first }
+
+            if (topWinners.isEmpty()) {
+              item {
+                Text("Play a game to populate the room leaderboard!", color = TextTertiary, fontSize = 13.sp, modifier = Modifier.padding(16.dp))
+              }
+            } else {
+              items(topWinners.toList()) { entry ->
+                Surface(shape = RoundedCornerShape(12.dp), color = DarkSurfaceCard, modifier = Modifier.fillMaxWidth()) {
+                  Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.padding(12.dp)
+                  ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                      Icon(Icons.Default.EmojiEvents, contentDescription = null, tint = LivoGold, modifier = Modifier.size(18.dp))
+                      Spacer(modifier = Modifier.width(8.dp))
+                      Text(entry.key, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    }
+                    Text("${entry.value.first} Wins • ${entry.value.second} 🪙", color = LivoGoldLight, fontSize = 12.sp)
+                  }
+                }
+              }
+            }
+          }
+          else -> {
+            val filteredGames = games.filter { g ->
+              selectedTab == "ALL" || g.category.equals(selectedTab, ignoreCase = true)
+            }
+            items(filteredGames, key = { it.gameId }) { game ->
+              val canLaunch = settings.isGamesMasterEnabled && room.areGamesEnabled && game.isEnabledByOfficial
+              Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = DarkSurfaceCard,
+                border = BorderStroke(0.8.dp, if (canLaunch) DarkSurfaceBorder else LivoRose.copy(alpha = 0.4f)),
+                modifier = Modifier.fillMaxWidth()
+              ) {
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  modifier = Modifier.padding(12.dp)
+                ) {
+                  Text(game.iconEmoji, fontSize = 28.sp)
+                  Spacer(modifier = Modifier.width(12.dp))
+                  Column(modifier = Modifier.weight(1f)) {
+                    Text(game.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Text(game.description, color = TextSecondary, fontSize = 11.sp)
+                    Text(
+                      text = "${if (game.isFreePlay) "Free Play" else "${game.entryCostCoins} 🪙 Entry"} • Win +${game.rewardCoinsPerWin} 🪙 • ${game.minPlayers}-${game.maxPlayers} Players",
+                      color = LivoGoldLight,
+                      fontSize = 10.sp,
+                      fontWeight = FontWeight.SemiBold
+                    )
+                  }
+                  Spacer(modifier = Modifier.width(8.dp))
+                  Button(
+                    onClick = {
+                      scope.launch {
+                        val res = repository.gamesEngine.startGameSession(room.id, game.gameId)
+                        if (res.isFailure) {
+                          Toast.makeText(context, res.exceptionOrNull()?.message ?: "Cannot start game", Toast.LENGTH_SHORT).show()
+                        }
+                      }
+                    },
+                    enabled = canLaunch,
+                    colors = ButtonDefaults.buttonColors(containerColor = LivoViolet),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier.heightIn(min = 42.dp).testTag("launch_game_${game.gameId}")
+                  ) {
+                    Text(if (canLaunch) "Play" else "Off", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

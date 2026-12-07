@@ -116,7 +116,8 @@ data class RoomEntity(
   val isChatEnabled: Boolean = true,
   val slowModeSeconds: Int = 0,
   val chatRestriction: String = "ALL", // ALL, SEATED_ONLY
-  val reopenedAt: Long = 0L
+  val reopenedAt: Long = 0L,
+  val areGamesEnabled: Boolean = true
 )
 
 @Entity(tableName = "room_participants", primaryKeys = ["roomId", "userId"])
@@ -467,8 +468,12 @@ data class ReelEntity(
   val creatorId: String,
   val creatorName: String,
   val creatorAvatar: String = "",
-  val coverDrawableName: String = "reel_bg_dreamer_girl",
+  val coverDrawableName: String = "",
   val videoUri: String = "",
+  val mediaAssetId: String = "",
+  val thumbnailUrl: String = "",
+  val mediaType: String = "VIDEO", // VIDEO, IMAGE, CAROUSEL
+  val aspectRatio: Float = 0.5625f,
   val caption: String,
   val hashtags: String = "#sunset #vibes #lvoice",
   val musicTitle: String = "Original Audio",
@@ -503,10 +508,21 @@ data class StoryEntity(
   val userId: String,
   val userName: String,
   val userAvatar: String = "",
-  val mediaDrawableName: String = "story_avatar_daisy",
+  val mediaDrawableName: String = "",
+  val mediaUrl: String = "",
+  val mediaAssetId: String = "",
+  val thumbnailUrl: String = "",
+  val mediaType: String = "IMAGE", // IMAGE, VIDEO
+  val extraMediaJson: String = "[]",
+  val durationSec: Int = 5,
   val caption: String = "",
+  val privacy: String = "PUBLIC", // PUBLIC, FRIENDS, PRIVATE
+  val viewsCount: Int = 0,
+  val reactionsCount: Int = 0,
   val isViewed: Boolean = false,
   val isMine: Boolean = false,
+  val isDeleted: Boolean = false,
+  val expiresAt: Long = System.currentTimeMillis() + 86_400_000L,
   val createdAt: Long = System.currentTimeMillis()
 )
 

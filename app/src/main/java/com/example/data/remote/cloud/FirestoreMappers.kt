@@ -177,6 +177,7 @@ object FirestoreMappers {
       "isChatEnabled" to room.isChatEnabled,
       "slowModeSeconds" to room.slowModeSeconds.coerceAtLeast(0),
       "chatRestriction" to room.chatRestriction.take(32),
+      "areGamesEnabled" to room.areGamesEnabled,
       "lastHeartbeatAt" to room.lastHeartbeatAt,
       "createdAt" to FieldValue.serverTimestamp(),
       "updatedAt" to FieldValue.serverTimestamp()
@@ -215,7 +216,8 @@ object FirestoreMappers {
       accessType = d["accessType"].asStr("PUBLIC"),
       isChatEnabled = d["isChatEnabled"].asBool(true),
       slowModeSeconds = d["slowModeSeconds"].asInt(0),
-      chatRestriction = d["chatRestriction"].asStr("ALL")
+      chatRestriction = d["chatRestriction"].asStr("ALL"),
+      areGamesEnabled = d["areGamesEnabled"].asBool(true)
     )
   }
 
@@ -554,6 +556,10 @@ object FirestoreMappers {
     "creatorAvatar" to reel.creatorAvatar.take(1000),
     "coverDrawableName" to reel.coverDrawableName.take(120),
     "videoUri" to reel.videoUri.take(1000),
+    "mediaAssetId" to reel.mediaAssetId.take(128),
+    "thumbnailUrl" to reel.thumbnailUrl.take(280000),
+    "mediaType" to reel.mediaType.take(32),
+    "aspectRatio" to reel.aspectRatio.toDouble(),
     "caption" to reel.caption.take(500).ifBlank { "Livo Moment" },
     "hashtags" to reel.hashtags.take(200),
     "musicTitle" to reel.musicTitle.take(120),
@@ -576,8 +582,12 @@ object FirestoreMappers {
       creatorId = creatorId,
       creatorName = d["creatorName"].asStr("Creator"),
       creatorAvatar = d["creatorAvatar"].asStr(""),
-      coverDrawableName = d["coverDrawableName"].asStr("reel_bg_dreamer_girl"),
+      coverDrawableName = d["coverDrawableName"].asStr(""),
       videoUri = d["videoUri"].asStr(""),
+      mediaAssetId = d["mediaAssetId"].asStr(""),
+      thumbnailUrl = d["thumbnailUrl"].asStr(""),
+      mediaType = d["mediaType"].asStr("VIDEO"),
+      aspectRatio = d["aspectRatio"].asDouble(0.5625).toFloat(),
       caption = d["caption"].asStr(""),
       hashtags = d["hashtags"].asStr(""),
       musicTitle = d["musicTitle"].asStr("Original Audio"),
@@ -694,6 +704,207 @@ object FirestoreMappers {
       status = d["status"].asStr("PENDING"),
       adminNote = d["adminNote"].asNullableStr(),
       createdAt = doc.timestampMillis("createdAt")
+    )
+  }
+
+  // =========================================================================
+  // Stories, Dynamic Gifts, Room Games & CP System Configuration
+  // =========================================================================
+  fun storyToCreateMap(story: StoryEntity): Map<String, Any> = mapOf(
+    "userId" to story.userId,
+    "userName" to story.userName.take(80).ifBlank { "User" },
+    "userAvatar" to story.userAvatar.take(1000),
+    "mediaUrl" to story.mediaUrl.take(1000).ifBlank { story.mediaDrawableName },
+    "mediaAssetId" to story.mediaAssetId.take(128),
+    "thumbnailUrl" to story.thumbnailUrl.take(280000),
+    "mediaType" to if (story.mediaType == "VIDEO") "VIDEO" else "IMAGE",
+    "extraMediaJson" to story.extraMediaJson.take(8000),
+    "durationSec" to story.durationSec.coerceAtLeast(1),
+    "caption" to story.caption.take(500),
+    "privacy" to if (story.privacy in listOf("PUBLIC", "FRIENDS", "PRIVATE")) story.privacy else "PUBLIC",
+    "viewsCount" to story.viewsCount.coerceAtLeast(0),
+    "reactionsCount" to story.reactionsCount.coerceAtLeast(0),
+    "isDeleted" to story.isDeleted,
+    "expiresAtMillis" to story.expiresAt,
+    "createdAt" to FieldValue.serverTimestamp(),
+    "updatedAt" to FieldValue.serverTimestamp()
+  )
+
+  fun storyFromDoc(doc: DocumentSnapshot): StoryEntity? {
+    val d = doc.data ?: return null
+    val uid = d["userId"].asStr()
+    val mediaUrl = d["mediaUrl"].asStr()
+    if (uid.isBlank() || mediaUrl.isBlank()) return null
+    return StoryEntity(
+      id = doc.id,
+      userId = uid,
+      userName = d["userName"].asStr("User"),
+      userAvatar = d["userAvatar"].asStr(""),
+      mediaDrawableName = "",
+      mediaUrl = mediaUrl,
+      mediaAssetId = d["mediaAssetId"].asStr(""),
+      thumbnailUrl = d["thumbnailUrl"].asStr(""),
+      mediaType = d["mediaType"].asStr("IMAGE"),
+      extraMediaJson = d["extraMediaJson"].asStr("[]"),
+      durationSec = d["durationSec"].asInt(5),
+      caption = d["caption"].asStr(""),
+      privacy = d["privacy"].asStr("PUBLIC"),
+      viewsCount = d["viewsCount"].asInt(0),
+      reactionsCount = d["reactionsCount"].asInt(0),
+      isViewed = false,
+      isMine = false,
+      isDeleted = d["isDeleted"].asBool(false),
+      expiresAt = d["expiresAtMillis"].asLong(0L),
+      createdAt = doc.timestampMillis("createdAt")
+    )
+  }
+
+  fun dynamicGiftToCreateMap(gift: DynamicGiftEntity): Map<String, Any> = mapOf(
+    "id" to gift.id,
+    "name" to gift.name.take(80),
+    "description" to gift.description.take(300),
+    "categoryId" to gift.categoryId.take(80),
+    "categoryName" to gift.categoryName.take(80),
+    "giftType" to gift.giftType.take(40),
+    "coinPrice" to gift.coinPrice.coerceAtLeast(1L),
+    "receiverDiamondReward" to gift.receiverDiamondReward,
+    "platformCommissionCoins" to gift.platformCommissionCoins,
+    "promotionalPoolAllocationCoins" to gift.promotionalPoolAllocationCoins,
+    "senderXpReward" to gift.senderXpReward,
+    "charmPoints" to gift.charmPoints,
+    "wealthPoints" to gift.wealthPoints,
+    "iconEmoji" to gift.iconEmoji.take(16),
+    "iconUrl" to gift.iconUrl.take(1000),
+    "thumbnailUrl" to gift.thumbnailUrl.take(1000),
+    "animationType" to gift.animationType.take(40),
+    "animationDurationSec" to gift.animationDurationSec,
+    "hasSoundEffect" to gift.hasSoundEffect,
+    "sortOrder" to gift.sortOrder,
+    "status" to gift.status,
+    "isAvailable" to gift.isAvailable,
+    "showInStore" to gift.showInStore,
+    "allowSendingInRooms" to gift.allowSendingInRooms,
+    "allowSendingInChat" to gift.allowSendingInChat,
+    "allowSendingInProfile" to gift.allowSendingInProfile,
+    "allowSendingInMoments" to gift.allowSendingInMoments,
+    "allowSendingInLive" to gift.allowSendingInLive,
+    "isSeasonalEvent" to gift.isSeasonalEvent,
+    "requiredVipLevel" to gift.requiredVipLevel,
+    "updatedBy" to gift.updatedBy.take(80),
+    "createdAt" to FieldValue.serverTimestamp(),
+    "updatedAt" to FieldValue.serverTimestamp()
+  )
+
+  fun dynamicGiftFromDoc(doc: DocumentSnapshot): DynamicGiftEntity? {
+    val d = doc.data ?: return null
+    val name = d["name"].asStr()
+    if (name.isBlank()) return null
+    return DynamicGiftEntity(
+      id = d["id"].asStr(doc.id),
+      name = name,
+      description = d["description"].asStr(""),
+      categoryId = d["categoryId"].asStr("cat_popular"),
+      categoryName = d["categoryName"].asStr("Popular"),
+      giftType = d["giftType"].asStr("NORMAL"),
+      coinPrice = d["coinPrice"].asLong(10L),
+      receiverDiamondReward = d["receiverDiamondReward"].asLong(-1L),
+      platformCommissionCoins = d["platformCommissionCoins"].asLong(0L),
+      promotionalPoolAllocationCoins = d["promotionalPoolAllocationCoins"].asLong(0L),
+      senderXpReward = d["senderXpReward"].asLong(10L),
+      charmPoints = d["charmPoints"].asLong(10L),
+      wealthPoints = d["wealthPoints"].asLong(10L),
+      iconEmoji = d["iconEmoji"].asStr("🎁"),
+      iconUrl = d["iconUrl"].asStr(""),
+      thumbnailUrl = d["thumbnailUrl"].asStr(""),
+      animationType = d["animationType"].asStr("SPARKLE"),
+      animationDurationSec = d["animationDurationSec"].asInt(3),
+      hasSoundEffect = d["hasSoundEffect"].asBool(true),
+      sortOrder = d["sortOrder"].asInt(10),
+      status = d["status"].asStr("PUBLISHED"),
+      isAvailable = d["isAvailable"].asBool(true),
+      showInStore = d["showInStore"].asBool(true),
+      allowSendingInRooms = d["allowSendingInRooms"].asBool(true),
+      allowSendingInChat = d["allowSendingInChat"].asBool(true),
+      allowSendingInProfile = d["allowSendingInProfile"].asBool(true),
+      allowSendingInMoments = d["allowSendingInMoments"].asBool(true),
+      allowSendingInLive = d["allowSendingInLive"].asBool(true),
+      isSeasonalEvent = d["isSeasonalEvent"].asBool(false),
+      requiredVipLevel = d["requiredVipLevel"].asInt(0),
+      updatedBy = d["updatedBy"].asStr("OFFICIAL"),
+      updatedAt = doc.timestampMillis("updatedAt"),
+      createdAt = doc.timestampMillis("createdAt")
+    )
+  }
+
+  fun gameSessionToCreateMap(s: RoomGameSessionEntity): Map<String, Any> = mapOf(
+    "sessionId" to s.sessionId,
+    "roomId" to s.roomId,
+    "gameId" to s.gameId,
+    "gameName" to s.gameName.take(80),
+    "hostUserId" to s.hostUserId,
+    "hostUserName" to s.hostUserName.take(80),
+    "status" to s.status,
+    "playersJson" to s.playersJson.take(30000),
+    "boardStateJson" to s.boardStateJson.take(30000),
+    "entryCostCoins" to s.entryCostCoins,
+    "rewardPoolCoins" to s.rewardPoolCoins,
+    "winnerIdsCsv" to s.winnerIdsCsv.take(1000),
+    "winnerSummary" to s.winnerSummary.take(400),
+    "rewardsDistributed" to s.rewardsDistributed,
+    "roundNumber" to s.roundNumber,
+    "turnDeadlineAt" to s.turnDeadlineAt,
+    "endedAtMillis" to s.endedAt,
+    "createdAt" to FieldValue.serverTimestamp(),
+    "updatedAt" to FieldValue.serverTimestamp()
+  )
+
+  fun gameSessionFromDoc(doc: DocumentSnapshot): RoomGameSessionEntity? {
+    val d = doc.data ?: return null
+    val sessionId = d["sessionId"].asStr(doc.id)
+    val roomId = d["roomId"].asStr()
+    if (sessionId.isBlank() || roomId.isBlank()) return null
+    return RoomGameSessionEntity(
+      sessionId = sessionId,
+      roomId = roomId,
+      gameId = d["gameId"].asStr(),
+      gameName = d["gameName"].asStr("Game"),
+      hostUserId = d["hostUserId"].asStr(),
+      hostUserName = d["hostUserName"].asStr("Host"),
+      status = d["status"].asStr("ACTIVE"),
+      playersJson = d["playersJson"].asStr("[]"),
+      boardStateJson = d["boardStateJson"].asStr("{}"),
+      entryCostCoins = d["entryCostCoins"].asLong(0L),
+      rewardPoolCoins = d["rewardPoolCoins"].asLong(0L),
+      winnerIdsCsv = d["winnerIdsCsv"].asStr(""),
+      winnerSummary = d["winnerSummary"].asStr(""),
+      rewardsDistributed = d["rewardsDistributed"].asBool(false),
+      roundNumber = d["roundNumber"].asInt(1),
+      turnDeadlineAt = d["turnDeadlineAt"].asLong(0L),
+      startedAt = doc.timestampMillis("createdAt"),
+      endedAt = d["endedAtMillis"].asLong(0L),
+      updatedAt = doc.timestampMillis("updatedAt")
+    )
+  }
+
+  fun roomGiftEventFromDoc(doc: DocumentSnapshot): RoomGiftAnimationEvent? {
+    val d = doc.data ?: return null
+    val roomId = d["roomId"].asStr()
+    if (roomId.isBlank()) return null
+    return RoomGiftAnimationEvent(
+      eventId = doc.id,
+      roomId = roomId,
+      senderId = d["senderId"].asStr(),
+      senderName = d["senderName"].asStr("Sender"),
+      receiverName = d["receiverName"].asStr("Host"),
+      giftId = d["giftId"].asStr(),
+      giftName = d["giftName"].asStr("Gift"),
+      iconEmoji = d["iconEmoji"].asStr("🎁"),
+      count = d["count"].asInt(1),
+      totalCoins = d["totalCoins"].asLong(0L),
+      animationType = d["animationType"].asStr("SPARKLE"),
+      durationSec = d["durationSec"].asInt(3),
+      isLucky = d["isLucky"].asBool(false),
+      timestamp = doc.timestampMillis("createdAt")
     )
   }
 }

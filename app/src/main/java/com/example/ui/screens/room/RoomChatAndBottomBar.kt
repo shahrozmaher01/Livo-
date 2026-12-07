@@ -28,6 +28,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.*
+import com.example.ui.components.CpLevelBadge
 import com.example.ui.components.VipBadgePill
 import com.example.ui.components.vipNameColor
 import com.example.ui.theme.*
@@ -37,6 +38,7 @@ fun RoomChatStream(
   messages: List<RoomMessageEntity>,
   listState: LazyListState,
   vipLevelsById: Map<String, Int> = emptyMap(),
+  cpLevelsById: Map<String, Int> = emptyMap(),
   modifier: Modifier = Modifier,
   onMessageClick: (RoomMessageEntity) -> Unit,
   onSenderClick: (String) -> Unit
@@ -170,6 +172,7 @@ fun RoomChatStream(
                 }
               }
               val senderVipLevel = msg.senderId?.let { vipLevelsById[it] } ?: 0
+              val senderCpLevel = msg.senderId?.let { cpLevelsById[it] } ?: 1
               Row(verticalAlignment = Alignment.CenterVertically) {
                 if (msg.isPinned) {
                   Icon(Icons.Default.PushPin, contentDescription = null, tint = LivoGold, modifier = Modifier.size(11.dp))
@@ -177,6 +180,10 @@ fun RoomChatStream(
                 }
                 if (senderVipLevel > 0) {
                   VipBadgePill(vipLevel = senderVipLevel, compact = true)
+                  Spacer(modifier = Modifier.width(4.dp))
+                }
+                if (senderCpLevel >= 2) {
+                  CpLevelBadge(cpLevel = senderCpLevel, compact = true)
                   Spacer(modifier = Modifier.width(4.dp))
                 }
                 Text(
@@ -214,6 +221,7 @@ fun RoomBottomControlBar(
   onSendMessage: () -> Unit,
   onSendEmojiOrSticker: (emoji: String, isSticker: Boolean, stickerCode: String?) -> Unit,
   onOpenGiftSheet: () -> Unit,
+  onOpenGamesSheet: () -> Unit = {},
   onOpenMoreOptions: () -> Unit
 ) {
   var showEmojiTray by remember { mutableStateOf(false) }
@@ -409,6 +417,22 @@ fun RoomBottomControlBar(
           .testTag("room_gift_button")
       ) {
         Text("🎁", fontSize = 19.sp)
+      }
+
+      // Room Games Button
+      IconButton(
+        onClick = onOpenGamesSheet,
+        modifier = Modifier
+          .size(48.dp)
+          .clip(CircleShape)
+          .background(Color(0xFF1A2246))
+          .testTag("room_games_button")
+      ) {
+        Icon(
+          imageVector = Icons.Default.SportsEsports,
+          contentDescription = "Room Games",
+          tint = LivoGold
+        )
       }
 
       // More Options Button

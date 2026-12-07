@@ -86,9 +86,26 @@ class Converters {
     HomeBannerEntity::class,
     BannerPermissionEntity::class,
     BannerAnalyticsEntity::class,
-    BannerAuditLogEntity::class
+    BannerAuditLogEntity::class,
+    ReelEntity::class,
+    ReelCommentEntity::class,
+    StoryEntity::class,
+    StoryInteractionEntity::class,
+    StorySystemConfigEntity::class,
+    DynamicGiftEntity::class,
+    GiftCategoryEntity::class,
+    GiftSystemSettingsEntity::class,
+    GiftPanelPermissionEntity::class,
+    GiftPriceLogEntity::class,
+    GiftDistributionEntity::class,
+    RoomGameCatalogEntity::class,
+    GameSystemSettingsEntity::class,
+    GamePanelPermissionEntity::class,
+    RoomGameSessionEntity::class,
+    GameHistoryEntity::class,
+    CpSystemConfigEntity::class
   ],
-  version = 8,
+  version = 9,
   exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -103,6 +120,9 @@ abstract class LivoDatabase : RoomDatabase() {
   abstract fun enterpriseDao(): EnterpriseDao
   abstract fun roomAdvancedDao(): RoomAdvancedDao
   abstract fun growthAndBannerDao(): GrowthAndBannerDao
+  abstract fun mediaStoriesDao(): MediaStoriesDao
+  abstract fun giftSystemDao(): GiftSystemDao
+  abstract fun roomGamesDao(): RoomGamesDao
 
   companion object {
     @Volatile
@@ -902,6 +922,364 @@ abstract class LivoDatabase : RoomDatabase() {
       }
     }
 
+    val MIGRATION_8_9 = object : Migration(8, 9) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE rooms ADD COLUMN areGamesEnabled INTEGER NOT NULL DEFAULT 1")
+
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `reels` (
+            `id` TEXT NOT NULL,
+            `creatorId` TEXT NOT NULL,
+            `creatorName` TEXT NOT NULL,
+            `creatorAvatar` TEXT NOT NULL,
+            `coverDrawableName` TEXT NOT NULL,
+            `videoUri` TEXT NOT NULL,
+            `mediaAssetId` TEXT NOT NULL,
+            `thumbnailUrl` TEXT NOT NULL,
+            `mediaType` TEXT NOT NULL,
+            `aspectRatio` REAL NOT NULL,
+            `caption` TEXT NOT NULL,
+            `hashtags` TEXT NOT NULL,
+            `musicTitle` TEXT NOT NULL,
+            `durationSec` INTEGER NOT NULL,
+            `viewsCount` INTEGER NOT NULL,
+            `likesCount` INTEGER NOT NULL,
+            `commentsCount` INTEGER NOT NULL,
+            `sharesCount` INTEGER NOT NULL,
+            `isLiked` INTEGER NOT NULL,
+            `isSaved` INTEGER NOT NULL,
+            `isFollowing` INTEGER NOT NULL,
+            `privacy` TEXT NOT NULL,
+            `createdAt` INTEGER NOT NULL,
+            PRIMARY KEY(`id`)
+          )
+          """.trimIndent()
+        )
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `reel_comments` (
+            `id` TEXT NOT NULL,
+            `reelId` TEXT NOT NULL,
+            `userId` TEXT NOT NULL,
+            `userName` TEXT NOT NULL,
+            `userAvatar` TEXT NOT NULL,
+            `content` TEXT NOT NULL,
+            `likesCount` INTEGER NOT NULL,
+            `isLiked` INTEGER NOT NULL,
+            `timestamp` INTEGER NOT NULL,
+            PRIMARY KEY(`id`)
+          )
+          """.trimIndent()
+        )
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `stories` (
+            `id` TEXT NOT NULL,
+            `userId` TEXT NOT NULL,
+            `userName` TEXT NOT NULL,
+            `userAvatar` TEXT NOT NULL,
+            `mediaDrawableName` TEXT NOT NULL,
+            `mediaUrl` TEXT NOT NULL,
+            `mediaAssetId` TEXT NOT NULL,
+            `thumbnailUrl` TEXT NOT NULL,
+            `mediaType` TEXT NOT NULL,
+            `extraMediaJson` TEXT NOT NULL,
+            `durationSec` INTEGER NOT NULL,
+            `caption` TEXT NOT NULL,
+            `privacy` TEXT NOT NULL,
+            `viewsCount` INTEGER NOT NULL,
+            `reactionsCount` INTEGER NOT NULL,
+            `isViewed` INTEGER NOT NULL,
+            `isMine` INTEGER NOT NULL,
+            `isDeleted` INTEGER NOT NULL,
+            `expiresAt` INTEGER NOT NULL,
+            `createdAt` INTEGER NOT NULL,
+            PRIMARY KEY(`id`)
+          )
+          """.trimIndent()
+        )
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `story_interactions` (
+            `id` TEXT NOT NULL,
+            `storyId` TEXT NOT NULL,
+            `storyOwnerId` TEXT NOT NULL,
+            `actorId` TEXT NOT NULL,
+            `actorName` TEXT NOT NULL,
+            `actorAvatar` TEXT NOT NULL,
+            `interactionType` TEXT NOT NULL,
+            `payload` TEXT NOT NULL,
+            `createdAt` INTEGER NOT NULL,
+            PRIMARY KEY(`id`)
+          )
+          """.trimIndent()
+        )
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `story_config` (
+            `id` TEXT NOT NULL,
+            `isStoriesEnabled` INTEGER NOT NULL,
+            `defaultExpiryHours` INTEGER NOT NULL,
+            `maxVideoSeconds` INTEGER NOT NULL,
+            `maxImageSizeMb` INTEGER NOT NULL,
+            `maxVideoSizeMb` INTEGER NOT NULL,
+            `updatedBy` TEXT NOT NULL,
+            `updatedAt` INTEGER NOT NULL,
+            PRIMARY KEY(`id`)
+          )
+          """.trimIndent()
+        )
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `dynamic_gifts` (
+            `id` TEXT NOT NULL,
+            `name` TEXT NOT NULL,
+            `description` TEXT NOT NULL,
+            `categoryId` TEXT NOT NULL,
+            `categoryName` TEXT NOT NULL,
+            `giftType` TEXT NOT NULL,
+            `coinPrice` INTEGER NOT NULL,
+            `receiverDiamondReward` INTEGER NOT NULL,
+            `platformCommissionCoins` INTEGER NOT NULL,
+            `promotionalPoolAllocationCoins` INTEGER NOT NULL,
+            `senderXpReward` INTEGER NOT NULL,
+            `charmPoints` INTEGER NOT NULL,
+            `wealthPoints` INTEGER NOT NULL,
+            `iconEmoji` TEXT NOT NULL,
+            `iconUrl` TEXT NOT NULL,
+            `thumbnailUrl` TEXT NOT NULL,
+            `animationType` TEXT NOT NULL,
+            `animationDurationSec` INTEGER NOT NULL,
+            `hasSoundEffect` INTEGER NOT NULL,
+            `sortOrder` INTEGER NOT NULL,
+            `status` TEXT NOT NULL,
+            `isAvailable` INTEGER NOT NULL,
+            `showInStore` INTEGER NOT NULL,
+            `allowSendingInRooms` INTEGER NOT NULL,
+            `allowSendingInChat` INTEGER NOT NULL,
+            `allowSendingInProfile` INTEGER NOT NULL,
+            `allowSendingInMoments` INTEGER NOT NULL,
+            `allowSendingInLive` INTEGER NOT NULL,
+            `isSeasonalEvent` INTEGER NOT NULL,
+            `requiredVipLevel` INTEGER NOT NULL,
+            `updatedBy` TEXT NOT NULL,
+            `updatedAt` INTEGER NOT NULL,
+            `createdAt` INTEGER NOT NULL,
+            PRIMARY KEY(`id`)
+          )
+          """.trimIndent()
+        )
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `gift_categories` (
+            `id` TEXT NOT NULL,
+            `name` TEXT NOT NULL,
+            `iconEmoji` TEXT NOT NULL,
+            `sortOrder` INTEGER NOT NULL,
+            `isEnabled` INTEGER NOT NULL,
+            `updatedAt` INTEGER NOT NULL,
+            PRIMARY KEY(`id`)
+          )
+          """.trimIndent()
+        )
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `gift_system_settings` (
+            `id` TEXT NOT NULL,
+            `isStoreEnabled` INTEGER NOT NULL,
+            `isGiftSendingEnabled` INTEGER NOT NULL,
+            `isGiftAnimationsEnabled` INTEGER NOT NULL,
+            `isFreeGiftDistributionEnabled` INTEGER NOT NULL,
+            `globalRoomGiftEnabled` INTEGER NOT NULL,
+            `globalChatGiftEnabled` INTEGER NOT NULL,
+            `globalProfileGiftEnabled` INTEGER NOT NULL,
+            `globalMomentsGiftEnabled` INTEGER NOT NULL,
+            `globalLiveGiftEnabled` INTEGER NOT NULL,
+            `updatedBy` TEXT NOT NULL,
+            `updatedAt` INTEGER NOT NULL,
+            PRIMARY KEY(`id`)
+          )
+          """.trimIndent()
+        )
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `gift_permissions` (
+            `panelType` TEXT NOT NULL,
+            `canViewAnalytics` INTEGER NOT NULL,
+            `canCreateGift` INTEGER NOT NULL,
+            `canEditPrice` INTEGER NOT NULL,
+            `canPublishOrDisable` INTEGER NOT NULL,
+            `canDeleteGift` INTEGER NOT NULL,
+            `canManageCategories` INTEGER NOT NULL,
+            `canSendFreeGifts` INTEGER NOT NULL,
+            `canSendEventGifts` INTEGER NOT NULL,
+            `canToggleLocations` INTEGER NOT NULL,
+            `maxDailyFreeCoinsLimit` INTEGER NOT NULL,
+            `updatedBy` TEXT NOT NULL,
+            `updatedAt` INTEGER NOT NULL,
+            PRIMARY KEY(`panelType`)
+          )
+          """.trimIndent()
+        )
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `gift_price_logs` (
+            `id` TEXT NOT NULL,
+            `giftId` TEXT NOT NULL,
+            `giftName` TEXT NOT NULL,
+            `adminUserId` TEXT NOT NULL,
+            `adminName` TEXT NOT NULL,
+            `oldPrice` INTEGER NOT NULL,
+            `newPrice` INTEGER NOT NULL,
+            `reason` TEXT NOT NULL,
+            `timestamp` INTEGER NOT NULL,
+            PRIMARY KEY(`id`)
+          )
+          """.trimIndent()
+        )
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `gift_distributions` (
+            `id` TEXT NOT NULL,
+            `adminUserId` TEXT NOT NULL,
+            `adminName` TEXT NOT NULL,
+            `adminPanelType` TEXT NOT NULL,
+            `targetUserId` TEXT NOT NULL,
+            `targetLivoId` INTEGER NOT NULL,
+            `targetUserName` TEXT NOT NULL,
+            `giftId` TEXT NOT NULL,
+            `giftName` TEXT NOT NULL,
+            `quantity` INTEGER NOT NULL,
+            `unitCoinValue` INTEGER NOT NULL,
+            `distributionType` TEXT NOT NULL,
+            `reason` TEXT NOT NULL,
+            `status` TEXT NOT NULL,
+            `timestamp` INTEGER NOT NULL,
+            PRIMARY KEY(`id`)
+          )
+          """.trimIndent()
+        )
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `room_games` (
+            `gameId` TEXT NOT NULL,
+            `name` TEXT NOT NULL,
+            `description` TEXT NOT NULL,
+            `category` TEXT NOT NULL,
+            `iconEmoji` TEXT NOT NULL,
+            `minPlayers` INTEGER NOT NULL,
+            `maxPlayers` INTEGER NOT NULL,
+            `isEnabledByOfficial` INTEGER NOT NULL,
+            `isFreePlay` INTEGER NOT NULL,
+            `entryCostCoins` INTEGER NOT NULL,
+            `rewardEnabled` INTEGER NOT NULL,
+            `rewardCoinsPerWin` INTEGER NOT NULL,
+            `rewardXpPerPlay` INTEGER NOT NULL,
+            `dailyPlayLimit` INTEGER NOT NULL,
+            `sortOrder` INTEGER NOT NULL,
+            `updatedAt` INTEGER NOT NULL,
+            PRIMARY KEY(`gameId`)
+          )
+          """.trimIndent()
+        )
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `game_settings` (
+            `id` TEXT NOT NULL,
+            `isGamesMasterEnabled` INTEGER NOT NULL,
+            `allowRoomOwnersEnableDisable` INTEGER NOT NULL,
+            `isRewardsEnabled` INTEGER NOT NULL,
+            `maxDailyRewardCoinsPerUser` INTEGER NOT NULL,
+            `maxDailyGamesPerRoom` INTEGER NOT NULL,
+            `updatedBy` TEXT NOT NULL,
+            `updatedAt` INTEGER NOT NULL,
+            PRIMARY KEY(`id`)
+          )
+          """.trimIndent()
+        )
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `game_permissions` (
+            `panelType` TEXT NOT NULL,
+            `canViewGamesAdmin` INTEGER NOT NULL,
+            `canToggleGames` INTEGER NOT NULL,
+            `canEditGameConfig` INTEGER NOT NULL,
+            `canGrantGameRewards` INTEGER NOT NULL,
+            `canModerateRoomGames` INTEGER NOT NULL,
+            `updatedBy` TEXT NOT NULL,
+            `updatedAt` INTEGER NOT NULL,
+            PRIMARY KEY(`panelType`)
+          )
+          """.trimIndent()
+        )
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `room_game_sessions` (
+            `sessionId` TEXT NOT NULL,
+            `roomId` TEXT NOT NULL,
+            `gameId` TEXT NOT NULL,
+            `gameName` TEXT NOT NULL,
+            `hostUserId` TEXT NOT NULL,
+            `hostUserName` TEXT NOT NULL,
+            `status` TEXT NOT NULL,
+            `playersJson` TEXT NOT NULL,
+            `boardStateJson` TEXT NOT NULL,
+            `entryCostCoins` INTEGER NOT NULL,
+            `rewardPoolCoins` INTEGER NOT NULL,
+            `winnerIdsCsv` TEXT NOT NULL,
+            `winnerSummary` TEXT NOT NULL,
+            `rewardsDistributed` INTEGER NOT NULL,
+            `roundNumber` INTEGER NOT NULL,
+            `turnDeadlineAt` INTEGER NOT NULL,
+            `startedAt` INTEGER NOT NULL,
+            `endedAt` INTEGER NOT NULL,
+            `updatedAt` INTEGER NOT NULL,
+            PRIMARY KEY(`sessionId`)
+          )
+          """.trimIndent()
+        )
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `game_history` (
+            `id` TEXT NOT NULL,
+            `sessionId` TEXT NOT NULL,
+            `roomId` TEXT NOT NULL,
+            `roomTitle` TEXT NOT NULL,
+            `gameId` TEXT NOT NULL,
+            `gameName` TEXT NOT NULL,
+            `participantIdsCsv` TEXT NOT NULL,
+            `winnerId` TEXT NOT NULL,
+            `winnerName` TEXT NOT NULL,
+            `rewardCoinsAwarded` INTEGER NOT NULL,
+            `summaryText` TEXT NOT NULL,
+            `timestamp` INTEGER NOT NULL,
+            PRIMARY KEY(`id`)
+          )
+          """.trimIndent()
+        )
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `cp_system_config` (
+            `id` TEXT NOT NULL,
+            `isCpEnabled` INTEGER NOT NULL,
+            `maximumLevel` INTEGER NOT NULL,
+            `coinsPerCpPoint` INTEGER NOT NULL,
+            `luckyGiftCpMultiplier` REAL NOT NULL,
+            `countSelfGifts` INTEGER NOT NULL,
+            `reverseCpOnRefund` INTEGER NOT NULL,
+            `level10FrameEnabled` INTEGER NOT NULL,
+            `level10EntranceEffectEnabled` INTEGER NOT NULL,
+            `level10BenefitsSummary` TEXT NOT NULL,
+            `updatedBy` TEXT NOT NULL,
+            `updatedAt` INTEGER NOT NULL,
+            PRIMARY KEY(`id`)
+          )
+          """.trimIndent()
+        )
+      }
+    }
+
     fun getDatabase(context: Context): LivoDatabase {
       return INSTANCE ?: synchronized(this) {
         val instance = Room.databaseBuilder(
@@ -909,7 +1287,7 @@ abstract class LivoDatabase : RoomDatabase() {
           LivoDatabase::class.java,
           "livo_production.db"
         )
-          .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+          .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
           .fallbackToDestructiveMigration()
           .build()
         INSTANCE = instance

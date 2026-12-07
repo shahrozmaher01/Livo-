@@ -33,15 +33,19 @@ class CpEngine(
       }
       dao.insertCpLevelConfigs(configs)
     }
+    if (dao.getCpSystemConfig() == null) {
+      dao.upsertCpSystemConfig(CpSystemConfigEntity())
+    }
   }
 
-  fun computeLevel(totalCp: Long, configs: List<CpLevelConfigEntity>): Int {
+  fun computeLevel(totalCp: Long, configs: List<CpLevelConfigEntity>, maxLevel: Int = 10): Int {
+    val ceiling = maxLevel.coerceIn(1, 10)
     if (configs.isEmpty()) {
       var lvl = 1
       CpCatalog.defaultThresholds.forEachIndexed { idx, threshold ->
         if (totalCp >= threshold) lvl = idx + 1
       }
-      return lvl.coerceIn(1, 10)
+      return lvl.coerceIn(1, ceiling)
     }
     val sorted = configs.sortedBy { it.level }
     var matched = 1
@@ -50,13 +54,16 @@ class CpEngine(
         matched = cfg.level
       }
     }
-    return matched.coerceIn(1, 10)
+    return matched.coerceIn(1, ceiling)
   }
 
   fun observeCpProfile(userId: String): Flow<CpProfileEntity?> = dao.observeCpProfile(userId)
+  fun observeAllCpProfiles(): Flow<List<CpProfileEntity>> = dao.observeAllCpProfiles()
   fun observeCpHistory(userId: String): Flow<List<CpHistoryEntity>> = dao.observeCpHistoryForUser(userId)
   fun observeCpLevelConfigs(): Flow<List<CpLevelConfigEntity>> = dao.observeCpLevelConfigs()
   fun observeCpAdminLogs(): Flow<List<CpAdminLogEntity>> = dao.observeCpAdminLogs()
+  fun observeCpSystemConfig(): Flow<CpSystemConfigEntity> =
+    dao.observeCpSystemConfig().map { it ?: CpSystemConfigEntity() }
 
   fun observeCpRankings(period: RankingPeriod): Flow<List<RankingItem>> {
     val periodStart = getPeriodStartMillis(period, System.currentTimeMillis())
@@ -116,12 +123,23 @@ class CpEngine(
     isLuckyGift: Boolean
   ): CpProfileEntity? = withContext(Dispatchers.IO) {
     if (giftCoinValue <= 0L) return@withContext null
+    ensureDefaultsSeeded()
+    val sysCfg = dao.getCpSystemConfig() ?: CpSystemConfigEntity()
+    if (!sysCfg.isCpEnabled) return@withContext dao.getCpProfile(receiver.id)
+    if (!sysCfg.countSelfGifts && receiver.id == senderId) {
+      return@withContext dao.getCpProfile(receiver.id)
+    }
+
     // Idempotency guard so duplicate gift tx never inflates CP
     if (dao.getCpHistoryByGiftTx(giftTransactionId) != null) {
       return@withContext dao.getCpProfile(receiver.id)
     }
 
-    ensureDefaultsSeeded()
+    val perCoin = sysCfg.coinsPerCpPoint.coerceAtLeast(1L)
+    val baseCp = (giftCoinValue / perCoin).coerceAtLeast(1L)
+    val multiplier = if (isLuckyGift) sysCfg.luckyGiftCpMultiplier.coerceAtLeast(0.1) else 1.0
+    val earnedCp = (baseCp * multiplier).toLong().coerceAtLeast(1L)
+
     val configs = dao.getCpLevelConfigs()
     val existing = dao.getCpProfile(receiver.id) ?: CpProfileEntity(
       userId = receiver.id,
@@ -131,8 +149,8 @@ class CpEngine(
     )
 
     val levelBefore = existing.cpLevel
-    val newTotalCp = (existing.totalCpPoints + giftCoinValue).coerceAtLeast(0L)
-    val levelAfter = computeLevel(newTotalCp, configs)
+    val newTotalCp = (existing.totalCpPoints + earnedCp).coerceAtLeast(0L)
+    val levelAfter = computeLevel(newTotalCp, configs, sysCfg.maximumLevel)
     val now = System.currentTimeMillis()
 
     val updated = existing.copy(
@@ -141,41 +159,40 @@ class CpEngine(
       userAvatar = receiver.avatarUrl,
       totalCpPoints = newTotalCp,
       cpLevel = levelAfter,
-      giftCpPoints = existing.giftCpPoints + if (!isLuckyGift) giftCoinValue else 0L,
-      luckyGiftCpPoints = existing.luckyGiftCpPoints + if (isLuckyGift) giftCoinValue else 0L,
+      giftCpPoints = existing.giftCpPoints + if (!isLuckyGift) earnedCp else 0L,
+      luckyGiftCpPoints = existing.luckyGiftCpPoints + if (isLuckyGift) earnedCp else 0L,
       lastLevelUpAt = if (levelAfter > levelBefore) now else existing.lastLevelUpAt,
       updatedAt = now
     )
     dao.upsertCpProfile(updated)
 
-    dao.insertCpHistory(
-      CpHistoryEntity(
-        receiverUserId = receiver.id,
-        receiverLivoId = receiver.livoId,
-        senderUserId = senderId,
-        senderName = senderName,
-        giftTransactionId = giftTransactionId,
-        giftId = giftId,
-        giftName = giftName,
-        giftCoinValue = giftCoinValue,
-        cpEarned = giftCoinValue,
-        levelBefore = levelBefore,
-        levelAfter = levelAfter,
-        sourceType = if (isLuckyGift) "LUCKY_GIFT" else "GIFT",
-        timestamp = now
-      )
+    val historyEntry = CpHistoryEntity(
+      receiverUserId = receiver.id,
+      receiverLivoId = receiver.livoId,
+      senderUserId = senderId,
+      senderName = senderName,
+      giftTransactionId = giftTransactionId,
+      giftId = giftId,
+      giftName = giftName,
+      giftCoinValue = giftCoinValue,
+      cpEarned = earnedCp,
+      levelBefore = levelBefore,
+      levelAfter = levelAfter,
+      sourceType = if (isLuckyGift) "LUCKY_GIFT" else "GIFT",
+      timestamp = now
     )
+    dao.insertCpHistory(historyEntry)
 
     if (levelAfter > levelBefore) {
       val style = CpCatalog.styleFor(levelAfter)
-      database.socialDao().insertNotification(
-        NotificationEntity(
-          userId = receiver.id,
-          title = if (levelAfter >= 10) "👑 CP Level 10 Reached!" else "CP Level Up: Lv.$levelAfter!",
-          content = "You reached CP Level $levelAfter (${style.title}) with ${String.format("%,d", newTotalCp)} Charm Power!",
-          type = "SYSTEM"
-        )
+      val notif = NotificationEntity(
+        userId = receiver.id,
+        title = if (levelAfter >= 10) "👑 CP Level 10 Reached!" else "CP Level Up: Lv.$levelAfter!",
+        content = "You reached CP Level $levelAfter (${style.title}) with ${String.format("%,d", newTotalCp)} Charm Power!",
+        type = "SYSTEM"
       )
+      database.socialDao().insertNotification(notif)
+      cloudWriters()?.syncNotification(notif)
       _levelUpEvents.tryEmit(
         CpLevelUpEvent(
           userId = receiver.id,
@@ -189,8 +206,84 @@ class CpEngine(
       )
     }
     cloudWriters()?.syncCpProfile(updated)
+    cloudWriters()?.syncUserCpDetails(updated, historyEntry)
     updated
   }
+
+  suspend fun reverseGiftCp(giftTransactionId: String, reason: String = "Gift refund reversal"): Result<CpProfileEntity?> =
+    withContext(Dispatchers.IO) {
+      ensureDefaultsSeeded()
+      val sysCfg = dao.getCpSystemConfig() ?: CpSystemConfigEntity()
+      if (!sysCfg.reverseCpOnRefund) return@withContext Result.success(null)
+      val original = dao.getCpHistoryByGiftTx(giftTransactionId)
+        ?: return@withContext Result.success(null)
+      val reversalTxId = "REV-$giftTransactionId"
+      if (dao.getCpHistoryByGiftTx(reversalTxId) != null) {
+        return@withContext Result.success(dao.getCpProfile(original.receiverUserId))
+      }
+
+      val existing = dao.getCpProfile(original.receiverUserId) ?: return@withContext Result.success(null)
+      val configs = dao.getCpLevelConfigs()
+      val delta = original.cpEarned.coerceAtLeast(0L)
+      val newTotal = (existing.totalCpPoints - delta).coerceAtLeast(0L)
+      val newLevel = computeLevel(newTotal, configs, sysCfg.maximumLevel)
+      val now = System.currentTimeMillis()
+      val updated = existing.copy(
+        totalCpPoints = newTotal,
+        cpLevel = newLevel,
+        giftCpPoints = if (original.sourceType != "LUCKY_GIFT") (existing.giftCpPoints - delta).coerceAtLeast(0L) else existing.giftCpPoints,
+        luckyGiftCpPoints = if (original.sourceType == "LUCKY_GIFT") (existing.luckyGiftCpPoints - delta).coerceAtLeast(0L) else existing.luckyGiftCpPoints,
+        updatedAt = now
+      )
+      dao.upsertCpProfile(updated)
+      val revHistory = CpHistoryEntity(
+        receiverUserId = existing.userId,
+        receiverLivoId = existing.userLivoId,
+        senderUserId = original.senderUserId,
+        senderName = "Refund Reversal",
+        giftTransactionId = reversalTxId,
+        giftId = original.giftId,
+        giftName = "${original.giftName} (Refunded)",
+        giftCoinValue = original.giftCoinValue,
+        cpEarned = -delta,
+        levelBefore = existing.cpLevel,
+        levelAfter = newLevel,
+        sourceType = "REFUND_REVERSAL",
+        timestamp = now
+      )
+      dao.insertCpHistory(revHistory)
+      cloudWriters()?.syncCpProfile(updated)
+      cloudWriters()?.syncUserCpDetails(updated, revHistory)
+      Result.success(updated)
+    }
+
+  suspend fun officialUpdateCpSystemConfig(config: CpSystemConfigEntity): Result<CpSystemConfigEntity> =
+    withContext(Dispatchers.IO) {
+      ensureDefaultsSeeded()
+      val actor = requireAuthorizedCpAdmin().getOrElse { return@withContext Result.failure(it) }
+      val updated = config.copy(
+        id = "current",
+        maximumLevel = config.maximumLevel.coerceIn(1, 10),
+        coinsPerCpPoint = config.coinsPerCpPoint.coerceAtLeast(1L),
+        luckyGiftCpMultiplier = config.luckyGiftCpMultiplier.coerceIn(0.1, 10.0),
+        updatedBy = actor.nickname,
+        updatedAt = System.currentTimeMillis()
+      )
+      dao.upsertCpSystemConfig(updated)
+      cloudWriters()?.syncCpSystemConfig(updated)
+      dao.insertCpAdminLog(
+        CpAdminLogEntity(
+          adminUserId = actor.id,
+          adminName = actor.nickname,
+          adminRole = actor.role.name,
+          action = "UPDATE_CP_SETTINGS",
+          previousValue = "CP System Config",
+          newValue = "enabled=${updated.isCpEnabled}, rate=${updated.coinsPerCpPoint}:1, selfGift=${updated.countSelfGifts}, refundReverse=${updated.reverseCpOnRefund}",
+          reason = "Updated CP global settings"
+        )
+      )
+      Result.success(updated)
+    }
 
   // ============================================================================
   // Official / Authorized Management CP Controls

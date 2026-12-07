@@ -46,6 +46,7 @@ import com.example.R
 import com.example.data.model.*
 import com.example.data.repository.LivoRepository
 import com.example.ui.components.*
+import com.example.ui.screens.reels.StoryViewerDialog
 import com.example.ui.theme.*
 import kotlinx.coroutines.launch
 
@@ -79,6 +80,7 @@ fun ProfileScreen(
   val followersCount by repository.observeFollowersCount(currentUser?.id ?: "").collectAsState(initial = 0)
   val myRoom by repository.observeUserRoom(currentUser?.id ?: "").collectAsState(initial = null)
   val allRegisteredUsers by repository.observeAllUsers().collectAsState(initial = emptyList())
+  val myStories by repository.observeUserStories(currentUser?.id ?: "").collectAsState(initial = emptyList())
 
   // Interactive Sheets & Dialog States
   var showEditProfileDialog by remember { mutableStateOf(false) }
@@ -89,6 +91,7 @@ fun ProfileScreen(
   var showStoreSheet by remember { mutableStateOf(false) }
   var showFeedbackDialog by remember { mutableStateOf(false) }
   var showSettingsSheet by remember { mutableStateOf(false) }
+  var showProfileStoryViewer by remember { mutableStateOf(false) }
 
   // Zero-permission Photo Picker for avatar update
   val photoPickerLauncher = rememberLauncherForActivityResult(
@@ -250,19 +253,37 @@ fun ProfileScreen(
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
         ) {
-          // Large Circular Avatar with VIP 3D Frame (or Neon Ring) & Camera Edit Badge
+          // Large Circular Avatar with Active Story Ring (if any), VIP 3D Frame & Camera Edit Badge
+          val hasActiveStory = myStories.isNotEmpty()
+          val storyRingModifier = if (hasActiveStory) {
+            Modifier
+              .size(92.dp)
+              .clip(CircleShape)
+              .background(
+                Brush.sweepGradient(
+                  listOf(LivoGold, LivoRose, Color(0xFF9333EA), Color(0xFF38BDF8), LivoGold)
+                )
+              )
+              .padding(3.dp)
+          } else {
+            Modifier.size(86.dp)
+          }
           Box(
             contentAlignment = Alignment.BottomEnd,
-            modifier = Modifier.size(86.dp)
+            modifier = Modifier.size(92.dp)
           ) {
             Box(
-              modifier = Modifier
-                .size(86.dp)
+              modifier = storyRingModifier
                 .clickable {
-                  photoPickerLauncher.launch(
-                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                  )
-                },
+                  if (hasActiveStory) {
+                    showProfileStoryViewer = true
+                  } else {
+                    photoPickerLauncher.launch(
+                      PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                    )
+                  }
+                }
+                .testTag("profile_avatar_story_ring"),
               contentAlignment = Alignment.Center
             ) {
               VipFrameAvatar(
@@ -1470,6 +1491,15 @@ fun ProfileScreen(
         Spacer(modifier = Modifier.height(24.dp))
       }
     }
+  }
+
+  if (showProfileStoryViewer && myStories.isNotEmpty()) {
+    StoryViewerDialog(
+      stories = myStories,
+      initialStoryId = myStories.first().id,
+      repository = repository,
+      onDismiss = { showProfileStoryViewer = false }
+    )
   }
 }
 

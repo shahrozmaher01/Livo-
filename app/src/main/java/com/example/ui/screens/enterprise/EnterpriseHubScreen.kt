@@ -355,7 +355,7 @@ fun EnterpriseHubScreen(
               if (activePanel.panelType == PanelType.OFFICIAL.name) {
                 Column(modifier = Modifier.fillMaxSize()) {
                   ScrollableTabRow(
-                    selectedTabIndex = ownerToolTab.coerceIn(0, 9),
+                    selectedTabIndex = ownerToolTab.coerceIn(0, 11),
                     containerColor = EnterpriseColors.SurfaceSidebar,
                     contentColor = EnterpriseColors.GoldBright
                   ) {
@@ -369,7 +369,9 @@ fun EnterpriseHubScreen(
                       "Rankings",
                       "VIP Admin",
                       "CP Config",
-                      "Home Banners"
+                      "Home Banners",
+                      "Room Games",
+                      "Stories & Media"
                     ).forEachIndexed { idx, lbl ->
                       Tab(selected = ownerToolTab == idx, onClick = { ownerToolTab = idx }, text = { Text(lbl, fontSize = 11.sp) })
                     }
@@ -378,15 +380,17 @@ fun EnterpriseHubScreen(
                     0 -> NotificationsAndSecurityView(false, activePanel, repository, notifications, announcements, loginSessions, auditLogs)
                     1 -> CurrencyManagementAdminView(repository, currencySettings)
                     2 -> DynamicPanelBuilderView(repository, panelConfigs, panelTemplates)
-                    3 -> GiftManagementAdminView(repository)
+                    3 -> OfficialGiftAdminView(repository)
                     4 -> LuckyGiftManagementAdminView(repository)
                     5 -> FrameManagementAdminView(repository)
                     6 -> RankingManagementAdminView(repository)
                     7 -> OfficialVipAdminView(repository)
                     8 -> CpConfigAdminView(repository)
-                    else -> LazyColumn(contentPadding = PaddingValues(14.dp), modifier = Modifier.fillMaxSize()) {
+                    9 -> LazyColumn(contentPadding = PaddingValues(14.dp), modifier = Modifier.fillMaxSize()) {
                       item { BannerManagementSection(repository, isOfficialOwner = true) }
                     }
+                    10 -> OfficialGamesAdminView(repository)
+                    else -> OfficialStoriesAdminView(repository)
                   }
                 }
               } else if (activePanel.panelType == PanelType.MANAGER.name || activePanel.panelType == PanelType.SUPER_ADMIN.name) {
@@ -394,6 +398,8 @@ fun EnterpriseHubScreen(
                   buildList {
                     add("Security & Audit")
                     add("CP Config")
+                    add("Gifts")
+                    add("Room Games")
                     if (canManageBanners) add("Home Banners")
                   }
                 }
@@ -410,6 +416,8 @@ fun EnterpriseHubScreen(
                   }
                   when (subtabs[safeIdx]) {
                     "CP Config" -> CpConfigAdminView(repository)
+                    "Gifts" -> OfficialGiftAdminView(repository)
+                    "Room Games" -> OfficialGamesAdminView(repository)
                     "Home Banners" -> LazyColumn(contentPadding = PaddingValues(14.dp), modifier = Modifier.fillMaxSize()) {
                       item { BannerManagementSection(repository, isOfficialOwner = false) }
                     }

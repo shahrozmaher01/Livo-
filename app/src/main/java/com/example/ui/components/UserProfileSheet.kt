@@ -18,6 +18,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -27,6 +28,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.model.RoomEntity
 import com.example.data.model.UserEntity
 import com.example.data.repository.LivoRepository
+import com.example.ui.screens.reels.StoryViewerDialog
 import com.example.ui.theme.*
 import kotlinx.coroutines.launch
 
@@ -52,6 +54,8 @@ fun UserProfileSheet(
   val targetUser = liveUser ?: user
   val targetVipLevel by repository.vip.observeActiveVipLevel(targetUser.id).collectAsState(initial = 0)
   val targetCpProfile by repository.cp.observeCpProfile(targetUser.id).collectAsState(initial = null)
+  val targetStories by repository.observeUserStories(targetUser.id).collectAsState(initial = emptyList())
+  var showTargetStoryViewer by remember { mutableStateOf(false) }
   val cpPartner = remember(targetUser.id) { repository.getCpPartner(targetUser.id) }
 
   LaunchedEffect(user.id) {
@@ -73,12 +77,30 @@ fun UserProfileSheet(
         .fillMaxWidth()
         .padding(horizontal = 20.dp, vertical = 14.dp)
     ) {
-      VipFrameAvatar(
-        avatarUrl = targetUser.avatarUrl,
-        vipLevel = targetVipLevel,
-        fallbackFrameId = targetUser.equippedFrameId,
-        size = 78.dp
-      )
+      val hasStory = targetStories.isNotEmpty()
+      Box(
+        contentAlignment = Alignment.Center,
+        modifier = if (hasStory) {
+          Modifier
+            .size(86.dp)
+            .clip(CircleShape)
+            .background(
+              Brush.sweepGradient(listOf(LivoGold, LivoRose, Color(0xFF9333EA), Color(0xFF38BDF8), LivoGold))
+            )
+            .padding(3.dp)
+            .clickable { showTargetStoryViewer = true }
+            .testTag("user_sheet_story_ring")
+        } else {
+          Modifier.size(78.dp)
+        }
+      ) {
+        VipFrameAvatar(
+          avatarUrl = targetUser.avatarUrl,
+          vipLevel = targetVipLevel,
+          fallbackFrameId = targetUser.equippedFrameId,
+          size = 78.dp
+        )
+      }
 
       Spacer(modifier = Modifier.height(10.dp))
 
@@ -369,6 +391,15 @@ fun UserProfileSheet(
       onGiftSent = { giftName, count, cost ->
         Toast.makeText(context, "Successfully sent ${count}x $giftName to ${user.nickname}!", Toast.LENGTH_LONG).show()
       }
+    )
+  }
+
+  if (showTargetStoryViewer && targetStories.isNotEmpty()) {
+    StoryViewerDialog(
+      stories = targetStories,
+      initialStoryId = targetStories.first().id,
+      repository = repository,
+      onDismiss = { showTargetStoryViewer = false }
     )
   }
 }

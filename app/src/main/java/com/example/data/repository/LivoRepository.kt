@@ -1,6 +1,8 @@
 package com.example.data.repository
 
 import android.content.Context
+import android.net.Uri
+import androidx.credentials.CredentialManager
 import com.example.data.audio.VoiceConnectionState
 import com.example.data.audio.VoiceEngine
 import com.example.data.local.LivoDatabase
@@ -9,8 +11,14 @@ import com.example.data.remote.LivoApiService
 import com.example.data.remote.LivoWebSocketClient
 import com.example.data.remote.NetworkStatus
 import com.example.data.remote.SendGiftResponse
+import com.example.data.remote.cloud.FirestoreAuthManager
+import com.example.data.remote.cloud.LivoCloudMediaManager
+import com.example.data.remote.cloud.LivoCloudSyncEngine
+import com.google.firebase.auth.FirebaseUser
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
+import org.json.JSONArray
+import org.json.JSONObject
 import java.util.Calendar
 import java.util.UUID
 import kotlin.random.Random
@@ -21,10 +29,91 @@ class LivoRepository(
   val voiceEngine: VoiceEngine
 ) {
   private val repoScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+  private val cloudSyncScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
   val webSocketClient = LivoWebSocketClient()
 
   private val _currentUser = MutableStateFlow<UserEntity?>(null)
   val currentUser: StateFlow<UserEntity?> = _currentUser.asStateFlow()
+
+  val cloudSyncEngine: LivoCloudSyncEngine by lazy {
+    LivoCloudSyncEngine(
+      context = context,
+      database = database,
+      syncScope = cloudSyncScope,
+      onCurrentUserSynced = { synced ->
+        if (_currentUser.value?.id == synced.id) {
+          _currentUser.value = synced
+        }
+      },
+      onReelsSynced = { _ ->
+        // Cloud reels are persisted directly into database.mediaStoriesDao()
+      },
+      onIncomingGiftClaimed = { tx ->
+        val receiver = database.userDao().getUserById(tx.receiverId)
+        if (receiver != null) {
+          val dyn = database.giftSystemDao().getGiftById(tx.giftId)
+          val isLucky = tx.giftId.startsWith("lucky_") || dyn?.giftType == "LUCKY"
+          cp.recordVerifiedGiftCp(
+            receiver = receiver,
+            senderId = tx.senderId,
+            senderName = tx.senderName,
+            giftTransactionId = tx.transactionId,
+            giftId = tx.giftId,
+            giftName = tx.giftName,
+            giftCoinValue = tx.totalCoins,
+            isLuckyGift = isLucky
+          )
+          val updatedReceiver = receiver.copy(charmScore = receiver.charmScore + tx.totalCoins)
+          database.userDao().updateUser(updatedReceiver)
+          if (_currentUser.value?.id == updatedReceiver.id) {
+            _currentUser.value = updatedReceiver
+          }
+          cloudSyncEngine.writers.updateUserProfiles(updatedReceiver)
+        }
+      },
+      onActiveRoomSynced = { room ->
+        if (_currentRoom.value?.id == room.id) {
+          _currentRoom.value = room
+        }
+      },
+      onRoomGiftEventReceived = { event ->
+        giftEngine.emitRoomGiftAnimation(event)
+      }
+    )
+  }
+
+  val mediaManager: LivoCloudMediaManager by lazy {
+    LivoCloudMediaManager(
+      context = context,
+      firestoreProvider = { cloudSyncEngine.firestoreOrNull() },
+      authUidProvider = { cloudSyncEngine.authenticatedUidOrNull() }
+    )
+  }
+
+  val giftEngine: GiftSystemEngine by lazy {
+    GiftSystemEngine(
+      database = database,
+      getCurrentUser = { _currentUser.value },
+      getActivePanelTypesForUser = { uid ->
+        val active = database.panelDao().observeActiveAssignmentsForUser(uid).firstOrNull().orEmpty()
+        active.mapNotNull { runCatching { PanelType.valueOf(it.panelType) }.getOrNull() }.toSet()
+      },
+      cloudWriters = { cloudSyncEngine.writers }
+    )
+  }
+
+  val gamesEngine: RoomGamesEngine by lazy {
+    RoomGamesEngine(
+      database = database,
+      getCurrentUser = { _currentUser.value },
+      onUserMutated = { mutatedId ->
+        if (_currentUser.value?.id == mutatedId) {
+          _currentUser.value = database.userDao().getUserById(mutatedId)
+        }
+      },
+      cloudWriters = { cloudSyncEngine.writers }
+    )
+  }
 
   val enterprise: EnterpriseManagementEngine by lazy {
     EnterpriseManagementEngine(
@@ -35,7 +124,8 @@ class LivoRepository(
         if (_currentUser.value?.id == mutatedId) {
           _currentUser.value = database.userDao().getUserById(mutatedId)
         }
-      }
+      },
+      cloudWriters = { cloudSyncEngine.writers }
     )
   }
 
@@ -47,7 +137,8 @@ class LivoRepository(
       getCurrentUser = { _currentUser.value },
       getCurrentRoom = { _currentRoom.value },
       setCurrentRoom = { _currentRoom.value = it },
-      getPeriodStartMillis = { period, now -> getPeriodStartMillis(period, now) }
+      getPeriodStartMillis = { period, now -> getPeriodStartMillis(period, now) },
+      cloudWriters = { cloudSyncEngine.writers }
     )
   }
 
@@ -59,7 +150,8 @@ class LivoRepository(
         if (_currentUser.value?.id == mutatedId) {
           _currentUser.value = database.userDao().getUserById(mutatedId)
         }
-      }
+      },
+      cloudWriters = { cloudSyncEngine.writers }
     )
   }
 
@@ -67,14 +159,16 @@ class LivoRepository(
     CpEngine(
       database = database,
       getCurrentUser = { _currentUser.value },
-      getPeriodStartMillis = { period, now -> getPeriodStartMillis(period, now) }
+      getPeriodStartMillis = { period, now -> getPeriodStartMillis(period, now) },
+      cloudWriters = { cloudSyncEngine.writers }
     )
   }
 
   val banners: BannerEngine by lazy {
     BannerEngine(
       database = database,
-      getCurrentUser = { _currentUser.value }
+      getCurrentUser = { _currentUser.value },
+      cloudWriters = { cloudSyncEngine.writers }
     )
   }
 
@@ -247,6 +341,8 @@ class LivoRepository(
         seedInitialDataIfNeeded()
         vip.ensureDefaultsSeeded()
         cp.ensureDefaultsSeeded()
+        giftEngine.ensureDefaultsSeeded(giftCatalog, luckyGiftCatalog)
+        gamesEngine.ensureDefaultsSeeded()
         banners.ensureInitialBannerSeeded()
         cleanUpLegacyDemoData()
         detectAndCleanupInactiveRooms()
@@ -263,6 +359,15 @@ class LivoRepository(
   // Session & Authentication
   // ==========================================================================
   private suspend fun restoreLatestSession() {
+    if (FirestoreAuthManager.isFirebaseInitialized(context)) {
+      val activeFbUser = FirestoreAuthManager.currentFirebaseUserOrNull(context)
+      if (activeFbUser != null) {
+        bindAuthenticatedFirebaseUser(activeFbUser)
+      } else {
+        _currentUser.value = null
+      }
+      return
+    }
     val users = database.userDao().observeAllUsers().firstOrNull() ?: emptyList()
     val validUsers = users.filter {
       it.email != "livo.vip.host@livo.live" &&
@@ -276,6 +381,42 @@ class LivoRepository(
     } else {
       _currentUser.value = null
     }
+  }
+
+  suspend fun bindAuthenticatedFirebaseUser(firebaseUser: FirebaseUser): UserEntity? = withContext(Dispatchers.IO) {
+    val user = cloudSyncEngine.fetchOrCreateCloudUser(firebaseUser) ?: return@withContext null
+    if (user.role == UserRole.OFFICIAL) {
+      enterprise.ensureOwnerPanelBootstrapped(user)
+    }
+    enterprise.recordLoginSession(user, isSuccess = true)
+    _currentUser.value = user
+    syncWalletForUser(user.id)
+    roomEngine.syncAudioSettingsOnLogin(user.id)
+    cloudSyncEngine.startCloudSync(user.id, user.email)
+    if (user.role == UserRole.OFFICIAL) {
+      banners.syncAllBannersToCloud()
+    }
+    user
+  }
+
+  suspend fun logoutWithFirebaseAuth(callerContext: Context) {
+    val credentialManager = CredentialManager.create(callerContext)
+    FirestoreAuthManager.signOut(
+      context = callerContext,
+      credentialManager = credentialManager,
+      onBeforeSignOut = {
+        val current = _currentUser.value
+        leaveCurrentRoomSuspending()
+        if (current != null) {
+          val offline = current.copy(isOnline = false)
+          database.roomDao().removeParticipantsForUser(current.id)
+          database.userDao().updateUser(offline)
+          cloudSyncEngine.writers.updateUserProfiles(offline)
+        }
+        cloudSyncEngine.stopCloudSync()
+        _currentUser.value = null
+      }
+    )
   }
 
   suspend fun loginWithGoogle(
@@ -378,6 +519,7 @@ class LivoRepository(
     )
     database.userDao().updateUser(updated)
     _currentUser.value = updated
+    cloudSyncEngine.writers.updateUserProfiles(updated)
   }
 
   suspend fun searchUsers(query: String): List<UserEntity> = withContext(Dispatchers.IO) {
@@ -407,21 +549,31 @@ class LivoRepository(
 
     if (isFollowing) {
       database.userDao().deleteFollow(user.id, targetUserId)
-      database.userDao().updateUser(user.copy(followingCount = (user.followingCount - 1).coerceAtLeast(0)))
-      database.userDao().updateUser(targetUser.copy(followersCount = (targetUser.followersCount - 1).coerceAtLeast(0)))
+      val updatedSelf = user.copy(followingCount = (user.followingCount - 1).coerceAtLeast(0))
+      val updatedTarget = targetUser.copy(followersCount = (targetUser.followersCount - 1).coerceAtLeast(0))
+      database.userDao().updateUser(updatedSelf)
+      database.userDao().updateUser(updatedTarget)
+      cloudSyncEngine.writers.syncFollow(user.id, targetUserId, isFollowing = false)
+      cloudSyncEngine.writers.updateUserProfiles(updatedSelf)
+      cloudSyncEngine.writers.updateUserProfiles(updatedTarget)
     } else {
       database.userDao().insertFollow(FollowEntity(user.id, targetUserId))
-      database.userDao().updateUser(user.copy(followingCount = user.followingCount + 1))
-      database.userDao().updateUser(targetUser.copy(followersCount = targetUser.followersCount + 1))
+      val updatedSelf = user.copy(followingCount = user.followingCount + 1)
+      val updatedTarget = targetUser.copy(followersCount = targetUser.followersCount + 1)
+      database.userDao().updateUser(updatedSelf)
+      database.userDao().updateUser(updatedTarget)
 
-      database.socialDao().insertNotification(
-        NotificationEntity(
-          userId = targetUserId,
-          title = "New Follower",
-          content = "${user.nickname} started following you",
-          type = "FOLLOW"
-        )
+      val notif = NotificationEntity(
+        userId = targetUserId,
+        title = "New Follower",
+        content = "${user.nickname} started following you",
+        type = "FOLLOW"
       )
+      database.socialDao().insertNotification(notif)
+      cloudSyncEngine.writers.syncFollow(user.id, targetUserId, isFollowing = true)
+      cloudSyncEngine.writers.updateUserProfiles(updatedSelf)
+      cloudSyncEngine.writers.updateUserProfiles(updatedTarget)
+      cloudSyncEngine.writers.syncNotification(notif)
     }
     _currentUser.value = database.userDao().getUserById(user.id)
   }
@@ -491,6 +643,7 @@ class LivoRepository(
       }
     }
     database.roomDao().insertSeats(seats)
+    cloudSyncEngine.writers.publishRoom(room, seats)
     joinRoom(room.id)
     database.roomDao().getRoomById(room.id) ?: room
   }
@@ -512,18 +665,17 @@ class LivoRepository(
     val now = System.currentTimeMillis()
     val existingParticipant = database.roomDao().getConnectedParticipantCount(roomId)
     // Composite key (roomId, userId) guarantees the same user is never counted twice
-    database.roomDao().upsertParticipant(
-      RoomParticipantEntity(
-        roomId = roomId,
-        userId = user.id,
-        userLivoId = user.livoId,
-        userName = user.nickname,
-        userAvatar = user.avatarUrl,
-        joinedAt = now,
-        lastHeartbeatAt = now,
-        isConnected = true
-      )
+    val participantEntity = RoomParticipantEntity(
+      roomId = roomId,
+      userId = user.id,
+      userLivoId = user.livoId,
+      userName = user.nickname,
+      userAvatar = user.avatarUrl,
+      joinedAt = now,
+      lastHeartbeatAt = now,
+      isConnected = true
     )
+    database.roomDao().upsertParticipant(participantEntity)
 
     val exactCount = database.roomDao().getConnectedParticipantCount(roomId)
     val occupiedSeats = database.roomDao().getSeatsForRoom(roomId).count { it.userId != null }
@@ -537,25 +689,36 @@ class LivoRepository(
     database.roomDao().updateRoom(updatedRoom)
     _currentRoom.value = updatedRoom
 
+    cloudSyncEngine.startRoomDetailSync(roomId)
+    cloudSyncEngine.writers.upsertRoomParticipant(participantEntity)
+    cloudSyncEngine.writers.updateRoomFields(
+      roomId,
+      mapOf(
+        "listenersCount" to exactCount,
+        "occupiedSeatsCount" to occupiedSeats,
+        "lastHeartbeatAt" to now
+      )
+    )
+
     // Anti-inflation: record at most one verified join log per user per room every 60 minutes
     val lastJoin = database.roomDao().getLastJoinLog(roomId, user.id)
     val oneHourAgo = now - 3_600_000L
     if (lastJoin == null || lastJoin.startedAt < oneHourAgo) {
-      database.roomDao().insertActivityLog(
-        RoomActivityLogEntity(
-          roomId = roomId,
-          roomNumber = room.roomNumber,
-          roomTitle = room.title,
-          hostUserId = room.ownerId,
-          participantUserId = user.id,
-          activityType = "PARTICIPANT_JOIN",
-          durationSeconds = 0L,
-          points = 10L,
-          startedAt = now,
-          endedAt = now,
-          isVerified = true
-        )
+      val joinLog = RoomActivityLogEntity(
+        roomId = roomId,
+        roomNumber = room.roomNumber,
+        roomTitle = room.title,
+        hostUserId = room.ownerId,
+        participantUserId = user.id,
+        activityType = "PARTICIPANT_JOIN",
+        durationSeconds = 0L,
+        points = 10L,
+        startedAt = now,
+        endedAt = now,
+        isVerified = true
       )
+      database.roomDao().insertActivityLog(joinLog)
+      cloudSyncEngine.writers.upsertActivityLog(joinLog)
     }
 
     // Start host session log if this user is the room owner
@@ -575,6 +738,7 @@ class LivoRepository(
       )
       activeHostSessionId = hostSession.id
       database.roomDao().insertActivityLog(hostSession)
+      cloudSyncEngine.writers.upsertActivityLog(hostSession)
     }
 
     // Connect audio & websocket
@@ -609,18 +773,26 @@ class LivoRepository(
         if (_currentRoom.value?.id == roomId) {
           _currentRoom.value = updated
         }
+        cloudSyncEngine.writers.updateRoomFields(
+          roomId,
+          mapOf(
+            "listenersCount" to exactCount,
+            "occupiedSeatsCount" to occupied,
+            "lastHeartbeatAt" to now
+          )
+        )
 
         // Update host session duration if owner is active in room
         if (userId == room.ownerId) {
           val latestHostLog = database.roomDao().getLatestHostSession(roomId, userId)
           if (latestHostLog != null) {
             val durSec = ((now - latestHostLog.startedAt) / 1000L).coerceAtLeast(1L)
-            database.roomDao().updateActivityLog(
-              latestHostLog.copy(
-                durationSeconds = durSec,
-                endedAt = now
-              )
+            val updatedHostLog = latestHostLog.copy(
+              durationSeconds = durSec,
+              endedAt = now
             )
+            database.roomDao().updateActivityLog(updatedHostLog)
+            cloudSyncEngine.writers.upsertActivityLog(updatedHostLog)
           }
         }
       }
@@ -630,6 +802,7 @@ class LivoRepository(
   private suspend fun leaveRoomInternal(roomId: String, userId: String?) {
     heartbeatJob?.cancel()
     heartbeatJob = null
+    cloudSyncEngine.stopRoomDetailSync()
 
     val room = database.roomDao().getRoomById(roomId)
     if (userId != null) {
@@ -639,9 +812,9 @@ class LivoRepository(
         if (latestHostLog != null) {
           val now = System.currentTimeMillis()
           val durSec = ((now - latestHostLog.startedAt) / 1000L).coerceAtLeast(1L)
-          database.roomDao().updateActivityLog(
-            latestHostLog.copy(durationSeconds = durSec, endedAt = now)
-          )
+          val updatedHostLog = latestHostLog.copy(durationSeconds = durSec, endedAt = now)
+          database.roomDao().updateActivityLog(updatedHostLog)
+          cloudSyncEngine.writers.upsertActivityLog(updatedHostLog)
         }
       }
       activeHostSessionId = null
@@ -649,19 +822,21 @@ class LivoRepository(
       // Free any occupied seat held by this user
       val seats = database.roomDao().getSeatsForRoom(roomId)
       seats.find { it.userId == userId }?.let { occupied ->
-        database.roomDao().insertOrUpdateSeat(
-          occupied.copy(
-            userId = null,
-            userLivoId = null,
-            userName = null,
-            userAvatar = null,
-            userRole = null
-          )
+        val clearedSeat = occupied.copy(
+          userId = null,
+          userLivoId = null,
+          userName = null,
+          userAvatar = null,
+          userRole = null,
+          equippedFrameId = null
         )
+        database.roomDao().insertOrUpdateSeat(clearedSeat)
+        cloudSyncEngine.writers.upsertRoomSeat(clearedSeat, isOwnerOrAdmin = (userId == room?.ownerId))
       }
 
       // Remove participant entry so online counter decrements accurately
       database.roomDao().removeParticipant(roomId, userId)
+      cloudSyncEngine.writers.removeRoomParticipant(roomId, userId)
       val leavingUser = database.userDao().getUserById(userId)
       if (leavingUser != null && room != null && room.isActive) {
         roomEngine.recordLeaveMessage(roomId, leavingUser)
@@ -720,19 +895,21 @@ class LivoRepository(
   suspend fun deleteRoom(roomId: String) = withContext(Dispatchers.IO) {
     heartbeatJob?.cancel()
     heartbeatJob = null
+    cloudSyncEngine.stopRoomDetailSync()
     val room = database.roomDao().getRoomById(roomId)
     if (room != null) {
       val hostLog = database.roomDao().getLatestHostSession(roomId, room.ownerId)
       if (hostLog != null) {
         val now = System.currentTimeMillis()
-        database.roomDao().updateActivityLog(
-          hostLog.copy(
-            durationSeconds = ((now - hostLog.startedAt) / 1000L).coerceAtLeast(1L),
-            endedAt = now
-          )
+        val updatedLog = hostLog.copy(
+          durationSeconds = ((now - hostLog.startedAt) / 1000L).coerceAtLeast(1L),
+          endedAt = now
         )
+        database.roomDao().updateActivityLog(updatedLog)
+        cloudSyncEngine.writers.upsertActivityLog(updatedLog)
       }
     }
+    cloudSyncEngine.writers.closeOrDeleteRoom(roomId, delete = true)
     database.roomDao().removeParticipantsForRoom(roomId)
     database.roomDao().deleteSeatsForRoom(roomId)
     database.roomDao().deleteRoom(roomId)
@@ -746,19 +923,21 @@ class LivoRepository(
   suspend fun closeRoom(roomId: String) = withContext(Dispatchers.IO) {
     heartbeatJob?.cancel()
     heartbeatJob = null
+    cloudSyncEngine.stopRoomDetailSync()
     val room = database.roomDao().getRoomById(roomId)
     if (room != null) {
       val hostLog = database.roomDao().getLatestHostSession(roomId, room.ownerId)
       if (hostLog != null) {
         val now = System.currentTimeMillis()
-        database.roomDao().updateActivityLog(
-          hostLog.copy(
-            durationSeconds = ((now - hostLog.startedAt) / 1000L).coerceAtLeast(1L),
-            endedAt = now
-          )
+        val updatedLog = hostLog.copy(
+          durationSeconds = ((now - hostLog.startedAt) / 1000L).coerceAtLeast(1L),
+          endedAt = now
         )
+        database.roomDao().updateActivityLog(updatedLog)
+        cloudSyncEngine.writers.upsertActivityLog(updatedLog)
       }
     }
+    cloudSyncEngine.writers.closeOrDeleteRoom(roomId, delete = false)
     database.roomDao().removeParticipantsForRoom(roomId)
     database.roomDao().closeRoom(roomId)
     if (_currentRoom.value?.id == roomId) {
@@ -828,6 +1007,15 @@ class LivoRepository(
       )
       database.roomDao().updateRoom(updated)
       _currentRoom.value = updated
+      cloudSyncEngine.writers.updateRoomFields(
+        room.id,
+        mapOf(
+          "title" to updated.title.take(100).ifBlank { "Voice Room" },
+          "announcement" to updated.announcement.take(500),
+          "coverUrl" to updated.coverUrl.take(1000),
+          "backgroundUrl" to updated.backgroundUrl.take(1000)
+        )
+      )
     }
 
   // ==========================================================================
@@ -903,40 +1091,37 @@ class LivoRepository(
     val newBalance = wallet.balance + totalToAdd
 
     // 2. Record verified transaction ledger entry
-    database.walletDao().insertTransaction(
-      CoinTransactionEntity(
-        transactionId = paymentReference,
-        userId = user.id,
-        amount = totalToAdd,
-        balanceBefore = wallet.balance,
-        balanceAfter = newBalance,
-        type = "RECHARGE",
-        referenceId = pkg.id,
-        paymentProvider = paymentProvider,
-        purchaseAmountUsd = pkg.usdPrice,
-        status = "COMPLETED",
-        description = "Recharge ${String.format("%,d", pkg.coinAmount)} Coins + ${pkg.bonusCoins} Bonus ($${pkg.usdPrice} via $paymentProvider)"
-      )
+    val coinTx = CoinTransactionEntity(
+      transactionId = paymentReference,
+      userId = user.id,
+      amount = totalToAdd,
+      balanceBefore = wallet.balance,
+      balanceAfter = newBalance,
+      type = "RECHARGE",
+      referenceId = pkg.id,
+      paymentProvider = paymentProvider,
+      purchaseAmountUsd = pkg.usdPrice,
+      status = "COMPLETED",
+      description = "Recharge ${String.format("%,d", pkg.coinAmount)} Coins + ${pkg.bonusCoins} Bonus ($${pkg.usdPrice} via $paymentProvider)"
     )
+    database.walletDao().insertTransaction(coinTx)
 
     // 3. Update wallet immediately
-    database.walletDao().insertOrUpdateWallet(
-      wallet.copy(
-        balance = newBalance,
-        totalRecharged = wallet.totalRecharged + totalToAdd,
-        updatedAt = System.currentTimeMillis()
-      )
+    val updatedWallet = wallet.copy(
+      balance = newBalance,
+      totalRecharged = wallet.totalRecharged + totalToAdd,
+      updatedAt = System.currentTimeMillis()
     )
+    database.walletDao().insertOrUpdateWallet(updatedWallet)
 
     // 4. Notify user
-    database.socialDao().insertNotification(
-      NotificationEntity(
-        userId = user.id,
-        title = "Recharge Successful",
-        content = "Added ${String.format("%,d", totalToAdd)} coins via $paymentProvider. Ref: $paymentReference",
-        type = "COIN"
-      )
+    val notif = NotificationEntity(
+      userId = user.id,
+      title = "Recharge Successful",
+      content = "Added ${String.format("%,d", totalToAdd)} coins via $paymentProvider. Ref: $paymentReference",
+      type = "COIN"
     )
+    database.socialDao().insertNotification(notif)
 
     // 5. Audit Log
     database.socialDao().insertAuditLog(
@@ -949,6 +1134,10 @@ class LivoRepository(
         details = "Purchased ${String.format("%,d", pkg.coinAmount)} coins ($${pkg.usdPrice} USD) via $paymentProvider. Ref: $paymentReference"
       )
     )
+
+    cloudSyncEngine.writers.syncWallet(updatedWallet)
+    cloudSyncEngine.writers.syncCoinTransaction(coinTx)
+    cloudSyncEngine.writers.syncNotification(notif)
 
     Result.success(newBalance)
   }
@@ -983,26 +1172,24 @@ class LivoRepository(
     val newDiamondBalance = wallet.diamondBalance - diamondsAmount
 
     // Deduct diamonds atomically
-    database.walletDao().insertOrUpdateWallet(
-      wallet.copy(
-        diamondBalance = newDiamondBalance,
-        updatedAt = System.currentTimeMillis()
-      )
+    val updatedWallet = wallet.copy(
+      diamondBalance = newDiamondBalance,
+      updatedAt = System.currentTimeMillis()
     )
+    database.walletDao().insertOrUpdateWallet(updatedWallet)
 
     // Record diamond debit ledger
-    database.walletDao().insertDiamondTransaction(
-      DiamondTransactionEntity(
-        transactionId = reqId,
-        userId = user.id,
-        amount = -diamondsAmount,
-        balanceBefore = wallet.diamondBalance,
-        balanceAfter = newDiamondBalance,
-        type = "WITHDRAW_DEBIT",
-        referenceId = reqId,
-        description = "Withdrawal request for ${String.format("%,d", diamondsAmount)} Diamonds ($${String.format("%.2f", usdAmount)} USD via $paymentMethod)"
-      )
+    val diaTx = DiamondTransactionEntity(
+      transactionId = reqId,
+      userId = user.id,
+      amount = -diamondsAmount,
+      balanceBefore = wallet.diamondBalance,
+      balanceAfter = newDiamondBalance,
+      type = "WITHDRAW_DEBIT",
+      referenceId = reqId,
+      description = "Withdrawal request for ${String.format("%,d", diamondsAmount)} Diamonds ($${String.format("%.2f", usdAmount)} USD via $paymentMethod)"
     )
+    database.walletDao().insertDiamondTransaction(diaTx)
 
     val request = PayoutRequestEntity(
       requestId = reqId,
@@ -1029,14 +1216,18 @@ class LivoRepository(
       )
     )
 
-    database.socialDao().insertNotification(
-      NotificationEntity(
-        userId = user.id,
-        title = "Payout Request Submitted",
-        content = "Your request for $${String.format("%.2f", usdAmount)} USD has been submitted for review. Ref: $reqId",
-        type = "COIN"
-      )
+    val notif = NotificationEntity(
+      userId = user.id,
+      title = "Payout Request Submitted",
+      content = "Your request for $${String.format("%.2f", usdAmount)} USD has been submitted for review. Ref: $reqId",
+      type = "COIN"
     )
+    database.socialDao().insertNotification(notif)
+
+    cloudSyncEngine.writers.syncWallet(updatedWallet)
+    cloudSyncEngine.writers.syncDiamondTransaction(diaTx)
+    cloudSyncEngine.writers.syncPayoutRequest(request)
+    cloudSyncEngine.writers.syncNotification(notif)
 
     Result.success(request)
   }
@@ -1062,14 +1253,13 @@ class LivoRepository(
       )
       database.walletDao().updatePayoutRequest(updated)
 
-      database.socialDao().insertNotification(
-        NotificationEntity(
-          userId = req.userId,
-          title = "Payout Approved & Dispatched!",
-          content = "Your payout of $${String.format("%.2f", req.payoutUsdAmount)} USD has been approved and sent to your ${req.paymentMethod} account.",
-          type = "COIN"
-        )
+      val notif = NotificationEntity(
+        userId = req.userId,
+        title = "Payout Approved & Dispatched!",
+        content = "Your payout of $${String.format("%.2f", req.payoutUsdAmount)} USD has been approved and sent to your ${req.paymentMethod} account.",
+        type = "COIN"
       )
+      database.socialDao().insertNotification(notif)
 
       database.socialDao().insertAuditLog(
         AuditLogEntity(
@@ -1081,30 +1271,32 @@ class LivoRepository(
           details = "Approved payout of $${String.format("%.2f", req.payoutUsdAmount)} to ${req.userName}. Note: $adminNote"
         )
       )
+      cloudSyncEngine.writers.syncPayoutRequest(updated)
+      cloudSyncEngine.writers.syncNotification(notif)
       Result.success("Payout request approved successfully")
     } else {
       // Reject and refund diamonds
       val userWallet = database.walletDao().getWallet(req.userId)
       if (userWallet != null) {
         val refundedBalance = userWallet.diamondBalance + req.diamondsAmount
-        database.walletDao().insertOrUpdateWallet(
-          userWallet.copy(
-            diamondBalance = refundedBalance,
-            updatedAt = System.currentTimeMillis()
-          )
+        val updatedWallet = userWallet.copy(
+          diamondBalance = refundedBalance,
+          updatedAt = System.currentTimeMillis()
         )
-        database.walletDao().insertDiamondTransaction(
-          DiamondTransactionEntity(
-            transactionId = "TX-REFUND-${UUID.randomUUID().toString().take(10)}",
-            userId = req.userId,
-            amount = req.diamondsAmount,
-            balanceBefore = userWallet.diamondBalance,
-            balanceAfter = refundedBalance,
-            type = "ADMIN_ADJUST",
-            referenceId = req.requestId,
-            description = "Refunded ${req.diamondsAmount} Diamonds (Rejected payout: $adminNote)"
-          )
+        database.walletDao().insertOrUpdateWallet(updatedWallet)
+        val refundTx = DiamondTransactionEntity(
+          transactionId = "TX-REFUND-${UUID.randomUUID().toString().take(10)}",
+          userId = req.userId,
+          amount = req.diamondsAmount,
+          balanceBefore = userWallet.diamondBalance,
+          balanceAfter = refundedBalance,
+          type = "ADMIN_ADJUST",
+          referenceId = req.requestId,
+          description = "Refunded ${req.diamondsAmount} Diamonds (Rejected payout: $adminNote)"
         )
+        database.walletDao().insertDiamondTransaction(refundTx)
+        cloudSyncEngine.writers.syncWallet(updatedWallet, asAdminAction = true)
+        cloudSyncEngine.writers.syncDiamondTransaction(refundTx, asAdminAction = true)
       }
 
       val updated = req.copy(
@@ -1114,14 +1306,13 @@ class LivoRepository(
       )
       database.walletDao().updatePayoutRequest(updated)
 
-      database.socialDao().insertNotification(
-        NotificationEntity(
-          userId = req.userId,
-          title = "Payout Request Rejected",
-          content = "Your payout request was rejected: $adminNote. Your ${String.format("%,d", req.diamondsAmount)} Diamonds have been refunded.",
-          type = "COIN"
-        )
+      val notif = NotificationEntity(
+        userId = req.userId,
+        title = "Payout Request Rejected",
+        content = "Your payout request was rejected: $adminNote. Your ${String.format("%,d", req.diamondsAmount)} Diamonds have been refunded.",
+        type = "COIN"
       )
+      database.socialDao().insertNotification(notif)
 
       database.socialDao().insertAuditLog(
         AuditLogEntity(
@@ -1133,6 +1324,8 @@ class LivoRepository(
           details = "Rejected payout of $${String.format("%.2f", req.payoutUsdAmount)} to ${req.userName}. Reason: $adminNote. Diamonds refunded."
         )
       )
+      cloudSyncEngine.writers.syncPayoutRequest(updated)
+      cloudSyncEngine.writers.syncNotification(notif)
       Result.success("Payout request rejected and diamonds refunded")
     }
   }
@@ -1152,207 +1345,89 @@ class LivoRepository(
     giftId: String,
     count: Int,
     idempotencyKey: String = "TX-GIFT-${UUID.randomUUID().toString().take(16)}"
-  ): Result<SendGiftResponse> = withContext(Dispatchers.IO) {
-    val sender = _currentUser.value ?: return@withContext Result.failure(IllegalStateException("Not logged in"))
-    if (count <= 0) return@withContext Result.failure(IllegalArgumentException("Gift quantity must be positive"))
+  ): Result<SendGiftResponse> = sendDynamicGift(
+    receiverId = receiverId,
+    giftId = giftId,
+    count = count,
+    location = if (_currentRoom.value != null) GiftLocation.ROOM else GiftLocation.PROFILE,
+    idempotencyKey = idempotencyKey
+  )
 
-    // Duplicate transaction protection
-    val existingGiftTx = database.walletDao().getGiftTransactionByTxId(idempotencyKey)
-    if (existingGiftTx != null) {
-      return@withContext Result.failure(IllegalStateException("Duplicate gift transaction detected: $idempotencyKey"))
-    }
-
-    val gift = giftCatalog.find { it.id == giftId }
-      ?: return@withContext Result.failure(IllegalArgumentException("Invalid gift"))
-
-    val receiver = database.userDao().getUserById(receiverId)
-      ?: return@withContext Result.failure(IllegalArgumentException("Recipient not found"))
-
-    val totalCost = gift.coinPrice * count
-    val senderWallet = database.walletDao().getWallet(sender.id)
-      ?: return@withContext Result.failure(IllegalStateException("Sender wallet not found"))
-
-    if (senderWallet.balance < totalCost) {
-      return@withContext Result.failure(IllegalStateException("Insufficient coin balance. Please recharge."))
-    }
-
-    // Atomic Ledger Operation
-    val txId = idempotencyKey
-    val newSenderBalance = senderWallet.balance - totalCost
-    val now = System.currentTimeMillis()
-
-    // 1. Debit sender wallet
-    database.walletDao().insertTransaction(
-      CoinTransactionEntity(
-        transactionId = txId,
-        userId = sender.id,
-        amount = -totalCost,
-        balanceBefore = senderWallet.balance,
-        balanceAfter = newSenderBalance,
-        type = "GIFT_SEND",
-        referenceId = gift.id,
-        description = "Sent ${count}x ${gift.name} (${gift.iconEmoji}) to ${receiver.nickname}",
-        timestamp = now
-      )
-    )
-    database.walletDao().insertOrUpdateWallet(
-      senderWallet.copy(
-        balance = newSenderBalance,
-        totalSpent = senderWallet.totalSpent + totalCost,
-        updatedAt = now
-      )
-    )
-
-    // 2. Credit recipient diamonds: 1 Coin spent = 1 Diamond received (1:1 ratio)
-    val recipientDiamonds = totalCost
-    val receiverWallet = database.walletDao().getWallet(receiver.id) ?: CoinWalletEntity(userId = receiver.id)
-    val newReceiverDiamondBalance = receiverWallet.diamondBalance + recipientDiamonds
-    database.walletDao().insertOrUpdateWallet(
-      receiverWallet.copy(
-        diamondBalance = newReceiverDiamondBalance,
-        updatedAt = now
-      )
-    )
-
-    // Record diamond transaction ledger entry
-    database.walletDao().insertDiamondTransaction(
-      DiamondTransactionEntity(
-        transactionId = "TX-DIA-${UUID.randomUUID().toString().take(16)}",
-        userId = receiver.id,
-        amount = recipientDiamonds,
-        balanceBefore = receiverWallet.diamondBalance,
-        balanceAfter = newReceiverDiamondBalance,
-        type = "GIFT_REWARD",
-        referenceId = gift.id,
-        description = "Received ${count}x ${gift.name} from ${sender.nickname}",
-        timestamp = now
-      )
-    )
-
-    // 3. Record permanent gift transaction with unique transactionId and COMPLETED status
-    database.walletDao().insertGiftTransaction(
-      GiftTransactionEntity(
-        transactionId = txId,
-        senderId = sender.id,
-        senderName = sender.nickname,
-        receiverId = receiver.id,
-        receiverName = receiver.nickname,
-        roomId = _currentRoom.value?.id,
-        giftId = gift.id,
-        giftName = gift.name,
-        count = count,
-        totalCoins = totalCost,
-        diamondReward = recipientDiamonds,
-        status = "COMPLETED",
-        timestamp = now
-      )
-    )
-
-    // 4. Update sender wealth score & level
-    val updatedExp = sender.experiencePoints + (totalCost / 10)
-    val newLevel = calculateLevel(updatedExp)
-    database.userDao().updateUser(
-      sender.copy(
-        wealthScore = sender.wealthScore + totalCost,
-        experiencePoints = updatedExp,
-        level = newLevel
-      )
-    )
-    _currentUser.value = database.userDao().getUserById(sender.id)
-
-    // 5. Update receiver charm score
-    database.userDao().updateUser(
-      receiver.copy(
-        charmScore = receiver.charmScore + totalCost
-      )
-    )
-
-    // 6. Broadcast to Room Chat if inside room & play gift SFX
-    val room = _currentRoom.value
-    if (room != null) {
-      database.roomDao().insertRoomMessage(
-        RoomMessageEntity(
-          roomId = room.id,
-          senderId = sender.id,
-          senderName = sender.nickname,
-          senderAvatar = sender.avatarUrl,
-          senderLivoId = sender.livoId,
-          messageType = "GIFT",
-          content = "sent ${count}x ${gift.name} to ${receiver.nickname}",
-          giftIcon = gift.iconEmoji,
-          giftQuantity = count
-        )
-      )
-      voiceEngine.playGiftSound()
-      roomEngine.syncRoomCounts(room.id)
-    }
-
-    // 7. Notification to receiver
-    database.socialDao().insertNotification(
-      NotificationEntity(
-        userId = receiver.id,
-        title = "Received Gift!",
-        content = "${sender.nickname} sent you ${count}x ${gift.name} (${gift.iconEmoji})!",
-        type = "GIFT"
-      )
-    )
-
-    // 8. Record verified financial ledger & evaluate Owner-configured commissions
-    enterprise.recordVerifiedGiftLedgerAndCommissions(
-      txId = txId,
-      senderId = sender.id,
-      receiverId = receiver.id,
-      coinCost = totalCost,
-      diamondReward = recipientDiamonds,
-      roomId = _currentRoom.value?.id
-    )
-
-    // 9. Record Charm Power (CP) progression for gift receiver
-    cp.recordVerifiedGiftCp(
-      receiver = receiver,
-      senderId = sender.id,
-      senderName = sender.nickname,
-      giftTransactionId = txId,
-      giftId = gift.id,
-      giftName = gift.name,
-      giftCoinValue = totalCost,
-      isLuckyGift = false
-    )
-
-    Result.success(
-      SendGiftResponse(
-        success = true,
-        newBalance = newSenderBalance,
-        transactionId = txId,
-        message = "Successfully sent gift"
-      )
-    )
-  }
-
-  // ==========================================================================
-  // Lucky Gift Sending (500 Coins: 100 Diamonds receiver, 100 Coins commission, 300 Coins promo pool)
-  // ==========================================================================
   suspend fun sendLuckyGift(
     receiverId: String,
     luckyGiftId: String,
     count: Int = 1,
     idempotencyKey: String = "TX-LUCKY-${UUID.randomUUID().toString().take(16)}"
+  ): Result<SendGiftResponse> = sendDynamicGift(
+    receiverId = receiverId,
+    giftId = luckyGiftId,
+    count = count,
+    location = if (_currentRoom.value != null) GiftLocation.ROOM else GiftLocation.PROFILE,
+    idempotencyKey = idempotencyKey
+  )
+
+  suspend fun sendDynamicGift(
+    receiverId: String,
+    giftId: String,
+    count: Int,
+    location: GiftLocation = GiftLocation.ROOM,
+    idempotencyKey: String = "TX-GIFT-${UUID.randomUUID().toString().take(16)}"
   ): Result<SendGiftResponse> = withContext(Dispatchers.IO) {
     val sender = _currentUser.value ?: return@withContext Result.failure(IllegalStateException("Not logged in"))
     if (count <= 0) return@withContext Result.failure(IllegalArgumentException("Gift quantity must be positive"))
 
     val existingGiftTx = database.walletDao().getGiftTransactionByTxId(idempotencyKey)
     if (existingGiftTx != null) {
-      return@withContext Result.failure(IllegalStateException("Duplicate lucky gift transaction detected: $idempotencyKey"))
+      return@withContext Result.failure(IllegalStateException("Duplicate gift transaction detected: $idempotencyKey"))
     }
 
-    val luckyGift = luckyGiftCatalog.find { it.id == luckyGiftId }
-      ?: return@withContext Result.failure(IllegalArgumentException("Invalid lucky gift"))
+    giftEngine.ensureDefaultsSeeded(giftCatalog, luckyGiftCatalog)
+    val gift = database.giftSystemDao().getGiftById(giftId) ?: run {
+      val legacy = giftCatalog.find { it.id == giftId }
+      val legacyLucky = luckyGiftCatalog.find { it.id == giftId }
+      when {
+        legacy != null -> DynamicGiftEntity(
+          id = legacy.id,
+          name = legacy.name,
+          categoryId = "cat_${legacy.category.lowercase()}",
+          categoryName = legacy.category,
+          coinPrice = legacy.coinPrice,
+          iconEmoji = legacy.iconEmoji,
+          animationType = legacy.animationKey,
+          charmPoints = legacy.coinPrice,
+          wealthPoints = legacy.coinPrice,
+          senderXpReward = (legacy.coinPrice / 10L).coerceAtLeast(1L)
+        )
+        legacyLucky != null -> DynamicGiftEntity(
+          id = legacyLucky.id,
+          name = legacyLucky.name,
+          categoryId = "cat_lucky",
+          categoryName = "Lucky",
+          giftType = "LUCKY",
+          coinPrice = legacyLucky.coinPrice,
+          receiverDiamondReward = legacyLucky.receiverDiamondReward,
+          platformCommissionCoins = legacyLucky.platformCommissionCoins,
+          promotionalPoolAllocationCoins = legacyLucky.promotionalPoolAllocationCoins,
+          senderXpReward = legacyLucky.senderXpReward,
+          charmPoints = legacyLucky.charmPoints,
+          wealthPoints = legacyLucky.wealthPoints,
+          iconEmoji = legacyLucky.iconEmoji,
+          animationType = legacyLucky.animationKey,
+          animationDurationSec = legacyLucky.animationDurationSec
+        )
+        else -> null
+      }
+    } ?: return@withContext Result.failure(IllegalArgumentException("Gift not found or removed"))
+
+    val settings = database.giftSystemDao().getGiftSettings() ?: GiftSystemSettingsEntity()
+    if (!giftEngine.isLocationAllowed(gift, location, settings)) {
+      return@withContext Result.failure(IllegalStateException("${gift.name} is currently unavailable in this location."))
+    }
 
     val receiver = database.userDao().getUserById(receiverId)
       ?: return@withContext Result.failure(IllegalArgumentException("Recipient not found"))
 
-    val totalCost = luckyGift.coinPrice * count
+    val totalCost = gift.coinPrice * count
     val senderWallet = database.walletDao().getWallet(sender.id)
       ?: return@withContext Result.failure(IllegalStateException("Sender wallet not found"))
 
@@ -1363,157 +1438,221 @@ class LivoRepository(
     val txId = idempotencyKey
     val newSenderBalance = senderWallet.balance - totalCost
     val now = System.currentTimeMillis()
+    val isLucky = gift.giftType == "LUCKY" || gift.id.startsWith("lucky_")
 
-    // 1. Deduct sender Coins
-    database.walletDao().insertTransaction(
-      CoinTransactionEntity(
-        transactionId = txId,
-        userId = sender.id,
-        amount = -totalCost,
-        balanceBefore = senderWallet.balance,
-        balanceAfter = newSenderBalance,
-        type = "GIFT_SEND",
-        referenceId = luckyGift.id,
-        description = "Sent ${count}x Lucky Gift ${luckyGift.name} (${luckyGift.iconEmoji}) to ${receiver.nickname}",
-        timestamp = now
-      )
+    // 1. Debit sender wallet
+    val senderCoinTx = CoinTransactionEntity(
+      transactionId = txId,
+      userId = sender.id,
+      amount = -totalCost,
+      balanceBefore = senderWallet.balance,
+      balanceAfter = newSenderBalance,
+      type = "GIFT_SEND",
+      referenceId = gift.id,
+      description = "Sent ${count}x ${gift.name} (${gift.iconEmoji}) to ${receiver.nickname}",
+      timestamp = now
     )
-    database.walletDao().insertOrUpdateWallet(
-      senderWallet.copy(
-        balance = newSenderBalance,
-        totalSpent = senderWallet.totalSpent + totalCost,
-        updatedAt = now
-      )
+    database.walletDao().insertTransaction(senderCoinTx)
+    val updatedSenderWallet = senderWallet.copy(
+      balance = newSenderBalance,
+      totalSpent = senderWallet.totalSpent + totalCost,
+      updatedAt = now
     )
+    database.walletDao().insertOrUpdateWallet(updatedSenderWallet)
 
-    // 2. Value distribution accounting:
-    // Receiver share: 100 Diamonds per 500 Coins (20%)
-    val totalReceiverDiamonds = luckyGift.receiverDiamondReward * count
+    // 2. Credit recipient diamonds (1:1 if receiverDiamondReward < 0, otherwise custom diamond reward)
+    val recipientDiamonds = if (gift.receiverDiamondReward < 0L) totalCost else gift.receiverDiamondReward * count
     val receiverWallet = database.walletDao().getWallet(receiver.id) ?: CoinWalletEntity(userId = receiver.id)
-    val newReceiverDiamondBalance = receiverWallet.diamondBalance + totalReceiverDiamonds
-    database.walletDao().insertOrUpdateWallet(
-      receiverWallet.copy(
-        diamondBalance = newReceiverDiamondBalance,
-        updatedAt = now
-      )
+    val newReceiverDiamondBalance = receiverWallet.diamondBalance + recipientDiamonds
+    val updatedReceiverWallet = receiverWallet.copy(
+      diamondBalance = newReceiverDiamondBalance,
+      updatedAt = now
     )
-    database.walletDao().insertDiamondTransaction(
-      DiamondTransactionEntity(
-        transactionId = "TX-DIA-LUCKY-${UUID.randomUUID().toString().take(14)}",
-        userId = receiver.id,
-        amount = totalReceiverDiamonds,
-        balanceBefore = receiverWallet.diamondBalance,
-        balanceAfter = newReceiverDiamondBalance,
-        type = "GIFT_REWARD",
-        referenceId = luckyGift.id,
-        description = "Received ${count}x Lucky Gift ${luckyGift.name} from ${sender.nickname}",
-        timestamp = now
-      )
-    )
+    database.walletDao().insertOrUpdateWallet(updatedReceiverWallet)
 
-    // 3. Promotional Pool & Platform Commission accounting ledger entries
-    val promoPoolAllocation = luckyGift.promotionalPoolAllocationCoins * count
-    val platformCommission = luckyGift.platformCommissionCoins * count
-    database.socialDao().insertAuditLog(
-      AuditLogEntity(
-        actorId = sender.id,
-        actorName = sender.nickname,
-        action = "LUCKY_GIFT_DISTRIBUTION",
-        targetType = "GIFT",
-        targetId = luckyGift.id,
-        details = "Price: $totalCost Coins | Receiver: $totalReceiverDiamonds Diamonds | Platform Commission: $platformCommission Coins | Promo Pool: $promoPoolAllocation Coins",
-        timestamp = now
-      )
+    val receiverDiaTx = DiamondTransactionEntity(
+      transactionId = "TX-DIA-${UUID.randomUUID().toString().take(16)}",
+      userId = receiver.id,
+      amount = recipientDiamonds,
+      balanceBefore = receiverWallet.diamondBalance,
+      balanceAfter = newReceiverDiamondBalance,
+      type = "GIFT_REWARD",
+      referenceId = gift.id,
+      description = "Received ${count}x ${gift.name} from ${sender.nickname}",
+      timestamp = now
     )
+    database.walletDao().insertDiamondTransaction(receiverDiaTx)
 
-    // 4. Record permanent gift transaction
-    database.walletDao().insertGiftTransaction(
-      GiftTransactionEntity(
-        transactionId = txId,
+    // 3. Record permanent gift transaction
+    val room = _currentRoom.value
+    val giftTx = GiftTransactionEntity(
+      transactionId = txId,
+      senderId = sender.id,
+      senderName = sender.nickname,
+      receiverId = receiver.id,
+      receiverName = receiver.nickname,
+      roomId = room?.id,
+      giftId = gift.id,
+      giftName = gift.name,
+      count = count,
+      totalCoins = totalCost,
+      diamondReward = recipientDiamonds,
+      status = "COMPLETED",
+      timestamp = now
+    )
+    database.walletDao().insertGiftTransaction(giftTx)
+
+    // 4. Update sender wealth & level, receiver charm
+    val updatedExp = sender.experiencePoints + (gift.senderXpReward * count)
+    val newLevel = calculateLevel(updatedExp)
+    val updatedSender = sender.copy(
+      wealthScore = sender.wealthScore + (gift.wealthPoints * count),
+      experiencePoints = updatedExp,
+      level = newLevel
+    )
+    database.userDao().updateUser(updatedSender)
+    _currentUser.value = updatedSender
+
+    val updatedReceiver = receiver.copy(
+      charmScore = receiver.charmScore + (gift.charmPoints * count)
+    )
+    database.userDao().updateUser(updatedReceiver)
+
+    // 5. Room chat broadcast, SFX, and live synchronized gift animation overlay
+    if (room != null && location == GiftLocation.ROOM) {
+      val giftMsg = RoomMessageEntity(
+        roomId = room.id,
         senderId = sender.id,
         senderName = sender.nickname,
-        receiverId = receiver.id,
-        receiverName = receiver.nickname,
-        roomId = _currentRoom.value?.id,
-        giftId = luckyGift.id,
-        giftName = luckyGift.name,
-        count = count,
-        totalCoins = totalCost,
-        diamondReward = totalReceiverDiamonds,
-        status = "COMPLETED",
-        timestamp = now
+        senderAvatar = sender.avatarUrl,
+        senderLivoId = sender.livoId,
+        messageType = "GIFT",
+        content = "sent ${count}x ${gift.name} (${gift.iconEmoji}) to ${receiver.nickname}",
+        giftIcon = gift.iconEmoji,
+        giftQuantity = count
       )
-    )
+      database.roomDao().insertRoomMessage(giftMsg)
+      cloudSyncEngine.writers.sendRoomMessage(giftMsg)
+      if (gift.hasSoundEffect) voiceEngine.playGiftSound()
+      roomEngine.syncRoomCounts(room.id)
 
-    // 5. Update Wealth (Sender) & Charm (Receiver) scores + Sender XP
-    val updatedExp = sender.experiencePoints + (luckyGift.senderXpReward * count)
-    val newLevel = calculateLevel(updatedExp)
-    database.userDao().updateUser(
-      sender.copy(
-        wealthScore = sender.wealthScore + (luckyGift.wealthPoints * count),
-        experiencePoints = updatedExp,
-        level = newLevel
-      )
-    )
-    _currentUser.value = database.userDao().getUserById(sender.id)
-
-    database.userDao().updateUser(
-      receiver.copy(
-        charmScore = receiver.charmScore + (luckyGift.charmPoints * count)
-      )
-    )
-
-    // 6. Broadcast to Room Chat if active & play gift SFX
-    val room = _currentRoom.value
-    if (room != null) {
-      database.roomDao().insertRoomMessage(
-        RoomMessageEntity(
+      if (settings.isGiftAnimationsEnabled) {
+        val animEvent = RoomGiftAnimationEvent(
+          eventId = "anim_${txId}",
           roomId = room.id,
           senderId = sender.id,
           senderName = sender.nickname,
-          senderAvatar = sender.avatarUrl,
-          senderLivoId = sender.livoId,
-          messageType = "GIFT",
-          content = "sent ${count}x Lucky Gift ${luckyGift.name} (${luckyGift.iconEmoji}) to ${receiver.nickname}!",
-          giftIcon = luckyGift.iconEmoji,
-          giftQuantity = count
+          receiverName = receiver.nickname,
+          giftId = gift.id,
+          giftName = gift.name,
+          iconEmoji = gift.iconEmoji,
+          count = count,
+          totalCoins = totalCost,
+          animationType = gift.animationType,
+          durationSec = gift.animationDurationSec.coerceIn(2, 8),
+          isLucky = isLucky,
+          timestamp = now
         )
-      )
-      voiceEngine.playGiftSound()
-      roomEngine.syncRoomCounts(room.id)
+        giftEngine.emitRoomGiftAnimation(animEvent)
+        cloudSyncEngine.writers.publishRoomGiftEvent(animEvent)
+      }
     }
 
+    // 6. Receiver notification & enterprise commission ledger
+    val giftNotif = NotificationEntity(
+      userId = receiver.id,
+      title = "Received Gift!",
+      content = "${sender.nickname} sent you ${count}x ${gift.name} (${gift.iconEmoji})!",
+      type = "GIFT"
+    )
+    database.socialDao().insertNotification(giftNotif)
+
+    val commissionCoins = gift.platformCommissionCoins * count
     enterprise.recordVerifiedGiftLedgerAndCommissions(
       txId = txId,
       senderId = sender.id,
       receiverId = receiver.id,
       coinCost = totalCost,
-      diamondReward = totalReceiverDiamonds,
-      roomId = _currentRoom.value?.id,
-      platformRevenueCoins = platformCommission
+      diamondReward = recipientDiamonds,
+      roomId = room?.id,
+      platformRevenueCoins = commissionCoins
     )
 
-    // Record Charm Power (CP) progression for lucky gift receiver
+    // 7. Charm Power (CP) progression
     cp.recordVerifiedGiftCp(
-      receiver = receiver,
+      receiver = updatedReceiver,
       senderId = sender.id,
       senderName = sender.nickname,
       giftTransactionId = txId,
-      giftId = luckyGift.id,
-      giftName = luckyGift.name,
+      giftId = gift.id,
+      giftName = gift.name,
       giftCoinValue = totalCost,
-      isLuckyGift = true
+      isLuckyGift = isLucky
     )
+
+    // 8. Global cloud sync
+    cloudSyncEngine.writers.publishGiftTransaction(giftTx)
+    cloudSyncEngine.writers.syncWallet(updatedSenderWallet)
+    cloudSyncEngine.writers.syncCoinTransaction(senderCoinTx)
+    cloudSyncEngine.writers.syncWallet(updatedReceiverWallet)
+    cloudSyncEngine.writers.syncDiamondTransaction(receiverDiaTx)
+    cloudSyncEngine.writers.updateUserProfiles(updatedSender)
+    cloudSyncEngine.writers.updateUserProfiles(updatedReceiver)
+    cloudSyncEngine.writers.syncNotification(giftNotif)
 
     Result.success(
       SendGiftResponse(
         success = true,
         newBalance = newSenderBalance,
         transactionId = txId,
-        message = "Successfully sent Lucky Gift"
+        message = "Successfully sent ${gift.name}"
       )
     )
   }
+
+  fun observeAllGiftTransactions(): Flow<List<GiftTransactionEntity>> =
+    database.walletDao().observeAllGiftTransactions()
+
+  suspend fun refundGiftTransaction(transactionId: String, reason: String): Result<String> =
+    withContext(Dispatchers.IO) {
+      val actor = _currentUser.value ?: return@withContext Result.failure(IllegalStateException("Not logged in"))
+      if (actor.role != UserRole.OFFICIAL && actor.role != UserRole.SUPER_ADMIN) {
+        return@withContext Result.failure(IllegalStateException("Only Official / Super Admin can process gift refunds."))
+      }
+      val giftTx = database.walletDao().getGiftTransactionByTxId(transactionId)
+        ?: return@withContext Result.failure(IllegalArgumentException("Gift transaction not found"))
+      if (giftTx.status == "REFUNDED") {
+        return@withContext Result.failure(IllegalStateException("Gift transaction already refunded"))
+      }
+
+      val now = System.currentTimeMillis()
+      // Refund coins to sender
+      val senderWallet = database.walletDao().getWallet(giftTx.senderId)
+      if (senderWallet != null) {
+        val refundedBal = senderWallet.balance + giftTx.totalCoins
+        val updatedSenderWallet = senderWallet.copy(balance = refundedBal, updatedAt = now)
+        database.walletDao().insertOrUpdateWallet(updatedSenderWallet)
+        val refundCoinTx = CoinTransactionEntity(
+          transactionId = "TX-REF-${giftTx.transactionId.take(24)}",
+          userId = giftTx.senderId,
+          amount = giftTx.totalCoins,
+          balanceBefore = senderWallet.balance,
+          balanceAfter = refundedBal,
+          type = "REFUND",
+          referenceId = giftTx.transactionId,
+          description = "Refund for ${giftTx.giftName}: $reason",
+          timestamp = now
+        )
+        database.walletDao().insertTransaction(refundCoinTx)
+        cloudSyncEngine.writers.syncWallet(updatedSenderWallet, asAdminAction = true)
+        cloudSyncEngine.writers.syncCoinTransaction(refundCoinTx, asAdminAction = true)
+      }
+
+      // Mark transaction refunded & reverse CP automatically if configured
+      database.walletDao().insertGiftTransaction(giftTx.copy(status = "REFUNDED"))
+      cp.reverseGiftCp(giftTx.transactionId, reason)
+      Result.success("Gift refunded and CP reversed (if enabled)")
+    }
 
   // ==========================================================================
   // Official Diamond-to-Coin Exchange System (30% Fee, 70% Coins output)
@@ -1566,41 +1705,38 @@ class LivoRepository(
     val newCoinBalance = wallet.balance + coinsToCredit
 
     // Atomic update of both balances
-    database.walletDao().insertOrUpdateWallet(
-      wallet.copy(
-        diamondBalance = newDiamondBalance,
-        balance = newCoinBalance,
-        updatedAt = System.currentTimeMillis()
-      )
+    val updatedWallet = wallet.copy(
+      diamondBalance = newDiamondBalance,
+      balance = newCoinBalance,
+      updatedAt = System.currentTimeMillis()
     )
+    database.walletDao().insertOrUpdateWallet(updatedWallet)
 
     // Debit Diamonds ledger entry
-    database.walletDao().insertDiamondTransaction(
-      DiamondTransactionEntity(
-        transactionId = "TX-DIA-EX-$idempotencyKey",
-        userId = user.id,
-        amount = -diamondsToExchange,
-        balanceBefore = wallet.diamondBalance,
-        balanceAfter = newDiamondBalance,
-        type = "EXCHANGE_DEBIT",
-        referenceId = idempotencyKey,
-        description = "Exchanged $diamondsToExchange Diamonds for $coinsToCredit Coins ($feePercent% fee: $feeEquivalentDiamonds 💎)"
-      )
+    val diaTx = DiamondTransactionEntity(
+      transactionId = "TX-DIA-EX-$idempotencyKey",
+      userId = user.id,
+      amount = -diamondsToExchange,
+      balanceBefore = wallet.diamondBalance,
+      balanceAfter = newDiamondBalance,
+      type = "EXCHANGE_DEBIT",
+      referenceId = idempotencyKey,
+      description = "Exchanged $diamondsToExchange Diamonds for $coinsToCredit Coins ($feePercent% fee: $feeEquivalentDiamonds 💎)"
     )
+    database.walletDao().insertDiamondTransaction(diaTx)
 
     // Credit Coins ledger entry
-    database.walletDao().insertTransaction(
-      CoinTransactionEntity(
-        transactionId = "TX-COIN-EX-$idempotencyKey",
-        userId = user.id,
-        amount = coinsToCredit,
-        balanceBefore = wallet.balance,
-        balanceAfter = newCoinBalance,
-        type = "REWARD",
-        referenceId = idempotencyKey,
-        description = "Credited $coinsToCredit Coins from $diamondsToExchange Diamonds exchange"
-      )
+    val coinTx = CoinTransactionEntity(
+      transactionId = "TX-COIN-EX-$idempotencyKey",
+      userId = user.id,
+      amount = coinsToCredit,
+      balanceBefore = wallet.balance,
+      balanceAfter = newCoinBalance,
+      type = "REWARD",
+      referenceId = idempotencyKey,
+      description = "Credited $coinsToCredit Coins from $diamondsToExchange Diamonds exchange"
     )
+    database.walletDao().insertTransaction(coinTx)
 
     // Record permanent Exchange Transaction Receipt
     val exchangeReceipt = ExchangeTransactionEntity(
@@ -1628,14 +1764,18 @@ class LivoRepository(
     )
 
     // Dispatch notification
-    database.socialDao().insertNotification(
-      NotificationEntity(
-        userId = user.id,
-        title = "Exchange Completed",
-        content = "Successfully exchanged $diamondsToExchange Diamonds for $coinsToCredit Coins.",
-        type = "COIN"
-      )
+    val notif = NotificationEntity(
+      userId = user.id,
+      title = "Exchange Completed",
+      content = "Successfully exchanged $diamondsToExchange Diamonds for $coinsToCredit Coins.",
+      type = "COIN"
     )
+    database.socialDao().insertNotification(notif)
+
+    cloudSyncEngine.writers.syncWallet(updatedWallet)
+    cloudSyncEngine.writers.syncDiamondTransaction(diaTx)
+    cloudSyncEngine.writers.syncCoinTransaction(coinTx)
+    cloudSyncEngine.writers.syncNotification(notif)
 
     Result.success(exchangeReceipt)
   }
@@ -1952,6 +2092,7 @@ class LivoRepository(
     if (_currentUser.value?.id == userId) {
       _currentUser.value = updated
     }
+    cloudSyncEngine.writers.updatePublicSocialCounters(updated)
   }
 
   // ==========================================================================
@@ -1991,6 +2132,7 @@ class LivoRepository(
         unreadCount = 0
       )
     )
+    cloudSyncEngine.writers.sendDirectMessage(sender, peer, message)
   }
 
   suspend fun markConversationRead(convId: String) = withContext(Dispatchers.IO) {
@@ -2010,6 +2152,7 @@ class LivoRepository(
 
   suspend fun markNotificationsRead(userId: String) = withContext(Dispatchers.IO) {
     database.socialDao().markAllNotificationsAsRead(userId)
+    cloudSyncEngine.writers.markAllNotificationsRead(userId)
   }
 
   // ==========================================================================
@@ -2020,6 +2163,7 @@ class LivoRepository(
 
   suspend fun equipFrame(frameId: String) = withContext(Dispatchers.IO) {
     val user = _currentUser.value ?: return@withContext
+    val currentInv = database.socialDao().observeInventory(user.id).firstOrNull().orEmpty()
     database.socialDao().unequipAllFrames(user.id)
     if (frameId != "frame_none") {
       database.socialDao().equipFrame(user.id, frameId)
@@ -2027,6 +2171,10 @@ class LivoRepository(
     val updated = user.copy(equippedFrameId = if (frameId == "frame_none") null else frameId)
     database.userDao().updateUser(updated)
     _currentUser.value = updated
+    cloudSyncEngine.writers.updateUserProfiles(updated)
+    currentInv.forEach { item ->
+      cloudSyncEngine.writers.syncInventoryItem(item.copy(isEquipped = item.itemId == frameId))
+    }
   }
 
   // ==========================================================================
@@ -2056,13 +2204,16 @@ class LivoRepository(
     )
 
     // Increment agency totalMembers
-    database.socialDao().updateAgency(agency.copy(totalMembers = agency.totalMembers + 1))
+    val updatedAgency = agency.copy(totalMembers = agency.totalMembers + 1)
+    database.socialDao().updateAgency(updatedAgency)
+    cloudSyncEngine.writers.syncAgency(updatedAgency)
 
     // Upgrade user role to HOST if normal user
     if (user.role == UserRole.USER) {
       val upgraded = user.copy(role = UserRole.HOST)
       database.userDao().updateUser(upgraded)
       _currentUser.value = upgraded
+      cloudSyncEngine.writers.updateUserProfiles(upgraded)
     }
 
     Result.success("Successfully joined agency ${agency.name}")
@@ -2113,7 +2264,9 @@ class LivoRepository(
     val target = database.userDao().getUserById(targetUserId)
       ?: return@withContext Result.failure(IllegalArgumentException("User not found"))
 
-    database.userDao().updateUser(target.copy(role = newRole))
+    val updatedTarget = target.copy(role = newRole)
+    database.userDao().updateUser(updatedTarget)
+    cloudSyncEngine.writers.updateUserProfiles(updatedTarget)
 
     database.socialDao().insertAuditLog(
       AuditLogEntity(
@@ -2140,20 +2293,18 @@ class LivoRepository(
     val newBalance = targetWallet.balance + coinsToAdd
     val txId = "TX-ADM-${UUID.randomUUID().toString().take(12)}"
 
-    database.walletDao().insertTransaction(
-      CoinTransactionEntity(
-        transactionId = txId,
-        userId = targetUserId,
-        amount = coinsToAdd,
-        balanceBefore = targetWallet.balance,
-        balanceAfter = newBalance,
-        type = "ADMIN_ADJUST",
-        description = "Admin Grant by ${actor.nickname}: $reason"
-      )
+    val coinTx = CoinTransactionEntity(
+      transactionId = txId,
+      userId = targetUserId,
+      amount = coinsToAdd,
+      balanceBefore = targetWallet.balance,
+      balanceAfter = newBalance,
+      type = "ADMIN_ADJUST",
+      description = "Admin Grant by ${actor.nickname}: $reason"
     )
-    database.walletDao().insertOrUpdateWallet(
-      targetWallet.copy(balance = newBalance, updatedAt = System.currentTimeMillis())
-    )
+    database.walletDao().insertTransaction(coinTx)
+    val updatedWallet = targetWallet.copy(balance = newBalance, updatedAt = System.currentTimeMillis())
+    database.walletDao().insertOrUpdateWallet(updatedWallet)
 
     database.socialDao().insertAuditLog(
       AuditLogEntity(
@@ -2165,6 +2316,8 @@ class LivoRepository(
         details = "Granted $coinsToAdd coins. Reason: $reason"
       )
     )
+    cloudSyncEngine.writers.syncWallet(updatedWallet, asAdminAction = true)
+    cloudSyncEngine.writers.syncCoinTransaction(coinTx, asAdminAction = true)
     Result.success("Granted $coinsToAdd coins successfully")
   }
 
@@ -2200,31 +2353,28 @@ class LivoRepository(
     }
 
     val newBalance = wallet.balance - price
-    database.walletDao().insertOrUpdateWallet(
-      wallet.copy(balance = newBalance, totalSpent = wallet.totalSpent + price, updatedAt = System.currentTimeMillis())
-    )
+    val updatedWallet = wallet.copy(balance = newBalance, totalSpent = wallet.totalSpent + price, updatedAt = System.currentTimeMillis())
+    database.walletDao().insertOrUpdateWallet(updatedWallet)
 
-    database.walletDao().insertTransaction(
-      CoinTransactionEntity(
-        transactionId = "TX-BUY-${UUID.randomUUID().toString().take(10)}",
-        userId = user.id,
-        amount = -price,
-        balanceBefore = wallet.balance,
-        balanceAfter = newBalance,
-        type = "PURCHASE",
-        description = "Purchased $itemName"
-      )
+    val buyTx = CoinTransactionEntity(
+      transactionId = "TX-BUY-${UUID.randomUUID().toString().take(10)}",
+      userId = user.id,
+      amount = -price,
+      balanceBefore = wallet.balance,
+      balanceAfter = newBalance,
+      type = "PURCHASE",
+      description = "Purchased $itemName"
     )
+    database.walletDao().insertTransaction(buyTx)
 
-    database.socialDao().insertInventoryItem(
-      UserInventoryEntity(
-        userId = user.id,
-        itemId = itemId,
-        itemName = itemName,
-        itemType = "AVATAR_FRAME",
-        isEquipped = true
-      )
+    val invItem = UserInventoryEntity(
+      userId = user.id,
+      itemId = itemId,
+      itemName = itemName,
+      itemType = "AVATAR_FRAME",
+      isEquipped = true
     )
+    database.socialDao().insertInventoryItem(invItem)
 
     // Equip frame immediately
     database.socialDao().unequipAllFrames(user.id)
@@ -2232,6 +2382,11 @@ class LivoRepository(
     val updatedUser = user.copy(equippedFrameId = itemId)
     database.userDao().updateUser(updatedUser)
     _currentUser.value = updatedUser
+
+    cloudSyncEngine.writers.syncWallet(updatedWallet)
+    cloudSyncEngine.writers.syncCoinTransaction(buyTx)
+    cloudSyncEngine.writers.syncInventoryItem(invItem)
+    cloudSyncEngine.writers.updateUserProfiles(updatedUser)
 
     Result.success("Purchased and equipped $itemName!")
   }
@@ -2818,21 +2973,71 @@ class LivoRepository(
 
 
   // ==========================================================================
-  // 13. Reels, Stories, Likes, Comments & Video Upload System (User-Only)
+  // 13. Reels, Stories, Likes, Comments & Cloud Media Upload System
   // ==========================================================================
-  private val _reelsList = MutableStateFlow<List<ReelEntity>>(emptyList())
-  val reels: StateFlow<List<ReelEntity>> = _reelsList.asStateFlow()
+  private val _likedReelIds = MutableStateFlow<Set<String>>(emptySet())
+  private val _savedReelIds = MutableStateFlow<Set<String>>(emptySet())
+  private val _viewedStoryIds = MutableStateFlow<Set<String>>(emptySet())
 
-  private val _storiesList = MutableStateFlow<List<StoryEntity>>(emptyList())
-  val stories: StateFlow<List<StoryEntity>> = _storiesList.asStateFlow()
+  val reels: StateFlow<List<ReelEntity>> = combine(
+    database.mediaStoriesDao().observeReels(),
+    _currentUser,
+    _likedReelIds,
+    _savedReelIds
+  ) { dbReels, user, liked, saved ->
+    dbReels
+      .filter { it.privacy == "PUBLIC" || it.creatorId == user?.id }
+      .map { r -> r.copy(isLiked = r.id in liked, isSaved = r.id in saved) }
+  }.stateIn(repoScope, SharingStarted.Eagerly, emptyList())
 
-  private val _commentsMap = MutableStateFlow<Map<String, List<ReelCommentEntity>>>(emptyMap())
+  val stories: StateFlow<List<StoryEntity>> = combine(
+    database.mediaStoriesDao().observeActiveStories(0L),
+    _currentUser,
+    _viewedStoryIds
+  ) { dbStories, user, viewed ->
+    val now = System.currentTimeMillis()
+    dbStories
+      .filter { !it.isDeleted && (it.expiresAt <= 0L || it.expiresAt > now) }
+      .filter { it.privacy != "PRIVATE" || it.userId == user?.id }
+      .map { s ->
+        s.copy(
+          isMine = s.userId == user?.id,
+          isViewed = s.isViewed || (s.id in viewed)
+        )
+      }
+  }.stateIn(repoScope, SharingStarted.Eagerly, emptyList())
+
+  fun observeStoryConfig(): Flow<StorySystemConfigEntity> =
+    database.mediaStoriesDao().observeStoryConfig().map { it ?: StorySystemConfigEntity() }
+
+  fun observeUserStories(userId: String): Flow<List<StoryEntity>> =
+    database.mediaStoriesDao().observeUserStories(userId).map { list ->
+      val now = System.currentTimeMillis()
+      val currentUid = _currentUser.value?.id
+      list.filter { !it.isDeleted && (it.expiresAt <= 0L || it.expiresAt > now) && (it.privacy != "PRIVATE" || it.userId == currentUid) }
+    }
+
+  fun observeStoryInteractions(storyId: String): Flow<List<StoryInteractionEntity>> {
+    repoScope.launch { cloudSyncEngine.fetchStoryInteractionsFromCloud(storyId) }
+    return database.mediaStoriesDao().observeStoryInteractions(storyId)
+  }
+
+  suspend fun officialUpdateStoryConfig(config: StorySystemConfigEntity): Result<StorySystemConfigEntity> =
+    withContext(Dispatchers.IO) {
+      val actor = _currentUser.value ?: return@withContext Result.failure(IllegalStateException("Not logged in"))
+      if (actor.role != UserRole.OFFICIAL && actor.role != UserRole.SUPER_ADMIN) {
+        return@withContext Result.failure(IllegalStateException("Official permission required"))
+      }
+      val updated = config.copy(updatedBy = actor.nickname, updatedAt = System.currentTimeMillis())
+      database.mediaStoriesDao().upsertStoryConfig(updated)
+      cloudSyncEngine.writers.syncStoryConfig(updated)
+      Result.success(updated)
+    }
 
   // ==========================================================================
   // Clean Up Legacy Demo & Placeholder Data From Database
   // ==========================================================================
   suspend fun cleanUpLegacyDemoData() = withContext(Dispatchers.IO) {
-    // 1. Remove all fake / demo user accounts (Elena Voice Star, test accounts, etc.)
     val users = database.userDao().observeAllUsers().firstOrNull() ?: emptyList()
     users.forEach { u ->
       val isFakeDemoUser = u.email == "livo.vip.host@livo.live" ||
@@ -2874,7 +3079,6 @@ class LivoRepository(
       }
     }
 
-    // 2. Remove all pre-created demo rooms across ALL rooms (active or inactive)
     val allRooms = database.roomDao().getAllRooms()
     allRooms.forEach { r ->
       val isDemoRoom = r.roomNumber in listOf(889210L, 554320L) ||
@@ -2904,39 +3108,32 @@ class LivoRepository(
   }
 
   fun observeComments(reelId: String): Flow<List<ReelCommentEntity>> {
-    return _commentsMap.map { map -> map[reelId] ?: emptyList() }
+    repoScope.launch { cloudSyncEngine.fetchReelCommentsFromCloud(reelId) }
+    return database.mediaStoriesDao().observeReelComments(reelId)
   }
 
   suspend fun toggleLikeReel(reelId: String) = withContext(Dispatchers.IO) {
-    _reelsList.update { list ->
-      list.map { r ->
-        if (r.id == reelId) {
-          val newLiked = !r.isLiked
-          val newCount = if (newLiked) r.likesCount + 1 else (r.likesCount - 1).coerceAtLeast(0)
-          r.copy(isLiked = newLiked, likesCount = newCount)
-        } else r
-      }
+    val alreadyLiked = reelId in _likedReelIds.value
+    val delta = if (alreadyLiked) -1L else 1L
+    if (alreadyLiked) {
+      _likedReelIds.update { it - reelId }
+    } else {
+      _likedReelIds.update { it + reelId }
     }
+    database.mediaStoriesDao().getReelById(reelId)?.let { r ->
+      database.mediaStoriesDao().upsertReel(r.copy(likesCount = (r.likesCount + delta).coerceAtLeast(0L)))
+    }
+    cloudSyncEngine.writers.updateReelCounters(reelId, likesDelta = delta)
   }
 
   suspend fun toggleBookmarkReel(reelId: String) = withContext(Dispatchers.IO) {
-    _reelsList.update { list ->
-      list.map { r ->
-        if (r.id == reelId) {
-          r.copy(isSaved = !r.isSaved)
-        } else r
-      }
-    }
+    val saved = reelId in _savedReelIds.value
+    _savedReelIds.update { if (saved) it - reelId else it + reelId }
   }
 
   suspend fun toggleFollowCreator(creatorName: String) = withContext(Dispatchers.IO) {
-    _reelsList.update { list ->
-      list.map { r ->
-        if (r.creatorName == creatorName) {
-          r.copy(isFollowing = !r.isFollowing)
-        } else r
-      }
-    }
+    val reel = database.mediaStoriesDao().getAllReels().firstOrNull { it.creatorName == creatorName } ?: return@withContext
+    toggleFollow(reel.creatorId)
   }
 
   suspend fun addComment(reelId: String, content: String): ReelCommentEntity = withContext(Dispatchers.IO) {
@@ -2948,44 +3145,65 @@ class LivoRepository(
       userAvatar = user?.avatarUrl ?: "",
       content = content.trim()
     )
-
-    _commentsMap.update { map ->
-      val currentList = map[reelId] ?: emptyList()
-      map + (reelId to (listOf(newComment) + currentList))
+    database.mediaStoriesDao().insertReelComment(newComment)
+    database.mediaStoriesDao().getReelById(reelId)?.let { r ->
+      database.mediaStoriesDao().upsertReel(r.copy(commentsCount = r.commentsCount + 1))
     }
-
-    _reelsList.update { list ->
-      list.map { r ->
-        if (r.id == reelId) r.copy(commentsCount = r.commentsCount + 1) else r
-      }
-    }
-
+    cloudSyncEngine.writers.publishReelComment(newComment)
+    cloudSyncEngine.writers.updateReelCounters(reelId, commentsDelta = 1L)
     newComment
   }
 
   suspend fun deleteComment(reelId: String, commentId: String) = withContext(Dispatchers.IO) {
-    _commentsMap.update { map ->
-      val currentList = map[reelId] ?: emptyList()
-      map + (reelId to currentList.filterNot { it.id == commentId })
+    database.mediaStoriesDao().getReelById(reelId)?.let { r ->
+      database.mediaStoriesDao().upsertReel(r.copy(commentsCount = (r.commentsCount - 1).coerceAtLeast(0L)))
     }
-    _reelsList.update { list ->
-      list.map { r ->
-        if (r.id == reelId) r.copy(commentsCount = (r.commentsCount - 1).coerceAtLeast(0)) else r
-      }
-    }
+    cloudSyncEngine.writers.updateReelCounters(reelId, commentsDelta = -1L)
   }
 
   suspend fun toggleLikeComment(reelId: String, commentId: String) = withContext(Dispatchers.IO) {
-    _commentsMap.update { map ->
-      val currentList = map[reelId] ?: emptyList()
-      map + (reelId to currentList.map { c ->
-        if (c.id == commentId) {
-          val newLiked = !c.isLiked
-          val newLikes = if (newLiked) c.likesCount + 1 else (c.likesCount - 1).coerceAtLeast(0)
-          c.copy(isLiked = newLiked, likesCount = newLikes)
-        } else c
-      })
-    }
+    val existing = database.mediaStoriesDao().getReelCommentById(commentId) ?: return@withContext
+    val newLiked = !existing.isLiked
+    val newLikes = if (newLiked) existing.likesCount + 1 else (existing.likesCount - 1).coerceAtLeast(0)
+    database.mediaStoriesDao().insertReelComment(existing.copy(isLiked = newLiked, likesCount = newLikes))
+  }
+
+  suspend fun uploadReelFromUri(
+    uri: Uri,
+    caption: String,
+    hashtags: String,
+    privacy: String = "PUBLIC",
+    uploadId: String = "reel_upload_${System.currentTimeMillis()}"
+  ): Result<ReelEntity> = withContext(Dispatchers.IO) {
+    val user = _currentUser.value ?: return@withContext Result.failure(IllegalStateException("Must be signed in to upload a Moment."))
+    val cfg = database.mediaStoriesDao().getStoryConfig() ?: StorySystemConfigEntity()
+    val uploaded = mediaManager.uploadMedia(uploadId, uri, cfg).getOrElse { return@withContext Result.failure(it) }
+
+    val now = System.currentTimeMillis()
+    val newReel = ReelEntity(
+      id = "reel_${UUID.randomUUID().toString().replace("-", "").take(14)}",
+      creatorId = user.id,
+      creatorName = user.nickname,
+      creatorAvatar = user.avatarUrl,
+      coverDrawableName = "",
+      videoUri = uploaded.mediaUrl,
+      mediaAssetId = uploaded.assetId,
+      thumbnailUrl = uploaded.thumbnailUrl,
+      mediaType = uploaded.mediaType,
+      caption = caption.trim().ifBlank { "Livo Moment" },
+      hashtags = hashtags.trim().ifBlank { "#livo #moments" },
+      musicTitle = "Original Audio - ${user.nickname}",
+      durationSec = uploaded.durationSec.coerceAtLeast(1),
+      viewsCount = 0L,
+      likesCount = 0L,
+      commentsCount = 0L,
+      sharesCount = 0L,
+      privacy = privacy,
+      createdAt = now
+    )
+    cloudSyncEngine.writers.publishReel(newReel).getOrElse { return@withContext Result.failure(it) }
+    database.mediaStoriesDao().upsertReel(newReel)
+    Result.success(newReel)
   }
 
   suspend fun uploadReel(
@@ -2994,62 +3212,147 @@ class LivoRepository(
     hashtags: String,
     privacy: String = "PUBLIC"
   ): ReelEntity = withContext(Dispatchers.IO) {
-    val user = _currentUser.value
-    val newReel = ReelEntity(
-      id = "reel_${System.currentTimeMillis()}",
-      creatorId = user?.id ?: "me",
-      creatorName = user?.nickname ?: "My_Profile",
-      creatorAvatar = user?.avatarUrl ?: "reel_bg_dreamer_girl",
-      coverDrawableName = "reel_bg_dreamer_girl",
-      videoUri = videoUri,
+    val parsedUri = runCatching { Uri.parse(videoUri) }.getOrNull()
+    if (parsedUri != null && (parsedUri.scheme == "content" || parsedUri.scheme == "file")) {
+      uploadReelFromUri(parsedUri, caption, hashtags, privacy).getOrThrow()
+    } else {
+      val user = _currentUser.value ?: throw IllegalStateException("Must be signed in")
+      val newReel = ReelEntity(
+        id = "reel_${UUID.randomUUID().toString().replace("-", "").take(14)}",
+        creatorId = user.id,
+        creatorName = user.nickname,
+        creatorAvatar = user.avatarUrl,
+        coverDrawableName = "",
+        videoUri = videoUri,
+        caption = caption.trim(),
+        hashtags = hashtags.trim().ifBlank { "#livo #moments" },
+        musicTitle = "Original Audio - ${user.nickname}",
+        durationSec = 15,
+        privacy = privacy
+      )
+      database.mediaStoriesDao().upsertReel(newReel)
+      cloudSyncEngine.writers.publishReel(newReel)
+      newReel
+    }
+  }
+
+  suspend fun uploadStoryFromUri(
+    uri: Uri,
+    caption: String,
+    privacy: String = "PUBLIC",
+    extraUris: List<Uri> = emptyList(),
+    uploadId: String = "story_upload_${System.currentTimeMillis()}"
+  ): Result<StoryEntity> = withContext(Dispatchers.IO) {
+    val user = _currentUser.value ?: return@withContext Result.failure(IllegalStateException("Must be signed in to post a story."))
+    val cfg = database.mediaStoriesDao().getStoryConfig() ?: StorySystemConfigEntity()
+    if (!cfg.isStoriesEnabled) {
+      return@withContext Result.failure(IllegalStateException("Stories are currently disabled by Official Administrator."))
+    }
+
+    val primaryUpload = mediaManager.uploadMedia(uploadId, uri, cfg).getOrElse { return@withContext Result.failure(it) }
+
+    val extraArr = JSONArray()
+    extraUris.take(4).forEachIndexed { idx, extraUri ->
+      if (extraUri != uri) {
+        val extraRes = mediaManager.uploadMedia("${uploadId}_extra_$idx", extraUri, cfg).getOrNull()
+        if (extraRes != null) {
+          extraArr.put(
+            JSONObject().apply {
+              put("mediaUrl", extraRes.mediaUrl)
+              put("thumbnailUrl", extraRes.thumbnailUrl)
+              put("mediaType", extraRes.mediaType)
+              put("durationSec", extraRes.durationSec)
+            }
+          )
+        }
+      }
+    }
+
+    val now = System.currentTimeMillis()
+    val expiryMillis = now + (cfg.defaultExpiryHours.coerceIn(1, 168) * 3_600_000L)
+    val newStory = StoryEntity(
+      id = "story_${UUID.randomUUID().toString().replace("-", "").take(14)}",
+      userId = user.id,
+      userName = user.nickname,
+      userAvatar = user.avatarUrl,
+      mediaDrawableName = "",
+      mediaUrl = primaryUpload.mediaUrl,
+      mediaAssetId = primaryUpload.assetId,
+      thumbnailUrl = primaryUpload.thumbnailUrl,
+      mediaType = primaryUpload.mediaType,
+      extraMediaJson = extraArr.toString(),
+      durationSec = primaryUpload.durationSec.coerceAtLeast(5),
       caption = caption.trim(),
-      hashtags = hashtags.trim().ifBlank { "#lvoice #reels" },
-      musicTitle = "Original Audio - ${user?.nickname ?: "L Voice"}",
-      durationSec = 15,
-      viewsCount = 1,
-      likesCount = 0,
-      commentsCount = 0,
-      sharesCount = 0,
-      privacy = privacy
+      privacy = if (privacy in listOf("PUBLIC", "FRIENDS", "PRIVATE")) privacy else "PUBLIC",
+      viewsCount = 0,
+      reactionsCount = 0,
+      isViewed = false,
+      isMine = true,
+      isDeleted = false,
+      expiresAt = expiryMillis,
+      createdAt = now
     )
 
-    _reelsList.update { listOf(newReel) + it }
-    newReel
+    cloudSyncEngine.writers.publishStory(newStory).getOrElse { return@withContext Result.failure(it) }
+    database.mediaStoriesDao().upsertStory(newStory)
+    Result.success(newStory)
   }
 
   suspend fun addStory(mediaUri: String, caption: String): StoryEntity = withContext(Dispatchers.IO) {
-    val user = _currentUser.value
-    val newStory = StoryEntity(
-      id = "story_${System.currentTimeMillis()}",
-      userId = user?.id ?: "me",
-      userName = user?.nickname ?: "Your Story",
-      userAvatar = user?.avatarUrl ?: "story_avatar_butterfly",
-      mediaDrawableName = "story_avatar_butterfly",
-      caption = caption.trim(),
-      isViewed = false,
-      isMine = true
-    )
-
-    _storiesList.update { list ->
-      listOf(newStory) + list.filterNot { it.isMine }
-    }
-    newStory
+    val parsed = Uri.parse(mediaUri)
+    uploadStoryFromUri(parsed, caption).getOrThrow()
   }
 
-  suspend fun markStoryViewed(storyId: String) = withContext(Dispatchers.IO) {
-    _storiesList.update { list ->
-      list.map { s ->
-        if (s.id == storyId) s.copy(isViewed = true) else s
+  suspend fun deleteStory(storyId: String): Result<Unit> = withContext(Dispatchers.IO) {
+    val user = _currentUser.value ?: return@withContext Result.failure(IllegalStateException("Not logged in"))
+    val existing = database.mediaStoriesDao().getStoryById(storyId)
+      ?: return@withContext Result.failure(IllegalArgumentException("Story not found"))
+    if (existing.userId != user.id && user.role != UserRole.OFFICIAL && user.role != UserRole.SUPER_ADMIN) {
+      return@withContext Result.failure(IllegalStateException("Only the story owner can delete this story"))
+    }
+    cloudSyncEngine.writers.deleteStory(storyId).getOrElse { return@withContext Result.failure(it) }
+    database.mediaStoriesDao().softDeleteStory(storyId)
+    Result.success(Unit)
+  }
+
+  suspend fun recordStoryInteraction(storyId: String, type: String, payload: String = "") =
+    withContext(Dispatchers.IO) {
+      val actor = _currentUser.value ?: return@withContext
+      val story = database.mediaStoriesDao().getStoryById(storyId) ?: return@withContext
+      val docId = if (type == "VIEW") "view_${storyId}_${actor.id}" else UUID.randomUUID().toString()
+      val interaction = StoryInteractionEntity(
+        id = docId,
+        storyId = storyId,
+        storyOwnerId = story.userId,
+        actorId = actor.id,
+        actorName = actor.nickname,
+        actorAvatar = actor.avatarUrl,
+        interactionType = type,
+        payload = payload
+      )
+      database.mediaStoriesDao().insertStoryInteraction(interaction)
+      val updatedStory = when (type) {
+        "VIEW" -> story.copy(viewsCount = story.viewsCount + 1, isViewed = true)
+        "REACTION" -> story.copy(reactionsCount = story.reactionsCount + 1)
+        else -> story
       }
+      database.mediaStoriesDao().upsertStory(updatedStory)
+      cloudSyncEngine.writers.recordStoryInteraction(interaction)
+    }
+
+  suspend fun markStoryViewed(storyId: String) = withContext(Dispatchers.IO) {
+    val wasViewed = storyId in _viewedStoryIds.value
+    _viewedStoryIds.update { it + storyId }
+    if (!wasViewed) {
+      recordStoryInteraction(storyId, "VIEW")
     }
   }
 
   suspend fun incrementShareCount(reelId: String) = withContext(Dispatchers.IO) {
-    _reelsList.update { list ->
-      list.map { r ->
-        if (r.id == reelId) r.copy(sharesCount = r.sharesCount + 1) else r
-      }
+    database.mediaStoriesDao().getReelById(reelId)?.let { r ->
+      database.mediaStoriesDao().upsertReel(r.copy(sharesCount = r.sharesCount + 1))
     }
+    cloudSyncEngine.writers.updateReelCounters(reelId, sharesDelta = 1L)
   }
 }
 

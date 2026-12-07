@@ -184,7 +184,8 @@ service cloud.firestore {
         (!('accessType' in data) || (data.accessType is string && data.accessType.size() <= 32)) &&
         (!('isChatEnabled' in data) || data.isChatEnabled is bool) &&
         (!('slowModeSeconds' in data) || (data.slowModeSeconds is int && data.slowModeSeconds >= 0)) &&
-        (!('chatRestriction' in data) || (data.chatRestriction is string && data.chatRestriction.size() <= 32));
+        (!('chatRestriction' in data) || (data.chatRestriction is string && data.chatRestriction.size() <= 32)) &&
+        (!('areGamesEnabled' in data) || data.areGamesEnabled is bool);
     }
 
     function isValidRoomParticipant(data) {
@@ -311,10 +312,75 @@ service cloud.firestore {
         (!('creatorAvatar' in data) || (data.creatorAvatar is string && data.creatorAvatar.size() <= 1000)) &&
         (!('coverDrawableName' in data) || (data.coverDrawableName is string && data.coverDrawableName.size() <= 120)) &&
         (!('videoUri' in data) || (data.videoUri is string && data.videoUri.size() <= 1000)) &&
+        (!('mediaAssetId' in data) || (data.mediaAssetId is string && data.mediaAssetId.size() <= 128)) &&
+        (!('thumbnailUrl' in data) || (data.thumbnailUrl is string && data.thumbnailUrl.size() <= 300000)) &&
+        (!('mediaType' in data) || (data.mediaType is string && data.mediaType.size() <= 32)) &&
+        (!('aspectRatio' in data) || data.aspectRatio is number) &&
         (!('hashtags' in data) || (data.hashtags is string && data.hashtags.size() <= 200)) &&
         (!('musicTitle' in data) || (data.musicTitle is string && data.musicTitle.size() <= 120)) &&
         (!('durationSec' in data) || (data.durationSec is int && data.durationSec >= 1)) &&
         (!('viewsCount' in data) || (data.viewsCount is int && data.viewsCount >= 0));
+    }
+
+    function isValidMediaAsset(data) {
+      return data.assetId is string && isValidId(data.assetId) &&
+        data.ownerId is string && isValidId(data.ownerId) &&
+        data.mediaType in ['IMAGE', 'VIDEO'] &&
+        data.mimeType is string && data.mimeType.size() >= 3 && data.mimeType.size() <= 80 &&
+        data.totalChunks is int && data.totalChunks >= 1 && data.totalChunks <= 40 &&
+        data.totalBytes is int && data.totalBytes >= 1 && data.totalBytes <= 15728640 &&
+        data.status in ['UPLOADING', 'READY'] &&
+        (!('durationSec' in data) || (data.durationSec is int && data.durationSec >= 0)) &&
+        (!('thumbnailBase64' in data) || (data.thumbnailBase64 is string && data.thumbnailBase64.size() <= 300000));
+    }
+
+    function isValidStory(data) {
+      return data.userId is string && isValidId(data.userId) &&
+        data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 80 &&
+        data.mediaUrl is string && data.mediaUrl.size() >= 1 && data.mediaUrl.size() <= 1000 &&
+        data.mediaType in ['IMAGE', 'VIDEO'] &&
+        data.privacy in ['PUBLIC', 'FRIENDS', 'PRIVATE'] &&
+        data.isDeleted is bool &&
+        data.expiresAtMillis is int &&
+        (!('userAvatar' in data) || (data.userAvatar is string && data.userAvatar.size() <= 1000)) &&
+        (!('mediaAssetId' in data) || (data.mediaAssetId is string && data.mediaAssetId.size() <= 128)) &&
+        (!('thumbnailUrl' in data) || (data.thumbnailUrl is string && data.thumbnailUrl.size() <= 300000)) &&
+        (!('extraMediaJson' in data) || (data.extraMediaJson is string && data.extraMediaJson.size() <= 8000)) &&
+        (!('durationSec' in data) || (data.durationSec is int && data.durationSec >= 1)) &&
+        (!('caption' in data) || (data.caption is string && data.caption.size() <= 500)) &&
+        (!('viewsCount' in data) || (data.viewsCount is int && data.viewsCount >= 0)) &&
+        (!('reactionsCount' in data) || (data.reactionsCount is int && data.reactionsCount >= 0));
+    }
+
+    function isValidStoryInteraction(data) {
+      return data.storyId is string && isValidId(data.storyId) &&
+        data.actorId is string && isValidId(data.actorId) &&
+        data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 80 &&
+        data.interactionType in ['VIEW', 'REACTION', 'REPLY'] &&
+        (!('storyOwnerId' in data) || (data.storyOwnerId is string && data.storyOwnerId.size() <= 128)) &&
+        (!('actorAvatar' in data) || (data.actorAvatar is string && data.actorAvatar.size() <= 1000)) &&
+        (!('payload' in data) || (data.payload is string && data.payload.size() <= 500));
+    }
+
+    function isValidDynamicGift(data) {
+      return data.id is string && isValidId(data.id) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        data.categoryId is string && data.categoryId.size() >= 1 && data.categoryId.size() <= 80 &&
+        data.giftType is string && data.giftType.size() >= 2 && data.giftType.size() <= 40 &&
+        data.coinPrice is int && data.coinPrice >= 1 &&
+        data.status in ['DRAFT', 'PUBLISHED', 'DISABLED'] &&
+        data.isAvailable is bool;
+    }
+
+    function isValidGameSession(data) {
+      return data.sessionId is string && isValidId(data.sessionId) &&
+        data.roomId is string && isValidId(data.roomId) &&
+        data.gameId is string && data.gameId.size() >= 1 && data.gameId.size() <= 80 &&
+        data.hostUserId is string && isValidId(data.hostUserId) &&
+        data.status in ['WAITING', 'ACTIVE', 'COMPLETED', 'CANCELLED'] &&
+        data.rewardsDistributed is bool &&
+        (!('playersJson' in data) || (data.playersJson is string && data.playersJson.size() <= 30000)) &&
+        (!('boardStateJson' in data) || (data.boardStateJson is string && data.boardStateJson.size() <= 30000));
     }
 
     function isValidConversation(data) {
@@ -539,6 +605,38 @@ service cloud.firestore {
           incoming().claimedAt is timestamp && incoming().claimedAt <= request.time;
         allow update, delete: if isAdmin() && isValidId(userId) && isValidId(claimId);
       }
+
+      match /cp/{cpDocId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(cpDocId);
+        allow list: if isSignedIn() && (request.auth.uid == userId || isOfficialEmail());
+        allow create, update: if isSignedIn() && isValidId(userId) && isValidId(cpDocId) &&
+          (isOwner(userId) || isAdmin()) &&
+          isValidCpProfile(incoming()) &&
+          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+        allow delete: if isAdmin() && isValidId(userId) && isValidId(cpDocId);
+      }
+
+      match /cp_history/{txId} {
+        allow get: if isValidId(userId) && isValidId(txId) && (isOwner(userId) || isAdmin());
+        allow list: if isSignedIn() && (request.auth.uid == userId || isOfficialEmail());
+        allow create: if isSignedIn() && isValidId(userId) && isValidId(txId) && (isOwner(userId) || isAdmin()) &&
+          incoming().receiverUserId == userId &&
+          incoming().createdAt is timestamp && incoming().createdAt <= request.time;
+        allow update, delete: if isAdmin() && isValidId(userId) && isValidId(txId);
+      }
+
+      match /pending_admin_gifts/{grantId} {
+        allow get: if isValidId(userId) && isValidId(grantId) && (isOwner(userId) || isAdmin());
+        allow list: if isSignedIn() && (request.auth.uid == userId || isOfficialEmail());
+        allow create: if isAdmin() && isValidId(userId) && isValidId(grantId) &&
+          incoming().targetUserId == userId &&
+          incoming().createdAt is timestamp && incoming().createdAt <= request.time;
+        allow update: if isSignedIn() && isValidId(userId) && isValidId(grantId) &&
+          (isOwner(userId) || isAdmin()) &&
+          incoming().targetUserId == existing().targetUserId &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'claimedAt']);
+        allow delete: if isValidId(userId) && isValidId(grantId) && (isOwner(userId) || isAdmin());
+      }
     }
 
     // =========================================================================
@@ -602,7 +700,7 @@ service cloud.firestore {
           'isLocked', 'isActive', 'status', 'listenersCount', 'occupiedSeatsCount',
           'popularityScore', 'roomLevel', 'themeId', 'wallpaperEffect', 'seatStyle',
           'accessType', 'isChatEnabled', 'slowModeSeconds', 'chatRestriction',
-          'lastHeartbeatAt', 'createdAt', 'updatedAt'
+          'areGamesEnabled', 'lastHeartbeatAt', 'createdAt', 'updatedAt'
         ]) &&
         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
@@ -620,7 +718,7 @@ service cloud.firestore {
             'announcement', 'category', 'seatCount', 'isLocked', 'isActive', 'status',
             'listenersCount', 'occupiedSeatsCount', 'popularityScore', 'roomLevel',
             'themeId', 'wallpaperEffect', 'seatStyle', 'accessType', 'isChatEnabled',
-            'slowModeSeconds', 'chatRestriction', 'lastHeartbeatAt', 'updatedAt'
+            'slowModeSeconds', 'chatRestriction', 'areGamesEnabled', 'lastHeartbeatAt', 'updatedAt'
           ])) ||
           // Active participant counter & heartbeat sync (locked once room is CLOSED/INACTIVE)
           (existing().status == 'ACTIVE' && incoming().status == 'ACTIVE' && incoming().diff(existing()).affectedKeys().hasOnly([
@@ -707,6 +805,39 @@ service cloud.firestore {
 
         allow delete: if isSignedIn() && isValidId(roomId) && isValidId(messageId) &&
           (existing().senderId == request.auth.uid || isRoomOwner(roomId) || isAdmin());
+      }
+
+      match /game_sessions/{sessionId} {
+        allow get: if isSignedIn() && isValidId(roomId) && isValidId(sessionId);
+        allow list: if isSignedIn() && resource.data.roomId == roomId;
+        allow create: if isSignedIn() && isValidId(roomId) && isValidId(sessionId) &&
+          incoming().roomId == roomId &&
+          incoming().sessionId == sessionId &&
+          incoming().hostUserId == request.auth.uid &&
+          isRoomActive(roomId) &&
+          isValidGameSession(incoming()) &&
+          incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+        allow update: if isSignedIn() && isValidId(roomId) && isValidId(sessionId) &&
+          isValidGameSession(incoming()) &&
+          incoming().roomId == existing().roomId &&
+          incoming().sessionId == existing().sessionId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+        allow delete: if isSignedIn() && isValidId(roomId) && isValidId(sessionId) &&
+          (isRoomOwner(roomId) || isAdmin());
+      }
+
+      match /gift_events/{eventId} {
+        allow get: if isSignedIn() && isValidId(roomId) && isValidId(eventId);
+        allow list: if isSignedIn() && resource.data.roomId == roomId;
+        allow create: if isSignedIn() && isValidId(roomId) && isValidId(eventId) &&
+          incoming().roomId == roomId &&
+          (incoming().senderId == request.auth.uid || isRoomOwner(roomId) || isAdmin()) &&
+          isRoomActive(roomId) &&
+          incoming().createdAt is timestamp && incoming().createdAt <= request.time;
+        allow delete: if isSignedIn() && isValidId(roomId) && isValidId(eventId) &&
+          (isRoomOwner(roomId) || isAdmin());
       }
     }
 
@@ -855,6 +986,22 @@ service cloud.firestore {
         );
 
       allow delete: if isSignedIn() && isValidId(reelId) && (existing().creatorId == request.auth.uid || isAdmin());
+
+      match /comments/{commentId} {
+        allow get: if isSignedIn() && isValidId(reelId) && isValidId(commentId);
+        allow list: if isSignedIn() && resource.data.reelId == reelId;
+        allow create: if isSignedIn() && isValidId(reelId) && isValidId(commentId) &&
+          incoming().reelId == reelId &&
+          incoming().userId == request.auth.uid &&
+          incoming().content is string && incoming().content.size() >= 1 && incoming().content.size() <= 500 &&
+          incoming().createdAt is timestamp && incoming().createdAt <= request.time;
+        allow update: if isSignedIn() && isValidId(reelId) && isValidId(commentId) &&
+          incoming().reelId == existing().reelId &&
+          incoming().userId == existing().userId &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'updatedAt']);
+        allow delete: if isSignedIn() && isValidId(reelId) && isValidId(commentId) &&
+          (existing().userId == request.auth.uid || isAdmin());
+      }
     }
 
     match /conversations/{convId} {
@@ -985,6 +1132,175 @@ service cloud.firestore {
         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
 
       allow delete: if isAdmin() && isValidId(reqId);
+    }
+
+    // =========================================================================
+    // 9. Cloud Media Assets, Stories, Dynamic Gifts, Games & CP Configuration
+    // =========================================================================
+    match /media_assets/{assetId} {
+      allow get: if isSignedIn() && isValidId(assetId);
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || resource.data.status == 'READY' || isOfficialEmail());
+      allow create: if isSignedIn() && isValidId(assetId) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().assetId == assetId &&
+        isValidMediaAsset(incoming()) &&
+        incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow update: if isSignedIn() && isValidId(assetId) &&
+        (existing().ownerId == request.auth.uid || isAdmin()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().assetId == existing().assetId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+        isValidMediaAsset(incoming());
+      allow delete: if isSignedIn() && isValidId(assetId) && (existing().ownerId == request.auth.uid || isAdmin());
+
+      match /chunks/{chunkId} {
+        allow get: if isSignedIn() && isValidId(assetId) && isValidId(chunkId);
+        allow list: if isSignedIn() && resource.data.assetId == assetId;
+        allow create, update: if isSignedIn() && isValidId(assetId) && isValidId(chunkId) &&
+          get(/databases/$(database)/documents/media_assets/$(assetId)).data.ownerId == request.auth.uid &&
+          incoming().assetId == assetId &&
+          incoming().index is int && incoming().index >= 0 &&
+          incoming().data is string && incoming().data.size() >= 1 && incoming().data.size() <= 750000;
+        allow delete: if isSignedIn() && isValidId(assetId) && isValidId(chunkId) &&
+          (get(/databases/$(database)/documents/media_assets/$(assetId)).data.ownerId == request.auth.uid || isAdmin());
+      }
+    }
+
+    match /stories/{storyId} {
+      allow get: if isSignedIn() && isValidId(storyId) && (
+        existing().userId == request.auth.uid ||
+        isAdmin() ||
+        (existing().isDeleted == false && existing().privacy in ['PUBLIC', 'FRIENDS'])
+      );
+      allow list: if isSignedIn() && (
+        resource.data.userId == request.auth.uid ||
+        (resource.data.isDeleted == false && resource.data.privacy in ['PUBLIC', 'FRIENDS']) ||
+        isOfficialEmail()
+      );
+      allow create: if isSignedIn() && isValidId(storyId) &&
+        incoming().userId == request.auth.uid &&
+        isValidStory(incoming()) &&
+        incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow update: if isSignedIn() && isValidId(storyId) &&
+        isValidStory(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time && (
+          isAdmin() ||
+          existing().userId == request.auth.uid ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['viewsCount', 'reactionsCount', 'updatedAt'])
+        );
+      allow delete: if isSignedIn() && isValidId(storyId) && (existing().userId == request.auth.uid || isAdmin());
+
+      match /interactions/{interactionId} {
+        allow get: if isSignedIn() && isValidId(storyId) && isValidId(interactionId);
+        allow list: if isSignedIn() && resource.data.storyId == storyId;
+        allow create: if isSignedIn() && isValidId(storyId) && isValidId(interactionId) &&
+          incoming().storyId == storyId &&
+          incoming().actorId == request.auth.uid &&
+          isValidStoryInteraction(incoming()) &&
+          incoming().createdAt is timestamp && incoming().createdAt <= request.time;
+        allow delete: if isSignedIn() && isValidId(storyId) && isValidId(interactionId) &&
+          (existing().actorId == request.auth.uid || isAdmin());
+      }
+    }
+
+    match /story_config/{configId} {
+      allow get: if isSignedIn() && isValidId(configId);
+      allow list: if isSignedIn() && (resource.data.id == 'current' || isOfficialEmail());
+      allow create, update, delete: if isAdmin() && isValidId(configId);
+    }
+
+    match /gifts/{giftId} {
+      allow get: if isSignedIn() && isValidId(giftId);
+      allow list: if isSignedIn() && (resource.data.isAvailable == true || resource.data.status == 'PUBLISHED' || isAdmin());
+      allow create: if isAdmin() && isValidId(giftId) &&
+        isValidDynamicGift(incoming()) &&
+        incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow update: if isAdmin() && isValidId(giftId) &&
+        isValidDynamicGift(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow delete: if isAdmin() && isValidId(giftId);
+    }
+
+    match /gift_categories/{catId} {
+      allow get: if isSignedIn() && isValidId(catId);
+      allow list: if isSignedIn() && (resource.data.isEnabled == true || isAdmin());
+      allow create, update, delete: if isAdmin() && isValidId(catId);
+    }
+
+    match /gift_settings/{settingId} {
+      allow get: if isSignedIn() && isValidId(settingId);
+      allow list: if isSignedIn() && (resource.data.id == 'current' || isAdmin());
+      allow create, update, delete: if isAdmin() && isValidId(settingId);
+    }
+
+    match /gift_permissions/{panelType} {
+      allow get: if isSignedIn() && isValidId(panelType);
+      allow list: if isSignedIn() && (resource.data.panelType != null || isAdmin());
+      allow create, update, delete: if isAdmin() && isValidId(panelType);
+    }
+
+    match /gift_price_logs/{logId} {
+      allow get: if isAdmin() && isValidId(logId);
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(logId) &&
+        incoming().createdAt is timestamp && incoming().createdAt <= request.time;
+      allow update, delete: if isOfficialEmail() && isValidId(logId);
+    }
+
+    match /gift_distributions/{distId} {
+      allow get: if isSignedIn() && isValidId(distId) && (existing().targetUserId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.targetUserId == request.auth.uid || isAdmin());
+      allow create: if isAdmin() && isValidId(distId) &&
+        incoming().createdAt is timestamp && incoming().createdAt <= request.time;
+      allow update, delete: if isAdmin() && isValidId(distId);
+    }
+
+    match /games/{gameId} {
+      allow get: if isSignedIn() && isValidId(gameId);
+      allow list: if isSignedIn() && (resource.data.sortOrder >= 0 || isAdmin());
+      allow create, update, delete: if isAdmin() && isValidId(gameId);
+    }
+
+    match /game_settings/{settingId} {
+      allow get: if isSignedIn() && isValidId(settingId);
+      allow list: if isSignedIn() && (resource.data.id == 'current' || isAdmin());
+      allow create, update, delete: if isAdmin() && isValidId(settingId);
+    }
+
+    match /game_permissions/{panelType} {
+      allow get: if isSignedIn() && isValidId(panelType);
+      allow list: if isSignedIn() && (resource.data.panelType != null || isAdmin());
+      allow create, update, delete: if isAdmin() && isValidId(panelType);
+    }
+
+    match /game_history/{historyId} {
+      allow get: if isSignedIn() && isValidId(historyId);
+      allow list: if isSignedIn() && (resource.data.timestampMillis >= 0 || isOfficialEmail());
+      allow create: if isSignedIn() && isValidId(historyId) &&
+        incoming().timestampMillis is int &&
+        incoming().createdAt is timestamp && incoming().createdAt <= request.time;
+      allow update, delete: if isAdmin() && isValidId(historyId);
+    }
+
+    match /cpConfiguration/{configId} {
+      allow get: if isSignedIn() && isValidId(configId);
+      allow list: if isSignedIn() && (resource.data.id == 'current' || isAdmin());
+      allow create, update, delete: if isAdmin() && isValidId(configId);
+    }
+
+    match /cpRankings/{periodId} {
+      allow get: if isSignedIn() && isValidId(periodId);
+      allow list: if isSignedIn() && (resource.data.period != null || isAdmin());
+      allow create, update: if isSignedIn() && isValidId(periodId) &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow delete: if isAdmin() && isValidId(periodId);
     }
   }
 }

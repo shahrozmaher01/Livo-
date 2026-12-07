@@ -712,18 +712,25 @@ fun GiftSendingModalSheet(
   val currentUser by repository.currentUser.collectAsState()
   val wallet by repository.observeWallet(currentUser?.id ?: "").collectAsState(initial = null)
 
+  val publishedGifts by repository.giftEngine.observePublishedGifts().collectAsState(initial = emptyList())
+  val giftSettings by repository.giftEngine.observeGiftSettings().collectAsState(initial = GiftSystemSettingsEntity())
+  val allowedGifts = remember(publishedGifts, giftSettings) {
+    publishedGifts.filter { repository.giftEngine.isLocationAllowed(it, GiftLocation.PROFILE, giftSettings) }
+  }
+  val standardGifts = remember(allowedGifts) { allowedGifts.filter { it.giftType != "LUCKY" } }
+  val luckyGifts = remember(allowedGifts) { allowedGifts.filter { it.giftType == "LUCKY" } }
+
   var selectedTab by remember { mutableStateOf(0) } // 0: Standard, 1: Lucky Gifts
-  var selectedGiftId by remember { mutableStateOf(repository.giftCatalog.first().id) }
-  var selectedLuckyGiftId by remember { mutableStateOf(repository.luckyGiftCatalog.first().id) }
+  var selectedGiftId by remember(standardGifts) { mutableStateOf(standardGifts.firstOrNull()?.id ?: "") }
+  var selectedLuckyGiftId by remember(luckyGifts) { mutableStateOf(luckyGifts.firstOrNull()?.id ?: "") }
   var selectedMultiplier by remember { mutableStateOf(1) }
   var isSending by remember { mutableStateOf(false) }
-  var celebrationBanner by remember { mutableStateOf<String?>(null) }
 
-  val standardGift = repository.giftCatalog.find { it.id == selectedGiftId } ?: repository.giftCatalog.first()
-  val luckyGift = repository.luckyGiftCatalog.find { it.id == selectedLuckyGiftId } ?: repository.luckyGiftCatalog.first()
+  val standardGift = standardGifts.find { it.id == selectedGiftId } ?: standardGifts.firstOrNull()
+  val luckyGift = luckyGifts.find { it.id == selectedLuckyGiftId } ?: luckyGifts.firstOrNull()
 
-  val totalCost = if (selectedTab == 0) standardGift.coinPrice * selectedMultiplier
-  else luckyGift.coinPrice * selectedMultiplier
+  val activeGift = if (selectedTab == 0) standardGift else luckyGift
+  val totalCost = (activeGift?.coinPrice ?: 0L) * selectedMultiplier
 
   val targetVipLevel by repository.vip.observeActiveVipLevel(targetUser.id).collectAsState(initial = 0)
   val targetCpProfile by repository.cp.observeCpProfile(targetUser.id).collectAsState(initial = null)
@@ -812,12 +819,12 @@ fun GiftSendingModalSheet(
         Tab(
           selected = selectedTab == 0,
           onClick = { selectedTab = 0 },
-          text = { Text("Standard Gifts (${repository.giftCatalog.size})", fontWeight = FontWeight.Bold, fontSize = 12.sp) }
+          text = { Text("Standard Gifts (${standardGifts.size})", fontWeight = FontWeight.Bold, fontSize = 12.sp) }
         )
         Tab(
           selected = selectedTab == 1,
           onClick = { selectedTab = 1 },
-          text = { Text("🍀 Lucky Rewards (${repository.luckyGiftCatalog.size})", fontWeight = FontWeight.Bold, fontSize = 12.sp) }
+          text = { Text("🍀 Lucky Rewards (${luckyGifts.size})", fontWeight = FontWeight.Bold, fontSize = 12.sp) }
         )
       }
 
@@ -829,7 +836,7 @@ fun GiftSendingModalSheet(
           horizontalArrangement = Arrangement.spacedBy(8.dp),
           modifier = Modifier.fillMaxWidth()
         ) {
-          items(repository.giftCatalog) { gift ->
+          items(standardGifts) { gift ->
             val isSelected = selectedGiftId == gift.id
             Surface(
               shape = RoundedCornerShape(12.dp),
@@ -868,8 +875,9 @@ fun GiftSendingModalSheet(
           horizontalArrangement = Arrangement.spacedBy(8.dp),
           modifier = Modifier.fillMaxWidth()
         ) {
-          items(repository.luckyGiftCatalog) { lucky ->
+          items(luckyGifts) { lucky ->
             val isSelected = selectedLuckyGiftId == lucky.id
+            val diaReward = if (lucky.receiverDiamondReward >= 0) lucky.receiverDiamondReward else lucky.coinPrice
             Surface(
               shape = RoundedCornerShape(12.dp),
               color = if (isSelected) Color(0xFF10B981).copy(alpha = 0.3f) else Color(0xFF16203B),
@@ -902,7 +910,7 @@ fun GiftSendingModalSheet(
                   modifier = Modifier.padding(top = 4.dp)
                 ) {
                   Text(
-                    text = "+${lucky.receiverDiamondReward} 💎",
+                    text = "+${diaReward} 💎",
                     color = Color(0xFF34D399),
                     fontSize = 9.sp,
                     fontWeight = FontWeight.Bold,
@@ -968,37 +976,24 @@ fun GiftSendingModalSheet(
 
         Button(
           onClick = {
+            val g = activeGift ?: return@Button
             if (userBalance < totalCost) return@Button
             isSending = true
             coroutineScope.launch {
-              if (selectedTab == 0) {
-                val res = repository.sendGift(
-                  receiverId = targetUser.id,
-                  giftId = standardGift.id,
-                  count = selectedMultiplier
-                )
-                isSending = false
-                res.onSuccess {
-                  celebrationBanner = "Sent ${selectedMultiplier}x ${standardGift.name} to ${targetUser.nickname}!"
-                  onGiftSent?.invoke(standardGift.name, selectedMultiplier, totalCost)
-                  onDismiss()
-                }
-              } else {
-                val res = repository.sendLuckyGift(
-                  receiverId = targetUser.id,
-                  luckyGiftId = luckyGift.id,
-                  count = selectedMultiplier
-                )
-                isSending = false
-                res.onSuccess {
-                  celebrationBanner = "Sent ${selectedMultiplier}x Lucky ${luckyGift.name} to ${targetUser.nickname}!"
-                  onGiftSent?.invoke(luckyGift.name, selectedMultiplier, totalCost)
-                  onDismiss()
-                }
+              val res = repository.sendDynamicGift(
+                receiverId = targetUser.id,
+                giftId = g.id,
+                count = selectedMultiplier,
+                location = GiftLocation.PROFILE
+              )
+              isSending = false
+              res.onSuccess {
+                onGiftSent?.invoke(g.name, selectedMultiplier, totalCost)
+                onDismiss()
               }
             }
           },
-          enabled = !isSending && userBalance >= totalCost,
+          enabled = !isSending && activeGift != null && userBalance >= totalCost,
           shape = RoundedCornerShape(12.dp),
           colors = ButtonDefaults.buttonColors(
             containerColor = if (userBalance < totalCost) Color(0xFF334155) else LivoRose

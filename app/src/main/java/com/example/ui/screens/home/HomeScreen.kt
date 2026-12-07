@@ -41,6 +41,7 @@ import com.example.data.model.RoomEntity
 import com.example.data.model.UserEntity
 import com.example.data.repository.LivoRepository
 import com.example.ui.components.*
+import com.example.ui.screens.reels.LivoMediaThumbnailImage
 import com.example.ui.screens.reels.ReelsScreen
 import com.example.ui.theme.*
 import kotlinx.coroutines.delay
@@ -938,15 +939,6 @@ private fun ReelCardItem(
   modifier: Modifier = Modifier,
   onClick: () -> Unit
 ) {
-  val imageRes = when (reel.coverDrawableName) {
-    "reel_bg_dreamer_girl" -> R.drawable.reel_bg_dreamer_girl
-    "reel_thumb_silence" -> R.drawable.reel_thumb_silence
-    "reel_thumb_music" -> R.drawable.reel_thumb_music
-    "reel_thumb_friendship" -> R.drawable.reel_thumb_friendship
-    "reel_thumb_dreams" -> R.drawable.reel_thumb_dreams
-    else -> R.drawable.reel_bg_dreamer_girl
-  }
-
   Card(
     shape = RoundedCornerShape(14.dp),
     colors = CardDefaults.cardColors(containerColor = Color(0xFF16151E)),
@@ -962,10 +954,10 @@ private fun ReelCardItem(
           .aspectRatio(1.15f)
           .clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
       ) {
-        Image(
-          painter = painterResource(id = imageRes),
+        LivoMediaThumbnailImage(
+          thumbnailUrl = reel.thumbnailUrl,
+          fallbackDrawableName = reel.coverDrawableName,
           contentDescription = reel.caption,
-          contentScale = ContentScale.Crop,
           modifier = Modifier.fillMaxSize()
         )
 

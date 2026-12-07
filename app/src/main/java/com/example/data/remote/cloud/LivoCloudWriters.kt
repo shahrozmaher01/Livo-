@@ -1074,4 +1074,593 @@ class LivoCloudWriters(
       Result.failure(e)
     }
   }
+
+  // =========================================================================
+  // Stories, Reel Comments, Dynamic Gifts, Room Games & CP System Config
+  // =========================================================================
+  suspend fun publishStory(story: StoryEntity): Result<Unit> {
+    val firestore = db() ?: return Result.success(Unit)
+    val uid = authUid() ?: return Result.success(Unit)
+    if (story.userId != uid && !isOfficialAuthEmail()) return Result.success(Unit)
+    val ref = firestore.collection("stories").document(sanitizeDocId(story.id))
+    return try {
+      ref.set(FirestoreMappers.storyToCreateMap(story)).await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.CREATE, ref.path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun deleteStory(storyId: String): Result<Unit> {
+    val firestore = db() ?: return Result.success(Unit)
+    authUid() ?: return Result.success(Unit)
+    val ref = firestore.collection("stories").document(sanitizeDocId(storyId))
+    return try {
+      ref.update(mapOf("isDeleted" to true, "updatedAt" to FieldValue.serverTimestamp())).await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.UPDATE, ref.path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun recordStoryInteraction(interaction: StoryInteractionEntity): Result<Unit> {
+    val firestore = db() ?: return Result.success(Unit)
+    authUid() ?: return Result.success(Unit)
+    val storyRef = firestore.collection("stories").document(sanitizeDocId(interaction.storyId))
+    val intRef = storyRef.collection("interactions").document(sanitizeDocId(interaction.id))
+    return try {
+      intRef.set(
+        mapOf(
+          "storyId" to interaction.storyId,
+          "storyOwnerId" to interaction.storyOwnerId,
+          "actorId" to interaction.actorId,
+          "actorName" to interaction.actorName.take(80),
+          "actorAvatar" to interaction.actorAvatar.take(1000),
+          "interactionType" to interaction.interactionType,
+          "payload" to interaction.payload.take(500),
+          "createdAt" to FieldValue.serverTimestamp()
+        )
+      ).await()
+      val updates = mutableMapOf<String, Any>("updatedAt" to FieldValue.serverTimestamp())
+      if (interaction.interactionType == "VIEW") updates["viewsCount"] = FieldValue.increment(1L)
+      if (interaction.interactionType == "REACTION") updates["reactionsCount"] = FieldValue.increment(1L)
+      storyRef.update(updates).await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.WRITE, intRef.path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun syncStoryConfig(config: StorySystemConfigEntity): Result<Unit> {
+    val firestore = db() ?: return Result.success(Unit)
+    authUid() ?: return Result.success(Unit)
+    val ref = firestore.collection("story_config").document("current")
+    return try {
+      ref.set(
+        mapOf(
+          "id" to "current",
+          "isStoriesEnabled" to config.isStoriesEnabled,
+          "defaultExpiryHours" to config.defaultExpiryHours,
+          "maxVideoSeconds" to config.maxVideoSeconds,
+          "maxImageSizeMb" to config.maxImageSizeMb,
+          "maxVideoSizeMb" to config.maxVideoSizeMb,
+          "updatedBy" to config.updatedBy,
+          "updatedAt" to FieldValue.serverTimestamp()
+        )
+      ).await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.WRITE, ref.path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun publishReelComment(comment: ReelCommentEntity): Result<Unit> {
+    val firestore = db() ?: return Result.success(Unit)
+    authUid() ?: return Result.success(Unit)
+    val ref = firestore.collection("reels").document(sanitizeDocId(comment.reelId))
+      .collection("comments").document(sanitizeDocId(comment.id))
+    return try {
+      ref.set(
+        mapOf(
+          "reelId" to comment.reelId,
+          "userId" to comment.userId,
+          "userName" to comment.userName.take(80),
+          "userAvatar" to comment.userAvatar.take(1000),
+          "content" to comment.content.take(500),
+          "likesCount" to comment.likesCount,
+          "createdAt" to FieldValue.serverTimestamp()
+        )
+      ).await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.CREATE, ref.path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun syncDynamicGift(gift: DynamicGiftEntity): Result<Unit> {
+    val firestore = db() ?: return Result.success(Unit)
+    authUid() ?: return Result.success(Unit)
+    val ref = firestore.collection("gifts").document(sanitizeDocId(gift.id))
+    return try {
+      val snap = ref.get().await()
+      if (!snap.exists()) {
+        ref.set(FirestoreMappers.dynamicGiftToCreateMap(gift)).await()
+      } else {
+        val updateMap = FirestoreMappers.dynamicGiftToCreateMap(gift).toMutableMap()
+        updateMap.remove("createdAt")
+        ref.update(updateMap).await()
+      }
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.WRITE, ref.path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun deleteDynamicGift(giftId: String): Result<Unit> {
+    val firestore = db() ?: return Result.success(Unit)
+    authUid() ?: return Result.success(Unit)
+    val ref = firestore.collection("gifts").document(sanitizeDocId(giftId))
+    return try {
+      ref.delete().await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.DELETE, ref.path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun syncGiftCategory(category: GiftCategoryEntity): Result<Unit> {
+    val firestore = db() ?: return Result.success(Unit)
+    authUid() ?: return Result.success(Unit)
+    val ref = firestore.collection("gift_categories").document(sanitizeDocId(category.id))
+    return try {
+      ref.set(
+        mapOf(
+          "id" to category.id,
+          "name" to category.name.take(80),
+          "iconEmoji" to category.iconEmoji.take(16),
+          "sortOrder" to category.sortOrder,
+          "isEnabled" to category.isEnabled,
+          "updatedAt" to FieldValue.serverTimestamp()
+        )
+      ).await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.WRITE, ref.path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun deleteGiftCategory(categoryId: String): Result<Unit> {
+    val firestore = db() ?: return Result.success(Unit)
+    authUid() ?: return Result.success(Unit)
+    val ref = firestore.collection("gift_categories").document(sanitizeDocId(categoryId))
+    return try {
+      ref.delete().await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.DELETE, ref.path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun syncGiftSettings(settings: GiftSystemSettingsEntity): Result<Unit> {
+    val firestore = db() ?: return Result.success(Unit)
+    authUid() ?: return Result.success(Unit)
+    val ref = firestore.collection("gift_settings").document("current")
+    return try {
+      ref.set(
+        mapOf(
+          "id" to "current",
+          "isStoreEnabled" to settings.isStoreEnabled,
+          "isGiftSendingEnabled" to settings.isGiftSendingEnabled,
+          "isGiftAnimationsEnabled" to settings.isGiftAnimationsEnabled,
+          "isFreeGiftDistributionEnabled" to settings.isFreeGiftDistributionEnabled,
+          "globalRoomGiftEnabled" to settings.globalRoomGiftEnabled,
+          "globalChatGiftEnabled" to settings.globalChatGiftEnabled,
+          "globalProfileGiftEnabled" to settings.globalProfileGiftEnabled,
+          "globalMomentsGiftEnabled" to settings.globalMomentsGiftEnabled,
+          "globalLiveGiftEnabled" to settings.globalLiveGiftEnabled,
+          "updatedBy" to settings.updatedBy,
+          "updatedAt" to FieldValue.serverTimestamp()
+        )
+      ).await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.WRITE, ref.path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun syncGiftPanelPermission(perm: GiftPanelPermissionEntity): Result<Unit> {
+    val firestore = db() ?: return Result.success(Unit)
+    authUid() ?: return Result.success(Unit)
+    val ref = firestore.collection("gift_permissions").document(sanitizeDocId(perm.panelType))
+    return try {
+      ref.set(
+        mapOf(
+          "panelType" to perm.panelType,
+          "canViewAnalytics" to perm.canViewAnalytics,
+          "canCreateGift" to perm.canCreateGift,
+          "canEditPrice" to perm.canEditPrice,
+          "canPublishOrDisable" to perm.canPublishOrDisable,
+          "canDeleteGift" to perm.canDeleteGift,
+          "canManageCategories" to perm.canManageCategories,
+          "canSendFreeGifts" to perm.canSendFreeGifts,
+          "canSendEventGifts" to perm.canSendEventGifts,
+          "canToggleLocations" to perm.canToggleLocations,
+          "maxDailyFreeCoinsLimit" to perm.maxDailyFreeCoinsLimit,
+          "updatedBy" to perm.updatedBy,
+          "updatedAt" to FieldValue.serverTimestamp()
+        )
+      ).await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.WRITE, ref.path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun syncGiftPriceLog(log: GiftPriceLogEntity): Result<Unit> {
+    val firestore = db() ?: return Result.success(Unit)
+    authUid() ?: return Result.success(Unit)
+    val ref = firestore.collection("gift_price_logs").document(sanitizeDocId(log.id))
+    return try {
+      ref.set(
+        mapOf(
+          "giftId" to log.giftId,
+          "giftName" to log.giftName,
+          "adminUserId" to log.adminUserId,
+          "adminName" to log.adminName,
+          "oldPrice" to log.oldPrice,
+          "newPrice" to log.newPrice,
+          "reason" to log.reason,
+          "createdAt" to FieldValue.serverTimestamp()
+        )
+      ).await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.CREATE, ref.path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun syncGiftDistribution(dist: GiftDistributionEntity): Result<Unit> {
+    val firestore = db() ?: return Result.success(Unit)
+    authUid() ?: return Result.success(Unit)
+    val ref = firestore.collection("gift_distributions").document(sanitizeDocId(dist.id))
+    return try {
+      ref.set(
+        mapOf(
+          "adminUserId" to dist.adminUserId,
+          "adminName" to dist.adminName,
+          "adminPanelType" to dist.adminPanelType,
+          "targetUserId" to dist.targetUserId,
+          "targetLivoId" to dist.targetLivoId,
+          "targetUserName" to dist.targetUserName,
+          "giftId" to dist.giftId,
+          "giftName" to dist.giftName,
+          "quantity" to dist.quantity,
+          "unitCoinValue" to dist.unitCoinValue,
+          "distributionType" to dist.distributionType,
+          "reason" to dist.reason,
+          "status" to dist.status,
+          "createdAt" to FieldValue.serverTimestamp()
+        )
+      ).await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.CREATE, ref.path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun syncPendingAdminGiftGrant(dist: GiftDistributionEntity): Result<Unit> {
+    val firestore = db() ?: return Result.success(Unit)
+    authUid() ?: return Result.success(Unit)
+    val targetId = sanitizeDocId(dist.targetUserId)
+    val ref = firestore.collection("users").document(targetId)
+      .collection("pending_admin_gifts").document(sanitizeDocId(dist.id))
+    return try {
+      ref.set(
+        mapOf(
+          "targetUserId" to targetId,
+          "giftId" to dist.giftId,
+          "giftName" to dist.giftName,
+          "quantity" to dist.quantity,
+          "unitCoinValue" to dist.unitCoinValue,
+          "distributionType" to dist.distributionType,
+          "reason" to dist.reason,
+          "adminName" to dist.adminName,
+          "status" to "PENDING",
+          "createdAt" to FieldValue.serverTimestamp()
+        )
+      ).await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.CREATE, ref.path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun publishRoomGiftEvent(event: RoomGiftAnimationEvent): Result<Unit> {
+    val firestore = db() ?: return Result.success(Unit)
+    authUid() ?: return Result.success(Unit)
+    val roomId = sanitizeDocId(event.roomId)
+    val ref = firestore.collection("rooms").document(roomId)
+      .collection("gift_events").document(sanitizeDocId(event.eventId))
+    return try {
+      ref.set(
+        mapOf(
+          "roomId" to roomId,
+          "senderId" to event.senderId,
+          "senderName" to event.senderName.take(80),
+          "receiverName" to event.receiverName.take(80),
+          "giftId" to event.giftId,
+          "giftName" to event.giftName.take(80),
+          "iconEmoji" to event.iconEmoji.take(16),
+          "count" to event.count,
+          "totalCoins" to event.totalCoins,
+          "animationType" to event.animationType,
+          "durationSec" to event.durationSec,
+          "isLucky" to event.isLucky,
+          "createdAt" to FieldValue.serverTimestamp()
+        )
+      ).await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.CREATE, ref.path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun syncRoomGameConfig(game: RoomGameCatalogEntity): Result<Unit> {
+    val firestore = db() ?: return Result.success(Unit)
+    authUid() ?: return Result.success(Unit)
+    val ref = firestore.collection("games").document(sanitizeDocId(game.gameId))
+    return try {
+      ref.set(
+        mapOf(
+          "gameId" to game.gameId,
+          "name" to game.name,
+          "description" to game.description,
+          "category" to game.category,
+          "iconEmoji" to game.iconEmoji,
+          "minPlayers" to game.minPlayers,
+          "maxPlayers" to game.maxPlayers,
+          "isEnabledByOfficial" to game.isEnabledByOfficial,
+          "isFreePlay" to game.isFreePlay,
+          "entryCostCoins" to game.entryCostCoins,
+          "rewardEnabled" to game.rewardEnabled,
+          "rewardCoinsPerWin" to game.rewardCoinsPerWin,
+          "rewardXpPerPlay" to game.rewardXpPerPlay,
+          "dailyPlayLimit" to game.dailyPlayLimit,
+          "sortOrder" to game.sortOrder,
+          "updatedAt" to FieldValue.serverTimestamp()
+        )
+      ).await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.WRITE, ref.path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun syncGameSettings(settings: GameSystemSettingsEntity): Result<Unit> {
+    val firestore = db() ?: return Result.success(Unit)
+    authUid() ?: return Result.success(Unit)
+    val ref = firestore.collection("game_settings").document("current")
+    return try {
+      ref.set(
+        mapOf(
+          "id" to "current",
+          "isGamesMasterEnabled" to settings.isGamesMasterEnabled,
+          "allowRoomOwnersEnableDisable" to settings.allowRoomOwnersEnableDisable,
+          "isRewardsEnabled" to settings.isRewardsEnabled,
+          "maxDailyRewardCoinsPerUser" to settings.maxDailyRewardCoinsPerUser,
+          "maxDailyGamesPerRoom" to settings.maxDailyGamesPerRoom,
+          "updatedBy" to settings.updatedBy,
+          "updatedAt" to FieldValue.serverTimestamp()
+        )
+      ).await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.WRITE, ref.path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun syncGamePanelPermission(perm: GamePanelPermissionEntity): Result<Unit> {
+    val firestore = db() ?: return Result.success(Unit)
+    authUid() ?: return Result.success(Unit)
+    val ref = firestore.collection("game_permissions").document(sanitizeDocId(perm.panelType))
+    return try {
+      ref.set(
+        mapOf(
+          "panelType" to perm.panelType,
+          "canViewGamesAdmin" to perm.canViewGamesAdmin,
+          "canToggleGames" to perm.canToggleGames,
+          "canEditGameConfig" to perm.canEditGameConfig,
+          "canGrantGameRewards" to perm.canGrantGameRewards,
+          "canModerateRoomGames" to perm.canModerateRoomGames,
+          "updatedBy" to perm.updatedBy,
+          "updatedAt" to FieldValue.serverTimestamp()
+        )
+      ).await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.WRITE, ref.path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun syncGameSession(session: RoomGameSessionEntity): Result<Unit> {
+    val firestore = db() ?: return Result.success(Unit)
+    authUid() ?: return Result.success(Unit)
+    val roomId = sanitizeDocId(session.roomId)
+    val sessionId = sanitizeDocId(session.sessionId)
+    val ref = firestore.collection("rooms").document(roomId)
+      .collection("game_sessions").document(sessionId)
+    return try {
+      val snap = ref.get().await()
+      if (!snap.exists()) {
+        ref.set(FirestoreMappers.gameSessionToCreateMap(session)).await()
+      } else {
+        val updates = FirestoreMappers.gameSessionToCreateMap(session).toMutableMap()
+        updates.remove("createdAt")
+        ref.update(updates).await()
+      }
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.WRITE, ref.path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun syncGameHistory(history: GameHistoryEntity): Result<Unit> {
+    val firestore = db() ?: return Result.success(Unit)
+    authUid() ?: return Result.success(Unit)
+    val ref = firestore.collection("game_history").document(sanitizeDocId(history.id))
+    return try {
+      ref.set(
+        mapOf(
+          "sessionId" to history.sessionId,
+          "roomId" to history.roomId,
+          "roomTitle" to history.roomTitle,
+          "gameId" to history.gameId,
+          "gameName" to history.gameName,
+          "participantIdsCsv" to history.participantIdsCsv,
+          "winnerId" to history.winnerId,
+          "winnerName" to history.winnerName,
+          "rewardCoinsAwarded" to history.rewardCoinsAwarded,
+          "summaryText" to history.summaryText,
+          "timestampMillis" to history.timestamp,
+          "createdAt" to FieldValue.serverTimestamp()
+        )
+      ).await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.CREATE, ref.path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun syncCpSystemConfig(config: CpSystemConfigEntity): Result<Unit> {
+    val firestore = db() ?: return Result.success(Unit)
+    authUid() ?: return Result.success(Unit)
+    val ref = firestore.collection("cpConfiguration").document("current")
+    return try {
+      ref.set(
+        mapOf(
+          "id" to "current",
+          "isCpEnabled" to config.isCpEnabled,
+          "maximumLevel" to config.maximumLevel,
+          "coinsPerCpPoint" to config.coinsPerCpPoint,
+          "luckyGiftCpMultiplier" to config.luckyGiftCpMultiplier,
+          "countSelfGifts" to config.countSelfGifts,
+          "reverseCpOnRefund" to config.reverseCpOnRefund,
+          "level10FrameEnabled" to config.level10FrameEnabled,
+          "level10EntranceEffectEnabled" to config.level10EntranceEffectEnabled,
+          "level10BenefitsSummary" to config.level10BenefitsSummary,
+          "updatedBy" to config.updatedBy,
+          "updatedAt" to FieldValue.serverTimestamp()
+        )
+      ).await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.WRITE, ref.path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun syncUserCpDetails(cp: CpProfileEntity, historyEntry: CpHistoryEntity? = null): Result<Unit> {
+    val firestore = db() ?: return Result.success(Unit)
+    val uid = authUid() ?: return Result.success(Unit)
+    val targetId = sanitizeDocId(cp.userId)
+    if (uid != targetId && !isOfficialAuthEmail()) return Result.success(Unit)
+    val userRef = firestore.collection("users").document(targetId)
+    return try {
+      val cpPayload = FirestoreMappers.cpToCreateMap(cp).toMutableMap()
+      val cpRef = userRef.collection("cp").document("profile")
+      if (cpRef.get().await().exists()) {
+        cpPayload.remove("createdAt")
+        cpRef.update(cpPayload).await()
+      } else {
+        cpRef.set(cpPayload).await()
+      }
+      if (historyEntry != null) {
+        userRef.collection("cp_history").document(sanitizeDocId(historyEntry.id)).set(
+          mapOf(
+            "receiverUserId" to targetId,
+            "receiverLivoId" to historyEntry.receiverLivoId,
+            "senderUserId" to historyEntry.senderUserId,
+            "senderName" to historyEntry.senderName.take(80),
+            "giftTransactionId" to historyEntry.giftTransactionId,
+            "giftId" to historyEntry.giftId,
+            "giftName" to historyEntry.giftName.take(80),
+            "giftCoinValue" to historyEntry.giftCoinValue,
+            "cpEarned" to historyEntry.cpEarned,
+            "levelBefore" to historyEntry.levelBefore,
+            "levelAfter" to historyEntry.levelAfter,
+            "sourceType" to historyEntry.sourceType,
+            "createdAt" to FieldValue.serverTimestamp()
+          )
+        ).await()
+      }
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.WRITE, userRef.path)
+      Result.failure(e)
+    }
+  }
 }

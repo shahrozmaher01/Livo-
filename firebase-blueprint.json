@@ -476,6 +476,101 @@
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" }
       },
       "required": ["requestId", "userId", "userLivoId", "userName", "diamondsAmount", "payoutUsdAmount", "paymentMethod", "accountDetails", "status", "createdAt", "updatedAt"]
+    },
+    "MediaAsset": {
+      "title": "MediaAsset",
+      "description": "Cloud-backed image or video media asset header.",
+      "type": "object",
+      "properties": {
+        "assetId": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "mediaType": { "type": "string", "enum": ["IMAGE", "VIDEO"] },
+        "mimeType": { "type": "string" },
+        "totalChunks": { "type": "integer" },
+        "totalBytes": { "type": "integer" },
+        "durationSec": { "type": "integer" },
+        "thumbnailBase64": { "type": "string" },
+        "status": { "type": "string", "enum": ["UPLOADING", "READY"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["assetId", "ownerId", "mediaType", "mimeType", "totalChunks", "totalBytes", "status", "createdAt", "updatedAt"]
+    },
+    "StoryPost": {
+      "title": "StoryPost",
+      "description": "User-published Story synced globally with expiry and privacy.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "userAvatar": { "type": "string" },
+        "mediaUrl": { "type": "string" },
+        "mediaAssetId": { "type": "string" },
+        "thumbnailUrl": { "type": "string" },
+        "mediaType": { "type": "string", "enum": ["IMAGE", "VIDEO"] },
+        "caption": { "type": "string" },
+        "privacy": { "type": "string", "enum": ["PUBLIC", "FRIENDS", "PRIVATE"] },
+        "viewsCount": { "type": "integer" },
+        "reactionsCount": { "type": "integer" },
+        "isDeleted": { "type": "boolean" },
+        "expiresAtMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "userName", "mediaUrl", "mediaType", "privacy", "isDeleted", "expiresAtMillis", "createdAt", "updatedAt"]
+    },
+    "DynamicGift": {
+      "title": "DynamicGift",
+      "description": "Official-managed dynamic gift catalog item.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "categoryId": { "type": "string" },
+        "categoryName": { "type": "string" },
+        "giftType": { "type": "string" },
+        "coinPrice": { "type": "integer" },
+        "status": { "type": "string", "enum": ["DRAFT", "PUBLISHED", "DISABLED"] },
+        "isAvailable": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "categoryId", "giftType", "coinPrice", "status", "isAvailable", "createdAt", "updatedAt"]
+    },
+    "RoomGameSession": {
+      "title": "RoomGameSession",
+      "description": "Live synchronized game session inside /rooms/{roomId}/game_sessions/{sessionId}.",
+      "type": "object",
+      "properties": {
+        "sessionId": { "type": "string" },
+        "roomId": { "type": "string" },
+        "gameId": { "type": "string" },
+        "gameName": { "type": "string" },
+        "hostUserId": { "type": "string" },
+        "status": { "type": "string", "enum": ["WAITING", "ACTIVE", "COMPLETED", "CANCELLED"] },
+        "playersJson": { "type": "string" },
+        "boardStateJson": { "type": "string" },
+        "rewardsDistributed": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sessionId", "roomId", "gameId", "hostUserId", "status", "rewardsDistributed", "createdAt", "updatedAt"]
+    },
+    "CpSystemConfig": {
+      "title": "CpSystemConfig",
+      "description": "Official Charm Power system settings and Lv.10 privileges.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "isCpEnabled": { "type": "boolean" },
+        "maximumLevel": { "type": "integer" },
+        "coinsPerCpPoint": { "type": "integer" },
+        "luckyGiftCpMultiplier": { "type": "number" },
+        "countSelfGifts": { "type": "boolean" },
+        "reverseCpOnRefund": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "isCpEnabled", "maximumLevel", "coinsPerCpPoint", "updatedAt"]
     }
   },
   "firestore": {
@@ -578,6 +673,26 @@
     "/payout_requests/{reqId}": {
       "schema": "PayoutRequest",
       "description": "Diamond withdrawal payout requests."
+    },
+    "/media_assets/{assetId}": {
+      "schema": "MediaAsset",
+      "description": "Cloud media metadata header for Stories and Reels."
+    },
+    "/stories/{storyId}": {
+      "schema": "StoryPost",
+      "description": "User Stories synced across devices."
+    },
+    "/gifts/{giftId}": {
+      "schema": "DynamicGift",
+      "description": "Official-managed dynamic gift catalog."
+    },
+    "/rooms/{roomId}/game_sessions/{sessionId}": {
+      "schema": "RoomGameSession",
+      "description": "Real-time synchronized room game sessions."
+    },
+    "/cpConfiguration/{configId}": {
+      "schema": "CpSystemConfig",
+      "description": "Official Charm Power Level 1-10 system configuration."
     }
   }
 }

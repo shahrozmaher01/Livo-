@@ -173,6 +173,36 @@ fun RoomOwnerControlPanelSheet(
         }
       }
 
+      if (isOwner) {
+        item {
+          var areGamesEnabled by remember(room.id, room.areGamesEnabled) { mutableStateOf(room.areGamesEnabled) }
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth()
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text("Enable Room Games", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+              Text("Allow members to launch interactive games in this room", color = TextTertiary, fontSize = 11.sp)
+            }
+            Switch(
+              checked = areGamesEnabled,
+              onCheckedChange = { checked ->
+                areGamesEnabled = checked
+                scope.launch {
+                  val res = repository.gamesEngine.setRoomGamesEnabled(room.id, checked)
+                  if (res.isFailure) {
+                    areGamesEnabled = !checked
+                    Toast.makeText(context, res.exceptionOrNull()?.message ?: "Failed", Toast.LENGTH_SHORT).show()
+                  }
+                }
+              },
+              modifier = Modifier.testTag("room_games_owner_toggle")
+            )
+          }
+        }
+      }
+
       // Media Upload Buttons (PickVisualMedia)
       item {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {

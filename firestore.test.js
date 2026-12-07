@@ -633,3 +633,183 @@ test("Gifts, VIP, CP, Home Banners, Conversations, Follows, Panels & Payouts", a
     })
   );
 });
+
+// ============================================================================
+// 6. Media Assets, Stories, Dynamic Gifts, Room Games & CP Config
+// ============================================================================
+test("Media Assets, Stories, Dynamic Gifts, Room Game Sessions & CP Configuration", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const officialDb = testEnv.authenticatedContext(OFFICIAL_UID, { email: OFFICIAL_EMAIL, email_verified: true }).firestore();
+  const ts = pastDate(6000);
+
+  // Chunked media asset creation & read
+  await assertSucceeds(
+    aliceDb.collection("media_assets").doc("asset_1").set({
+      assetId: "asset_1",
+      ownerId: ALICE_UID,
+      mediaType: "VIDEO",
+      mimeType: "video/mp4",
+      totalChunks: 1,
+      totalBytes: 1024,
+      durationSec: 12,
+      status: "READY",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("media_assets").doc("asset_1").collection("chunks").doc("0").set({
+      assetId: "asset_1",
+      index: 0,
+      data: "AAAAIGZ0eXBpc29t",
+    })
+  );
+  // Bob can read READY media & chunks, but cannot overwrite Alice's chunk
+  await assertSucceeds(bobDb.collection("media_assets").doc("asset_1").collection("chunks").where("assetId", "==", "asset_1").get());
+  await assertFails(
+    bobDb.collection("media_assets").doc("asset_1").collection("chunks").doc("0").set({
+      assetId: "asset_1",
+      index: 0,
+      data: "HACK",
+    })
+  );
+
+  // Stories: public/private visibility + interactions + viewsCount update
+  await assertSucceeds(
+    aliceDb.collection("stories").doc("story_pub").set({
+      userId: ALICE_UID,
+      userName: "AliceVoice",
+      mediaUrl: "livo-media://asset_1",
+      mediaAssetId: "asset_1",
+      mediaType: "VIDEO",
+      caption: "Hello Livo!",
+      privacy: "PUBLIC",
+      viewsCount: 0,
+      reactionsCount: 0,
+      isDeleted: false,
+      expiresAtMillis: Date.now() + 86400000,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("stories").doc("story_priv").set({
+      userId: ALICE_UID,
+      userName: "AliceVoice",
+      mediaUrl: "livo-media://asset_1",
+      mediaType: "IMAGE",
+      privacy: "PRIVATE",
+      viewsCount: 0,
+      reactionsCount: 0,
+      isDeleted: false,
+      expiresAtMillis: Date.now() + 86400000,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(bobDb.collection("stories").doc("story_pub").get());
+  await assertFails(bobDb.collection("stories").doc("story_priv").get());
+  await assertSucceeds(
+    bobDb.collection("stories").doc("story_pub").collection("interactions").doc("view_bob").set({
+      storyId: "story_pub",
+      storyOwnerId: ALICE_UID,
+      actorId: BOB_UID,
+      actorName: "BobListener",
+      interactionType: "VIEW",
+      payload: "",
+      createdAt: pastDate(1000),
+    })
+  );
+
+  // Dynamic Gifts: Official manages catalog, non-admin denied
+  await assertFails(
+    aliceDb.collection("gifts").doc("g_royal").set({
+      id: "g_royal",
+      name: "Royal Crown",
+      categoryId: "vip",
+      categoryName: "VIP",
+      giftType: "VIP",
+      coinPrice: 50000,
+      status: "PUBLISHED",
+      isAvailable: true,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    officialDb.collection("gifts").doc("g_royal").set({
+      id: "g_royal",
+      name: "Royal Crown",
+      categoryId: "vip",
+      categoryName: "VIP",
+      giftType: "VIP",
+      coinPrice: 50000,
+      status: "PUBLISHED",
+      isAvailable: true,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(bobDb.collection("gifts").where("isAvailable", "==", true).get());
+
+  // Room Game Sessions & CP Configuration
+  const roomId = "room_games_01";
+  await assertSucceeds(
+    aliceDb.collection("rooms").doc(roomId).set({
+      roomNumber: 889900,
+      title: "Games Party",
+      ownerId: ALICE_UID,
+      ownerLivoId: 10001001,
+      ownerName: "AliceVoice",
+      category: "GAMING",
+      seatCount: 8,
+      isActive: true,
+      status: "ACTIVE",
+      listenersCount: 2,
+      occupiedSeatsCount: 2,
+      areGamesEnabled: true,
+      lastHeartbeatAt: Date.now(),
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("rooms").doc(roomId).collection("game_sessions").doc("sess_1").set({
+      sessionId: "sess_1",
+      roomId,
+      gameId: "dice_showdown",
+      gameName: "Dice Showdown",
+      hostUserId: ALICE_UID,
+      hostUserName: "AliceVoice",
+      status: "ACTIVE",
+      playersJson: "[]",
+      boardStateJson: "{}",
+      rewardsDistributed: false,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("rooms").doc(roomId).collection("game_sessions").where("roomId", "==", roomId).get()
+  );
+  await assertSucceeds(
+    officialDb.collection("cpConfiguration").doc("current").set({
+      id: "current",
+      isCpEnabled: true,
+      maximumLevel: 10,
+      coinsPerCpPoint: 1,
+      luckyGiftCpMultiplier: 1.5,
+      countSelfGifts: false,
+      reverseCpOnRefund: true,
+      updatedAt: ts,
+    })
+  );
+  await assertFails(
+    bobDb.collection("cpConfiguration").doc("current").set({
+      id: "current",
+      isCpEnabled: false,
+      updatedAt: ts,
+    })
+  );
+});

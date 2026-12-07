@@ -89,26 +89,78 @@ fun ReelsScreen(
   var showFilterDialog by remember { mutableStateOf(false) }
   var activeStoryViewer by remember { mutableStateOf<StoryEntity?>(null) }
   var showAddStoryDialog by remember { mutableStateOf(false) }
+  var showMediaSourceSheetForStory by remember { mutableStateOf<Boolean?>(null) } // true=Story, false=Reel
 
-  // Video Picker for Reels Upload
-  var selectedVideoUri by remember { mutableStateOf<Uri?>(null) }
-  val videoPickerLauncher = rememberLauncherForActivityResult(
+  // Picked URIs & Pending Camera URIs
+  var selectedReelUri by remember { mutableStateOf<Uri?>(null) }
+  var selectedStoryUri by remember { mutableStateOf<Uri?>(null) }
+  var selectedStoryExtraUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
+  var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
+  var pendingCameraTargetIsStory by remember { mutableStateOf(false) }
+
+  // Photo/Video Picker for Reels
+  val reelPickerLauncher = rememberLauncherForActivityResult(
     contract = ActivityResultContracts.PickVisualMedia()
   ) { uri ->
     if (uri != null) {
-      selectedVideoUri = uri
+      selectedReelUri = uri
       showUploadDialog = true
     }
   }
 
-  // Photo/Media Picker for Stories
-  var selectedStoryUri by remember { mutableStateOf<Uri?>(null) }
+  // Single Photo/Video Picker for Stories
   val storyPickerLauncher = rememberLauncherForActivityResult(
     contract = ActivityResultContracts.PickVisualMedia()
   ) { uri ->
     if (uri != null) {
       selectedStoryUri = uri
+      selectedStoryExtraUris = emptyList()
       showAddStoryDialog = true
+    }
+  }
+
+  // Multi-Image Picker for Stories
+  val storyMultiPickerLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 5)
+  ) { uris ->
+    if (uris.isNotEmpty()) {
+      selectedStoryUri = uris.first()
+      selectedStoryExtraUris = uris.drop(1)
+      showAddStoryDialog = true
+    }
+  }
+
+  // Camera Photo Capture
+  val takePictureLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.TakePicture()
+  ) { success ->
+    val captured = pendingCameraUri
+    if (success && captured != null) {
+      if (pendingCameraTargetIsStory) {
+        selectedStoryUri = captured
+        selectedStoryExtraUris = emptyList()
+        showAddStoryDialog = true
+      } else {
+        selectedReelUri = captured
+        showUploadDialog = true
+      }
+    }
+  }
+
+  // Camera Video Capture
+  val captureVideoLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.CaptureVideo()
+  ) { success ->
+    val captured = pendingCameraUri
+    if (success && captured != null) {
+      if (pendingCameraTargetIsStory) {
+        selectedStoryUri = captured
+        selectedStoryExtraUris = emptyList()
+        showAddStoryDialog = true
+      } else {
+        selectedReelUri = captured
+        showUploadDialog = true
+      }
     }
   }
 
@@ -204,12 +256,8 @@ fun ReelsScreen(
             color = Color(0xFF1E1E26),
             border = BorderStroke(1.dp, Color(0xFF383846)),
             modifier = Modifier
-              .size(34.dp)
-              .clickable {
-                videoPickerLauncher.launch(
-                  PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
-                )
-              }
+              .size(40.dp)
+              .clickable { showMediaSourceSheetForStory = false }
           ) {
             Box(contentAlignment = Alignment.Center) {
               Icon(
@@ -311,25 +359,19 @@ fun ReelsScreen(
           StoryCircleItem(
             name = "Add Story",
             isAddButton = true,
-            onClick = {
-              storyPickerLauncher.launch(
-                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
-              )
-            }
+            onClick = { showMediaSourceSheetForStory = true }
           )
         }
 
         // Dynamic Stories from repository
-        items(stories) { story ->
+        items(stories, key = { it.id }) { story ->
           StoryCircleItem(
             name = story.userName,
+            thumbnailUrl = story.thumbnailUrl.ifBlank { story.userAvatar },
             drawableName = story.mediaDrawableName,
             isViewed = story.isViewed,
             onClick = {
-              coroutineScope.launch {
-                repository.markStoryViewed(story.id)
-                activeStoryViewer = story
-              }
+              activeStoryViewer = story
             }
           )
         }
@@ -337,8 +379,33 @@ fun ReelsScreen(
 
       Spacer(modifier = Modifier.height(4.dp))
 
-      // 4. REELS VIDEO AREA (9:16 portrait card with rounded corners)
-      if (activeReel != null) {
+      // 4. REELS VIDEO AREA (9:16 portrait card with real cloud media playback)
+      if (reels.isEmpty()) {
+        Box(
+          contentAlignment = Alignment.Center,
+          modifier = Modifier
+            .weight(1f)
+            .fillMaxWidth()
+            .padding(16.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .background(Color(0xFF101016))
+        ) {
+          Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
+            Icon(Icons.Default.VideoLibrary, contentDescription = null, tint = GoldColor, modifier = Modifier.size(48.dp))
+            Spacer(modifier = Modifier.height(10.dp))
+            Text("No Moments Published Yet", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            Spacer(modifier = Modifier.height(4.dp))
+            Text("Tap + above to share a photo or short video moment.", color = Color.Gray, fontSize = 12.sp)
+            Spacer(modifier = Modifier.height(14.dp))
+            Button(
+              onClick = { showMediaSourceSheetForStory = false },
+              colors = ButtonDefaults.buttonColors(containerColor = GoldColor)
+            ) {
+              Text("Upload First Moment", color = Color.Black, fontWeight = FontWeight.Bold)
+            }
+          }
+        }
+      } else if (activeReel != null) {
         Box(
           modifier = Modifier
             .weight(1f)
@@ -353,20 +420,14 @@ fun ReelsScreen(
               isPlaying = !isPlaying
             }
         ) {
-          // Reel Media Visual (matches screenshot's dreamer_girl exactly)
-          val coverDrawableId = when (activeReel.coverDrawableName) {
-            "reel_bg_dreamer_girl" -> R.drawable.reel_bg_dreamer_girl
-            "reel_thumb_silence" -> R.drawable.reel_thumb_silence
-            "reel_thumb_music" -> R.drawable.reel_thumb_music
-            "reel_thumb_friendship" -> R.drawable.reel_thumb_friendship
-            "reel_thumb_dreams" -> R.drawable.reel_thumb_dreams
-            else -> R.drawable.reel_bg_dreamer_girl
-          }
-
-          Image(
-            painter = painterResource(id = coverDrawableId),
-            contentDescription = activeReel.caption,
-            contentScale = ContentScale.Crop,
+          LivoMediaPlayerSurface(
+            mediaUrl = activeReel.videoUri,
+            thumbnailUrl = activeReel.thumbnailUrl,
+            mediaType = activeReel.mediaType,
+            mediaManager = repository.mediaManager,
+            isPlaying = isPlaying && !showCommentsSheet && !showShareSheet && !showMoreOptionsSheet && activeStoryViewer == null,
+            isMuted = isMuted,
+            fallbackDrawableName = activeReel.coverDrawableName,
             modifier = Modifier.fillMaxSize()
           )
 
@@ -574,13 +635,9 @@ fun ReelsScreen(
                   )
                   .padding(2.dp)
               ) {
-                Image(
-                  painter = painterResource(id = R.drawable.reel_bg_dreamer_girl),
-                  contentDescription = activeReel.creatorName,
-                  contentScale = ContentScale.Crop,
-                  modifier = Modifier
-                    .fillMaxSize()
-                    .clip(CircleShape)
+                AvatarWithFrame(
+                  avatarUrl = activeReel.creatorAvatar,
+                  size = 34.dp
                 )
               }
 
@@ -738,50 +795,132 @@ fun ReelsScreen(
       )
     }
 
-    // 4. Video Upload Dialog (Section 2 requirement)
-    if (showUploadDialog) {
+    // 4. Video / Photo Upload Dialog
+    if (showUploadDialog && selectedReelUri != null) {
       ReelUploadDialog(
-        videoUri = selectedVideoUri,
+        mediaUri = selectedReelUri!!,
         repository = repository,
         onDismiss = {
           showUploadDialog = false
-          selectedVideoUri = null
+          selectedReelUri = null
         },
         onUploadSuccess = {
           showUploadDialog = false
-          selectedVideoUri = null
+          selectedReelUri = null
           activeReelIndex = 0
-          Toast.makeText(context, "Reel published successfully! 🎉", Toast.LENGTH_SHORT).show()
+          Toast.makeText(context, "Moment published to cloud feed!", Toast.LENGTH_SHORT).show()
         }
       )
     }
 
     // 5. Add Story Dialog
-    if (showAddStoryDialog) {
+    if (showAddStoryDialog && selectedStoryUri != null) {
       AddStoryDialog(
-        mediaUri = selectedStoryUri,
+        mediaUri = selectedStoryUri!!,
+        extraUris = selectedStoryExtraUris,
         repository = repository,
         onDismiss = {
           showAddStoryDialog = false
           selectedStoryUri = null
+          selectedStoryExtraUris = emptyList()
         },
         onStoryPublished = {
           showAddStoryDialog = false
           selectedStoryUri = null
-          Toast.makeText(context, "Story added to your profile! 🌟", Toast.LENGTH_SHORT).show()
+          selectedStoryExtraUris = emptyList()
+          Toast.makeText(context, "Story published!", Toast.LENGTH_SHORT).show()
         }
       )
     }
 
-    // 6. Story Viewer Dialog
+    // 6. Media Source Picker Sheet (Gallery / Multi-Photo / Camera Photo / Camera Video)
+    val pickingForStory = showMediaSourceSheetForStory
+    if (pickingForStory != null) {
+      ModalBottomSheet(
+        onDismissRequest = { showMediaSourceSheetForStory = null },
+        containerColor = Color(0xFF14131A),
+        contentColor = Color.White
+      ) {
+        Column(
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+        ) {
+          Text(
+            text = if (pickingForStory) "Share to Your Story" else "Upload a Moment / Reel",
+            color = Color.White,
+            fontWeight = FontWeight.Bold,
+            fontSize = 17.sp
+          )
+          MoreOptionRow(
+            icon = Icons.Default.PhotoLibrary,
+            title = "Choose Photo or Video from Gallery",
+            subtitle = "Supports MP4, WebM, JPEG, PNG, HEIC",
+            tint = GoldColor,
+            onClick = {
+              showMediaSourceSheetForStory = null
+              if (pickingForStory) {
+                storyPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+              } else {
+                reelPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+              }
+            }
+          )
+          if (pickingForStory) {
+            MoreOptionRow(
+              icon = Icons.Default.Collections,
+              title = "Select Multiple Photos (up to 5)",
+              subtitle = "Post multiple frames to your story",
+              tint = Color(0xFF38BDF8),
+              onClick = {
+                showMediaSourceSheetForStory = null
+                storyMultiPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+              }
+            )
+          }
+          MoreOptionRow(
+            icon = Icons.Default.CameraAlt,
+            title = "Take a Photo with Camera",
+            subtitle = "Capture directly without broad storage access",
+            tint = Color(0xFF34D399),
+            onClick = {
+              showMediaSourceSheetForStory = null
+              val uri = createCameraTempUri(context, isVideo = false)
+              pendingCameraUri = uri
+              pendingCameraTargetIsStory = pickingForStory
+              takePictureLauncher.launch(uri)
+            }
+          )
+          MoreOptionRow(
+            icon = Icons.Default.Videocam,
+            title = "Record a Short Video",
+            subtitle = "Record up to 60s video clip",
+            tint = Color(0xFFF43F5E),
+            onClick = {
+              showMediaSourceSheetForStory = null
+              val uri = createCameraTempUri(context, isVideo = true)
+              pendingCameraUri = uri
+              pendingCameraTargetIsStory = pickingForStory
+              captureVideoLauncher.launch(uri)
+            }
+          )
+          Spacer(modifier = Modifier.height(12.dp))
+        }
+      }
+    }
+
+    // 7. Enhanced Story Viewer Dialog
     if (activeStoryViewer != null) {
       StoryViewerDialog(
-        story = activeStoryViewer!!,
+        stories = stories,
+        initialStoryId = activeStoryViewer!!.id,
+        repository = repository,
         onDismiss = { activeStoryViewer = null }
       )
     }
 
-    // 7. Filter & Settings Dialog
+    // 8. Filter & Settings Dialog
     if (showFilterDialog) {
       ReelsFilterDialog(
         currentFilter = selectedTab,
@@ -802,6 +941,7 @@ fun ReelsScreen(
 @Composable
 private fun StoryCircleItem(
   name: String,
+  thumbnailUrl: String = "",
   drawableName: String? = null,
   isAddButton: Boolean = false,
   isViewed: Boolean = false,
@@ -811,7 +951,7 @@ private fun StoryCircleItem(
     horizontalAlignment = Alignment.CenterHorizontally,
     modifier = Modifier
       .clickable(onClick = onClick)
-      .width(58.dp)
+      .width(62.dp)
   ) {
     if (isAddButton) {
       Box(
@@ -830,7 +970,6 @@ private fun StoryCircleItem(
         )
       }
     } else {
-      // Ring Gradient (Pink/Gold for unseen, subtle Gray for viewed)
       val ringBrush = if (!isViewed) {
         Brush.sweepGradient(
           listOf(
@@ -853,19 +992,10 @@ private fun StoryCircleItem(
           .background(ringBrush)
           .padding(2.5.dp)
       ) {
-        val imageRes = when (drawableName) {
-          "story_avatar_daisy" -> R.drawable.story_avatar_daisy
-          "story_avatar_butterfly" -> R.drawable.story_avatar_butterfly
-          "reel_bg_dreamer_girl" -> R.drawable.reel_bg_dreamer_girl
-          "reel_thumb_silence" -> R.drawable.reel_thumb_silence
-          "reel_thumb_music" -> R.drawable.reel_thumb_music
-          else -> R.drawable.story_avatar_butterfly
-        }
-
-        Image(
-          painter = painterResource(id = imageRes),
+        LivoMediaThumbnailImage(
+          thumbnailUrl = thumbnailUrl,
+          fallbackDrawableName = drawableName.orEmpty(),
           contentDescription = name,
-          contentScale = ContentScale.Crop,
           modifier = Modifier
             .fillMaxSize()
             .clip(CircleShape)
@@ -1256,22 +1386,63 @@ private fun MoreOptionRow(
 }
 
 // =============================================================================
-// VIDEO UPLOAD DIALOG (Section 2 Requirement)
+// REAL CLOUD VIDEO & PHOTO UPLOAD DIALOG
 // =============================================================================
 
 @Composable
 private fun ReelUploadDialog(
-  videoUri: Uri?,
+  mediaUri: Uri,
   repository: LivoRepository,
   onDismiss: () -> Unit,
   onUploadSuccess: () -> Unit
 ) {
   val coroutineScope = rememberCoroutineScope()
   var caption by remember { mutableStateOf("") }
-  var hashtags by remember { mutableStateOf("#lvoice #sunset #vibes") }
+  var hashtags by remember { mutableStateOf("#livo #moments") }
   var selectedPrivacy by remember { mutableStateOf("PUBLIC") }
+  val uploadId = remember(mediaUri) { "reel_upload_${System.currentTimeMillis()}" }
+  val progressMap by repository.mediaManager.uploadProgress.collectAsState()
+  val currentProgress = progressMap[uploadId]
+
+  var inspectionLabel by remember(mediaUri) { mutableStateOf("Inspecting media...") }
+  var isVideoMedia by remember(mediaUri) { mutableStateOf(false) }
+  var errorMsg by remember(mediaUri) { mutableStateOf<String?>(null) }
   var isUploading by remember { mutableStateOf(false) }
-  var uploadProgress by remember { mutableStateOf(0.0f) }
+
+  LaunchedEffect(mediaUri) {
+    repository.mediaManager.inspectUri(mediaUri).onSuccess { info ->
+      isVideoMedia = info.mediaType == "VIDEO"
+      val mb = String.format(Locale.US, "%.1f MB", info.byteSize / (1024.0 * 1024.0))
+      inspectionLabel = if (isVideoMedia) "${info.durationSec}s Video • $mb" else "Photo • $mb"
+    }.onFailure { err ->
+      inspectionLabel = err.message ?: "Unsupported media"
+      errorMsg = err.message
+    }
+  }
+
+  DisposableEffect(uploadId) {
+    onDispose { repository.mediaManager.clearProgress(uploadId) }
+  }
+
+  val startUpload: () -> Unit = {
+    isUploading = true
+    errorMsg = null
+    coroutineScope.launch {
+      val result = repository.uploadReelFromUri(
+        uri = mediaUri,
+        caption = caption,
+        hashtags = hashtags,
+        privacy = selectedPrivacy,
+        uploadId = uploadId
+      )
+      isUploading = false
+      if (result.isSuccess) {
+        onUploadSuccess()
+      } else {
+        errorMsg = result.exceptionOrNull()?.message ?: "Upload failed. Check your connection and retry."
+      }
+    }
+  }
 
   AlertDialog(
     onDismissRequest = { if (!isUploading) onDismiss() },
@@ -1285,7 +1456,7 @@ private fun ReelUploadDialog(
           modifier = Modifier.size(22.dp)
         )
         Spacer(modifier = Modifier.width(8.dp))
-        Text("Create New Reel", color = Color.White, fontWeight = FontWeight.Bold)
+        Text("Publish Moment", color = Color.White, fontWeight = FontWeight.Bold)
       }
     },
     text = {
@@ -1293,28 +1464,30 @@ private fun ReelUploadDialog(
         verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier.fillMaxWidth()
       ) {
-        // Thumbnail Preview
         Box(
           modifier = Modifier
             .fillMaxWidth()
-            .height(130.dp)
+            .height(150.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(Color(0xFF20202A))
         ) {
-          Image(
-            painter = painterResource(id = R.drawable.reel_bg_dreamer_girl),
-            contentDescription = "Selected Video Preview",
-            contentScale = ContentScale.Crop,
+          LivoMediaPlayerSurface(
+            mediaUrl = mediaUri.toString(),
+            thumbnailUrl = mediaUri.toString(),
+            mediaType = if (isVideoMedia) "VIDEO" else "IMAGE",
+            mediaManager = repository.mediaManager,
+            isPlaying = false,
+            isMuted = true,
             modifier = Modifier.fillMaxSize()
           )
           Surface(
             shape = RoundedCornerShape(8.dp),
-            color = Color(0x88000000),
+            color = Color(0xAA000000),
             modifier = Modifier
               .align(Alignment.BottomEnd)
               .padding(8.dp)
           ) {
-            Text("0:15 HD", color = Color.White, fontSize = 10.sp, modifier = Modifier.padding(4.dp))
+            Text(inspectionLabel, color = Color.White, fontSize = 10.sp, modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp))
           }
         }
 
@@ -1322,8 +1495,9 @@ private fun ReelUploadDialog(
           value = caption,
           onValueChange = { caption = it },
           label = { Text("Caption") },
-          placeholder = { Text("Describe your reel...") },
+          placeholder = { Text("Describe your moment...") },
           singleLine = true,
+          enabled = !isUploading,
           modifier = Modifier.fillMaxWidth()
         )
 
@@ -1332,62 +1506,61 @@ private fun ReelUploadDialog(
           onValueChange = { hashtags = it },
           label = { Text("Hashtags") },
           singleLine = true,
+          enabled = !isUploading,
           modifier = Modifier.fillMaxWidth()
         )
 
-        // Privacy Selector
         Text("Audience Privacy", color = Color.Gray, fontSize = 12.sp)
-        Row(
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-          modifier = Modifier.fillMaxWidth()
-        ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
           listOf("PUBLIC", "FRIENDS", "PRIVATE").forEach { privacy ->
             FilterChip(
               selected = selectedPrivacy == privacy,
-              onClick = { selectedPrivacy = privacy },
+              onClick = { if (!isUploading) selectedPrivacy = privacy },
               label = { Text(privacy, fontSize = 11.sp) }
             )
           }
         }
 
-        // Upload progress bar when publishing
-        if (isUploading) {
-          Spacer(modifier = Modifier.height(4.dp))
+        if (isUploading || currentProgress != null) {
+          val pct = ((currentProgress?.progress ?: 0f) * 100).toInt().coerceIn(0, 100)
+          val stageLabel = when (currentProgress?.stage) {
+            "VALIDATING" -> "Validating media format..."
+            "OPTIMIZING" -> "Optimizing & generating preview..."
+            "UPLOADING" -> "Uploading to cloud: $pct%"
+            "COMMITTING" -> "Finalizing cloud record..."
+            "COMPLETED" -> "Upload complete (100%)"
+            "FAILED" -> currentProgress?.errorMessage ?: "Upload failed"
+            else -> "Preparing upload..."
+          }
           LinearProgressIndicator(
-            progress = { uploadProgress },
-            color = Color(0xFFF5BA42),
+            progress = { currentProgress?.progress ?: 0f },
+            color = if (currentProgress?.stage == "FAILED") LivoRose else Color(0xFFF5BA42),
             modifier = Modifier.fillMaxWidth()
           )
-          Text("Uploading and encoding video: ${(uploadProgress * 100).toInt()}%", color = Color.Gray, fontSize = 11.sp)
+          Text(
+            text = stageLabel,
+            color = if (currentProgress?.stage == "FAILED") LivoRose else Color.LightGray,
+            fontSize = 11.sp
+          )
+        }
+
+        if (errorMsg != null) {
+          Text(text = errorMsg!!, color = LivoRose, fontSize = 12.sp, fontWeight = FontWeight.Medium)
         }
       }
     },
     confirmButton = {
       Button(
-        onClick = {
-          if (caption.isNotBlank()) {
-            isUploading = true
-            coroutineScope.launch {
-              // Simulated encoding & chunk upload
-              repeat(10) { i ->
-                delay(80)
-                uploadProgress = (i + 1) * 0.1f
-              }
-              repository.uploadReel(
-                caption = caption,
-                videoUri = videoUri?.toString() ?: "",
-                hashtags = hashtags,
-                privacy = selectedPrivacy
-              )
-              isUploading = false
-              onUploadSuccess()
-            }
-          }
-        },
-        enabled = caption.isNotBlank() && !isUploading,
-        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF5BA42))
+        onClick = startUpload,
+        enabled = !isUploading && caption.isNotBlank(),
+        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF5BA42)),
+        modifier = Modifier.heightIn(min = 48.dp)
       ) {
-        Text("Publish Reel", color = Color.Black, fontWeight = FontWeight.Bold)
+        Text(
+          text = if (errorMsg != null) "Retry Upload" else "Publish",
+          color = Color.Black,
+          fontWeight = FontWeight.Bold
+        )
       }
     },
     dismissButton = {
@@ -1401,22 +1574,67 @@ private fun ReelUploadDialog(
 }
 
 // =============================================================================
-// STORY VIEWER & ADD STORY DIALOGS
+// REAL CLOUD STORY UPLOAD DIALOG
 // =============================================================================
 
 @Composable
 private fun AddStoryDialog(
-  mediaUri: Uri?,
+  mediaUri: Uri,
+  extraUris: List<Uri> = emptyList(),
   repository: LivoRepository,
   onDismiss: () -> Unit,
   onStoryPublished: () -> Unit
 ) {
   val coroutineScope = rememberCoroutineScope()
   var storyCaption by remember { mutableStateOf("") }
+  var selectedPrivacy by remember { mutableStateOf("PUBLIC") }
+  val uploadId = remember(mediaUri) { "story_upload_${System.currentTimeMillis()}" }
+  val progressMap by repository.mediaManager.uploadProgress.collectAsState()
+  val currentProgress = progressMap[uploadId]
+
+  var inspectionLabel by remember(mediaUri) { mutableStateOf("Checking file...") }
+  var isVideoMedia by remember(mediaUri) { mutableStateOf(false) }
+  var errorMsg by remember(mediaUri) { mutableStateOf<String?>(null) }
   var isPublishing by remember { mutableStateOf(false) }
 
+  LaunchedEffect(mediaUri) {
+    repository.mediaManager.inspectUri(mediaUri).onSuccess { info ->
+      isVideoMedia = info.mediaType == "VIDEO"
+      val mb = String.format(Locale.US, "%.1f MB", info.byteSize / (1024.0 * 1024.0))
+      val extraSuffix = if (extraUris.isNotEmpty()) " (+${extraUris.size} more)" else ""
+      inspectionLabel = (if (isVideoMedia) "${info.durationSec}s Video • $mb" else "Photo • $mb") + extraSuffix
+    }.onFailure { err ->
+      inspectionLabel = err.message ?: "Invalid file"
+      errorMsg = err.message
+    }
+  }
+
+  DisposableEffect(uploadId) {
+    onDispose { repository.mediaManager.clearProgress(uploadId) }
+  }
+
+  val publishStory: () -> Unit = {
+    isPublishing = true
+    errorMsg = null
+    coroutineScope.launch {
+      val result = repository.uploadStoryFromUri(
+        uri = mediaUri,
+        caption = storyCaption,
+        privacy = selectedPrivacy,
+        extraUris = extraUris,
+        uploadId = uploadId
+      )
+      isPublishing = false
+      if (result.isSuccess) {
+        onStoryPublished()
+      } else {
+        errorMsg = result.exceptionOrNull()?.message ?: "Story upload failed. Please retry."
+      }
+    }
+  }
+
   AlertDialog(
-    onDismissRequest = onDismiss,
+    onDismissRequest = { if (!isPublishing) onDismiss() },
     containerColor = Color(0xFF14131A),
     title = {
       Text("Post to Your Story", color = Color.White, fontWeight = FontWeight.Bold)
@@ -1426,153 +1644,92 @@ private fun AddStoryDialog(
         Box(
           modifier = Modifier
             .fillMaxWidth()
-            .height(140.dp)
+            .height(160.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(Color(0xFF222030))
         ) {
-          Image(
-            painter = painterResource(id = R.drawable.reel_bg_dreamer_girl),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
+          LivoMediaPlayerSurface(
+            mediaUrl = mediaUri.toString(),
+            thumbnailUrl = mediaUri.toString(),
+            mediaType = if (isVideoMedia) "VIDEO" else "IMAGE",
+            mediaManager = repository.mediaManager,
+            isPlaying = false,
+            isMuted = true,
             modifier = Modifier.fillMaxSize()
           )
+          Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = Color(0xAA000000),
+            modifier = Modifier
+              .align(Alignment.BottomEnd)
+              .padding(8.dp)
+          ) {
+            Text(inspectionLabel, color = Color.White, fontSize = 10.sp, modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp))
+          }
         }
         OutlinedTextField(
           value = storyCaption,
           onValueChange = { storyCaption = it },
           label = { Text("Story Caption (Optional)") },
           placeholder = { Text("Add words...") },
+          enabled = !isPublishing,
           modifier = Modifier.fillMaxWidth()
         )
+        Text("Visibility", color = Color.Gray, fontSize = 12.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+          listOf("PUBLIC", "FRIENDS", "PRIVATE").forEach { privacy ->
+            FilterChip(
+              selected = selectedPrivacy == privacy,
+              onClick = { if (!isPublishing) selectedPrivacy = privacy },
+              label = { Text(privacy, fontSize = 11.sp) }
+            )
+          }
+        }
+        if (isPublishing || currentProgress != null) {
+          val pct = ((currentProgress?.progress ?: 0f) * 100).toInt().coerceIn(0, 100)
+          LinearProgressIndicator(
+            progress = { currentProgress?.progress ?: 0f },
+            color = if (currentProgress?.stage == "FAILED") LivoRose else Color(0xFFF5BA42),
+            modifier = Modifier.fillMaxWidth()
+          )
+          Text(
+            text = when (currentProgress?.stage) {
+              "FAILED" -> currentProgress.errorMessage ?: "Upload failed"
+              "UPLOADING" -> "Uploading story to cloud: $pct%"
+              "COMMITTING" -> "Publishing story..."
+              else -> "Preparing story..."
+            },
+            color = if (currentProgress?.stage == "FAILED") LivoRose else Color.LightGray,
+            fontSize = 11.sp
+          )
+        }
+        if (errorMsg != null) {
+          Text(text = errorMsg!!, color = LivoRose, fontSize = 12.sp)
+        }
       }
     },
     confirmButton = {
       Button(
-        onClick = {
-          isPublishing = true
-          coroutineScope.launch {
-            repository.addStory(
-              mediaUri = mediaUri?.toString() ?: "",
-              caption = storyCaption
-            )
-            isPublishing = false
-            onStoryPublished()
-          }
-        },
+        onClick = publishStory,
         enabled = !isPublishing,
-        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF5BA42))
+        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF5BA42)),
+        modifier = Modifier.heightIn(min = 48.dp)
       ) {
-        Text("Share Story", color = Color.Black, fontWeight = FontWeight.Bold)
+        Text(
+          text = if (errorMsg != null) "Retry Upload" else "Share Story",
+          color = Color.Black,
+          fontWeight = FontWeight.Bold
+        )
       }
     },
     dismissButton = {
-      TextButton(onClick = onDismiss) {
-        Text("Cancel", color = Color.Gray)
+      if (!isPublishing) {
+        TextButton(onClick = onDismiss) {
+          Text("Cancel", color = Color.Gray)
+        }
       }
     }
   )
-}
-
-@Composable
-private fun StoryViewerDialog(
-  story: StoryEntity,
-  onDismiss: () -> Unit
-) {
-  var progress by remember { mutableStateOf(0.0f) }
-
-  LaunchedEffect(story.id) {
-    while (progress < 1.0f) {
-      delay(50)
-      progress += 0.015f
-    }
-    onDismiss()
-  }
-
-  Dialog(onDismissRequest = onDismiss) {
-    Box(
-      modifier = Modifier
-        .fillMaxWidth(0.95f)
-        .fillMaxHeight(0.85f)
-        .clip(RoundedCornerShape(20.dp))
-        .background(Color.Black)
-    ) {
-      val imageRes = when (story.mediaDrawableName) {
-        "story_avatar_daisy" -> R.drawable.story_avatar_daisy
-        "story_avatar_butterfly" -> R.drawable.story_avatar_butterfly
-        "reel_bg_dreamer_girl" -> R.drawable.reel_bg_dreamer_girl
-        "reel_thumb_silence" -> R.drawable.reel_thumb_silence
-        "reel_thumb_music" -> R.drawable.reel_thumb_music
-        else -> R.drawable.story_avatar_butterfly
-      }
-
-      Image(
-        painter = painterResource(id = imageRes),
-        contentDescription = story.caption,
-        contentScale = ContentScale.Crop,
-        modifier = Modifier.fillMaxSize()
-      )
-
-      // Top progress timer bar & author
-      Column(
-        modifier = Modifier
-          .fillMaxWidth()
-          .padding(12.dp)
-      ) {
-        LinearProgressIndicator(
-          progress = { progress },
-          color = Color.White,
-          trackColor = Color(0x55FFFFFF),
-          modifier = Modifier
-            .fillMaxWidth()
-            .height(3.dp)
-            .clip(RoundedCornerShape(2.dp))
-        )
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.SpaceBetween,
-          modifier = Modifier.fillMaxWidth()
-        ) {
-          Row(verticalAlignment = Alignment.CenterVertically) {
-            Image(
-              painter = painterResource(id = imageRes),
-              contentDescription = story.userName,
-              contentScale = ContentScale.Crop,
-              modifier = Modifier
-                .size(32.dp)
-                .clip(CircleShape)
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(story.userName, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-          }
-
-          IconButton(onClick = onDismiss, modifier = Modifier.size(24.dp)) {
-            Icon(Icons.Default.Close, contentDescription = "Close", tint = Color.White)
-          }
-        }
-      }
-
-      // Bottom story caption
-      if (story.caption.isNotBlank()) {
-        Surface(
-          shape = RoundedCornerShape(12.dp),
-          color = Color(0x88000000),
-          modifier = Modifier
-            .align(Alignment.BottomCenter)
-            .padding(16.dp)
-        ) {
-          Text(
-            text = story.caption,
-            color = Color.White,
-            fontSize = 13.sp,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-          )
-        }
-      }
-    }
-  }
 }
 
 @Composable

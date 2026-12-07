@@ -129,6 +129,36 @@ fun OwnerMasterDashboardView(
           Text("🖼️ Banners", color = EnterpriseColors.Violet, fontSize = 11.sp, fontWeight = FontWeight.Bold)
         }
       }
+      Spacer(modifier = Modifier.height(6.dp))
+      Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth()
+      ) {
+        OutlinedButton(
+          onClick = { onOpenSettingsSubTab(3) },
+          border = BorderStroke(0.9.dp, EnterpriseColors.GoldBorder),
+          contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+          modifier = Modifier.weight(1f).testTag("official_quick_gifts_admin_btn")
+        ) {
+          Text("🎁 Gifts", color = EnterpriseColors.GoldBright, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        }
+        OutlinedButton(
+          onClick = { onOpenSettingsSubTab(10) },
+          border = BorderStroke(0.9.dp, EnterpriseColors.Emerald.copy(alpha = 0.6f)),
+          contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+          modifier = Modifier.weight(1f).testTag("official_quick_games_admin_btn")
+        ) {
+          Text("🎮 Games", color = EnterpriseColors.Emerald, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        }
+        OutlinedButton(
+          onClick = { onOpenSettingsSubTab(11) },
+          border = BorderStroke(0.9.dp, EnterpriseColors.Sky.copy(alpha = 0.6f)),
+          contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+          modifier = Modifier.weight(1f).testTag("official_quick_stories_admin_btn")
+        ) {
+          Text("🎬 Stories", color = EnterpriseColors.Sky, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        }
+      }
     }
 
     // Dedicated Reseller Management Hub (Strict Coin Reseller vs Super Coin Reseller separation)
