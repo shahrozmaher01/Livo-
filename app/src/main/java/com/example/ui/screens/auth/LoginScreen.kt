@@ -71,13 +71,24 @@ fun LoginScreen(
     coroutineScope.launch {
       isLoading = true
       errorMessage = null
-      val user = repository.bindAuthenticatedFirebaseUser(firebaseUser)
-      isLoading = false
-      if (user != null) {
-        Toast.makeText(context, "Welcome to Livo, ${user.nickname}!", Toast.LENGTH_SHORT).show()
-        onLoginSuccess()
-      } else {
-        errorMessage = "Unable to synchronize your Livo profile. Please try again."
+      try {
+        val user = repository.bindAuthenticatedFirebaseUser(firebaseUser)
+        isLoading = false
+        if (user != null) {
+          Toast.makeText(context, "Welcome to Livo, ${user.nickname}!", Toast.LENGTH_SHORT).show()
+          onLoginSuccess()
+        } else {
+          val msg = "Stage: LivoProfileSync\nIllegalStateException: Firebase user authenticated (uid=${firebaseUser.uid}), but Livo profile sync returned null."
+          android.util.Log.e("Auth", msg)
+          errorMessage = msg
+        }
+      } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+      } catch (t: Throwable) {
+        isLoading = false
+        val msg = FirestoreAuthManager.formatDiagnostic("LivoProfileSync", t)
+        android.util.Log.e("Auth", msg, t)
+        errorMessage = msg
       }
     }
   }
@@ -97,6 +108,10 @@ fun LoginScreen(
       onUnauthenticated = {
         isCheckingAutoSignIn = false
       },
+      onAuthError = { diagnostic ->
+        isCheckingAutoSignIn = false
+        errorMessage = diagnostic
+      },
       scope = coroutineScope
     )
   }
@@ -109,7 +124,7 @@ fun LoginScreen(
       return
     }
     if (!FirestoreAuthManager.isFirebaseInitialized(context)) {
-      errorMessage = "Cloud authentication service is unavailable. Please verify Firebase configuration."
+      errorMessage = "Stage: FirebaseInit\nIllegalStateException: Cloud authentication service is unavailable. Verify google-services.json."
       return
     }
     isLoading = true
@@ -119,15 +134,23 @@ fun LoginScreen(
       onAuthSuccess = { firebaseUser ->
         handleAuthenticatedFirebaseUser(firebaseUser)
       },
-      onAuthCancelled = {
+      onAuthCancelled = { diagnostic ->
         isLoading = false
+        errorMessage = diagnostic
       },
-      onAuthError = { message ->
+      onAuthError = { diagnostic ->
         isLoading = false
-        errorMessage = message
+        errorMessage = diagnostic
       },
       scope = coroutineScope
     )
+  }
+
+  val scrollState = rememberScrollState()
+  LaunchedEffect(errorMessage) {
+    if (!errorMessage.isNullOrBlank()) {
+      scrollState.animateScrollTo(0)
+    }
   }
 
   Box(
@@ -145,7 +168,7 @@ fun LoginScreen(
         .fillMaxSize()
         .statusBarsPadding()
         .navigationBarsPadding()
-        .verticalScroll(rememberScrollState())
+        .verticalScroll(scrollState)
         .padding(horizontal = 24.dp, vertical = 24.dp)
     ) {
       Spacer(modifier = Modifier.height(16.dp))
@@ -187,15 +210,30 @@ fun LoginScreen(
         Surface(
           shape = RoundedCornerShape(12.dp),
           color = Color(0xFFEF4444).copy(alpha = 0.16f),
-          modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)
+          border = BorderStroke(1.dp, Color(0xFFEF4444).copy(alpha = 0.5f)),
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 12.dp)
+            .testTag("login_error_banner")
         ) {
-          Text(
-            text = errorMessage.orEmpty(),
-            color = Color(0xFFFCA5A5),
-            fontSize = 12.sp,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-          )
+          Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+            Text(
+              text = "Authentication Error",
+              color = Color(0xFFFCA5A5),
+              fontSize = 12.sp,
+              fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            androidx.compose.foundation.text.selection.SelectionContainer {
+              Text(
+                text = errorMessage.orEmpty(),
+                color = Color(0xFFFEE2E2),
+                fontSize = 11.sp,
+                lineHeight = 16.sp,
+                textAlign = TextAlign.Start
+              )
+            }
+          }
         }
       }
 

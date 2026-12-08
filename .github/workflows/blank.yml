@@ -31,15 +31,49 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      - name: Ensure Debug Keystore
+      - name: Ensure Fixed Debug Keystore (from GitHub Secret)
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
-          if [ -f "debug.keystore.base64" ]; then
-            echo "Restoring debug.keystore from debug.keystore.base64..."
+          if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
+            echo "Restoring fixed debug.keystore from GitHub Secret DEBUG_KEYSTORE_BASE64..."
+            printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > debug.keystore
+          elif [ -f "debug.keystore.base64" ]; then
+            echo "::warning::GitHub Secret DEBUG_KEYSTORE_BASE64 is not set; falling back to repository debug.keystore.base64."
             base64 -d debug.keystore.base64 > debug.keystore
-          elif [ ! -f "debug.keystore" ]; then
-            echo "Generating debug.keystore using keytool..."
-            keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          else
+            echo "::error::No fixed debug keystore available. Add DEBUG_KEYSTORE_BASE64 in GitHub Repository Secrets."
+            exit 1
           fi
+          keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -E "SHA1:|SHA256:" || true
+
+      - name: Verify Google Services Config
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            echo "Writing app/google-services.json from GitHub Secret GOOGLE_SERVICES_JSON..."
+            printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+          fi
+          if [ ! -f "app/google-services.json" ]; then
+            echo "::error::app/google-services.json is missing!"
+            exit 1
+          fi
+          python3 - <<'EOF'
+          import json, sys
+          with open("app/google-services.json", "r", encoding="utf-8") as f:
+              data = json.load(f)
+          clients = data.get("client", [])
+          matching = [c for c in clients if c.get("client_info", {}).get("android_client_info", {}).get("package_name") == "com.aistudio.livo.app"]
+          if not matching:
+              print("::error::package_name 'com.aistudio.livo.app' not found in app/google-services.json")
+              sys.exit(1)
+          has_web_client = any(o.get("client_type") == 3 for o in matching[0].get("oauth_client", []))
+          if not has_web_client:
+              print("::error::oauth_client with client_type 3 (Web Client ID) missing in app/google-services.json")
+              sys.exit(1)
+          print("Verified app/google-services.json contains package com.aistudio.livo.app and client_type 3.")
+          EOF
 
       - name: Build Debug APK with Gradle
         run: ./gradlew clean assembleDebug --no-daemon --stacktrace
@@ -72,7 +106,7 @@ jobs:
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: AURA-Live-APK
+          name: Livo-Debug-APK
           path: ${{ steps.locate_apk.outputs.apk_path }}
           if-no-files-found: error
           retention-days: 30
