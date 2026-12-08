@@ -21,6 +21,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import com.example.data.model.GameModuleEntity
 import com.example.data.model.RoomEntity
 import com.example.data.repository.LivoRepository
 import com.example.ui.theme.*
@@ -38,9 +40,11 @@ fun RoomGamesSheet(
   val scope = rememberCoroutineScope()
 
   val games by repository.gamesEngine.observeGameCatalog().collectAsState(initial = emptyList())
+  val managerModules by repository.managerAssets.observeEnabledGameModules().collectAsState(initial = emptyList())
   val settings by repository.gamesEngine.observeGameSettings().collectAsState(initial = com.example.data.model.GameSystemSettingsEntity())
   val sessions by repository.gamesEngine.observeRoomSessions(room.id).collectAsState(initial = emptyList())
   val roomHistory by repository.gamesEngine.observeRoomHistory(room.id).collectAsState(initial = emptyList())
+  var activeManagerModule by remember { mutableStateOf<GameModuleEntity?>(null) }
 
   val categories = remember {
     listOf(
@@ -50,6 +54,7 @@ fun RoomGamesSheet(
       "TEAM" to "Team",
       "TWO_PLAYER" to "2 Players",
       "ROOM_CHALLENGES" to "Challenges",
+      "ARCADE_WEB" to "Arcade & HTML5",
       "HISTORY" to "History",
       "RANKINGS" to "Rankings"
     )
@@ -196,6 +201,66 @@ fun RoomGamesSheet(
             val filteredGames = games.filter { g ->
               selectedTab == "ALL" || g.category.equals(selectedTab, ignoreCase = true)
             }
+            if (selectedTab in listOf("ALL", "ARCADE_WEB") && managerModules.isNotEmpty()) {
+              items(managerModules, key = { "mgr_${it.gameId}" }) { mod ->
+                val canLaunch = settings.isGamesMasterEnabled && room.areGamesEnabled && mod.isEnabled
+                Surface(
+                  shape = RoundedCornerShape(14.dp),
+                  color = Color(0xFF151936),
+                  border = BorderStroke(0.8.dp, if (mod.isFeatured) LivoGold else DarkSurfaceBorder),
+                  modifier = Modifier.fillMaxWidth()
+                ) {
+                  Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.padding(12.dp)
+                  ) {
+                    if (mod.iconUrl.isNotBlank()) {
+                      AsyncImage(model = mod.iconUrl, contentDescription = mod.name, modifier = Modifier.size(34.dp))
+                    } else {
+                      Text(mod.iconEmoji, fontSize = 26.sp)
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                      Text(mod.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                      if (mod.description.isNotBlank()) {
+                        Text(mod.description, color = TextSecondary, fontSize = 11.sp)
+                      }
+                      Text(
+                        text = "${mod.category} • ${if (mod.entryFeeCoins <= 0L) "Free" else "${mod.entryFeeCoins} 🪙"} • +${mod.rewardCoins} 🪙",
+                        color = LivoCyanLight,
+                        fontSize = 10.sp
+                      )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Button(
+                      onClick = {
+                        scope.launch {
+                          repository.managerAssets.incrementGamePlays(mod.gameId)
+                          val mappedId = when (mod.gameTypeKey) {
+                            "LUDO_ARENA" -> "ludo_party"
+                            "LUCKY_DICE" -> "dice_showdown"
+                            "QUIZ_DUEL" -> "quiz_arena"
+                            else -> null
+                          }
+                          if (mappedId != null && !mod.html5PackageUrl.startsWith("https://", ignoreCase = true)) {
+                            repository.gamesEngine.startGameSession(room.id, mappedId)
+                          } else {
+                            activeManagerModule = mod
+                          }
+                        }
+                      },
+                      enabled = canLaunch,
+                      colors = ButtonDefaults.buttonColors(containerColor = LivoGold),
+                      contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                      modifier = Modifier.heightIn(min = 42.dp)
+                    ) {
+                      Text(if (canLaunch) "Play" else "Off", color = Color.Black, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                  }
+                }
+              }
+            }
             items(filteredGames, key = { it.gameId }) { game ->
               val canLaunch = settings.isGamesMasterEnabled && room.areGamesEnabled && game.isEnabledByOfficial
               Surface(
@@ -245,5 +310,12 @@ fun RoomGamesSheet(
         }
       }
     }
+  }
+
+  activeManagerModule?.let { mod ->
+    ManagerGameModulePlayDialog(
+      module = mod,
+      onDismiss = { activeManagerModule = null }
+    )
   }
 }

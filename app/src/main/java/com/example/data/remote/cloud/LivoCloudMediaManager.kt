@@ -243,7 +243,7 @@ class LivoCloudMediaManager(
       )
 
       val (payloadBytes, finalMime, thumbBase64) = if (inspection.mediaType == "IMAGE") {
-        prepareImagePayload(uri)
+        prepareImagePayload(uri, inspection.mimeType)
       } else {
         prepareVideoPayload(uri, inspection)
       }
@@ -255,7 +255,13 @@ class LivoCloudMediaManager(
       }
 
       val assetId = "asset_${UUID.randomUUID().toString().replace("-", "").take(20)}"
-      val ext = if (inspection.mediaType == "VIDEO") "mp4" else "jpg"
+      val ext = when {
+        inspection.mediaType == "VIDEO" -> "mp4"
+        finalMime == "image/gif" -> "gif"
+        finalMime == "image/webp" -> "webp"
+        finalMime == "image/png" -> "png"
+        else -> "jpg"
+      }
       // Persist locally in cache immediately so local creator playback is instant
       val cachedFile = File(cacheDir, "$assetId.$ext")
       FileOutputStream(cachedFile).use { it.write(payloadBytes) }
@@ -408,8 +414,28 @@ class LivoCloudMediaManager(
     }
   }
 
-  private fun prepareImagePayload(uri: Uri): Triple<ByteArray, String, String> {
+  private fun prepareImagePayload(uri: Uri, originalMime: String): Triple<ByteArray, String, String> {
     val resolver = context.contentResolver
+    // Preserve raw animated GIF / WEBP / transparent PNG when compact enough
+    if (originalMime in setOf("image/gif", "image/webp", "image/png")) {
+      val rawBytes = resolver.openInputStream(uri)?.use { it.readBytes() } ?: ByteArray(0)
+      if (rawBytes.isNotEmpty() && rawBytes.size <= 3_000_000) {
+        val thumbB64 = runCatching {
+          val bmp = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size)
+          if (bmp != null) {
+            val scale = 220f / max(bmp.width, bmp.height).coerceAtLeast(1).toFloat()
+            val tb = Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt().coerceAtLeast(1), (bmp.height * scale).toInt().coerceAtLeast(1), true)
+            val baos = ByteArrayOutputStream()
+            tb.compress(Bitmap.CompressFormat.PNG, 85, baos)
+            if (tb != bmp) tb.recycle()
+            bmp.recycle()
+            Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+          } else ""
+        }.getOrDefault("")
+        return Triple(rawBytes, originalMime, thumbB64)
+      }
+    }
+
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
 
@@ -457,14 +483,20 @@ class LivoCloudMediaManager(
       bitmap = scaled
     }
 
-    // Compress full image targeting <= 1.8 MB
+    val preservePng = originalMime == "image/png"
     var quality = 86
     var outBytes: ByteArray
     do {
       val baos = ByteArrayOutputStream()
-      bitmap.compress(Bitmap.CompressFormat.JPEG, quality, baos)
-      outBytes = baos.toByteArray()
-      quality -= 8
+      if (preservePng) {
+        bitmap.compress(Bitmap.CompressFormat.PNG, 100, baos)
+        outBytes = baos.toByteArray()
+        break
+      } else {
+        bitmap.compress(Bitmap.CompressFormat.JPEG, quality, baos)
+        outBytes = baos.toByteArray()
+        quality -= 8
+      }
     } while (outBytes.size > 1_800_000 && quality >= 50)
 
     // Generate compact 260px thumbnail
@@ -473,13 +505,13 @@ class LivoCloudMediaManager(
     val th = (bitmap.height * thumbScale).toInt().coerceAtLeast(1)
     val thumbBmp = Bitmap.createScaledBitmap(bitmap, tw, th, true)
     val thumbOut = ByteArrayOutputStream()
-    thumbBmp.compress(Bitmap.CompressFormat.JPEG, 72, thumbOut)
+    thumbBmp.compress(if (preservePng) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, 72, thumbOut)
     val thumbBase64 = Base64.encodeToString(thumbOut.toByteArray(), Base64.NO_WRAP)
 
     if (thumbBmp != bitmap) thumbBmp.recycle()
     bitmap.recycle()
 
-    return Triple(outBytes, "image/jpeg", thumbBase64)
+    return Triple(outBytes, if (preservePng) "image/png" else "image/jpeg", thumbBase64)
   }
 
   private fun prepareVideoPayload(uri: Uri, inspection: MediaInspection): Triple<ByteArray, String, String> {

@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,12 +42,14 @@ import com.example.data.model.RoomEntity
 import com.example.data.model.UserEntity
 import com.example.data.repository.LivoRepository
 import com.example.ui.components.*
+import com.example.ui.localization.livoStr
 import com.example.ui.screens.reels.LivoMediaThumbnailImage
 import com.example.ui.screens.reels.ReelsScreen
 import com.example.ui.theme.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
   repository: LivoRepository,
@@ -64,9 +67,11 @@ fun HomeScreen(
 ) {
   val context = LocalContext.current
   val coroutineScope = rememberCoroutineScope()
+  val themeState = LocalLivoThemeState.current
   val currentUser by repository.currentUser.collectAsState()
   val roomsInitialized by repository.roomsInitialized.collectAsState()
-  var roomLimit by remember { mutableStateOf(20) }
+  var roomLimit by remember { mutableStateOf(16) }
+  var isRefreshing by remember { mutableStateOf(false) }
   val activeRooms by remember(roomLimit) {
     repository.observeActiveRoomsPaged(roomLimit)
   }.collectAsState(initial = emptyList())
@@ -109,22 +114,34 @@ fun HomeScreen(
     }
   }
 
-  // Golden Luxury Theme Colors matching the user's screenshot
   val GoldAccent = Color(0xFFF5BA42)
-  val GoldDarkBorder = Color(0xFFE5A93C)
-  val DarkCardBg = Color(0xFF14131A)
-  val DarkPillBg = Color(0xFF16151E)
-  val BorderSubtle = Color(0xFF282834)
+  val DarkCardBg = themeState.cardSurface
+  val BorderSubtle = MaterialTheme.colorScheme.outline
 
   Box(
     modifier = Modifier
       .fillMaxSize()
-      .background(Color.Black)
   ) {
-    LazyColumn(
-      contentPadding = PaddingValues(bottom = 24.dp),
-      modifier = Modifier.fillMaxSize()
+    PullToRefreshBox(
+      isRefreshing = isRefreshing,
+      onRefresh = {
+        if (!isRefreshing) {
+          isRefreshing = true
+          coroutineScope.launch {
+            runCatching { repository.refreshHomeRooms() }
+            delay(350)
+            isRefreshing = false
+          }
+        }
+      },
+      modifier = Modifier
+        .fillMaxSize()
+        .testTag("home_pull_refresh")
     ) {
+      LazyColumn(
+        contentPadding = PaddingValues(bottom = 24.dp),
+        modifier = Modifier.fillMaxSize()
+      ) {
       // 1. Top Search Bar (compact mobile sizing)
       item {
         Column(
@@ -508,8 +525,8 @@ fun HomeScreen(
             )
             Spacer(modifier = Modifier.width(6.dp))
             Text(
-              text = "Live Voice Chat Rooms",
-              color = Color.White,
+              text = livoStr("home_live_rooms", "Live Voice Chat Rooms"),
+              color = MaterialTheme.colorScheme.onBackground,
               fontWeight = FontWeight.Bold,
               fontSize = 16.sp
             )
@@ -518,14 +535,6 @@ fun HomeScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
           ) {
-            if (filteredRooms.isNotEmpty()) {
-              Text(
-                text = "${filteredRooms.size} live",
-                color = SpeakingGreen,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold
-              )
-            }
             TextButton(
               onClick = { showCreateRoomDialog = true },
               contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
@@ -533,13 +542,13 @@ fun HomeScreen(
             ) {
               Icon(
                 imageVector = Icons.Default.Add,
-                contentDescription = "Create Room",
+                contentDescription = livoStr("home_create_room", "Create Room"),
                 tint = GoldAccent,
                 modifier = Modifier.size(16.dp)
               )
               Spacer(modifier = Modifier.width(3.dp))
               Text(
-                text = "Create",
+                text = livoStr("home_create_room", "Create"),
                 color = GoldAccent,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold
@@ -656,12 +665,26 @@ fun HomeScreen(
           }
         }
       } else {
-        items(filteredRooms, key = { it.id }) { room ->
-          RoomCard(
-            room = room,
-            onClick = { onOpenRoom(room.id) },
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 5.dp)
-          )
+        val uniqueRooms = filteredRooms.distinctBy { it.id }
+        val roomRows = uniqueRooms.chunked(4)
+        items(roomRows, key = { row -> row.joinToString("_") { it.id } }) { rowRooms ->
+          Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 14.dp, vertical = 5.dp)
+          ) {
+            rowRooms.forEach { room ->
+              HomeRoomGridTile(
+                room = room,
+                onClick = { onOpenRoom(room.id) },
+                modifier = Modifier.weight(1f)
+              )
+            }
+            repeat(4 - rowRooms.size) {
+              Spacer(modifier = Modifier.weight(1f))
+            }
+          }
         }
         if (activeRooms.size >= roomLimit) {
           item {
@@ -672,15 +695,21 @@ fun HomeScreen(
                 .padding(vertical = 8.dp)
             ) {
               OutlinedButton(
-                onClick = { roomLimit += 20 },
+                onClick = { roomLimit += 16 },
                 shape = RoundedCornerShape(12.dp),
                 border = BorderStroke(1.dp, GoldAccent.copy(alpha = 0.5f))
               ) {
-                Text("Load More Rooms", color = GoldAccent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                  text = livoStr("home_load_more", "Load More Rooms"),
+                  color = GoldAccent,
+                  fontSize = 12.sp,
+                  fontWeight = FontWeight.SemiBold
+                )
               }
             }
           }
         }
+      }
       }
     }
 
@@ -788,6 +817,55 @@ fun HomeScreen(
         }
       )
     }
+  }
+}
+
+@Composable
+private fun HomeRoomGridTile(
+  room: RoomEntity,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier
+) {
+  val dpUrl = room.coverUrl.ifBlank { room.ownerAvatar }
+  Column(
+    horizontalAlignment = Alignment.CenterHorizontally,
+    modifier = modifier
+      .clip(RoundedCornerShape(12.dp))
+      .clickable(onClick = onClick)
+      .padding(vertical = 2.dp)
+      .testTag("home_room_grid_tile_${room.id}")
+  ) {
+    Box(
+      contentAlignment = Alignment.Center,
+      modifier = Modifier
+        .fillMaxWidth()
+        .aspectRatio(1f)
+        .clip(RoundedCornerShape(14.dp))
+        .background(MaterialTheme.colorScheme.surface)
+        .border(BorderStroke(1.dp, Color(0xFFF5BA42).copy(alpha = 0.32f)), RoundedCornerShape(14.dp))
+    ) {
+      if (dpUrl.isNotBlank()) {
+        AsyncImage(
+          model = dpUrl,
+          contentDescription = room.title,
+          contentScale = ContentScale.Crop,
+          modifier = Modifier.fillMaxSize()
+        )
+      } else {
+        LivoBrandLogo(size = 44.dp, showGlow = false)
+      }
+    }
+    Spacer(modifier = Modifier.height(5.dp))
+    Text(
+      text = room.title,
+      color = MaterialTheme.colorScheme.onBackground,
+      fontSize = 11.sp,
+      fontWeight = FontWeight.SemiBold,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+      textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp)
+    )
   }
 }
 

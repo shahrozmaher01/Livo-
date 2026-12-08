@@ -65,6 +65,9 @@ class VoiceEngine(private val context: Context) {
   private val _isSpeakerOn = MutableStateFlow(prefs.getBoolean("speaker_on", true))
   val isSpeakerOn: StateFlow<Boolean> = _isSpeakerOn.asStateFlow()
 
+  private val _isSpeakerMuted = MutableStateFlow(false)
+  val isSpeakerMuted: StateFlow<Boolean> = _isSpeakerMuted.asStateFlow()
+
   private val _speakingLevel = MutableStateFlow(0f)
   val speakingLevel: StateFlow<Float> = _speakingLevel.asStateFlow()
 
@@ -154,6 +157,10 @@ class VoiceEngine(private val context: Context) {
 
   private fun applyAudioTrackGain(cfg: VoiceAudioConfig) {
     try {
+      if (_isSpeakerMuted.value) {
+        audioTrack?.setVolume(0f)
+        return
+      }
       val combined = (cfg.masterVolume / 100f) * (cfg.voiceVolume / 100f)
       audioTrack?.setVolume(combined.coerceIn(0f, 1f))
     } catch (_: Exception) {
@@ -291,6 +298,7 @@ class VoiceEngine(private val context: Context) {
     restoreAudioRouting()
     currentRoomId = null
     _isMuted.value = true
+    _isSpeakerMuted.value = false
     _speakingLevel.value = 0f
     _connectionState.value = VoiceConnectionState.DISCONNECTED
   }
@@ -305,18 +313,29 @@ class VoiceEngine(private val context: Context) {
     }
   }
 
+  fun setSpeakerMuted(muted: Boolean) {
+    _isSpeakerMuted.value = muted
+    applyAudioTrackGain(_audioConfig.value)
+  }
+
+  fun toggleSpeakerMute() {
+    setSpeakerMuted(!_isSpeakerMuted.value)
+  }
+
   fun toggleSpeaker() {
     val newState = !_isSpeakerOn.value
     updateAudioConfig(_audioConfig.value.copy(isSpeakerOn = newState))
   }
 
   fun playGiftSound() {
+    if (_isSpeakerMuted.value) return
     val cfg = _audioConfig.value
     if (!cfg.soundEffectsEnabled || !cfg.giftSoundEnabled || cfg.masterVolume <= 0) return
     playToneSafe(ToneGenerator.TONE_PROP_ACK, 160, ((cfg.masterVolume * cfg.bgmVolume) / 100).coerceIn(10, 100))
   }
 
   fun playJoinSound() {
+    if (_isSpeakerMuted.value) return
     val cfg = _audioConfig.value
     if (!cfg.soundEffectsEnabled || !cfg.joinSoundEnabled || cfg.masterVolume <= 0) return
     playToneSafe(ToneGenerator.TONE_PROP_BEEP, 90, (cfg.masterVolume / 2).coerceIn(10, 80))

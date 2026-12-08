@@ -1,18 +1,18 @@
 package com.example.ui.components
 
 import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Block
-import androidx.compose.material.icons.filled.Chat
-import androidx.compose.material.icons.filled.Flag
-import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.PersonAdd
-import androidx.compose.material.icons.filled.PersonRemove
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -23,10 +23,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 import com.example.data.model.RoomEntity
 import com.example.data.model.UserEntity
+import com.example.data.model.UserLevelProgressEntity
 import com.example.data.repository.LivoRepository
 import com.example.ui.screens.reels.StoryViewerDialog
 import com.example.ui.theme.*
@@ -49,12 +52,23 @@ fun UserProfileSheet(
   var isFollowing by remember { mutableStateOf(false) }
   var showReportDialog by remember { mutableStateOf(false) }
   var showGiftModal by remember { mutableStateOf(false) }
+  var showCpRequestDialog by remember { mutableStateOf(false) }
 
   val liveUser by repository.observeUserById(user.id).collectAsState(initial = user)
   val targetUser = liveUser ?: user
   val targetVipLevel by repository.vip.observeActiveVipLevel(targetUser.id).collectAsState(initial = 0)
   val targetCpProfile by repository.cp.observeCpProfile(targetUser.id).collectAsState(initial = null)
   val targetStories by repository.observeUserStories(targetUser.id).collectAsState(initial = emptyList())
+  val targetLevelProgress by repository.charmWealthLevels
+    .observeUserProgress(targetUser.id)
+    .collectAsState(initial = UserLevelProgressEntity(userId = targetUser.id))
+  val targetCouple by repository.coupleAndMentions
+    .observeActiveCoupleForUser(targetUser.id)
+    .collectAsState(initial = null)
+  val targetBadges by repository.managerAssets
+    .observeUserBadges(targetUser.id)
+    .collectAsState(initial = emptyList())
+  val allCustomBadges by repository.managerAssets.observeAllBadges().collectAsState(initial = emptyList())
   var showTargetStoryViewer by remember { mutableStateOf(false) }
   val cpPartner = remember(targetUser.id) { repository.getCpPartner(targetUser.id) }
 
@@ -75,6 +89,7 @@ fun UserProfileSheet(
       horizontalAlignment = Alignment.CenterHorizontally,
       modifier = Modifier
         .fillMaxWidth()
+        .verticalScroll(rememberScrollState())
         .padding(horizontal = 20.dp, vertical = 14.dp)
     ) {
       val hasStory = targetStories.isNotEmpty()
@@ -122,7 +137,71 @@ fun UserProfileSheet(
         VipBadgePill(vipLevel = targetVipLevel)
       }
 
-      Spacer(modifier = Modifier.height(4.dp))
+      // 100-Level Charm & Wealth Pills
+      Spacer(modifier = Modifier.height(6.dp))
+      val charmSpec = repository.charmWealthLevels.tierPaletteForLevel(targetLevelProgress.charmLevel, "CHARM")
+      val wealthSpec = repository.charmWealthLevels.tierPaletteForLevel(targetLevelProgress.wealthLevel, "WEALTH")
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Surface(
+          shape = RoundedCornerShape(10.dp),
+          color = Color(charmSpec.primaryColorHex).copy(alpha = 0.22f),
+          border = BorderStroke(0.8.dp, Color(charmSpec.secondaryColorHex))
+        ) {
+          Text(
+            text = "${charmSpec.badgeIcon} Charm Lv.${targetLevelProgress.charmLevel}",
+            color = Color.White,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+          )
+        }
+        Surface(
+          shape = RoundedCornerShape(10.dp),
+          color = Color(wealthSpec.primaryColorHex).copy(alpha = 0.22f),
+          border = BorderStroke(0.8.dp, Color(wealthSpec.secondaryColorHex))
+        ) {
+          Text(
+            text = "${wealthSpec.badgeIcon} Wealth Lv.${targetLevelProgress.wealthLevel}",
+            color = Color.White,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+          )
+        }
+      }
+
+      // Custom Assigned Badges
+      if (targetBadges.isNotEmpty()) {
+        val badgeMap = allCustomBadges.associateBy { it.badgeId }
+        Spacer(modifier = Modifier.height(6.dp))
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+          items(targetBadges, key = { it.badgeId }) { assign ->
+            val b = badgeMap[assign.badgeId]
+            if (b != null) {
+              Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = DarkSurfaceCard,
+                border = BorderStroke(0.7.dp, LivoGold.copy(alpha = 0.5f))
+              ) {
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                ) {
+                  if (b.imageUrl.isNotBlank()) {
+                    AsyncImage(model = b.imageUrl, contentDescription = b.name, modifier = Modifier.size(14.dp).clip(CircleShape))
+                  } else {
+                    Text(b.iconEmoji, fontSize = 12.sp)
+                  }
+                  Spacer(modifier = Modifier.width(4.dp))
+                  Text(b.name, color = LivoGoldLight, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                }
+              }
+            }
+          }
+        }
+      }
+
+      Spacer(modifier = Modifier.height(6.dp))
       Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -153,7 +232,25 @@ fun UserProfileSheet(
         fontWeight = FontWeight.Bold
       )
 
-      if (cpPartner != null) {
+      val activeCoupleName = targetCouple?.let { rel ->
+        if (rel.partnerOneId == targetUser.id) rel.partnerTwoName else rel.partnerOneName
+      }
+      if (activeCoupleName != null) {
+        Spacer(modifier = Modifier.height(6.dp))
+        Surface(
+          shape = RoundedCornerShape(10.dp),
+          color = LivoRose.copy(alpha = 0.18f),
+          border = BorderStroke(0.8.dp, LivoRose.copy(alpha = 0.45f))
+        ) {
+          Text(
+            text = "💞 ${targetCouple?.relationshipTitle} with $activeCoupleName (Lv.${targetCouple?.coupleLevel})",
+            color = LivoRose,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+          )
+        }
+      } else if (cpPartner != null) {
         Spacer(modifier = Modifier.height(6.dp))
         Surface(
           shape = RoundedCornerShape(10.dp),
@@ -175,13 +272,13 @@ fun UserProfileSheet(
           text = targetUser.bio,
           color = TextSecondary,
           fontSize = 12.sp,
-          textAlign = androidx.compose.ui.text.style.TextAlign.Center
+          textAlign = TextAlign.Center
         )
       }
 
-      Spacer(modifier = Modifier.height(16.dp))
-      Divider(color = DarkSurfaceBorder)
       Spacer(modifier = Modifier.height(14.dp))
+      HorizontalDivider(color = DarkSurfaceBorder)
+      Spacer(modifier = Modifier.height(12.dp))
 
       // Stats row
       Row(
@@ -197,16 +294,16 @@ fun UserProfileSheet(
           Text(text = "Following", color = TextTertiary, fontSize = 11.sp)
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-          Text(text = String.format("%,d", targetUser.wealthScore), color = LivoGold, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+          Text(text = String.format("%,d", targetLevelProgress.wealthPoints), color = LivoGold, fontWeight = FontWeight.Bold, fontSize = 14.sp)
           Text(text = "Wealth 🪙", color = TextTertiary, fontSize = 11.sp)
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-          Text(text = String.format("%,d", targetCpProfile?.totalCpPoints ?: targetUser.charmScore), color = LivoRose, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-          Text(text = "CP Lv.${targetCpProfile?.cpLevel ?: 1} ✨", color = TextTertiary, fontSize = 11.sp)
+          Text(text = String.format("%,d", targetLevelProgress.charmPoints), color = LivoRose, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+          Text(text = "Charm ✨", color = TextTertiary, fontSize = 11.sp)
         }
       }
 
-      Spacer(modifier = Modifier.height(20.dp))
+      Spacer(modifier = Modifier.height(16.dp))
 
       // Actions
       if (!isMe) {
@@ -225,7 +322,7 @@ fun UserProfileSheet(
             colors = ButtonDefaults.buttonColors(
               containerColor = if (isFollowing) DarkSurfaceBorder else LivoViolet
             ),
-            modifier = Modifier.weight(1f)
+            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
           ) {
             Icon(
               imageVector = if (isFollowing) Icons.Default.PersonRemove else Icons.Default.PersonAdd,
@@ -243,7 +340,7 @@ fun UserProfileSheet(
             },
             shape = RoundedCornerShape(12.dp),
             colors = ButtonDefaults.buttonColors(containerColor = LivoCyan),
-            modifier = Modifier.weight(1f)
+            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
           ) {
             Icon(Icons.Default.Chat, contentDescription = null, tint = Color.Black, modifier = Modifier.size(16.dp))
             Spacer(modifier = Modifier.width(4.dp))
@@ -251,16 +348,55 @@ fun UserProfileSheet(
           }
 
           Button(
-            onClick = {
-              showGiftModal = true
-            },
+            onClick = { showGiftModal = true },
             shape = RoundedCornerShape(12.dp),
             colors = ButtonDefaults.buttonColors(containerColor = LivoRose),
-            modifier = Modifier.weight(1.1f)
+            modifier = Modifier.weight(1.1f).heightIn(min = 48.dp)
           ) {
             Text("🎁", fontSize = 14.sp)
             Spacer(modifier = Modifier.width(4.dp))
-            Text("Send Gift", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            Text("Gift", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+          }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+          OutlinedButton(
+            onClick = { showCpRequestDialog = true },
+            shape = RoundedCornerShape(12.dp),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = LivoRose),
+            border = BorderStroke(1.dp, LivoRose.copy(alpha = 0.55f)),
+            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("profile_send_cp_request_button")
+          ) {
+            Icon(Icons.Default.Favorite, contentDescription = "Send CP Request", modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(4.dp))
+            Text("Send CP", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+          }
+
+          OutlinedButton(
+            onClick = {
+              coroutineScope.launch {
+                val res = repository.coupleAndMentions.recordMention(
+                  roomId = activeRoom?.id.orEmpty(),
+                  targetUser = targetUser,
+                  messagePreview = "@${targetUser.nickname} was mentioned by ${currentUser?.nickname ?: "User"}"
+                )
+                Toast.makeText(
+                  context,
+                  res.fold({ "Mentioned @${targetUser.nickname}" }, { it.message ?: "Cannot mention" }),
+                  Toast.LENGTH_SHORT
+                ).show()
+              }
+            },
+            shape = RoundedCornerShape(12.dp),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = LivoCyanLight),
+            border = BorderStroke(1.dp, LivoCyan.copy(alpha = 0.55f)),
+            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("profile_mention_button")
+          ) {
+            Icon(Icons.Default.AlternateEmail, contentDescription = "Mention User", modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(4.dp))
+            Text("@Mention", fontSize = 12.sp, fontWeight = FontWeight.Bold)
           }
         }
 
@@ -272,6 +408,7 @@ fun UserProfileSheet(
             colors = ButtonDefaults.outlinedButtonColors(contentColor = SpeakingGreen),
             modifier = Modifier
               .fillMaxWidth()
+              .heightIn(min = 48.dp)
               .testTag("profile_invite_to_seat_button")
           ) {
             Icon(Icons.Default.Mic, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -315,6 +452,54 @@ fun UserProfileSheet(
         }
       }
     }
+  }
+
+  if (showCpRequestDialog) {
+    var relTitle by remember { mutableStateOf("Soulmate") }
+    var cpNote by remember { mutableStateOf("") }
+    AlertDialog(
+      onDismissRequest = { showCpRequestDialog = false },
+      containerColor = DarkSurfaceElevated,
+      title = { Text("Send CP Request to ${targetUser.nickname}", color = TextPrimary, fontWeight = FontWeight.Bold) },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          Text("Choose relationship title:", color = TextSecondary, fontSize = 12.sp)
+          LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(listOf("Soulmate", "Partner", "Bestie", "Sweetheart")) { title ->
+              FilterChip(
+                selected = relTitle == title,
+                onClick = { relTitle = title },
+                label = { Text(title, fontSize = 11.sp) }
+              )
+            }
+          }
+          OutlinedTextField(
+            value = cpNote,
+            onValueChange = { cpNote = it },
+            label = { Text("Personal message (optional)") },
+            maxLines = 2,
+            modifier = Modifier.fillMaxWidth()
+          )
+        }
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            coroutineScope.launch {
+              val res = repository.coupleAndMentions.sendCoupleRequest(targetUser.id, relTitle, cpNote)
+              showCpRequestDialog = false
+              Toast.makeText(context, res.fold({ it }, { it.message ?: "Failed" }), Toast.LENGTH_SHORT).show()
+            }
+          },
+          colors = ButtonDefaults.buttonColors(containerColor = LivoRose)
+        ) {
+          Text("Send Request", color = Color.White, fontWeight = FontWeight.Bold)
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { showCpRequestDialog = false }) { Text("Cancel", color = TextSecondary) }
+      }
+    )
   }
 
   // Report Dialog
@@ -388,7 +573,7 @@ fun UserProfileSheet(
       targetUser = user,
       repository = repository,
       onDismiss = { showGiftModal = false },
-      onGiftSent = { giftName, count, cost ->
+      onGiftSent = { giftName, count, _ ->
         Toast.makeText(context, "Successfully sent ${count}x $giftName to ${user.nickname}!", Toast.LENGTH_LONG).show()
       }
     )

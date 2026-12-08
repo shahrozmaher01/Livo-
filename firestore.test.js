@@ -813,3 +813,320 @@ test("Media Assets, Stories, Dynamic Gifts, Room Game Sessions & CP Configuratio
     })
   );
 });
+
+test("Platform Upgrade Security: unauthenticated denied, manager RBAC enforced, HTTPS games & auth PII isolated", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: "alice@example.com", email_verified: true }).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID, { email: "bob@example.com", email_verified: true }).firestore();
+  const officialDb = testEnv.authenticatedContext(OFFICIAL_UID, {
+    email: OFFICIAL_EMAIL,
+    email_verified: true,
+  }).firestore();
+  const ts = pastDate(2000);
+
+  // 1. Unauthenticated access rejected across all upgrade collections
+  await assertFails(unauthDb.collection("custom_frames").get());
+  await assertFails(unauthDb.collection("game_modules").get());
+  await assertFails(unauthDb.collection("level_progress").get());
+  await assertFails(unauthDb.collection("app_theme_presets").get());
+  await assertFails(unauthDb.collection("auth_system_settings").doc("current").get());
+
+  // 2. Regular user denied creating frames, themes, languages, or auth settings
+  await assertFails(
+    aliceDb.collection("custom_frames").doc("frame_hack").set({
+      frameId: "frame_hack",
+      name: "Hack Frame",
+      category: "VIP",
+      coinPrice: 0,
+      isFree: true,
+      isVipOnly: false,
+      minVipLevel: 0,
+      durationDays: -1,
+      isEnabled: true,
+      updatedAt: ts,
+    })
+  );
+  await assertFails(
+    aliceDb.collection("auth_system_settings").doc("current").set({
+      id: "current",
+      enableGoogleSignIn: true,
+      enableGmailPassword: true,
+      enableGmailCode: true,
+      enableMobilePassword: true,
+      enableMobileOtp: true,
+      enableWhatsAppOtp: true,
+      enableLivoIdPassword: true,
+      otpExpirySeconds: 300,
+      otpCooldownSeconds: 60,
+      maxLoginAttempts: 5,
+      lockoutMinutes: 15,
+      otpWebhookUrl: "https://auth.livo.app/otp",
+      updatedAt: ts,
+    })
+  );
+
+  // 3. Official grants Manager RBAC to Alice for Frames & Games ONLY (not Auth or Themes)
+  await assertSucceeds(
+    officialDb.collection("manager_role_permissions").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      userLivoId: 10001001,
+      userName: "AliceManager",
+      managerRole: "STUDIO_MANAGER",
+      canManageFrames: true,
+      canManageBubbles: true,
+      canManageSoundWaves: false,
+      canManageBadges: false,
+      canManageMedia: true,
+      canManageGames: true,
+      canManageEmojis: true,
+      canManageLevels: false,
+      canManageThemes: false,
+      canManageLanguages: false,
+      canManageAuth: false,
+      isEnabled: true,
+      grantedBy: OFFICIAL_UID,
+      updatedAt: ts,
+    })
+  );
+
+  // Alice (Manager) can now publish Custom Frames and HTTPS Game Modules
+  await assertSucceeds(
+    aliceDb.collection("custom_frames").doc("frame_gold").set({
+      frameId: "frame_gold",
+      name: "Royal Gold Aura",
+      description: "Animated PNG/WEBP frame",
+      category: "ROYAL",
+      mediaUrl: "livo-media://asset_1",
+      mimeType: "image/webp",
+      isAnimated: true,
+      coinPrice: 1200,
+      isFree: false,
+      isVipOnly: true,
+      minVipLevel: 3,
+      durationDays: 30,
+      isEnabled: true,
+      sortOrder: 1,
+      createdBy: ALICE_UID,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("game_modules").doc("game_html5").set({
+      gameId: "game_html5",
+      name: "Neon Ludo Pro",
+      description: "HTML5 party board",
+      category: "BOARD",
+      gameTypeKey: "HTML5_WEB",
+      html5PackageUrl: "https://games.livo.app/ludo/index.html",
+      entryFeeCoins: 100,
+      rewardCoins: 500,
+      minPlayers: 2,
+      maxPlayers: 4,
+      isFeatured: true,
+      isEnabled: true,
+      displayOrder: 1,
+      totalPlays: 0,
+      updatedAt: ts,
+    })
+  );
+  // Reject non-HTTPS HTML5 URL
+  await assertFails(
+    aliceDb.collection("game_modules").doc("game_insecure").set({
+      gameId: "game_insecure",
+      name: "Bad HTTP Game",
+      category: "BOARD",
+      gameTypeKey: "HTML5_WEB",
+      html5PackageUrl: "http://evil.example.com/game.html",
+      entryFeeCoins: 0,
+      rewardCoins: 0,
+      minPlayers: 1,
+      maxPlayers: 4,
+      isFeatured: false,
+      isEnabled: true,
+      totalPlays: 0,
+      updatedAt: ts,
+    })
+  );
+  // Alice still cannot modify Auth Settings or Themes (no capability)
+  await assertFails(
+    aliceDb.collection("app_theme_presets").doc("theme_dark").set({
+      themeId: "theme_dark",
+      name: "Midnight",
+      baseMode: "BLACK",
+      coinPrice: 0,
+      isFree: true,
+      isVipOnly: false,
+      isEnabled: true,
+      updatedAt: ts,
+    })
+  );
+
+  // Official creates Theme Preset, Language, and Auth Settings
+  await assertSucceeds(
+    officialDb.collection("app_theme_presets").doc("theme_obsidian").set({
+      themeId: "theme_obsidian",
+      name: "Obsidian Gold",
+      baseMode: "BLACK",
+      coinPrice: 0,
+      isFree: true,
+      isVipOnly: false,
+      isEnabled: true,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    officialDb.collection("app_languages").doc("ur").set({
+      languageCode: "ur",
+      englishName: "Urdu",
+      nativeName: "اردو",
+      isRtl: true,
+      isEnabled: true,
+      sortOrder: 2,
+      completionPercent: 100,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    officialDb.collection("auth_system_settings").doc("current").set({
+      id: "current",
+      enableGoogleSignIn: true,
+      enableGmailPassword: true,
+      enableGmailCode: false,
+      enableMobilePassword: true,
+      enableMobileOtp: true,
+      enableWhatsAppOtp: false,
+      enableLivoIdPassword: true,
+      otpExpirySeconds: 300,
+      otpCooldownSeconds: 60,
+      maxLoginAttempts: 5,
+      lockoutMinutes: 15,
+      otpWebhookUrl: "https://auth.livo.app/webhook",
+      isWhatsAppProviderConfigured: false,
+      updatedBy: OFFICIAL_UID,
+      updatedAt: ts,
+    })
+  );
+
+  // 4. Owner-isolated auth_methods, auth_sessions, and theme_prefs (Bob denied reading/writing Alice's)
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("auth_methods").doc("m_pass").set({
+      methodId: "m_pass",
+      userId: ALICE_UID,
+      livoId: 10001001,
+      methodType: "LIVO_ID_PASSWORD",
+      identifier: "10001001",
+      passwordSalt: "c2FsdA==",
+      passwordHash: "aGFzaA==",
+      isVerified: true,
+      isEnabled: true,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("auth_sessions").doc("sess_dev_1").set({
+      sessionId: "sess_dev_1",
+      userId: ALICE_UID,
+      deviceLabel: "Pixel 9 Pro",
+      authMethod: "GOOGLE",
+      isActive: true,
+      createdAt: Date.now() - 5000,
+      lastSeenAt: Date.now() - 1000,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("theme_prefs").doc("current").set({
+      userId: ALICE_UID,
+      themeMode: "BLACK",
+      activePresetId: "theme_obsidian",
+      customBackgroundUrl: "",
+      customBgType: "NONE",
+      backgroundBrightness: 1.0,
+      overlayAlpha: 0.35,
+      blurIntensity: 0.0,
+      imageFitMode: "FILL",
+      applyScope: "WHOLE_APP",
+      updatedAt: ts,
+    })
+  );
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("auth_methods").doc("m_pass").get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("auth_methods").get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("auth_sessions").doc("sess_dev_1").get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("theme_prefs").doc("current").get());
+
+  // 5. Couple requests & relationships isolation + Level progress validation
+  await assertSucceeds(
+    aliceDb.collection("couple_requests").doc("cp_req_1").set({
+      requestId: "cp_req_1",
+      senderId: ALICE_UID,
+      senderLivoId: 10001001,
+      senderName: "AliceVoice",
+      receiverId: BOB_UID,
+      receiverLivoId: 10001002,
+      receiverName: "BobListener",
+      relationshipTitle: "Soulmate",
+      message: "Be my CP!",
+      status: "PENDING",
+      createdAt: Date.now() - 3000,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(bobDb.collection("couple_requests").where("receiverId", "==", BOB_UID).get());
+  // Alice cannot accept her own sent request; Bob CAN accept it
+  await assertFails(
+    aliceDb.collection("couple_requests").doc("cp_req_1").update({
+      status: "ACCEPTED",
+      updatedAt: pastDate(1000),
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("couple_requests").doc("cp_req_1").update({
+      status: "ACCEPTED",
+      respondedAt: Date.now(),
+      updatedAt: pastDate(1000),
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("level_progress").doc(BOB_UID).set({
+      userId: BOB_UID,
+      userLivoId: 10001002,
+      userName: "BobListener",
+      charmPoints: 500,
+      charmLevel: 3,
+      charmDailyPoints: 500,
+      charmWeeklyPoints: 500,
+      charmMonthlyPoints: 500,
+      charmYearlyPoints: 500,
+      wealthPoints: 0,
+      wealthLevel: 1,
+      wealthDailyPoints: 0,
+      wealthWeeklyPoints: 0,
+      wealthMonthlyPoints: 0,
+      wealthYearlyPoints: 0,
+      lastUpdatedMillis: Date.now(),
+      updatedAt: ts,
+    })
+  );
+  // Out-of-bounds level (> 100) rejected
+  await assertFails(
+    aliceDb.collection("level_progress").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      userLivoId: 10001001,
+      userName: "AliceVoice",
+      charmPoints: 100,
+      charmLevel: 105,
+      charmDailyPoints: 100,
+      charmWeeklyPoints: 100,
+      charmMonthlyPoints: 100,
+      charmYearlyPoints: 100,
+      wealthPoints: 0,
+      wealthLevel: 1,
+      wealthDailyPoints: 0,
+      wealthWeeklyPoints: 0,
+      wealthMonthlyPoints: 0,
+      wealthYearlyPoints: 0,
+      updatedAt: ts,
+    })
+  );
+});
+

@@ -12,6 +12,9 @@ class LivoCloudWriters(
 ) {
   private fun db(): FirebaseFirestore? = engine.firestoreOrNull()
   private fun authUid(): String? = engine.authenticatedUidOrNull()
+  internal fun dbPublic(): FirebaseFirestore? = db()
+  internal fun authUidPublic(): String? = authUid()
+  internal fun cleanIdPublic(raw: String): String = sanitizeDocId(raw)
 
   private fun isOfficialAuthEmail(): Boolean {
     val authUser = try {

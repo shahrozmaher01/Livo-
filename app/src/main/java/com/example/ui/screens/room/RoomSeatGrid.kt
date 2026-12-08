@@ -28,6 +28,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 import com.example.data.model.*
 import com.example.ui.components.CpLevelBadge
 import com.example.ui.components.VipBadgePill
@@ -43,6 +44,9 @@ fun RoomSeatsSection(
   userLevelsById: Map<String, Int>,
   vipLevelsById: Map<String, Int> = emptyMap(),
   cpLevelsById: Map<String, Int> = emptyMap(),
+  soundWavesByUser: Map<String, SoundWaveEntity> = emptyMap(),
+  customFramesById: Map<String, CustomFrameEntity> = emptyMap(),
+  badgesByUser: Map<String, List<CustomBadgeEntity>> = emptyMap(),
   currentUserId: String?,
   speakingLevel: Float,
   isCurrentUserMuted: Boolean,
@@ -53,9 +57,9 @@ fun RoomSeatsSection(
   }.getOrDefault(RoomSeatStyle.CIRCLE_NEON)
 
   val gridHeight = when {
-    seats.size <= 8 -> 188.dp
-    seats.size <= 12 -> 228.dp
-    else -> 252.dp
+    seats.size <= 8 -> 196.dp
+    seats.size <= 12 -> 236.dp
+    else -> 260.dp
   }
 
   LazyVerticalGrid(
@@ -81,6 +85,9 @@ fun RoomSeatsSection(
       val userLevel = seat.userId?.let { userLevelsById[it] } ?: 1
       val vipLevel = seat.userId?.let { vipLevelsById[it] } ?: 0
       val cpLevel = seat.userId?.let { cpLevelsById[it] } ?: 1
+      val customFrame = seat.equippedFrameId?.let { customFramesById[it] }
+      val soundWave = seat.userId?.let { soundWavesByUser[it] }
+      val userBadges = seat.userId?.let { badgesByUser[it] }.orEmpty()
 
       VoiceSeatCard(
         seat = seat,
@@ -90,6 +97,9 @@ fun RoomSeatsSection(
         userLevel = userLevel,
         vipLevel = vipLevel,
         cpLevel = cpLevel,
+        customFrame = customFrame,
+        soundWave = soundWave,
+        userBadges = userBadges,
         isMuted = effectiveMuted,
         isSpeaking = activeSpeaking,
         speakingLevel = if (isMeOnSeat) speakingLevel else if (activeSpeaking) 0.55f else 0f,
@@ -108,6 +118,9 @@ private fun VoiceSeatCard(
   userLevel: Int,
   vipLevel: Int,
   cpLevel: Int,
+  customFrame: CustomFrameEntity? = null,
+  soundWave: SoundWaveEntity? = null,
+  userBadges: List<CustomBadgeEntity> = emptyList(),
   isMuted: Boolean,
   isSpeaking: Boolean,
   speakingLevel: Float,
@@ -116,7 +129,7 @@ private fun VoiceSeatCard(
   val glowTransition = rememberInfiniteTransition(label = "seat_glow_${seat.seatIndex}")
   val pulseScale by glowTransition.animateFloat(
     initialValue = 1f,
-    targetValue = if (isSpeaking) 1.12f else 1f,
+    targetValue = if (isSpeaking) 1.15f else 1f,
     animationSpec = infiniteRepeatable(
       animation = tween(420, easing = FastOutSlowInEasing),
       repeatMode = RepeatMode.Reverse
@@ -134,6 +147,8 @@ private fun VoiceSeatCard(
     RoomSeatStyle.MINIMAL_GLASS -> Color(0x66FFFFFF)
     RoomSeatStyle.CIRCLE_NEON -> LivoVioletLight
   }
+  val wavePrimary = soundWave?.let { Color(it.primaryColorHex) } ?: SpeakingGreen
+  val waveSecondary = soundWave?.let { Color(it.secondaryColorHex) } ?: LivoCyan
 
   Column(
     horizontalAlignment = Alignment.CenterHorizontally,
@@ -144,25 +159,45 @@ private fun VoiceSeatCard(
   ) {
     Box(
       contentAlignment = Alignment.Center,
-      modifier = Modifier.size(56.dp)
+      modifier = Modifier.size(60.dp)
     ) {
       if (seat.userId != null) {
         if (isSpeaking) {
           Box(
             modifier = Modifier
-              .size(56.dp)
+              .size(58.dp)
               .scale(pulseScale)
               .clip(ringShape)
-              .border(2.2.dp, SpeakingGreen, ringShape)
+              .border(2.4.dp, wavePrimary, ringShape)
           )
+          Box(
+            modifier = Modifier
+              .size(54.dp)
+              .clip(ringShape)
+              .border(1.2.dp, waveSecondary.copy(alpha = 0.7f), ringShape)
+          )
+          if (soundWave != null && soundWave.mediaUrl.isNotBlank()) {
+            AsyncImage(
+              model = soundWave.mediaUrl,
+              contentDescription = soundWave.name,
+              modifier = Modifier.size(60.dp).scale(pulseScale)
+            )
+          }
         }
         VipFrameAvatar(
           avatarUrl = seat.userAvatar.orEmpty(),
           vipLevel = vipLevel,
           fallbackFrameId = seat.equippedFrameId,
-          size = 50.dp,
+          size = 48.dp,
           isSpeaking = isSpeaking
         )
+        if (customFrame != null && customFrame.mediaUrl.isNotBlank()) {
+          AsyncImage(
+            model = customFrame.mediaUrl,
+            contentDescription = customFrame.name,
+            modifier = Modifier.size(56.dp)
+          )
+        }
 
         // Mute / Unmute Mic Badge
         Surface(
@@ -276,9 +311,27 @@ private fun VoiceSeatCard(
         fontSize = 8.sp,
         maxLines = 1
       )
-      if (cpLevel >= 2) {
+      if (userBadges.isNotEmpty() || cpLevel >= 2) {
         Spacer(modifier = Modifier.height(1.5.dp))
-        CpLevelBadge(cpLevel = cpLevel, compact = true)
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+          userBadges.take(2).forEach { badge ->
+            if (badge.imageUrl.isNotBlank()) {
+              AsyncImage(
+                model = badge.imageUrl,
+                contentDescription = badge.name,
+                modifier = Modifier.size(12.dp).clip(CircleShape)
+              )
+            } else {
+              Text(badge.iconEmoji, fontSize = 9.sp)
+            }
+          }
+          if (cpLevel >= 2) {
+            CpLevelBadge(cpLevel = cpLevel, compact = true)
+          }
+        }
       }
     } else {
       Text(

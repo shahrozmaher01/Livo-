@@ -39,9 +39,83 @@ fun RankingsScreen(
   val coroutineScope = rememberCoroutineScope()
   var selectedType by remember { mutableStateOf(RankingType.WEALTH) }
   var selectedPeriod by remember { mutableStateOf(RankingPeriod.ALL_TIME) }
-  val rankings by remember(selectedType, selectedPeriod) {
+
+  val baseRankings by remember(selectedType, selectedPeriod) {
     repository.observeRankings(selectedType, selectedPeriod)
   }.collectAsState(initial = emptyList())
+  val topCharmProgress by repository.charmWealthLevels.observeTopCharmProgress().collectAsState(initial = emptyList())
+  val topWealthProgress by repository.charmWealthLevels.observeTopWealthProgress().collectAsState(initial = emptyList())
+  val topCouples by repository.coupleAndMentions.observeTopCouples().collectAsState(initial = emptyList())
+
+  val rankings = remember(selectedType, selectedPeriod, baseRankings, topCharmProgress, topWealthProgress, topCouples) {
+    when (selectedType) {
+      RankingType.WEALTH -> {
+        val mapped = topWealthProgress.mapNotNull { u ->
+          val score = when (selectedPeriod) {
+            RankingPeriod.DAILY -> u.wealthDailyPoints
+            RankingPeriod.WEEKLY -> u.wealthWeeklyPoints
+            RankingPeriod.MONTHLY -> u.wealthMonthlyPoints
+            RankingPeriod.ALL_TIME -> u.wealthPoints
+          }
+          if (score <= 0L) null else Triple(u, score, u.wealthLevel)
+        }.sortedByDescending { it.second }.mapIndexed { idx, (u, score, lvl) ->
+          RankingItem(
+            rank = idx + 1,
+            entityId = u.userId,
+            name = u.userName.ifBlank { "User ${u.userLivoId}" },
+            avatarUrl = u.userAvatar,
+            numericId = u.userLivoId,
+            score = score,
+            level = lvl,
+            subtitle = repository.charmWealthLevels.tierPaletteForLevel(lvl, "WEALTH").tierName
+          )
+        }
+        mapped.ifEmpty { baseRankings }
+      }
+      RankingType.CHARM -> {
+        val mapped = topCharmProgress.mapNotNull { u ->
+          val score = when (selectedPeriod) {
+            RankingPeriod.DAILY -> u.charmDailyPoints
+            RankingPeriod.WEEKLY -> u.charmWeeklyPoints
+            RankingPeriod.MONTHLY -> u.charmMonthlyPoints
+            RankingPeriod.ALL_TIME -> u.charmPoints
+          }
+          if (score <= 0L) null else Triple(u, score, u.charmLevel)
+        }.sortedByDescending { it.second }.mapIndexed { idx, (u, score, lvl) ->
+          RankingItem(
+            rank = idx + 1,
+            entityId = u.userId,
+            name = u.userName.ifBlank { "User ${u.userLivoId}" },
+            avatarUrl = u.userAvatar,
+            numericId = u.userLivoId,
+            score = score,
+            level = lvl,
+            subtitle = repository.charmWealthLevels.tierPaletteForLevel(lvl, "CHARM").tierName
+          )
+        }
+        mapped.ifEmpty { baseRankings }
+      }
+      RankingType.CP -> {
+        if (topCouples.isNotEmpty()) {
+          topCouples.mapIndexed { idx, rel ->
+            RankingItem(
+              rank = idx + 1,
+              entityId = rel.partnerOneId,
+              name = "${rel.partnerOneName} & ${rel.partnerTwoName}",
+              avatarUrl = rel.partnerOneAvatar,
+              numericId = rel.partnerOneLivoId,
+              score = rel.couplePoints,
+              level = rel.coupleLevel,
+              subtitle = rel.relationshipTitle
+            )
+          }
+        } else {
+          baseRankings
+        }
+      }
+      else -> baseRankings
+    }
+  }
 
   Scaffold(
     topBar = {
@@ -58,7 +132,6 @@ fun RankingsScreen(
           }
         )
 
-        // 5 Ranking Categories: Wealth, Charm, Rooms, Host, CP
         ScrollableTabRow(
           selectedTabIndex = selectedType.ordinal,
           containerColor = DarkBackground,
@@ -93,11 +166,10 @@ fun RankingsScreen(
             selected = selectedType == RankingType.CP,
             onClick = { selectedType = RankingType.CP },
             modifier = Modifier.testTag("ranking_tab_cp"),
-            text = { Text("CP ⭐", fontWeight = FontWeight.Bold, fontSize = 13.sp) }
+            text = { Text("Couple 💞", fontWeight = FontWeight.Bold, fontSize = 13.sp) }
           )
         }
 
-        // Period Filters: Daily, Weekly, Monthly, All-time
         Row(
           horizontalArrangement = Arrangement.Center,
           modifier = Modifier
@@ -193,7 +265,6 @@ fun RankingRow(
       verticalAlignment = Alignment.CenterVertically,
       modifier = Modifier.padding(12.dp)
     ) {
-      // Rank position badge
       Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
@@ -257,7 +328,7 @@ fun RankingRow(
           RankingType.CHARM -> "✨ ${String.format("%,d", item.score)}"
           RankingType.ROOM -> "🎙️ ${String.format("%,d", item.score)} pts"
           RankingType.HOST -> "🌟 ${String.format("%,d", item.score)} pts"
-          RankingType.CP -> "👑 ${String.format("%,d", item.score)} CP"
+          RankingType.CP -> "💞 ${String.format("%,d", item.score)} CP"
         }
         Text(
           text = scoreLabel,

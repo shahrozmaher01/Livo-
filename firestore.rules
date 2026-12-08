@@ -53,6 +53,15 @@ service cloud.firestore {
       );
     }
 
+    function hasManagerCap(capField) {
+      return isAdmin() || (
+        isSignedIn() &&
+        exists(/databases/$(database)/documents/manager_role_permissions/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/manager_role_permissions/$(request.auth.uid)).data.isEnabled == true &&
+        get(/databases/$(database)/documents/manager_role_permissions/$(request.auth.uid)).data[capField] == true
+      );
+    }
+
     function isRoomOwner(roomId) {
       return isSignedIn() &&
         exists(/databases/$(database)/documents/rooms/$(roomId)) &&
@@ -450,6 +459,238 @@ service cloud.firestore {
         (!('adminNote' in data) || data.adminNote == null || (data.adminNote is string && data.adminNote.size() <= 300));
     }
 
+    function isValidCustomFrame(data) {
+      return data.frameId is string && isValidId(data.frameId) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        data.category is string && data.category.size() >= 1 && data.category.size() <= 40 &&
+        data.coinPrice is int && data.coinPrice >= 0 &&
+        data.isFree is bool &&
+        data.isVipOnly is bool &&
+        data.minVipLevel is int && data.minVipLevel >= 0 && data.minVipLevel <= 7 &&
+        data.durationDays is int &&
+        data.isEnabled is bool &&
+        (!('mediaUrl' in data) || (data.mediaUrl is string && data.mediaUrl.size() <= 2000)) &&
+        (!('thumbnailUrl' in data) || (data.thumbnailUrl is string && data.thumbnailUrl.size() <= 300000));
+    }
+
+    function isValidChatBubble(data) {
+      return data.bubbleId is string && isValidId(data.bubbleId) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        data.coinPrice is int && data.coinPrice >= 0 &&
+        data.isFree is bool &&
+        data.isVipOnly is bool &&
+        data.durationDays is int &&
+        data.isEnabled is bool &&
+        (!('mediaUrl' in data) || (data.mediaUrl is string && data.mediaUrl.size() <= 2000)) &&
+        (!('thumbnailUrl' in data) || (data.thumbnailUrl is string && data.thumbnailUrl.size() <= 300000));
+    }
+
+    function isValidSoundWave(data) {
+      return data.waveId is string && isValidId(data.waveId) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        data.animationPattern is string && data.animationPattern.size() >= 1 && data.animationPattern.size() <= 60 &&
+        data.coinPrice is int && data.coinPrice >= 0 &&
+        data.isFree is bool &&
+        data.durationDays is int &&
+        data.isEnabled is bool &&
+        (!('mediaUrl' in data) || (data.mediaUrl is string && data.mediaUrl.size() <= 2000));
+    }
+
+    function isValidCustomBadge(data) {
+      return data.badgeId is string && isValidId(data.badgeId) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        data.badgeLevel is int && data.badgeLevel >= 1 && data.badgeLevel <= 100 &&
+        data.rarity is string && data.rarity.size() >= 2 && data.rarity.size() <= 40 &&
+        data.badgeTierType is string && data.badgeTierType.size() >= 2 && data.badgeTierType.size() <= 40 &&
+        data.coinPrice is int && data.coinPrice >= 0 &&
+        data.isFree is bool &&
+        data.durationDays is int &&
+        data.isEnabled is bool &&
+        (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 2000));
+    }
+
+    function isValidBadgeAssignment(data) {
+      return data.userId is string && isValidId(data.userId) &&
+        data.badgeId is string && isValidId(data.badgeId) &&
+        data.isEquipped is bool &&
+        data.assignedAt is int &&
+        data.expiresAt is int;
+    }
+
+    function isValidUserDecoration(data) {
+      return data.userId is string && isValidId(data.userId) &&
+        data.assetType in ['FRAME', 'BUBBLE', 'SOUND_WAVE', 'BADGE', 'THEME'] &&
+        data.assetId is string && data.assetId.size() >= 1 && data.assetId.size() <= 128 &&
+        data.assetName is string && data.assetName.size() >= 1 && data.assetName.size() <= 120 &&
+        data.isEquipped is bool &&
+        data.acquiredAt is int &&
+        data.expiresAt is int;
+    }
+
+    function isValidManagedMedia(data) {
+      return data.mediaId is string && isValidId(data.mediaId) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.category is string && data.category.size() >= 2 && data.category.size() <= 60 &&
+        data.mediaUrl is string && data.mediaUrl.size() >= 1 && data.mediaUrl.size() <= 2000 &&
+        data.isEnabled is bool &&
+        data.displayOrder is int && data.displayOrder >= 0 &&
+        data.createdAt is int &&
+        (!('thumbnailUrl' in data) || (data.thumbnailUrl is string && data.thumbnailUrl.size() <= 300000));
+    }
+
+    function isValidGameModule(data) {
+      return data.gameId is string && isValidId(data.gameId) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        data.category is string && data.category.size() >= 2 && data.category.size() <= 40 &&
+        data.gameTypeKey is string && data.gameTypeKey.size() >= 2 && data.gameTypeKey.size() <= 60 &&
+        data.entryFeeCoins is int && data.entryFeeCoins >= 0 &&
+        data.rewardCoins is int && data.rewardCoins >= 0 &&
+        data.minPlayers is int && data.minPlayers >= 1 && data.minPlayers <= 20 &&
+        data.maxPlayers is int && data.maxPlayers >= 1 && data.maxPlayers <= 50 &&
+        data.isFeatured is bool &&
+        data.isEnabled is bool &&
+        data.totalPlays is int && data.totalPlays >= 0 &&
+        (!('html5PackageUrl' in data) || data.html5PackageUrl == '' || (data.html5PackageUrl is string && data.html5PackageUrl.size() <= 1000 && data.html5PackageUrl.matches('^https://.*')));
+    }
+
+    function isValidCustomEmoji(data) {
+      return data.emojiId is string && isValidId(data.emojiId) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        data.category is string && data.category.size() >= 2 && data.category.size() <= 40 &&
+        data.accessType in ['FREE', 'VIP', 'PAID'] &&
+        data.coinPrice is int && data.coinPrice >= 0 &&
+        data.minVipLevel is int && data.minVipLevel >= 0 && data.minVipLevel <= 7 &&
+        data.isEnabled is bool;
+    }
+
+    function isValidManagerPermission(data) {
+      return data.userId is string && isValidId(data.userId) &&
+        data.managerRole is string && data.managerRole.size() >= 2 && data.managerRole.size() <= 60 &&
+        data.canManageFrames is bool &&
+        data.canManageBubbles is bool &&
+        data.canManageSoundWaves is bool &&
+        data.canManageBadges is bool &&
+        data.canManageMedia is bool &&
+        data.canManageGames is bool &&
+        data.canManageEmojis is bool &&
+        data.canManageLevels is bool &&
+        data.canManageThemes is bool &&
+        data.canManageLanguages is bool &&
+        data.canManageAuth is bool &&
+        data.isEnabled is bool;
+    }
+
+    function isValidLevelProgress(data) {
+      return data.userId is string && isValidId(data.userId) &&
+        data.userLivoId is int &&
+        data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 80 &&
+        data.charmPoints is int && data.charmPoints >= 0 &&
+        data.charmLevel is int && data.charmLevel >= 1 && data.charmLevel <= 100 &&
+        data.wealthPoints is int && data.wealthPoints >= 0 &&
+        data.wealthLevel is int && data.wealthLevel >= 1 && data.wealthLevel <= 100 &&
+        data.charmDailyPoints is int && data.charmDailyPoints >= 0 &&
+        data.charmWeeklyPoints is int && data.charmWeeklyPoints >= 0 &&
+        data.charmMonthlyPoints is int && data.charmMonthlyPoints >= 0 &&
+        data.charmYearlyPoints is int && data.charmYearlyPoints >= 0 &&
+        data.wealthDailyPoints is int && data.wealthDailyPoints >= 0 &&
+        data.wealthWeeklyPoints is int && data.wealthWeeklyPoints >= 0 &&
+        data.wealthMonthlyPoints is int && data.wealthMonthlyPoints >= 0 &&
+        data.wealthYearlyPoints is int && data.wealthYearlyPoints >= 0;
+    }
+
+    function isValidCoupleRequest(data) {
+      return data.requestId is string && isValidId(data.requestId) &&
+        data.senderId is string && isValidId(data.senderId) &&
+        data.receiverId is string && isValidId(data.receiverId) &&
+        data.senderId != data.receiverId &&
+        data.relationshipTitle is string && data.relationshipTitle.size() >= 1 && data.relationshipTitle.size() <= 60 &&
+        data.status in ['PENDING', 'ACCEPTED', 'REJECTED', 'CANCELLED'] &&
+        data.createdAt is int &&
+        (!('message' in data) || (data.message is string && data.message.size() <= 300));
+    }
+
+    function isValidCoupleRelationship(data) {
+      return data.relationshipId is string && isValidId(data.relationshipId) &&
+        data.partnerOneId is string && isValidId(data.partnerOneId) &&
+        data.partnerTwoId is string && isValidId(data.partnerTwoId) &&
+        data.partnerOneId != data.partnerTwoId &&
+        data.relationshipTitle is string && data.relationshipTitle.size() >= 1 && data.relationshipTitle.size() <= 60 &&
+        data.status in ['ACTIVE', 'ENDED'] &&
+        data.couplePoints is int && data.couplePoints >= 0 &&
+        data.coupleLevel is int && data.coupleLevel >= 1 && data.coupleLevel <= 50 &&
+        data.isPublicOnProfile is bool;
+    }
+
+    function isValidThemePreset(data) {
+      return data.themeId is string && isValidId(data.themeId) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        data.baseMode in ['WHITE', 'BLACK', 'CUSTOM'] &&
+        data.coinPrice is int && data.coinPrice >= 0 &&
+        data.isFree is bool &&
+        data.isVipOnly is bool &&
+        data.isEnabled is bool;
+    }
+
+    function isValidUserThemePrefs(data) {
+      return data.userId is string && isValidId(data.userId) &&
+        data.themeMode in ['WHITE', 'BLACK', 'CUSTOM'] &&
+        data.activePresetId is string && data.activePresetId.size() <= 100 &&
+        data.customBgType in ['NONE', 'SOLID', 'GRADIENT', 'IMAGE'] &&
+        data.backgroundBrightness is number && data.backgroundBrightness >= 0.1 && data.backgroundBrightness <= 1.5 &&
+        data.overlayAlpha is number && data.overlayAlpha >= 0.0 && data.overlayAlpha <= 1.0 &&
+        data.blurIntensity is number && data.blurIntensity >= 0.0 && data.blurIntensity <= 40.0 &&
+        data.imageFitMode in ['FILL', 'FIT', 'TILE'] &&
+        data.applyScope in ['WHOLE_APP', 'ROOMS_ONLY', 'PROFILE_ONLY'] &&
+        (!('customBackgroundUrl' in data) || (data.customBackgroundUrl is string && data.customBackgroundUrl.size() <= 2000));
+    }
+
+    function isValidAuthSettings(data) {
+      return data.id == 'current' &&
+        data.enableGoogleSignIn is bool &&
+        data.enableGmailPassword is bool &&
+        data.enableGmailCode is bool &&
+        data.enableMobilePassword is bool &&
+        data.enableMobileOtp is bool &&
+        data.enableWhatsAppOtp is bool &&
+        data.enableLivoIdPassword is bool &&
+        data.otpExpirySeconds is int && data.otpExpirySeconds >= 30 && data.otpExpirySeconds <= 1800 &&
+        data.otpCooldownSeconds is int && data.otpCooldownSeconds >= 10 && data.otpCooldownSeconds <= 600 &&
+        data.maxLoginAttempts is int && data.maxLoginAttempts >= 1 && data.maxLoginAttempts <= 20 &&
+        data.lockoutMinutes is int && data.lockoutMinutes >= 1 && data.lockoutMinutes <= 1440 &&
+        (!('otpWebhookUrl' in data) || data.otpWebhookUrl == '' || (data.otpWebhookUrl is string && data.otpWebhookUrl.size() <= 1000 && data.otpWebhookUrl.matches('^https://.*')));
+    }
+
+    function isValidUserAuthMethod(data) {
+      return data.methodId is string && isValidId(data.methodId) &&
+        data.userId is string && isValidId(data.userId) &&
+        data.methodType is string && data.methodType.size() >= 2 && data.methodType.size() <= 40 &&
+        data.identifier is string && data.identifier.size() >= 1 && data.identifier.size() <= 200 &&
+        data.isVerified is bool &&
+        data.isEnabled is bool &&
+        (!('passwordSalt' in data) || (data.passwordSalt is string && data.passwordSalt.size() <= 256)) &&
+        (!('passwordHash' in data) || (data.passwordHash is string && data.passwordHash.size() <= 512));
+    }
+
+    function isValidUserAuthSession(data) {
+      return data.sessionId is string && isValidId(data.sessionId) &&
+        data.userId is string && isValidId(data.userId) &&
+        data.deviceLabel is string && data.deviceLabel.size() >= 1 && data.deviceLabel.size() <= 120 &&
+        data.authMethod is string && data.authMethod.size() >= 2 && data.authMethod.size() <= 40 &&
+        data.isActive is bool &&
+        data.createdAt is int &&
+        data.lastSeenAt is int;
+    }
+
+    function isValidLoginAuditLog(data) {
+      return data.id is string && isValidId(data.id) &&
+        data.authMethod is string && data.authMethod.size() >= 2 && data.authMethod.size() <= 40 &&
+        data.status in ['SUCCESS', 'FAILED', 'LOCKED'] &&
+        data.timestamp is int &&
+        (!('userId' in data) || (data.userId is string && data.userId.size() <= 128)) &&
+        (!('identifier' in data) || (data.identifier is string && data.identifier.size() <= 200)) &&
+        (!('detail' in data) || (data.detail is string && data.detail.size() <= 400));
+    }
+
     // =========================================================================
     // 1. Admins & RBAC Authority
     // =========================================================================
@@ -636,6 +877,41 @@ service cloud.firestore {
           incoming().targetUserId == existing().targetUserId &&
           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'claimedAt']);
         allow delete: if isValidId(userId) && isValidId(grantId) && (isOwner(userId) || isAdmin());
+      }
+
+      match /theme_prefs/{docId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(docId) && (isOwner(userId) || isAdmin());
+        allow list: if isSignedIn() && (request.auth.uid == userId || isOfficialEmail());
+        allow create, update: if isSignedIn() && isValidId(userId) && isValidId(docId) &&
+          (isOwner(userId) || isAdmin()) &&
+          incoming().userId == userId &&
+          isValidUserThemePrefs(incoming()) &&
+          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+        allow delete: if isValidId(userId) && isValidId(docId) && (isOwner(userId) || isAdmin());
+      }
+
+      match /auth_methods/{methodId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(methodId) && (isOwner(userId) || isAdmin());
+        allow list: if isSignedIn() && (request.auth.uid == userId || isAdmin());
+        allow create, update: if isSignedIn() && isValidId(userId) && isValidId(methodId) &&
+          (isOwner(userId) || isAdmin()) &&
+          incoming().userId == userId &&
+          incoming().methodId == methodId &&
+          isValidUserAuthMethod(incoming()) &&
+          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+        allow delete: if isValidId(userId) && isValidId(methodId) && (isOwner(userId) || isAdmin());
+      }
+
+      match /auth_sessions/{sessionId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(sessionId) && (isOwner(userId) || isAdmin());
+        allow list: if isSignedIn() && (request.auth.uid == userId || isAdmin());
+        allow create, update: if isSignedIn() && isValidId(userId) && isValidId(sessionId) &&
+          (isOwner(userId) || isAdmin()) &&
+          incoming().userId == userId &&
+          incoming().sessionId == sessionId &&
+          isValidUserAuthSession(incoming()) &&
+          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+        allow delete: if isValidId(userId) && isValidId(sessionId) && (isOwner(userId) || isAdmin());
       }
     }
 
@@ -1301,6 +1577,248 @@ service cloud.firestore {
       allow create, update: if isSignedIn() && isValidId(periodId) &&
         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
       allow delete: if isAdmin() && isValidId(periodId);
+    }
+
+    // =========================================================================
+    // 10. Platform Upgrade: Studio Assets, 100-Level Charm/Wealth, Couples,
+    //     Theme Store, 18-Language Localization & Multi-Auth Security
+    // =========================================================================
+    match /custom_frames/{frameId} {
+      allow get: if isSignedIn() && isValidId(frameId);
+      allow list: if isSignedIn();
+      allow create, update: if hasManagerCap('canManageFrames') && isValidId(frameId) &&
+        incoming().frameId == frameId &&
+        isValidCustomFrame(incoming()) &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow delete: if hasManagerCap('canManageFrames') && isValidId(frameId);
+    }
+
+    match /chat_bubbles/{bubbleId} {
+      allow get: if isSignedIn() && isValidId(bubbleId);
+      allow list: if isSignedIn();
+      allow create, update: if hasManagerCap('canManageBubbles') && isValidId(bubbleId) &&
+        incoming().bubbleId == bubbleId &&
+        isValidChatBubble(incoming()) &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow delete: if hasManagerCap('canManageBubbles') && isValidId(bubbleId);
+    }
+
+    match /sound_waves/{waveId} {
+      allow get: if isSignedIn() && isValidId(waveId);
+      allow list: if isSignedIn();
+      allow create, update: if hasManagerCap('canManageSoundWaves') && isValidId(waveId) &&
+        incoming().waveId == waveId &&
+        isValidSoundWave(incoming()) &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow delete: if hasManagerCap('canManageSoundWaves') && isValidId(waveId);
+    }
+
+    match /custom_badges/{badgeId} {
+      allow get: if isSignedIn() && isValidId(badgeId);
+      allow list: if isSignedIn();
+      allow create, update: if hasManagerCap('canManageBadges') && isValidId(badgeId) &&
+        incoming().badgeId == badgeId &&
+        isValidCustomBadge(incoming()) &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow delete: if hasManagerCap('canManageBadges') && isValidId(badgeId);
+    }
+
+    match /user_badge_assignments/{assignId} {
+      allow get: if isSignedIn() && isValidId(assignId);
+      allow list: if isSignedIn();
+      allow create, update: if isSignedIn() && isValidId(assignId) &&
+        isValidBadgeAssignment(incoming()) &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+        (hasManagerCap('canManageBadges') || isOwner(incoming().userId));
+      allow delete: if isSignedIn() && isValidId(assignId) &&
+        (hasManagerCap('canManageBadges') || existing().userId == request.auth.uid);
+    }
+
+    match /user_decorations/{decId} {
+      allow get: if isSignedIn() && isValidId(decId);
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create, update: if isSignedIn() && isValidId(decId) &&
+        isValidUserDecoration(incoming()) &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time && (
+          isAdmin() || hasManagerCap('canManageFrames') || hasManagerCap('canManageBubbles') ||
+          hasManagerCap('canManageSoundWaves') || hasManagerCap('canManageBadges') ||
+          isOwner(incoming().userId)
+        );
+      allow delete: if isAdmin() && isValidId(decId);
+    }
+
+    match /managed_media/{mediaId} {
+      allow get: if isSignedIn() && isValidId(mediaId);
+      allow list: if isSignedIn();
+      allow create, update: if hasManagerCap('canManageMedia') && isValidId(mediaId) &&
+        incoming().mediaId == mediaId &&
+        isValidManagedMedia(incoming()) &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow delete: if hasManagerCap('canManageMedia') && isValidId(mediaId);
+    }
+
+    match /game_modules/{gameId} {
+      allow get: if isSignedIn() && isValidId(gameId);
+      allow list: if isSignedIn();
+      allow create: if hasManagerCap('canManageGames') && isValidId(gameId) &&
+        incoming().gameId == gameId &&
+        isValidGameModule(incoming()) &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow update: if isSignedIn() && isValidId(gameId) &&
+        incoming().gameId == existing().gameId &&
+        isValidGameModule(incoming()) &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time && (
+          hasManagerCap('canManageGames') ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['totalPlays', 'updatedAt'])
+        );
+      allow delete: if hasManagerCap('canManageGames') && isValidId(gameId);
+    }
+
+    match /custom_emojis/{emojiId} {
+      allow get: if isSignedIn() && isValidId(emojiId);
+      allow list: if isSignedIn();
+      allow create, update: if hasManagerCap('canManageEmojis') && isValidId(emojiId) &&
+        incoming().emojiId == emojiId &&
+        isValidCustomEmoji(incoming()) &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow delete: if hasManagerCap('canManageEmojis') && isValidId(emojiId);
+    }
+
+    match /manager_role_permissions/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create, update: if isAdmin() && isValidId(userId) &&
+        incoming().userId == userId &&
+        isValidManagerPermission(incoming()) &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    match /level_progress/{userId} {
+      allow get: if isSignedIn() && isValidId(userId);
+      allow list: if isSignedIn();
+      allow create: if isSignedIn() && isValidId(userId) &&
+        incoming().userId == userId &&
+        isValidLevelProgress(incoming()) &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow update: if isSignedIn() && isValidId(userId) &&
+        incoming().userId == existing().userId &&
+        isValidLevelProgress(incoming()) &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time && (
+          isOwner(userId) ||
+          hasManagerCap('canManageLevels') ||
+          (incoming().charmPoints >= existing().charmPoints && incoming().wealthPoints >= existing().wealthPoints)
+        );
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    match /couple_requests/{requestId} {
+      allow get: if isSignedIn() && isValidId(requestId) && (
+        existing().senderId == request.auth.uid ||
+        existing().receiverId == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.receiverId == request.auth.uid ||
+        resource.data.senderId == request.auth.uid ||
+        isOfficialEmail()
+      );
+      allow create: if isSignedIn() && isValidId(requestId) &&
+        incoming().requestId == requestId &&
+        incoming().senderId == request.auth.uid &&
+        incoming().status == 'PENDING' &&
+        isValidCoupleRequest(incoming()) &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow update: if isSignedIn() && isValidId(requestId) &&
+        incoming().requestId == existing().requestId &&
+        incoming().senderId == existing().senderId &&
+        incoming().receiverId == existing().receiverId &&
+        incoming().createdAt == existing().createdAt &&
+        isValidCoupleRequest(incoming()) &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time && (
+          isAdmin() ||
+          (existing().receiverId == request.auth.uid && incoming().status in ['ACCEPTED', 'REJECTED']) ||
+          (existing().senderId == request.auth.uid && incoming().status == 'CANCELLED')
+        );
+      allow delete: if isAdmin() && isValidId(requestId);
+    }
+
+    match /couple_relationships/{relId} {
+      allow get: if isSignedIn() && isValidId(relId);
+      allow list: if isSignedIn();
+      allow create: if isSignedIn() && isValidId(relId) &&
+        incoming().relationshipId == relId &&
+        isValidCoupleRelationship(incoming()) &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time && (
+          incoming().partnerOneId == request.auth.uid ||
+          incoming().partnerTwoId == request.auth.uid ||
+          isAdmin()
+        );
+      allow update: if isSignedIn() && isValidId(relId) &&
+        incoming().relationshipId == existing().relationshipId &&
+        incoming().partnerOneId == existing().partnerOneId &&
+        incoming().partnerTwoId == existing().partnerTwoId &&
+        isValidCoupleRelationship(incoming()) &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time && (
+          existing().partnerOneId == request.auth.uid ||
+          existing().partnerTwoId == request.auth.uid ||
+          isAdmin()
+        );
+      allow delete: if isAdmin() && isValidId(relId);
+    }
+
+    match /app_languages/{languageCode} {
+      allow get: if isSignedIn() && isValidId(languageCode);
+      allow list: if isSignedIn();
+      allow create, update: if hasManagerCap('canManageLanguages') && isValidId(languageCode) &&
+        incoming().languageCode == languageCode &&
+        incoming().englishName is string && incoming().englishName.size() >= 1 &&
+        incoming().nativeName is string && incoming().nativeName.size() >= 1 &&
+        incoming().isRtl is bool &&
+        incoming().isEnabled is bool &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow delete: if hasManagerCap('canManageLanguages') && isValidId(languageCode);
+    }
+
+    match /translation_entries/{entryId} {
+      allow get: if isSignedIn() && isValidId(entryId);
+      allow list: if isSignedIn();
+      allow create, update: if hasManagerCap('canManageLanguages') && isValidId(entryId) &&
+        incoming().languageCode is string && incoming().languageCode.size() >= 2 &&
+        incoming().stringKey is string && incoming().stringKey.size() >= 1 &&
+        incoming().translatedText is string && incoming().translatedText.size() >= 1 &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow delete: if hasManagerCap('canManageLanguages') && isValidId(entryId);
+    }
+
+    match /app_theme_presets/{themeId} {
+      allow get: if isSignedIn() && isValidId(themeId);
+      allow list: if isSignedIn();
+      allow create, update: if hasManagerCap('canManageThemes') && isValidId(themeId) &&
+        incoming().themeId == themeId &&
+        isValidThemePreset(incoming()) &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow delete: if hasManagerCap('canManageThemes') && isValidId(themeId);
+    }
+
+    match /auth_system_settings/{docId} {
+      allow get: if isSignedIn() && isValidId(docId);
+      allow list: if isSignedIn() && (resource.data.id == 'current' || isAdmin());
+      allow create, update: if hasManagerCap('canManageAuth') && isValidId(docId) &&
+        isValidAuthSettings(incoming()) &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow delete: if isAdmin() && isValidId(docId);
+    }
+
+    match /login_audit_logs/{logId} {
+      allow get: if isSignedIn() && isValidId(logId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() && isValidId(logId) &&
+        incoming().id == logId &&
+        isValidLoginAuditLog(incoming()) &&
+        (incoming().userId == request.auth.uid || incoming().userId == '' || isAdmin()) &&
+        incoming().createdAt is timestamp && incoming().createdAt <= request.time;
+      allow update, delete: if isAdmin() && isValidId(logId);
     }
   }
 }

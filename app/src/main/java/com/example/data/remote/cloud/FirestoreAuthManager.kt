@@ -66,10 +66,8 @@ object FirestoreAuthManager {
   }
 
   private fun resolveDefaultWebClientId(context: Context): String {
-    val resId = context.resources.getIdentifier("default_web_client_id", "string", context.packageName)
-    if (resId == 0) return ""
     return try {
-      context.getString(resId).trim()
+      context.getString(R.string.default_web_client_id).trim()
     } catch (_: Exception) {
       ""
     }

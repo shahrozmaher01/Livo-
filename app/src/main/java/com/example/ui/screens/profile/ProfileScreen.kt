@@ -46,6 +46,7 @@ import com.example.R
 import com.example.data.model.*
 import com.example.data.repository.LivoRepository
 import com.example.ui.components.*
+import com.example.ui.localization.livoStr
 import com.example.ui.screens.reels.StoryViewerDialog
 import com.example.ui.theme.*
 import kotlinx.coroutines.launch
@@ -60,6 +61,9 @@ fun ProfileScreen(
   onOpenAdminPanel: (String) -> Unit,
   onOpenVipCenter: () -> Unit = {},
   onOpenCpDetails: () -> Unit = {},
+  onOpenThemeSettings: () -> Unit = {},
+  onOpenLanguageSettings: () -> Unit = {},
+  onOpenAccountSecurity: () -> Unit = {},
   onOpenRoom: (String) -> Unit = {},
   onLogout: () -> Unit
 ) {
@@ -81,6 +85,24 @@ fun ProfileScreen(
   val myRoom by repository.observeUserRoom(currentUser?.id ?: "").collectAsState(initial = null)
   val allRegisteredUsers by repository.observeAllUsers().collectAsState(initial = emptyList())
   val myStories by repository.observeUserStories(currentUser?.id ?: "").collectAsState(initial = emptyList())
+  val levelProgress by repository.charmWealthLevels
+    .observeUserProgress(currentUser?.id ?: "")
+    .collectAsState(initial = UserLevelProgressEntity(userId = currentUser?.id ?: ""))
+  val activeCouple by repository.coupleAndMentions
+    .observeActiveCoupleForUser(currentUser?.id ?: "")
+    .collectAsState(initial = null)
+  val cpRequests by repository.coupleAndMentions
+    .observeRequestsForUser(currentUser?.id ?: "")
+    .collectAsState(initial = emptyList())
+  val pendingCpCount = remember(cpRequests, currentUser?.id) {
+    cpRequests.count { it.receiverId == currentUser?.id && it.status == "PENDING" }
+  }
+  val myBadgeAssignments by repository.managerAssets
+    .observeUserBadges(currentUser?.id ?: "")
+    .collectAsState(initial = emptyList())
+  val allCustomBadges by repository.managerAssets
+    .observeAllBadges()
+    .collectAsState(initial = emptyList())
 
   // Interactive Sheets & Dialog States
   var showEditProfileDialog by remember { mutableStateOf(false) }
@@ -425,22 +447,21 @@ fun ProfileScreen(
               }
 
               item {
+                val wealthSpec = repository.charmWealthLevels.tierPaletteForLevel(levelProgress.wealthLevel, "WEALTH")
                 Surface(
                   shape = RoundedCornerShape(10.dp),
-                  color = Color(0xFF1E40AF),
-                  border = BorderStroke(0.8.dp, Color(0xFF60A5FA)),
-                  modifier = Modifier.height(20.dp)
+                  color = Color(wealthSpec.primaryColorHex).copy(alpha = 0.28f),
+                  border = BorderStroke(0.8.dp, Color(wealthSpec.secondaryColorHex)),
+                  modifier = Modifier.height(20.dp).clickable { showLevelSheet = true }
                 ) {
                   Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                     modifier = Modifier.padding(horizontal = 6.dp)
                   ) {
-                    Text("💎", fontSize = 9.sp)
-                    val wealthScore = currentUser?.wealthScore ?: 0L
-                    val wealthLevel = if (wealthScore > 0) ((wealthScore / 50000L).toInt() + 1).coerceAtMost(100) else 0
+                    Text(wealthSpec.badgeIcon, fontSize = 9.sp)
                     Text(
-                      text = "$wealthLevel",
+                      text = "W.${levelProgress.wealthLevel}",
                       color = Color.White,
                       fontSize = 10.sp,
                       fontWeight = FontWeight.Bold
@@ -450,22 +471,21 @@ fun ProfileScreen(
               }
 
               item {
+                val charmSpec = repository.charmWealthLevels.tierPaletteForLevel(levelProgress.charmLevel, "CHARM")
                 Surface(
                   shape = RoundedCornerShape(10.dp),
-                  color = Color(0xFF0E7490),
-                  border = BorderStroke(0.8.dp, Color(0xFF22D3EE)),
-                  modifier = Modifier.height(20.dp)
+                  color = Color(charmSpec.primaryColorHex).copy(alpha = 0.28f),
+                  border = BorderStroke(0.8.dp, Color(charmSpec.secondaryColorHex)),
+                  modifier = Modifier.height(20.dp).clickable { showLevelSheet = true }
                 ) {
                   Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                     modifier = Modifier.padding(horizontal = 6.dp)
                   ) {
-                    Text("🪽", fontSize = 9.sp)
-                    val charmScore = currentUser?.charmScore ?: 0L
-                    val charmLevel = if (charmScore > 0) ((charmScore / 50000L).toInt() + 1).coerceAtMost(100) else 0
+                    Text(charmSpec.badgeIcon, fontSize = 9.sp)
                     Text(
-                      text = "$charmLevel",
+                      text = "C.${levelProgress.charmLevel}",
                       color = Color.White,
                       fontSize = 10.sp,
                       fontWeight = FontWeight.Bold
@@ -629,6 +649,127 @@ fun ProfileScreen(
                 }
               }
             )
+          }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+      }
+
+      // Dual 100-Level Charm & Wealth Showcase + Active CP Partner Card + Equipped Badges
+      item {
+        val charmSpec = repository.charmWealthLevels.tierPaletteForLevel(levelProgress.charmLevel, "CHARM")
+        val wealthSpec = repository.charmWealthLevels.tierPaletteForLevel(levelProgress.wealthLevel, "WEALTH")
+        Column(
+          verticalArrangement = Arrangement.spacedBy(10.dp),
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp)
+        ) {
+          Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+            Card(
+              shape = RoundedCornerShape(16.dp),
+              colors = CardDefaults.cardColors(containerColor = Color(charmSpec.primaryColorHex).copy(alpha = 0.16f)),
+              border = BorderStroke(1.dp, Color(charmSpec.primaryColorHex).copy(alpha = 0.55f)),
+              modifier = Modifier
+                .weight(1f)
+                .clickable { showLevelSheet = true }
+                .testTag("profile_charm_level_card")
+            ) {
+              Column(modifier = Modifier.padding(12.dp)) {
+                Text("${charmSpec.badgeIcon} Charm Lv.${levelProgress.charmLevel}/100", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Text("${charmSpec.tierName} • ${levelProgress.charmPoints} pts", color = Color(0xFFCBD5E1), fontSize = 11.sp)
+              }
+            }
+            Card(
+              shape = RoundedCornerShape(16.dp),
+              colors = CardDefaults.cardColors(containerColor = Color(wealthSpec.primaryColorHex).copy(alpha = 0.16f)),
+              border = BorderStroke(1.dp, Color(wealthSpec.primaryColorHex).copy(alpha = 0.55f)),
+              modifier = Modifier
+                .weight(1f)
+                .clickable { showLevelSheet = true }
+                .testTag("profile_wealth_level_card")
+            ) {
+              Column(modifier = Modifier.padding(12.dp)) {
+                Text("${wealthSpec.badgeIcon} Wealth Lv.${levelProgress.wealthLevel}/100", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Text("${wealthSpec.tierName} • ${levelProgress.wealthPoints} pts", color = Color(0xFFCBD5E1), fontSize = 11.sp)
+              }
+            }
+          }
+
+          Card(
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = CardSurfaceColor),
+            border = BorderStroke(1.dp, LivoRose.copy(alpha = 0.45f)),
+            modifier = Modifier
+              .fillMaxWidth()
+              .clickable { onOpenCpDetails() }
+              .testTag("profile_couple_card")
+          ) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+              modifier = Modifier.padding(12.dp)
+            ) {
+              val partnerName = activeCouple?.let { rel ->
+                if (rel.partnerOneId == currentUser?.id) rel.partnerTwoName else rel.partnerOneName
+              }
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = if (partnerName != null) "💞 ${activeCouple?.relationshipTitle}: $partnerName" else "💖 Couple (CP) Space",
+                  color = Color.White,
+                  fontWeight = FontWeight.Bold,
+                  fontSize = 13.5.sp
+                )
+                Text(
+                  text = if (activeCouple != null) "CP Lv.${activeCouple?.coupleLevel} • ${activeCouple?.couplePoints} shared pts"
+                  else if (pendingCpCount > 0) "$pendingCpCount pending CP request(s) waiting"
+                  else "Send or manage Couple (CP) partner requests",
+                  color = if (pendingCpCount > 0) LivoGold else Color(0xFF94A3B8),
+                  fontSize = 11.sp
+                )
+              }
+              if (pendingCpCount > 0) {
+                Surface(shape = CircleShape, color = LivoRose) {
+                  Text(
+                    "$pendingCpCount",
+                    color = Color.White,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                  )
+                }
+              }
+              Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Open CP Space", tint = LivoRose)
+            }
+          }
+
+          if (myBadgeAssignments.isNotEmpty()) {
+            val badgeMap = allCustomBadges.associateBy { it.badgeId }
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              items(myBadgeAssignments, key = { it.badgeId }) { assign ->
+                val b = badgeMap[assign.badgeId]
+                if (b != null) {
+                  Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = Color(0xFF1E1B4B),
+                    border = BorderStroke(0.8.dp, LivoGold.copy(alpha = 0.5f))
+                  ) {
+                    Row(
+                      verticalAlignment = Alignment.CenterVertically,
+                      modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                      if (b.imageUrl.isNotBlank()) {
+                        AsyncImage(model = b.imageUrl, contentDescription = b.name, modifier = Modifier.size(18.dp).clip(CircleShape))
+                      } else {
+                        Text(b.iconEmoji, fontSize = 14.sp)
+                      }
+                      Spacer(modifier = Modifier.width(6.dp))
+                      Text(b.name, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                  }
+                }
+              }
+            }
           }
         }
 
@@ -848,11 +989,41 @@ fun ProfileScreen(
 
             HorizontalDivider(color = DividerColor, thickness = 0.8.dp)
 
+            // Themes & Appearance
+            MenuItemRow(
+              icon = Icons.Default.Palette,
+              iconColor = Color(0xFFF472B6),
+              title = livoStr("profile_themes", "Themes & Appearance"),
+              onClick = onOpenThemeSettings
+            )
+
+            HorizontalDivider(color = DividerColor, thickness = 0.8.dp)
+
+            // App Language (18 Languages + RTL)
+            MenuItemRow(
+              icon = Icons.Default.Translate,
+              iconColor = Color(0xFF22D3EE),
+              title = livoStr("profile_language", "App Language"),
+              onClick = onOpenLanguageSettings
+            )
+
+            HorizontalDivider(color = DividerColor, thickness = 0.8.dp)
+
+            // Account Security & Login Credentials
+            MenuItemRow(
+              icon = Icons.Default.Security,
+              iconColor = Color(0xFF34D399),
+              title = livoStr("profile_security", "Account Security"),
+              onClick = onOpenAccountSecurity
+            )
+
+            HorizontalDivider(color = DividerColor, thickness = 0.8.dp)
+
             // Setting
             MenuItemRow(
               icon = Icons.Default.Settings,
               iconColor = Color(0xFF60A5FA),
-              title = "Setting",
+              title = livoStr("profile_settings", "Setting"),
               onClick = { showSettingsSheet = true }
             )
           }
@@ -1439,6 +1610,51 @@ fun ProfileScreen(
           Icon(Icons.Default.AdminPanelSettings, contentDescription = "Official Panel", tint = Color(0xFFFDE047))
           Spacer(modifier = Modifier.width(8.dp))
           Text("👑 Official & Management Control Panel", color = Color.White, fontWeight = FontWeight.Bold)
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        Button(
+          onClick = {
+            showSettingsSheet = false
+            onOpenThemeSettings()
+          },
+          colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1E293B)),
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Icon(Icons.Default.Palette, contentDescription = "Themes & Appearance", tint = Color(0xFFF472B6))
+          Spacer(modifier = Modifier.width(8.dp))
+          Text(livoStr("profile_themes", "Themes & Appearance"), color = Color.White)
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        Button(
+          onClick = {
+            showSettingsSheet = false
+            onOpenLanguageSettings()
+          },
+          colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1E293B)),
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Icon(Icons.Default.Translate, contentDescription = "App Language", tint = Color(0xFF22D3EE))
+          Spacer(modifier = Modifier.width(8.dp))
+          Text(livoStr("profile_language", "App Language"), color = Color.White)
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        Button(
+          onClick = {
+            showSettingsSheet = false
+            onOpenAccountSecurity()
+          },
+          colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1E293B)),
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Icon(Icons.Default.Security, contentDescription = "Account Security", tint = Color(0xFF34D399))
+          Spacer(modifier = Modifier.width(8.dp))
+          Text(livoStr("profile_security", "Account Security"), color = Color.White)
         }
 
         Spacer(modifier = Modifier.height(10.dp))

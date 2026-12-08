@@ -435,3 +435,251 @@ private fun TeamClashBoard(
     }
   }
 }
+
+@Composable
+fun ManagerGameModulePlayDialog(
+  module: com.example.data.model.GameModuleEntity,
+  onDismiss: () -> Unit
+) {
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    containerColor = Color(0xFF0E1329),
+    title = {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier.fillMaxWidth()
+      ) {
+        Text(
+          text = "${module.iconEmoji} ${module.name}",
+          color = Color.White,
+          fontWeight = FontWeight.Bold,
+          fontSize = 16.sp
+        )
+        TextButton(onClick = onDismiss) { Text("Close", color = LivoRose) }
+      }
+    },
+    text = {
+      val cleanUrl = module.html5PackageUrl.trim()
+      if (cleanUrl.startsWith("https://", ignoreCase = true)) {
+        Html5SecureWebGameView(url = cleanUrl)
+      } else {
+        when (module.gameTypeKey) {
+          "PUZZLE_2048" -> Mini2048PuzzleBoard()
+          "MEMORY_MATCH" -> MiniMemoryMatchBoard()
+          else -> MiniReactionTapBoard(module.name)
+        }
+      }
+    },
+    confirmButton = {}
+  )
+}
+
+@Composable
+private fun Html5SecureWebGameView(url: String) {
+  androidx.compose.ui.viewinterop.AndroidView(
+    factory = { ctx ->
+      android.webkit.WebView(ctx).apply {
+        settings.javaScriptEnabled = true
+        settings.domStorageEnabled = true
+        settings.allowFileAccess = false
+        settings.allowContentAccess = false
+        webViewClient = object : android.webkit.WebViewClient() {
+          override fun shouldOverrideUrlLoading(
+            view: android.webkit.WebView?,
+            request: android.webkit.WebResourceRequest?
+          ): Boolean {
+            val target = request?.url?.toString().orEmpty()
+            return !target.startsWith("https://", ignoreCase = true)
+          }
+        }
+        loadUrl(url)
+      }
+    },
+    modifier = Modifier
+      .fillMaxWidth()
+      .height(360.dp)
+      .clip(RoundedCornerShape(12.dp))
+  )
+}
+
+@Composable
+private fun Mini2048PuzzleBoard() {
+  var grid by remember {
+    mutableStateOf(
+      List(16) { idx -> if (idx == 0 || idx == 5) 2 else 0 }
+    )
+  }
+  var score by remember { mutableStateOf(0) }
+
+  fun slideLine(line: List<Int>): Pair<List<Int>, Int> {
+    val nonZero = line.filter { it != 0 }.toMutableList()
+    var gained = 0
+    val merged = mutableListOf<Int>()
+    var i = 0
+    while (i < nonZero.size) {
+      if (i + 1 < nonZero.size && nonZero[i] == nonZero[i + 1]) {
+        val v = nonZero[i] * 2
+        merged.add(v)
+        gained += v
+        i += 2
+      } else {
+        merged.add(nonZero[i])
+        i += 1
+      }
+    }
+    while (merged.size < 4) merged.add(0)
+    return merged to gained
+  }
+
+  fun move(dir: String) {
+    val arr = grid.toMutableList()
+    var gainedTotal = 0
+    for (i in 0..3) {
+      val indices = when (dir) {
+        "LEFT" -> listOf(i * 4, i * 4 + 1, i * 4 + 2, i * 4 + 3)
+        "RIGHT" -> listOf(i * 4 + 3, i * 4 + 2, i * 4 + 1, i * 4)
+        "UP" -> listOf(i, i + 4, i + 8, i + 12)
+        else -> listOf(i + 12, i + 8, i + 4, i)
+      }
+      val (res, g) = slideLine(indices.map { arr[it] })
+      gainedTotal += g
+      indices.forEachIndexed { pos, idx -> arr[idx] = res[pos] }
+    }
+    val empty = arr.indices.filter { arr[it] == 0 }
+    if (empty.isNotEmpty() && arr != grid) {
+      arr[empty.random()] = if (kotlin.random.Random.nextFloat() < 0.85f) 2 else 4
+    }
+    grid = arr
+    score += gainedTotal
+  }
+
+  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+      Text("Score: $score", color = LivoGoldLight, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+      TextButton(onClick = {
+        grid = List(16) { idx -> if (idx == 0 || idx == 5) 2 else 0 }
+        score = 0
+      }) { Text("Reset", color = LivoCyanLight) }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+      for (r in 0..3) {
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+          for (c in 0..3) {
+            val v = grid[r * 4 + c]
+            Surface(
+              shape = RoundedCornerShape(8.dp),
+              color = if (v == 0) DarkSurfaceCard else LivoViolet.copy(alpha = (0.28f + (v / 128f)).coerceAtMost(0.95f)),
+              modifier = Modifier.weight(1f).height(46.dp)
+            ) {
+              Box(contentAlignment = Alignment.Center) {
+                if (v > 0) Text("$v", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
+              }
+            }
+          }
+        }
+      }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+      listOf("LEFT" to "◀", "UP" to "▲", "DOWN" to "▼", "RIGHT" to "▶").forEach { (d, lbl) ->
+        OutlinedButton(onClick = { move(d) }, modifier = Modifier.weight(1f)) {
+          Text(lbl, color = Color.White, fontWeight = FontWeight.Bold)
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun MiniMemoryMatchBoard() {
+  val symbols = remember { listOf("👑", "💎", "🎵", "🎮", "🚀", "💖", "👑", "💎", "🎵", "🎮", "🚀", "💖").shuffled() }
+  var matched by remember { mutableStateOf(setOf<Int>()) }
+  var flipped by remember { mutableStateOf(listOf<Int>()) }
+  var moves by remember { mutableStateOf(0) }
+
+  LaunchedEffect(flipped) {
+    if (flipped.size == 2) {
+      moves++
+      val (a, b) = flipped[0] to flipped[1]
+      if (symbols[a] == symbols[b]) {
+        matched = matched + a + b
+        flipped = emptyList()
+      } else {
+        kotlinx.coroutines.delay(550)
+        flipped = emptyList()
+      }
+    }
+  }
+
+  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Text("Pairs: ${matched.size / 2}/6 • Moves: $moves", color = LivoGoldLight, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+    for (r in 0..2) {
+      Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+        for (c in 0..3) {
+          val idx = r * 4 + c
+          val open = idx in matched || idx in flipped
+          Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = if (idx in matched) SpeakingGreen.copy(alpha = 0.25f) else DarkSurfaceCard,
+            border = BorderStroke(1.dp, if (open) LivoGold else DarkSurfaceBorder),
+            modifier = Modifier
+              .weight(1f)
+              .height(52.dp)
+              .clickable(enabled = !open && flipped.size < 2) {
+                flipped = flipped + idx
+              }
+          ) {
+            Box(contentAlignment = Alignment.Center) {
+              Text(if (open) symbols[idx] else "❓", fontSize = 20.sp)
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun MiniReactionTapBoard(gameName: String) {
+  var taps by remember { mutableStateOf(0) }
+  var secondsLeft by remember { mutableStateOf(10) }
+  var running by remember { mutableStateOf(false) }
+
+  LaunchedEffect(running) {
+    if (running) {
+      secondsLeft = 10
+      taps = 0
+      while (secondsLeft > 0) {
+        kotlinx.coroutines.delay(1000)
+        secondsLeft--
+      }
+      running = false
+    }
+  }
+
+  Column(
+    horizontalAlignment = Alignment.CenterHorizontally,
+    verticalArrangement = Arrangement.spacedBy(12.dp),
+    modifier = Modifier.fillMaxWidth()
+  ) {
+    Text(gameName, color = LivoGoldLight, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+    Text(
+      text = if (running) "${secondsLeft}s remaining • Taps: $taps" else "Final Score: $taps taps",
+      color = Color.White,
+      fontSize = 14.sp
+    )
+    Button(
+      onClick = {
+        if (!running) running = true else taps++
+      },
+      colors = ButtonDefaults.buttonColors(containerColor = if (running) SpeakingGreen else LivoViolet),
+      modifier = Modifier.fillMaxWidth().height(56.dp)
+    ) {
+      Text(
+        text = if (running) "TAP FAST! ⚡ ($taps)" else "Start 10s Challenge",
+        color = if (running) Color.Black else Color.White,
+        fontWeight = FontWeight.ExtraBold
+      )
+    }
+  }
+}

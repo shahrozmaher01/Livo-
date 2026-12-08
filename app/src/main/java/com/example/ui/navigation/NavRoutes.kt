@@ -23,6 +23,9 @@ sealed class Screen(val route: String) {
   object Reels : Screen("reels")
   object VipCenter : Screen("vip_center")
   object CpDetails : Screen("cp_details")
+  object ThemeSettings : Screen("theme_settings")
+  object LanguageSettings : Screen("language_settings")
+  object AccountSecurity : Screen("account_security")
 }
 
 enum class BottomTab(val title: String) {

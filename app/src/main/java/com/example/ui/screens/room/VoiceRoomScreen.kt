@@ -87,11 +87,42 @@ fun VoiceRoomScreen(
   val inventory by repository.observeUserInventory(userId).collectAsState(initial = emptyList())
   val pendingInvite by repository.roomEngine.observePendingInvitationForUser(roomId, userId).collectAsState(initial = null)
 
-  // Voice Engine states
+  // Voice Engine states (Double Mute: Mic + Independent Speaker Mute)
   val isMuted by repository.voiceEngine.isMuted.collectAsState()
+  val isSpeakerMuted by repository.voiceEngine.isSpeakerMuted.collectAsState()
   val speakingLevel by repository.voiceEngine.speakingLevel.collectAsState()
   val voiceState by repository.voiceEngine.connectionState.collectAsState()
   val audioConfig by repository.voiceEngine.audioConfig.collectAsState()
+
+  // Manager Decor, Sound Waves, Badges & Custom Emojis
+  val allFrames by repository.managerAssets.observeEnabledFrames().collectAsState(initial = emptyList())
+  val allBubbles by repository.managerAssets.observeEnabledBubbles().collectAsState(initial = emptyList())
+  val allSoundWaves by repository.managerAssets.observeEnabledSoundWaves().collectAsState(initial = emptyList())
+  val allBadges by repository.managerAssets.observeEnabledBadges().collectAsState(initial = emptyList())
+  val allEquippedDecor by repository.managerAssets.observeAllEquippedDecorations().collectAsState(initial = emptyList())
+  val allBadgeAssigns by repository.managerAssets.observeAllBadgeAssignments().collectAsState(initial = emptyList())
+  val customEmojis by repository.managerAssets.observeEnabledCustomEmojis().collectAsState(initial = emptyList())
+
+  val framesById = remember(allFrames) { allFrames.associateBy { it.frameId } }
+  val bubblesByUser = remember(allBubbles, allEquippedDecor) {
+    val mapById = allBubbles.associateBy { it.bubbleId }
+    allEquippedDecor.filter { it.assetType == "BUBBLE" && it.isEquipped }
+      .mapNotNull { dec -> mapById[dec.assetId]?.let { dec.userId to it } }
+      .toMap()
+  }
+  val wavesByUser = remember(allSoundWaves, allEquippedDecor) {
+    val mapById = allSoundWaves.associateBy { it.waveId }
+    allEquippedDecor.filter { it.assetType == "SOUND_WAVE" && it.isEquipped }
+      .mapNotNull { dec -> mapById[dec.assetId]?.let { dec.userId to it } }
+      .toMap()
+  }
+  val badgesByUser = remember(allBadges, allBadgeAssigns) {
+    val mapById = allBadges.associateBy { it.badgeId }
+    val now = System.currentTimeMillis()
+    allBadgeAssigns.filter { it.isEquipped && (it.expiresAt <= 0L || it.expiresAt > now) }
+      .groupBy { it.userId }
+      .mapValues { (_, list) -> list.mapNotNull { mapById[it.badgeId] } }
+  }
 
   // Security / Access Gate state
   var entryCheck by remember(roomId) { mutableStateOf<RoomEntryCheckResult?>(null) }
@@ -175,14 +206,11 @@ fun VoiceRoomScreen(
 
   LaunchedEffect(roomId, userId) {
     if (userId.isNotBlank()) {
-      attemptJoin()
-    }
-  }
-
-  DisposableEffect(roomId) {
-    onDispose {
       if (repository.currentRoom.value?.id == roomId) {
-        repository.leaveCurrentRoom()
+        hasJoinedRoom = true
+        entryCheck = RoomEntryCheckResult(true, "Already joined")
+      } else {
+        attemptJoin()
       }
     }
   }
@@ -207,8 +235,8 @@ fun VoiceRoomScreen(
     }
   }
 
+  // System Back minimizes the room so background voice + Floating Mini-Player remain active
   BackHandler {
-    repository.leaveCurrentRoom()
     onLeaveRoom()
   }
 
@@ -333,6 +361,10 @@ fun VoiceRoomScreen(
           hasUnreadAnnouncement = announcements.isNotEmpty() || !currentRoom?.announcement.isNullOrBlank(),
           canEditSettings = canEditSettings,
           onBackClick = {
+            // Minimize room: stays active in VoiceRoomForegroundService + Floating Mini-Player
+            onLeaveRoom()
+          },
+          onLeaveRoomPermanently = {
             repository.leaveCurrentRoom()
             onLeaveRoom()
           },
@@ -386,6 +418,9 @@ fun VoiceRoomScreen(
           userLevelsById = userLevelsById,
           vipLevelsById = vipLevelsById,
           cpLevelsById = cpLevelsById,
+          soundWavesByUser = wavesByUser,
+          customFramesById = framesById,
+          badgesByUser = badgesByUser,
           currentUserId = userId,
           speakingLevel = speakingLevel,
           isCurrentUserMuted = isMuted,
@@ -397,12 +432,22 @@ fun VoiceRoomScreen(
           listState = chatListState,
           vipLevelsById = vipLevelsById,
           cpLevelsById = cpLevelsById,
+          usersById = usersById,
+          bubblesByUser = bubblesByUser,
+          badgesByUser = badgesByUser,
           modifier = Modifier.weight(1f),
           onMessageClick = { selectedMessageMenu = it },
           onSenderClick = { senderId ->
             scope.launch {
               repository.getUserById(senderId)?.let(onOpenUserProfile)
             }
+          },
+          onMentionClick = { handle ->
+            val target = allUsers.firstOrNull {
+              it.nickname.replace(" ", "").equals(handle, ignoreCase = true) ||
+                it.nickname.equals(handle, ignoreCase = true)
+            }
+            if (target != null) onOpenUserProfile(target)
           }
         )
 
@@ -413,15 +458,31 @@ fun VoiceRoomScreen(
           onClearReply = { replyTarget = null },
           audienceForMention = participants.filter { it.userId != userId },
           isMuted = isMuted,
+          isSpeakerMuted = isSpeakerMuted,
           canChat = canUserChat,
           chatDisabledHint = chatHint,
+          customEmojis = customEmojis,
+          userVipLevel = activeMyVipLevel,
           onToggleMic = { handleToggleMic() },
+          onToggleSpeakerMute = { repository.voiceEngine.toggleSpeakerMute() },
           onSendMessage = {
             val text = messageInput
             val replyId = replyTarget?.id
             scope.launch {
-              val res = repository.roomEngine.sendRoomChatMessage(roomId = roomId, content = text, replyToMessageId = replyId)
+              val mentionedTarget = Regex("@([A-Za-z0-9_ ]+)").find(text)?.groupValues?.getOrNull(1)?.trim()
+                ?.let { mName ->
+                  allUsers.firstOrNull { u -> mName.startsWith(u.nickname, ignoreCase = true) }
+                }
+              val res = repository.roomEngine.sendRoomChatMessage(
+                roomId = roomId,
+                content = text,
+                replyToMessageId = replyId,
+                mentionedUserId = mentionedTarget?.id
+              )
               if (res.isSuccess) {
+                if (mentionedTarget != null) {
+                  repository.coupleAndMentions.recordMention(roomId, mentionedTarget, text)
+                }
                 messageInput = ""
                 replyTarget = null
               } else {
@@ -436,6 +497,23 @@ fun VoiceRoomScreen(
                 content = emoji,
                 messageType = if (isSticker) "STICKER" else "EMOJI",
                 stickerCode = stickerCode
+              )
+              if (res.isFailure) {
+                Toast.makeText(context, res.exceptionOrNull()?.message ?: "Chat restricted", Toast.LENGTH_SHORT).show()
+              }
+            }
+          },
+          onSelectCustomEmoji = { ce ->
+            scope.launch {
+              if (ce.accessType == "VIP" && activeMyVipLevel < ce.minVipLevel.coerceAtLeast(1)) {
+                Toast.makeText(context, "Requires VIP ${ce.minVipLevel.coerceAtLeast(1)}", Toast.LENGTH_SHORT).show()
+                return@launch
+              }
+              val res = repository.roomEngine.sendRoomChatMessage(
+                roomId = roomId,
+                content = "${ce.fallbackUnicode} ${ce.name}",
+                messageType = "EMOJI",
+                stickerCode = ce.emojiId
               )
               if (res.isFailure) {
                 Toast.makeText(context, res.exceptionOrNull()?.message ?: "Chat restricted", Toast.LENGTH_SHORT).show()

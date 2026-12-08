@@ -38,6 +38,7 @@ fun RoomTopHeader(
   hasUnreadAnnouncement: Boolean,
   canEditSettings: Boolean,
   onBackClick: () -> Unit,
+  onLeaveRoomPermanently: () -> Unit = onBackClick,
   onOpenAudience: () -> Unit,
   onOpenAudioSettings: () -> Unit,
   onOpenRoomSettings: () -> Unit,
@@ -57,7 +58,7 @@ fun RoomTopHeader(
       horizontalArrangement = Arrangement.SpaceBetween,
       modifier = Modifier.fillMaxWidth()
     ) {
-      // Left: Back + Room Avatar + Name + ID + Online
+      // Left: Minimize + Room Avatar + Name + ID + Online
       Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.weight(1f)
@@ -65,12 +66,12 @@ fun RoomTopHeader(
         IconButton(
           onClick = onBackClick,
           modifier = Modifier
-            .size(44.dp)
-            .testTag("room_back_button")
+            .size(48.dp)
+            .testTag("room_minimize_button")
         ) {
           Icon(
-            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-            contentDescription = "Back",
+            imageVector = Icons.Default.KeyboardArrowDown,
+            contentDescription = "Minimize Voice Room",
             tint = Color.White
           )
         }
@@ -101,7 +102,7 @@ fun RoomTopHeader(
 
             Spacer(modifier = Modifier.width(8.dp))
 
-            Column(modifier = Modifier.widthIn(min = 90.dp, max = 210.dp)) {
+            Column(modifier = Modifier.widthIn(min = 84.dp, max = 190.dp)) {
               Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                   text = room?.title ?: "Livo Room",
@@ -135,7 +136,7 @@ fun RoomTopHeader(
         }
       }
 
-      // Right: Sound + Settings + More
+      // Right: Sound + Settings + More + Leave Room
       Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.dp)
@@ -180,6 +181,20 @@ fun RoomTopHeader(
             imageVector = Icons.Default.MoreVert,
             contentDescription = "More Options",
             tint = Color.White,
+            modifier = Modifier.size(20.dp)
+          )
+        }
+
+        IconButton(
+          onClick = onLeaveRoomPermanently,
+          modifier = Modifier
+            .size(42.dp)
+            .testTag("room_leave_permanently_button")
+        ) {
+          Icon(
+            imageVector = Icons.Default.PowerSettingsNew,
+            contentDescription = "Leave Room",
+            tint = LivoRose,
             modifier = Modifier.size(20.dp)
           )
         }

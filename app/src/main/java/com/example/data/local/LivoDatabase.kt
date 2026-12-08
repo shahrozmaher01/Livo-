@@ -103,9 +103,40 @@ class Converters {
     GamePanelPermissionEntity::class,
     RoomGameSessionEntity::class,
     GameHistoryEntity::class,
-    CpSystemConfigEntity::class
+    CpSystemConfigEntity::class,
+    CustomFrameEntity::class,
+    ChatBubbleEntity::class,
+    SoundWaveEntity::class,
+    CustomBadgeEntity::class,
+    UserBadgeAssignmentEntity::class,
+    UserDecorationOwnershipEntity::class,
+    ManagedMediaEntity::class,
+    GameModuleEntity::class,
+    CustomEmojiEntity::class,
+    ManagerRolePermissionEntity::class,
+    UploadLogEntity::class,
+    LevelTierConfigEntity::class,
+    LevelSystemSettingsEntity::class,
+    UserLevelProgressEntity::class,
+    LevelHistoryEntryEntity::class,
+    LevelRewardEntity::class,
+    UserLevelRewardUnlockEntity::class,
+    CoupleRequestEntity::class,
+    CoupleRelationshipEntity::class,
+    CoupleHistoryEntity::class,
+    CouplePrivacyEntity::class,
+    MentionEntity::class,
+    RoomMuteStateEntity::class,
+    AppThemePresetEntity::class,
+    UserThemePreferencesEntity::class,
+    AppLanguageEntity::class,
+    TranslationEntryEntity::class,
+    AuthSystemSettingsEntity::class,
+    UserAuthMethodEntity::class,
+    UserAuthSessionEntity::class,
+    LoginAuditLogEntity::class
   ],
-  version = 9,
+  version = 10,
   exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -123,6 +154,7 @@ abstract class LivoDatabase : RoomDatabase() {
   abstract fun mediaStoriesDao(): MediaStoriesDao
   abstract fun giftSystemDao(): GiftSystemDao
   abstract fun roomGamesDao(): RoomGamesDao
+  abstract fun platformUpgradeDao(): ManagerAndPlatformDao
 
   companion object {
     @Volatile
@@ -1280,6 +1312,42 @@ abstract class LivoDatabase : RoomDatabase() {
       }
     }
 
+    val MIGRATION_9_10 = object : Migration(9, 10) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("""CREATE TABLE IF NOT EXISTS `custom_frames` (`frameId` TEXT NOT NULL, `name` TEXT NOT NULL, `description` TEXT NOT NULL, `category` TEXT NOT NULL, `mediaUrl` TEXT NOT NULL, `thumbnailUrl` TEXT NOT NULL, `mimeType` TEXT NOT NULL, `isAnimated` INTEGER NOT NULL, `coinPrice` INTEGER NOT NULL, `isFree` INTEGER NOT NULL, `isVipOnly` INTEGER NOT NULL, `minVipLevel` INTEGER NOT NULL, `durationDays` INTEGER NOT NULL, `isEnabled` INTEGER NOT NULL, `sortOrder` INTEGER NOT NULL, `availableFromMillis` INTEGER NOT NULL, `availableUntilMillis` INTEGER NOT NULL, `createdBy` TEXT NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`frameId`))""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS `chat_bubbles` (`bubbleId` TEXT NOT NULL, `name` TEXT NOT NULL, `description` TEXT NOT NULL, `mediaUrl` TEXT NOT NULL, `thumbnailUrl` TEXT NOT NULL, `mimeType` TEXT NOT NULL, `isAnimated` INTEGER NOT NULL, `bgColorHex` INTEGER NOT NULL, `borderColorHex` INTEGER NOT NULL, `textColorHex` INTEGER NOT NULL, `coinPrice` INTEGER NOT NULL, `isFree` INTEGER NOT NULL, `isVipOnly` INTEGER NOT NULL, `durationDays` INTEGER NOT NULL, `isEnabled` INTEGER NOT NULL, `sortOrder` INTEGER NOT NULL, `createdBy` TEXT NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`bubbleId`))""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS `sound_waves` (`waveId` TEXT NOT NULL, `name` TEXT NOT NULL, `description` TEXT NOT NULL, `mediaUrl` TEXT NOT NULL, `animationPattern` TEXT NOT NULL, `primaryColorHex` INTEGER NOT NULL, `secondaryColorHex` INTEGER NOT NULL, `coinPrice` INTEGER NOT NULL, `isFree` INTEGER NOT NULL, `durationDays` INTEGER NOT NULL, `isEnabled` INTEGER NOT NULL, `sortOrder` INTEGER NOT NULL, `createdBy` TEXT NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`waveId`))""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS `custom_badges` (`badgeId` TEXT NOT NULL, `name` TEXT NOT NULL, `description` TEXT NOT NULL, `imageUrl` TEXT NOT NULL, `iconEmoji` TEXT NOT NULL, `badgeLevel` INTEGER NOT NULL, `rarity` TEXT NOT NULL, `badgeTierType` TEXT NOT NULL, `coinPrice` INTEGER NOT NULL, `isFree` INTEGER NOT NULL, `durationDays` INTEGER NOT NULL, `isEnabled` INTEGER NOT NULL, `sortOrder` INTEGER NOT NULL, `createdBy` TEXT NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`badgeId`))""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS `user_badge_assignments` (`userId` TEXT NOT NULL, `badgeId` TEXT NOT NULL, `isEquipped` INTEGER NOT NULL, `assignedBy` TEXT NOT NULL, `assignedAt` INTEGER NOT NULL, `expiresAt` INTEGER NOT NULL, PRIMARY KEY(`userId`, `badgeId`))""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS `user_decoration_ownership` (`userId` TEXT NOT NULL, `assetType` TEXT NOT NULL, `assetId` TEXT NOT NULL, `assetName` TEXT NOT NULL, `isEquipped` INTEGER NOT NULL, `assignedBy` TEXT NOT NULL, `acquiredAt` INTEGER NOT NULL, `expiresAt` INTEGER NOT NULL, PRIMARY KEY(`userId`, `assetType`, `assetId`))""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS `managed_media` (`mediaId` TEXT NOT NULL, `title` TEXT NOT NULL, `description` TEXT NOT NULL, `category` TEXT NOT NULL, `mediaUrl` TEXT NOT NULL, `thumbnailUrl` TEXT NOT NULL, `mimeType` TEXT NOT NULL, `byteSize` INTEGER NOT NULL, `isEnabled` INTEGER NOT NULL, `displayOrder` INTEGER NOT NULL, `uploadedBy` TEXT NOT NULL, `uploadedByName` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`mediaId`))""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS `game_modules` (`gameId` TEXT NOT NULL, `name` TEXT NOT NULL, `description` TEXT NOT NULL, `category` TEXT NOT NULL, `iconUrl` TEXT NOT NULL, `bannerUrl` TEXT NOT NULL, `iconEmoji` TEXT NOT NULL, `gameTypeKey` TEXT NOT NULL, `html5PackageUrl` TEXT NOT NULL, `entryFeeCoins` INTEGER NOT NULL, `rewardCoins` INTEGER NOT NULL, `minPlayers` INTEGER NOT NULL, `maxPlayers` INTEGER NOT NULL, `isFeatured` INTEGER NOT NULL, `isEnabled` INTEGER NOT NULL, `displayOrder` INTEGER NOT NULL, `totalPlays` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`gameId`))""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS `custom_emojis` (`emojiId` TEXT NOT NULL, `name` TEXT NOT NULL, `category` TEXT NOT NULL, `mediaUrl` TEXT NOT NULL, `fallbackUnicode` TEXT NOT NULL, `mimeType` TEXT NOT NULL, `isAnimated` INTEGER NOT NULL, `accessType` TEXT NOT NULL, `coinPrice` INTEGER NOT NULL, `minVipLevel` INTEGER NOT NULL, `isEnabled` INTEGER NOT NULL, `sortOrder` INTEGER NOT NULL, `createdBy` TEXT NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`emojiId`))""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS `manager_role_permissions` (`userId` TEXT NOT NULL, `userLivoId` INTEGER NOT NULL, `userName` TEXT NOT NULL, `managerRole` TEXT NOT NULL, `canManageFrames` INTEGER NOT NULL, `canManageBubbles` INTEGER NOT NULL, `canManageSoundWaves` INTEGER NOT NULL, `canManageBadges` INTEGER NOT NULL, `canManageMedia` INTEGER NOT NULL, `canManageGames` INTEGER NOT NULL, `canManageEmojis` INTEGER NOT NULL, `canManageLevels` INTEGER NOT NULL, `canManageThemes` INTEGER NOT NULL, `canManageLanguages` INTEGER NOT NULL, `canManageAuth` INTEGER NOT NULL, `isEnabled` INTEGER NOT NULL, `grantedBy` TEXT NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`userId`))""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS `upload_logs` (`id` TEXT NOT NULL, `actorId` TEXT NOT NULL, `actorName` TEXT NOT NULL, `assetCategory` TEXT NOT NULL, `assetId` TEXT NOT NULL, `assetName` TEXT NOT NULL, `mediaUrl` TEXT NOT NULL, `byteSize` INTEGER NOT NULL, `status` TEXT NOT NULL, `timestamp` INTEGER NOT NULL, PRIMARY KEY(`id`))""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS `level_tier_configs` (`configId` TEXT NOT NULL, `systemType` TEXT NOT NULL, `level` INTEGER NOT NULL, `requiredPoints` INTEGER NOT NULL, `tierName` TEXT NOT NULL, `badgeIcon` TEXT NOT NULL, `primaryColorHex` INTEGER NOT NULL, `secondaryColorHex` INTEGER NOT NULL, `rewardFrameId` TEXT NOT NULL, `rewardBubbleId` TEXT NOT NULL, `rewardWaveId` TEXT NOT NULL, `rewardBadgeId` TEXT NOT NULL, `rewardSummary` TEXT NOT NULL, PRIMARY KEY(`configId`))""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS `level_system_settings` (`id` TEXT NOT NULL, `charmPointsPerCoinReceived` REAL NOT NULL, `wealthPointsPerCoinSpent` REAL NOT NULL, `excludeRefundedGifts` INTEGER NOT NULL, `maxLevel` INTEGER NOT NULL, `levelUpSoundEnabled` INTEGER NOT NULL, `levelUpAnimationEnabled` INTEGER NOT NULL, `updatedBy` TEXT NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`id`))""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS `user_level_progress` (`userId` TEXT NOT NULL, `userLivoId` INTEGER NOT NULL, `userName` TEXT NOT NULL, `userAvatar` TEXT NOT NULL, `charmPoints` INTEGER NOT NULL, `charmLevel` INTEGER NOT NULL, `charmDailyPoints` INTEGER NOT NULL, `charmWeeklyPoints` INTEGER NOT NULL, `charmMonthlyPoints` INTEGER NOT NULL, `charmYearlyPoints` INTEGER NOT NULL, `wealthPoints` INTEGER NOT NULL, `wealthLevel` INTEGER NOT NULL, `wealthDailyPoints` INTEGER NOT NULL, `wealthWeeklyPoints` INTEGER NOT NULL, `wealthMonthlyPoints` INTEGER NOT NULL, `wealthYearlyPoints` INTEGER NOT NULL, `lastUpdatedMillis` INTEGER NOT NULL, PRIMARY KEY(`userId`))""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS `level_history_entries` (`id` TEXT NOT NULL, `userId` TEXT NOT NULL, `systemType` TEXT NOT NULL, `pointsDelta` INTEGER NOT NULL, `totalPointsAfter` INTEGER NOT NULL, `levelBefore` INTEGER NOT NULL, `levelAfter` INTEGER NOT NULL, `sourceType` TEXT NOT NULL, `referenceId` TEXT NOT NULL, `note` TEXT NOT NULL, `actorId` TEXT NOT NULL, `timestamp` INTEGER NOT NULL, PRIMARY KEY(`id`))""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS `level_rewards` (`rewardId` TEXT NOT NULL, `systemType` TEXT NOT NULL, `unlockLevel` INTEGER NOT NULL, `rewardType` TEXT NOT NULL, `assetId` TEXT NOT NULL, `rewardTitle` TEXT NOT NULL, `description` TEXT NOT NULL, `isEnabled` INTEGER NOT NULL, PRIMARY KEY(`rewardId`))""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS `user_level_reward_unlocks` (`userId` TEXT NOT NULL, `rewardId` TEXT NOT NULL, `systemType` TEXT NOT NULL, `unlockedLevel` INTEGER NOT NULL, `unlockedAt` INTEGER NOT NULL, PRIMARY KEY(`userId`, `rewardId`))""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS `couple_requests` (`requestId` TEXT NOT NULL, `senderId` TEXT NOT NULL, `senderLivoId` INTEGER NOT NULL, `senderName` TEXT NOT NULL, `senderAvatar` TEXT NOT NULL, `receiverId` TEXT NOT NULL, `receiverLivoId` INTEGER NOT NULL, `receiverName` TEXT NOT NULL, `receiverAvatar` TEXT NOT NULL, `relationshipTitle` TEXT NOT NULL, `message` TEXT NOT NULL, `status` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `respondedAt` INTEGER NOT NULL, PRIMARY KEY(`requestId`))""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS `couple_relationships` (`relationshipId` TEXT NOT NULL, `partnerOneId` TEXT NOT NULL, `partnerOneLivoId` INTEGER NOT NULL, `partnerOneName` TEXT NOT NULL, `partnerOneAvatar` TEXT NOT NULL, `partnerTwoId` TEXT NOT NULL, `partnerTwoLivoId` INTEGER NOT NULL, `partnerTwoName` TEXT NOT NULL, `partnerTwoAvatar` TEXT NOT NULL, `relationshipTitle` TEXT NOT NULL, `status` TEXT NOT NULL, `couplePoints` INTEGER NOT NULL, `coupleLevel` INTEGER NOT NULL, `isPublicOnProfile` INTEGER NOT NULL, `connectedAt` INTEGER NOT NULL, `anniversaryAt` INTEGER NOT NULL, `endedAt` INTEGER NOT NULL, PRIMARY KEY(`relationshipId`))""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS `couple_history` (`id` TEXT NOT NULL, `relationshipId` TEXT NOT NULL, `senderId` TEXT NOT NULL, `receiverId` TEXT NOT NULL, `eventType` TEXT NOT NULL, `pointsAdded` INTEGER NOT NULL, `details` TEXT NOT NULL, `timestamp` INTEGER NOT NULL, PRIMARY KEY(`id`))""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS `couple_privacy_settings` (`userId` TEXT NOT NULL, `allowCpRequests` INTEGER NOT NULL, `showCpPublicly` INTEGER NOT NULL, `allowMentionsFrom` TEXT NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`userId`))""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS `user_mentions` (`mentionId` TEXT NOT NULL, `roomId` TEXT NOT NULL, `senderId` TEXT NOT NULL, `senderName` TEXT NOT NULL, `mentionedUserId` TEXT NOT NULL, `mentionedUserName` TEXT NOT NULL, `messagePreview` TEXT NOT NULL, `isRead` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`mentionId`))""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS `room_mute_states` (`roomId` TEXT NOT NULL, `userId` TEXT NOT NULL, `isMicMuted` INTEGER NOT NULL, `isSpeakerMuted` INTEGER NOT NULL, `isModMuted` INTEGER NOT NULL, `mutedBy` TEXT NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`roomId`, `userId`))""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS `app_theme_presets` (`themeId` TEXT NOT NULL, `name` TEXT NOT NULL, `category` TEXT NOT NULL, `baseMode` TEXT NOT NULL, `primaryColorHex` INTEGER NOT NULL, `secondaryColorHex` INTEGER NOT NULL, `backgroundStartHex` INTEGER NOT NULL, `backgroundEndHex` INTEGER NOT NULL, `cardSurfaceHex` INTEGER NOT NULL, `backgroundImageUrl` TEXT NOT NULL, `coinPrice` INTEGER NOT NULL, `isFree` INTEGER NOT NULL, `isVipOnly` INTEGER NOT NULL, `isEnabled` INTEGER NOT NULL, `sortOrder` INTEGER NOT NULL, `createdBy` TEXT NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`themeId`))""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS `user_theme_preferences` (`userId` TEXT NOT NULL, `themeMode` TEXT NOT NULL, `activePresetId` TEXT NOT NULL, `customBackgroundUrl` TEXT NOT NULL, `customBgType` TEXT NOT NULL, `customBgPrimaryHex` INTEGER NOT NULL, `customBgSecondaryHex` INTEGER NOT NULL, `backgroundBrightness` REAL NOT NULL, `overlayAlpha` REAL NOT NULL, `blurIntensity` REAL NOT NULL, `imageFitMode` TEXT NOT NULL, `applyScope` TEXT NOT NULL, `homeOverridePresetId` TEXT NOT NULL, `roomOverridePresetId` TEXT NOT NULL, `profileOverridePresetId` TEXT NOT NULL, `chatOverridePresetId` TEXT NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`userId`))""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS `app_languages` (`languageCode` TEXT NOT NULL, `englishName` TEXT NOT NULL, `nativeName` TEXT NOT NULL, `isRtl` INTEGER NOT NULL, `isEnabled` INTEGER NOT NULL, `sortOrder` INTEGER NOT NULL, `completionPercent` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`languageCode`))""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS `translation_entries` (`languageCode` TEXT NOT NULL, `stringKey` TEXT NOT NULL, `translatedText` TEXT NOT NULL, `updatedBy` TEXT NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`languageCode`, `stringKey`))""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS `auth_system_settings` (`id` TEXT NOT NULL, `enableGoogleSignIn` INTEGER NOT NULL, `enableGmailPassword` INTEGER NOT NULL, `enableGmailCode` INTEGER NOT NULL, `enableMobilePassword` INTEGER NOT NULL, `enableMobileOtp` INTEGER NOT NULL, `enableWhatsAppOtp` INTEGER NOT NULL, `enableLivoIdPassword` INTEGER NOT NULL, `otpExpirySeconds` INTEGER NOT NULL, `otpCooldownSeconds` INTEGER NOT NULL, `maxLoginAttempts` INTEGER NOT NULL, `lockoutMinutes` INTEGER NOT NULL, `otpWebhookUrl` TEXT NOT NULL, `isWhatsAppProviderConfigured` INTEGER NOT NULL, `updatedBy` TEXT NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`id`))""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS `user_auth_methods` (`methodId` TEXT NOT NULL, `userId` TEXT NOT NULL, `livoId` INTEGER NOT NULL, `methodType` TEXT NOT NULL, `identifier` TEXT NOT NULL, `passwordSalt` TEXT NOT NULL, `passwordHash` TEXT NOT NULL, `isVerified` INTEGER NOT NULL, `isEnabled` INTEGER NOT NULL, `failedAttempts` INTEGER NOT NULL, `lockedUntilMillis` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`methodId`))""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS `user_auth_sessions` (`sessionId` TEXT NOT NULL, `userId` TEXT NOT NULL, `deviceLabel` TEXT NOT NULL, `authMethod` TEXT NOT NULL, `isActive` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, `lastSeenAt` INTEGER NOT NULL, `revokedAt` INTEGER NOT NULL, PRIMARY KEY(`sessionId`))""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS `login_audit_logs` (`id` TEXT NOT NULL, `userId` TEXT NOT NULL, `identifier` TEXT NOT NULL, `authMethod` TEXT NOT NULL, `status` TEXT NOT NULL, `detail` TEXT NOT NULL, `timestamp` INTEGER NOT NULL, PRIMARY KEY(`id`))""")
+      }
+    }
+
     fun getDatabase(context: Context): LivoDatabase {
       return INSTANCE ?: synchronized(this) {
         val instance = Room.databaseBuilder(
@@ -1287,7 +1355,7 @@ abstract class LivoDatabase : RoomDatabase() {
           LivoDatabase::class.java,
           "livo_production.db"
         )
-          .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+          .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
           .fallbackToDestructiveMigration()
           .build()
         INSTANCE = instance

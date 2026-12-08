@@ -144,7 +144,11 @@ fun EnterpriseHubScreen(
     ownerMetrics = repository.enterprise.getOwnerDashboardMetrics()
   }
 
-  val myActivePanels = remember(currentUser, allPanels) {
+  val myManagerPerm by repository.managerAssets
+    .observeManagerPermission(currentUser?.id.orEmpty())
+    .collectAsState(initial = null)
+
+  val myActivePanels = remember(currentUser, allPanels, myManagerPerm) {
     val user = currentUser ?: return@remember emptyList()
     val now = System.currentTimeMillis()
     val active = allPanels.filter { it.userId == user.id && it.status == "ACTIVE" && (it.expiresAt <= 0L || it.expiresAt > now) }
@@ -163,6 +167,21 @@ fun EnterpriseHubScreen(
           status = "ACTIVE"
         )
       ) + active
+    } else if (active.isEmpty() && myManagerPerm?.isEnabled == true) {
+      listOf(
+        EnterprisePanelEntity(
+          panelId = "PNL-MGR-${user.livoId}",
+          accountId = "ACC-${user.livoId}",
+          userId = user.id,
+          userLivoId = user.livoId,
+          userName = user.nickname,
+          userAvatar = user.avatarUrl,
+          panelType = PanelType.MANAGER.name,
+          hierarchyLevel = 3,
+          permissionsCsv = EnterprisePermission.toCsv(listOf(EnterprisePermission.REPORTS_ACCESS)),
+          status = "ACTIVE"
+        )
+      )
     } else {
       active
     }
@@ -355,7 +374,7 @@ fun EnterpriseHubScreen(
               if (activePanel.panelType == PanelType.OFFICIAL.name) {
                 Column(modifier = Modifier.fillMaxSize()) {
                   ScrollableTabRow(
-                    selectedTabIndex = ownerToolTab.coerceIn(0, 11),
+                    selectedTabIndex = ownerToolTab.coerceIn(0, 17),
                     containerColor = EnterpriseColors.SurfaceSidebar,
                     contentColor = EnterpriseColors.GoldBright
                   ) {
@@ -371,7 +390,13 @@ fun EnterpriseHubScreen(
                       "CP Config",
                       "Home Banners",
                       "Room Games",
-                      "Stories & Media"
+                      "Stories & Media",
+                      "Asset Studio",
+                      "Media/Games/Emoji",
+                      "Charm & Wealth",
+                      "Theme Store",
+                      "18 Languages",
+                      "Auth & Security"
                     ).forEachIndexed { idx, lbl ->
                       Tab(selected = ownerToolTab == idx, onClick = { ownerToolTab = idx }, text = { Text(lbl, fontSize = 11.sp) })
                     }
@@ -390,12 +415,21 @@ fun EnterpriseHubScreen(
                       item { BannerManagementSection(repository, isOfficialOwner = true) }
                     }
                     10 -> OfficialGamesAdminView(repository)
-                    else -> OfficialStoriesAdminView(repository)
+                    11 -> OfficialStoriesAdminView(repository)
+                    12 -> ManagerAssetStudioView(repository, isOwnerOrSuperAdmin = true)
+                    13 -> ManagerOperationsStudioView(repository, isOwnerOrSuperAdmin = true)
+                    14 -> OwnerCharmWealthAdminView(repository)
+                    15 -> OwnerThemeStoreAdminView(repository)
+                    16 -> OwnerLanguageAdminView(repository)
+                    else -> OwnerAuthSecurityAdminView(repository)
                   }
                 }
               } else if (activePanel.panelType == PanelType.MANAGER.name || activePanel.panelType == PanelType.SUPER_ADMIN.name) {
+                val isSuper = activePanel.panelType == PanelType.SUPER_ADMIN.name || currentUser?.role == UserRole.SUPER_ADMIN
                 val subtabs = remember(canManageBanners) {
                   buildList {
+                    add("Asset Studio")
+                    add("Media/Games/Emoji")
                     add("Security & Audit")
                     add("CP Config")
                     add("Gifts")
@@ -415,6 +449,8 @@ fun EnterpriseHubScreen(
                     }
                   }
                   when (subtabs[safeIdx]) {
+                    "Asset Studio" -> ManagerAssetStudioView(repository, isOwnerOrSuperAdmin = isSuper)
+                    "Media/Games/Emoji" -> ManagerOperationsStudioView(repository, isOwnerOrSuperAdmin = isSuper)
                     "CP Config" -> CpConfigAdminView(repository)
                     "Gifts" -> OfficialGiftAdminView(repository)
                     "Room Games" -> OfficialGamesAdminView(repository)

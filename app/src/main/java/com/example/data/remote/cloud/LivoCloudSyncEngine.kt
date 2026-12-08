@@ -278,6 +278,7 @@ class LivoCloudSyncEngine(
       if (activeSyncUid == uid && activeRegistrations.isNotEmpty()) return
       detachGlobalListenersLocked()
       activeSyncUid = uid
+      attachPlatformUpgradeListeners(uid)
 
       // 1. Own private user profile
       activeRegistrations += firestore.collection("users").document(uid)
@@ -1453,6 +1454,34 @@ class LivoCloudSyncEngine(
     }
   }
 
+  suspend fun refreshActiveRoomsFromCloud(): Boolean = withContext(Dispatchers.IO) {
+    val firestore = firestoreOrNull() ?: return@withContext false
+    val snaps = try {
+      firestore.collection("rooms")
+        .whereEqualTo("status", "ACTIVE")
+        .get()
+        .await()
+    } catch (e: Exception) {
+      Log.w(TAG, "refreshActiveRoomsFromCloud error: ${e.message}")
+      return@withContext false
+    }
+    val cloudRooms = snaps.documents.mapNotNull { FirestoreMappers.roomFromDoc(it) }
+    val cloudIds = cloudRooms.map { it.id }.toSet()
+    cloudRooms.forEach { room ->
+      database.roomDao().insertRoom(room)
+      if (activeRoomSyncId == room.id) {
+        onActiveRoomSynced(room)
+      }
+    }
+    val localActive = database.roomDao().getActiveRoomsSnapshot()
+    localActive.forEach { localRoom ->
+      if (localRoom.id !in cloudIds) {
+        database.roomDao().closeRoom(localRoom.id)
+      }
+    }
+    true
+  }
+
   fun stopRoomDetailSync() {
     synchronized(listenerLock) {
       detachRoomDetailListenersLocked()
@@ -1478,5 +1507,13 @@ class LivoCloudSyncEngine(
     activeRegistrations.clear()
     conversationMessageRegistrations.values.forEach { runCatching { it.remove() } }
     conversationMessageRegistrations.clear()
+  }
+
+  internal val upgradeDatabase: LivoDatabase get() = database
+  internal val upgradeSyncScope: CoroutineScope get() = syncScope
+  internal fun addUpgradeRegistration(reg: ListenerRegistration) {
+    synchronized(listenerLock) {
+      activeRegistrations += reg
+    }
   }
 }

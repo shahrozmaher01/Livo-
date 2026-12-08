@@ -8,9 +8,14 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material3.*
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
+import coil.compose.AsyncImage
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,7 +51,11 @@ import com.example.ui.screens.profile.BackpackScreen
 import com.example.ui.screens.profile.ProfileScreen
 import com.example.ui.screens.rankings.RankingsScreen
 import com.example.ui.screens.reels.ReelsScreen
+import com.example.ui.localization.livoStr
 import com.example.ui.screens.room.VoiceRoomScreen
+import com.example.ui.screens.settings.AccountSecurityScreen
+import com.example.ui.screens.settings.LanguageSettingsScreen
+import com.example.ui.screens.settings.ThemeCustomizationScreen
 import com.example.ui.screens.vip.VipCenterScreen
 import com.example.ui.screens.wallet.WalletScreen
 import com.example.ui.theme.*
@@ -69,12 +78,13 @@ fun LivoNavGraph(
 
   val currentUser by repository.currentUser.collectAsState()
   val currentRoom by repository.currentRoom.collectAsState()
+  val localMultiAuthId by repository.multiAuth.activeLocalSessionUserId.collectAsState()
   var inspectedUser by remember { mutableStateOf<UserEntity?>(null) }
 
-  // Gate root navigation strictly on Firebase Auth when Firebase is initialized
+  // Gate root navigation on Firebase Auth or linked Multi-Auth credential session
   if (isFirebaseActive) {
     val activeAuthUser = firebaseUser
-    if (activeAuthUser == null) {
+    if (activeAuthUser == null && localMultiAuthId.isNullOrBlank()) {
       LoginScreen(
         repository = repository,
         onLoginSuccess = {}
@@ -82,28 +92,47 @@ fun LivoNavGraph(
       return
     }
 
-    LaunchedEffect(activeAuthUser.uid) {
-      repository.bindAuthenticatedFirebaseUser(activeAuthUser)
-    }
+    if (activeAuthUser != null) {
+      LaunchedEffect(activeAuthUser.uid) {
+        repository.bindAuthenticatedFirebaseUser(activeAuthUser)
+      }
 
-    if (currentUser?.id != activeAuthUser.uid) {
-      Box(
-        contentAlignment = Alignment.Center,
-        modifier = modifier
-          .fillMaxSize()
-          .background(DarkBackground)
-      ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-          CircularProgressIndicator(color = LivoVioletLight)
-          Spacer(modifier = Modifier.height(14.dp))
-          Text(
-            text = "Syncing your Livo account...",
-            color = TextSecondary,
-            fontSize = 13.sp
-          )
+      if (currentUser?.id != activeAuthUser.uid) {
+        Box(
+          contentAlignment = Alignment.Center,
+          modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+        ) {
+          Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            CircularProgressIndicator(color = LivoVioletLight)
+            Spacer(modifier = Modifier.height(14.dp))
+            Text(
+              text = "Syncing your Livo account...",
+              color = TextSecondary,
+              fontSize = 13.sp
+            )
+          }
+        }
+        return
+      }
+    } else if (!localMultiAuthId.isNullOrBlank()) {
+      LaunchedEffect(localMultiAuthId) {
+        if (currentUser?.id != localMultiAuthId) {
+          repository.restoreLatestSession()
         }
       }
-      return
+      if (currentUser?.id != localMultiAuthId) {
+        Box(
+          contentAlignment = Alignment.Center,
+          modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+        ) {
+          CircularProgressIndicator(color = LivoVioletLight)
+        }
+        return
+      }
     }
   }
 
@@ -122,8 +151,10 @@ fun LivoNavGraph(
 
   val startDestination = if (currentUser != null) Screen.Main.route else Screen.Login.route
 
-  key(firebaseUser?.uid ?: currentUser?.id ?: "unauthenticated") {
+  key(firebaseUser?.uid ?: localMultiAuthId ?: currentUser?.id ?: "unauthenticated") {
   Box(modifier = modifier.fillMaxSize()) {
+    val navBackStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = navBackStackEntry?.destination?.route
     NavHost(
       navController = navController,
       startDestination = startDestination
@@ -155,6 +186,9 @@ fun LivoNavGraph(
           onOpenAdminPanel = { panelId -> navController.navigate(Screen.AdminPanel.createRoute(panelId)) },
           onOpenVipCenter = { navController.navigate(Screen.VipCenter.route) },
           onOpenCpDetails = { navController.navigate(Screen.CpDetails.route) },
+          onOpenThemeSettings = { navController.navigate(Screen.ThemeSettings.route) },
+          onOpenLanguageSettings = { navController.navigate(Screen.LanguageSettings.route) },
+          onOpenAccountSecurity = { navController.navigate(Screen.AccountSecurity.route) },
           onOpenUserProfile = { user -> inspectedUser = user },
           onOpenChat = { peerId -> navController.navigate(Screen.ChatDetail.createRoute(peerId)) },
           onLogout = {
@@ -298,6 +332,138 @@ fun LivoNavGraph(
           onOpenCpRankings = { navController.navigate(Screen.Rankings.route) }
         )
       }
+
+      // 16. Theme Customization Screen
+      composable(Screen.ThemeSettings.route) {
+        ThemeCustomizationScreen(
+          repository = repository,
+          onBackClick = { navController.popBackStack() }
+        )
+      }
+
+      // 17. App Language (18 Languages + RTL) Screen
+      composable(Screen.LanguageSettings.route) {
+        LanguageSettingsScreen(
+          repository = repository,
+          onBackClick = { navController.popBackStack() }
+        )
+      }
+
+      // 18. Account Security & Multi-Login Credentials Screen
+      composable(Screen.AccountSecurity.route) {
+        AccountSecurityScreen(
+          repository = repository,
+          onBackClick = { navController.popBackStack() },
+          onLoggedOutAll = {
+            navController.navigate(Screen.Login.route) {
+              popUpTo(0) { inclusive = true }
+            }
+          }
+        )
+      }
+    }
+
+    // Persistent Floating Mini-Room Player when user minimizes an active voice room
+    val activeMiniRoom = currentRoom
+    if (activeMiniRoom != null && currentRoute?.startsWith("voice_room") != true) {
+      val isMicMuted by repository.voiceEngine.isMuted.collectAsState()
+      val isSpeakerMuted by repository.voiceEngine.isSpeakerMuted.collectAsState()
+      Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = Color(0xEE111827),
+        border = BorderStroke(1.dp, LivoViolet.copy(alpha = 0.7f)),
+        tonalElevation = 10.dp,
+        shadowElevation = 10.dp,
+        modifier = Modifier
+          .align(Alignment.BottomCenter)
+          .navigationBarsPadding()
+          .padding(
+            start = 12.dp,
+            end = 12.dp,
+            bottom = if (currentRoute == Screen.Main.route) 66.dp else 12.dp
+          )
+          .fillMaxWidth()
+          .testTag("floating_mini_room_player")
+      ) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          modifier = Modifier
+            .clickable { navController.navigate(Screen.VoiceRoom.createRoute(activeMiniRoom.id)) }
+            .padding(horizontal = 10.dp, vertical = 6.dp)
+        ) {
+          if (activeMiniRoom.coverUrl.isNotBlank()) {
+            AsyncImage(
+              model = activeMiniRoom.coverUrl,
+              contentDescription = activeMiniRoom.title,
+              contentScale = ContentScale.Crop,
+              modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+            )
+          } else {
+            Box(
+              contentAlignment = Alignment.Center,
+              modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(LivoViolet)
+            ) {
+              Icon(Icons.Default.GraphicEq, contentDescription = activeMiniRoom.title, tint = Color.White, modifier = Modifier.size(20.dp))
+            }
+          }
+          Spacer(modifier = Modifier.width(10.dp))
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = activeMiniRoom.title,
+              color = Color.White,
+              fontWeight = FontWeight.Bold,
+              fontSize = 13.sp,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis
+            )
+            Text(
+              text = livoStr("room_return", "Tap to return to live voice room"),
+              color = LivoCyanLight,
+              fontSize = 10.5.sp,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis
+            )
+          }
+          IconButton(
+            onClick = { repository.voiceEngine.setMuted(!isMicMuted) },
+            modifier = Modifier.size(48.dp).testTag("mini_player_mic_toggle")
+          ) {
+            Icon(
+              imageVector = if (isMicMuted) Icons.Default.MicOff else Icons.Default.Mic,
+              contentDescription = if (isMicMuted) "Unmute Mic" else "Mute Mic",
+              tint = if (isMicMuted) LivoRose else SpeakingGreen,
+              modifier = Modifier.size(20.dp)
+            )
+          }
+          IconButton(
+            onClick = { repository.voiceEngine.toggleSpeakerMute() },
+            modifier = Modifier.size(48.dp).testTag("mini_player_speaker_toggle")
+          ) {
+            Icon(
+              imageVector = if (isSpeakerMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+              contentDescription = if (isSpeakerMuted) "Unmute Speaker" else "Mute Speaker",
+              tint = if (isSpeakerMuted) LivoGold else Color.White,
+              modifier = Modifier.size(20.dp)
+            )
+          }
+          IconButton(
+            onClick = { repository.leaveCurrentRoom() },
+            modifier = Modifier.size(48.dp).testTag("mini_player_leave_room")
+          ) {
+            Icon(
+              imageVector = Icons.Default.Close,
+              contentDescription = "Leave Room",
+              tint = Color(0xFF94A3B8),
+              modifier = Modifier.size(20.dp)
+            )
+          }
+        }
+      }
     }
 
     // Modal user profile sheet
@@ -360,6 +526,9 @@ fun MainTabContainer(
   onOpenAdminPanel: (String) -> Unit,
   onOpenVipCenter: () -> Unit,
   onOpenCpDetails: () -> Unit,
+  onOpenThemeSettings: () -> Unit = {},
+  onOpenLanguageSettings: () -> Unit = {},
+  onOpenAccountSecurity: () -> Unit = {},
   onOpenUserProfile: (UserEntity) -> Unit,
   onOpenChat: (String) -> Unit,
   onLogout: () -> Unit
@@ -388,7 +557,7 @@ fun MainTabContainer(
         ) {
           // 1. Home Tab
           BottomTabItem(
-            label = "Home",
+            label = livoStr("nav_home", "Home"),
             isSelected = selectedTab == BottomTab.HOME,
             activeColor = Color(0xFF818CF8),
             inactiveColor = Color(0xFF718096),
@@ -398,7 +567,7 @@ fun MainTabContainer(
             icon = {
               Icon(
                 imageVector = Icons.Filled.Home,
-                contentDescription = "Home",
+                contentDescription = livoStr("nav_home", "Home"),
                 tint = if (selectedTab == BottomTab.HOME) Color.White else Color(0xFF718096),
                 modifier = Modifier.size(21.dp)
               )
@@ -407,7 +576,7 @@ fun MainTabContainer(
 
           // 2. Reel Tab
           BottomTabItem(
-            label = "Reel",
+            label = livoStr("nav_reel", "Reel"),
             isSelected = selectedTab == BottomTab.MOMENT,
             activeColor = Color(0xFF818CF8),
             inactiveColor = Color(0xFF718096),
@@ -417,7 +586,7 @@ fun MainTabContainer(
             icon = {
               Icon(
                 imageVector = Icons.Filled.AutoAwesome,
-                contentDescription = "Reel",
+                contentDescription = livoStr("nav_reel", "Reel"),
                 tint = if (selectedTab == BottomTab.MOMENT) Color.White else Color(0xFF718096),
                 modifier = Modifier.size(20.dp)
               )
@@ -426,7 +595,7 @@ fun MainTabContainer(
 
           // 3. Chat Tab (ChatBubble with unread indicator)
           BottomTabItem(
-            label = "Chat",
+            label = livoStr("nav_chat", "Chat"),
             isSelected = selectedTab == BottomTab.CHAT,
             activeColor = Color(0xFF818CF8),
             inactiveColor = Color(0xFF718096),
@@ -437,7 +606,7 @@ fun MainTabContainer(
             icon = {
               Icon(
                 imageVector = Icons.Filled.ChatBubble,
-                contentDescription = "Chat",
+                contentDescription = livoStr("nav_chat", "Chat"),
                 tint = if (selectedTab == BottomTab.CHAT) Color.White else Color(0xFF718096),
                 modifier = Modifier.size(20.dp)
               )
@@ -446,7 +615,7 @@ fun MainTabContainer(
 
           // 4. Me Tab (Glowing purple avatar highlight)
           BottomTabItem(
-            label = "Me",
+            label = livoStr("nav_me", "Me"),
             isSelected = selectedTab == BottomTab.ME,
             activeColor = Color(0xFFC084FC),
             inactiveColor = Color(0xFF718096),
@@ -520,6 +689,9 @@ fun MainTabContainer(
             onOpenAdminPanel = onOpenAdminPanel,
             onOpenVipCenter = onOpenVipCenter,
             onOpenCpDetails = onOpenCpDetails,
+            onOpenThemeSettings = onOpenThemeSettings,
+            onOpenLanguageSettings = onOpenLanguageSettings,
+            onOpenAccountSecurity = onOpenAccountSecurity,
             onOpenRoom = onOpenRoom,
             onLogout = onLogout
           )

@@ -14,13 +14,19 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.compose.rememberNavController
+import com.example.data.model.UserThemePreferencesEntity
 import com.example.ui.components.LivoBrandLogo
+import com.example.ui.localization.LivoLanguageRegistry
+import com.example.ui.localization.LivoStrings
+import com.example.ui.localization.LocalLivoStrings
 import com.example.ui.navigation.LivoNavGraph
 import com.example.ui.theme.DarkBackground
+import com.example.ui.theme.LivoThemedBackgroundContainer
 import com.example.ui.theme.MyApplicationTheme
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
@@ -37,33 +43,55 @@ class MainActivity : ComponentActivity() {
     val repository = app.repository
 
     setContent {
-      MyApplicationTheme {
-        var isSplashDone by remember { mutableStateOf(false) }
+      val currentUser by repository.currentUser.collectAsState()
+      val themeUid = currentUser?.id ?: "__guest__"
+      val themePrefs by repository.themeAndLanguage
+        .observeUserThemePreferences(themeUid)
+        .collectAsState(initial = UserThemePreferencesEntity(userId = themeUid))
+      val presets by repository.themeAndLanguage
+        .observeEnabledThemes()
+        .collectAsState(initial = emptyList())
+      val activeStrings by repository.themeAndLanguage
+        .observeActiveStrings()
+        .collectAsState(initial = LivoStrings("en", false, LivoLanguageRegistry.defaultEnglish))
 
-        LaunchedEffect(Unit) {
-          delay(850)
-          isSplashDone = true
-        }
+      val activePreset = remember(presets, themePrefs) {
+        presets.firstOrNull { it.themeId == themePrefs.activePresetId }
+          ?: presets.firstOrNull { it.baseMode == themePrefs.themeMode }
+      }
 
-        Surface(
-          modifier = Modifier.fillMaxSize(),
-          color = DarkBackground
+      MyApplicationTheme(
+        themePrefs = themePrefs,
+        activePreset = activePreset
+      ) {
+        CompositionLocalProvider(
+          LocalLivoStrings provides activeStrings,
+          LocalLayoutDirection provides activeStrings.layoutDirection
         ) {
-          AnimatedContent(
-            targetState = isSplashDone,
-            transitionSpec = { fadeIn(tween(400)) togetherWith fadeOut(tween(300)) },
-            label = "splash_transition"
-          ) { showApp ->
-            if (!showApp) {
-              SplashScreenView()
-            } else {
-              val navController = rememberNavController()
-              LivoNavGraph(
-                navController = navController,
-                repository = repository,
-                deepLinkRoomNumber = deepLinkRoomNumber,
-                onClearDeepLink = { deepLinkRoomNumber = null }
-              )
+          var isSplashDone by remember { mutableStateOf(false) }
+
+          LaunchedEffect(Unit) {
+            delay(850)
+            isSplashDone = true
+          }
+
+          LivoThemedBackgroundContainer(modifier = Modifier.fillMaxSize()) {
+            AnimatedContent(
+              targetState = isSplashDone,
+              transitionSpec = { fadeIn(tween(400)) togetherWith fadeOut(tween(300)) },
+              label = "splash_transition"
+            ) { showApp ->
+              if (!showApp) {
+                SplashScreenView()
+              } else {
+                val navController = rememberNavController()
+                LivoNavGraph(
+                  navController = navController,
+                  repository = repository,
+                  deepLinkRoomNumber = deepLinkRoomNumber,
+                  onClearDeepLink = { deepLinkRoomNumber = null }
+                )
+              }
             }
           }
         }

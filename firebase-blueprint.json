@@ -571,6 +571,231 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "isCpEnabled", "maximumLevel", "coinsPerCpPoint", "updatedAt"]
+    },
+    "CustomFrame": {
+      "title": "CustomFrame",
+      "description": "Manager-uploaded profile frames supporting PNG, WEBP, GIF.",
+      "type": "object",
+      "properties": {
+        "frameId": { "type": "string" },
+        "name": { "type": "string" },
+        "category": { "type": "string" },
+        "mediaUrl": { "type": "string" },
+        "coinPrice": { "type": "integer" },
+        "isFree": { "type": "boolean" },
+        "isEnabled": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["frameId", "name", "isEnabled", "updatedAt"]
+    },
+    "ChatBubble": {
+      "title": "ChatBubble",
+      "description": "Manager-uploaded room chat bubble styles.",
+      "type": "object",
+      "properties": {
+        "bubbleId": { "type": "string" },
+        "name": { "type": "string" },
+        "mediaUrl": { "type": "string" },
+        "coinPrice": { "type": "integer" },
+        "isFree": { "type": "boolean" },
+        "isEnabled": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["bubbleId", "name", "isEnabled", "updatedAt"]
+    },
+    "SoundWave": {
+      "title": "SoundWave",
+      "description": "Animated voice room sound wave designs.",
+      "type": "object",
+      "properties": {
+        "waveId": { "type": "string" },
+        "name": { "type": "string" },
+        "animationPattern": { "type": "string" },
+        "coinPrice": { "type": "integer" },
+        "isFree": { "type": "boolean" },
+        "isEnabled": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["waveId", "name", "isEnabled", "updatedAt"]
+    },
+    "CustomBadge": {
+      "title": "CustomBadge",
+      "description": "Manager-created VIP, Royal, Premium, and Special user badges.",
+      "type": "object",
+      "properties": {
+        "badgeId": { "type": "string" },
+        "name": { "type": "string" },
+        "rarity": { "type": "string" },
+        "badgeTierType": { "type": "string" },
+        "isEnabled": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["badgeId", "name", "isEnabled", "updatedAt"]
+    },
+    "ManagedMedia": {
+      "title": "ManagedMedia",
+      "description": "Media Upload Center asset catalog entry.",
+      "type": "object",
+      "properties": {
+        "mediaId": { "type": "string" },
+        "title": { "type": "string" },
+        "category": { "type": "string" },
+        "mediaUrl": { "type": "string" },
+        "isEnabled": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["mediaId", "title", "category", "mediaUrl", "updatedAt"]
+    },
+    "GameModule": {
+      "title": "GameModule",
+      "description": "Managed room game catalog module including HTTPS HTML5 packages.",
+      "type": "object",
+      "properties": {
+        "gameId": { "type": "string" },
+        "name": { "type": "string" },
+        "category": { "type": "string" },
+        "gameTypeKey": { "type": "string" },
+        "html5PackageUrl": { "type": "string" },
+        "isEnabled": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["gameId", "name", "category", "isEnabled", "updatedAt"]
+    },
+    "CustomEmoji": {
+      "title": "CustomEmoji",
+      "description": "Categorized room reaction emojis (Free, VIP, Paid).",
+      "type": "object",
+      "properties": {
+        "emojiId": { "type": "string" },
+        "name": { "type": "string" },
+        "category": { "type": "string" },
+        "accessType": { "type": "string" },
+        "isEnabled": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["emojiId", "name", "category", "accessType", "updatedAt"]
+    },
+    "ManagerRolePermission": {
+      "title": "ManagerRolePermission",
+      "description": "Owner-granted manager capabilities across studio modules.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "managerRole": { "type": "string" },
+        "isEnabled": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "managerRole", "isEnabled", "updatedAt"]
+    },
+    "UserLevelProgress": {
+      "title": "UserLevelProgress",
+      "description": "Separated 100-level Charm and Wealth progression per user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "charmPoints": { "type": "integer" },
+        "charmLevel": { "type": "integer" },
+        "wealthPoints": { "type": "integer" },
+        "wealthLevel": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "charmPoints", "charmLevel", "wealthPoints", "wealthLevel", "updatedAt"]
+    },
+    "CoupleRequest": {
+      "title": "CoupleRequest",
+      "description": "Pending/responded Couple (CP) partner invitations.",
+      "type": "object",
+      "properties": {
+        "requestId": { "type": "string" },
+        "senderId": { "type": "string" },
+        "receiverId": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "ACCEPTED", "REJECTED", "CANCELLED"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["requestId", "senderId", "receiverId", "status", "updatedAt"]
+    },
+    "CoupleRelationship": {
+      "title": "CoupleRelationship",
+      "description": "Active or ended Couple (CP) partnership with shared gift points.",
+      "type": "object",
+      "properties": {
+        "relationshipId": { "type": "string" },
+        "partnerOneId": { "type": "string" },
+        "partnerTwoId": { "type": "string" },
+        "status": { "type": "string", "enum": ["ACTIVE", "ENDED"] },
+        "couplePoints": { "type": "integer" },
+        "coupleLevel": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["relationshipId", "partnerOneId", "partnerTwoId", "status", "updatedAt"]
+    },
+    "AppThemePreset": {
+      "title": "AppThemePreset",
+      "description": "Official-curated White, Black, or Custom Image app themes.",
+      "type": "object",
+      "properties": {
+        "themeId": { "type": "string" },
+        "name": { "type": "string" },
+        "baseMode": { "type": "string", "enum": ["WHITE", "BLACK", "CUSTOM"] },
+        "isEnabled": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["themeId", "name", "baseMode", "updatedAt"]
+    },
+    "UserThemePreferences": {
+      "title": "UserThemePreferences",
+      "description": "Owner-isolated per-user theme and custom background config.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "themeMode": { "type": "string" },
+        "activePresetId": { "type": "string" },
+        "applyScope": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "themeMode", "updatedAt"]
+    },
+    "AuthSystemSettings": {
+      "title": "AuthSystemSettings",
+      "description": "Official authentication method toggles, OTP cooldown, and lockout rules.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "enableGoogleSignIn": { "type": "boolean" },
+        "enableMobileOtp": { "type": "boolean" },
+        "otpExpirySeconds": { "type": "integer" },
+        "maxLoginAttempts": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "enableGoogleSignIn", "otpExpirySeconds", "maxLoginAttempts", "updatedAt"]
+    },
+    "UserAuthMethod": {
+      "title": "UserAuthMethod",
+      "description": "Owner-isolated linked credential with salted PBKDF2-HMAC-SHA256 hash.",
+      "type": "object",
+      "properties": {
+        "methodId": { "type": "string" },
+        "userId": { "type": "string" },
+        "methodType": { "type": "string" },
+        "identifier": { "type": "string" },
+        "passwordSalt": { "type": "string" },
+        "passwordHash": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["methodId", "userId", "methodType", "identifier", "updatedAt"]
+    },
+    "UserAuthSession": {
+      "title": "UserAuthSession",
+      "description": "Owner-isolated active login session record for multi-device revoke.",
+      "type": "object",
+      "properties": {
+        "sessionId": { "type": "string" },
+        "userId": { "type": "string" },
+        "deviceLabel": { "type": "string" },
+        "isActive": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sessionId", "userId", "deviceLabel", "isActive", "updatedAt"]
     }
   },
   "firestore": {
@@ -609,6 +834,18 @@
     "/users/{userId}/inventory/{itemId}": {
       "schema": "UserInventory",
       "description": "Owner-scoped frames and VIP backpack decorations."
+    },
+    "/users/{userId}/theme_prefs/{docId}": {
+      "schema": "UserThemePreferences",
+      "description": "Owner-isolated user theme and custom background preferences."
+    },
+    "/users/{userId}/auth_methods/{methodId}": {
+      "schema": "UserAuthMethod",
+      "description": "Owner-isolated linked authentication methods and PBKDF2 password hashes."
+    },
+    "/users/{userId}/auth_sessions/{sessionId}": {
+      "schema": "UserAuthSession",
+      "description": "Owner-isolated active login sessions."
     },
     "/rooms/{roomId}": {
       "schema": "VoiceRoom",
@@ -693,6 +930,78 @@
     "/cpConfiguration/{configId}": {
       "schema": "CpSystemConfig",
       "description": "Official Charm Power Level 1-10 system configuration."
+    },
+    "/custom_frames/{frameId}": {
+      "schema": "CustomFrame",
+      "description": "Manager-uploaded custom profile frames."
+    },
+    "/chat_bubbles/{bubbleId}": {
+      "schema": "ChatBubble",
+      "description": "Manager-uploaded room chat bubbles."
+    },
+    "/sound_waves/{waveId}": {
+      "schema": "SoundWave",
+      "description": "Manager-uploaded voice sound waves."
+    },
+    "/custom_badges/{badgeId}": {
+      "schema": "CustomBadge",
+      "description": "Manager-created custom badges."
+    },
+    "/user_badge_assignments/{assignId}": {
+      "schema": "CustomBadge",
+      "description": "Badges assigned to specific users."
+    },
+    "/user_decorations/{decId}": {
+      "schema": "UserInventory",
+      "description": "User decoration ownership grants."
+    },
+    "/managed_media/{mediaId}": {
+      "schema": "ManagedMedia",
+      "description": "Media Upload Center asset catalog."
+    },
+    "/game_modules/{gameId}": {
+      "schema": "GameModule",
+      "description": "Managed room game catalog."
+    },
+    "/custom_emojis/{emojiId}": {
+      "schema": "CustomEmoji",
+      "description": "Categorized custom room emojis."
+    },
+    "/manager_role_permissions/{userId}": {
+      "schema": "ManagerRolePermission",
+      "description": "Owner-granted Manager Studio role permissions."
+    },
+    "/level_progress/{userId}": {
+      "schema": "UserLevelProgress",
+      "description": "100-level separated Charm & Wealth progression."
+    },
+    "/couple_requests/{requestId}": {
+      "schema": "CoupleRequest",
+      "description": "Couple (CP) invitation requests."
+    },
+    "/couple_relationships/{relId}": {
+      "schema": "CoupleRelationship",
+      "description": "Couple (CP) active/ended relationships."
+    },
+    "/app_languages/{languageCode}": {
+      "schema": "AppLanguage",
+      "description": "Supported 18-language localization metadata."
+    },
+    "/translation_entries/{entryId}": {
+      "schema": "TranslationEntry",
+      "description": "Dynamic localization string overrides."
+    },
+    "/app_theme_presets/{themeId}": {
+      "schema": "AppThemePreset",
+      "description": "Curated app themes and Theme Store presets."
+    },
+    "/auth_system_settings/{docId}": {
+      "schema": "AuthSystemSettings",
+      "description": "Official login and OTP settings."
+    },
+    "/login_audit_logs/{logId}": {
+      "schema": "UserLedgerTransaction",
+      "description": "Security audit logs for sign-in attempts."
     }
   }
 }

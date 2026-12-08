@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.credentials.CredentialManager
 import com.example.data.audio.VoiceConnectionState
 import com.example.data.audio.VoiceEngine
+import com.example.data.audio.VoiceRoomForegroundService
 import com.example.data.local.LivoDatabase
 import com.example.data.model.*
 import com.example.data.remote.LivoApiService
@@ -172,6 +173,60 @@ class LivoRepository(
     )
   }
 
+  val managerAssets: ManagerAssetsEngine by lazy {
+    ManagerAssetsEngine(
+      database = database,
+      mediaManager = mediaManager,
+      getCurrentUser = { _currentUser.value },
+      onUserMutated = { mutatedId ->
+        if (_currentUser.value?.id == mutatedId) {
+          _currentUser.value = database.userDao().getUserById(mutatedId)
+        }
+      },
+      cloudWriters = { cloudSyncEngine.writers }
+    )
+  }
+
+  val charmWealthLevels: CharmWealthLevelEngine by lazy {
+    CharmWealthLevelEngine(
+      database = database,
+      assetsEngine = managerAssets,
+      getCurrentUser = { _currentUser.value },
+      cloudWriters = { cloudSyncEngine.writers }
+    )
+  }
+
+  val coupleAndMentions: CoupleAndMentionEngine by lazy {
+    CoupleAndMentionEngine(
+      database = database,
+      getCurrentUser = { _currentUser.value },
+      cloudWriters = { cloudSyncEngine.writers }
+    )
+  }
+
+  val themeAndLanguage: ThemeAndLanguageEngine by lazy {
+    ThemeAndLanguageEngine(
+      context = context,
+      database = database,
+      getCurrentUser = { _currentUser.value },
+      cloudWriters = { cloudSyncEngine.writers }
+    )
+  }
+
+  val multiAuth: MultiAuthEngine by lazy {
+    MultiAuthEngine(
+      context = context,
+      database = database,
+      getCurrentUser = { _currentUser.value },
+      onLocalUserAuthenticated = { user ->
+        _currentUser.value = user
+        syncWalletForUser(user.id)
+        roomEngine.syncAudioSettingsOnLogin(user.id)
+      },
+      cloudWriters = { cloudSyncEngine.writers }
+    )
+  }
+
   private val _currentRoom = MutableStateFlow<RoomEntity?>(null)
   val currentRoom: StateFlow<RoomEntity?> = _currentRoom.asStateFlow()
 
@@ -199,6 +254,12 @@ class LivoRepository(
 
   suspend fun getRoomByNumber(roomNumber: Long): RoomEntity? = withContext(Dispatchers.IO) {
     database.roomDao().getAllRooms().firstOrNull { it.roomNumber == roomNumber && it.isActive && it.status == "ACTIVE" }
+  }
+
+  suspend fun refreshHomeRooms(): Boolean = withContext(Dispatchers.IO) {
+    val synced = cloudSyncEngine.refreshActiveRoomsFromCloud()
+    detectAndCleanupInactiveRooms()
+    synced
   }
 
   val giftCategories = listOf("Popular", "Love", "Premium", "Luxury", "Special", "Event", "Exclusive")
@@ -344,6 +405,10 @@ class LivoRepository(
         giftEngine.ensureDefaultsSeeded(giftCatalog, luckyGiftCatalog)
         gamesEngine.ensureDefaultsSeeded()
         banners.ensureInitialBannerSeeded()
+        managerAssets.ensureSeeded()
+        charmWealthLevels.ensureSeeded()
+        themeAndLanguage.ensureSeeded()
+        multiAuth.ensureSeeded()
         cleanUpLegacyDemoData()
         detectAndCleanupInactiveRooms()
         enterprise.evaluatePanelExpirations()
@@ -358,14 +423,24 @@ class LivoRepository(
   // ==========================================================================
   // Session & Authentication
   // ==========================================================================
-  private suspend fun restoreLatestSession() {
+  suspend fun restoreLatestSession() {
     if (FirestoreAuthManager.isFirebaseInitialized(context)) {
       val activeFbUser = FirestoreAuthManager.currentFirebaseUserOrNull(context)
       if (activeFbUser != null) {
         bindAuthenticatedFirebaseUser(activeFbUser)
-      } else {
-        _currentUser.value = null
+        return
       }
+      val localMultiAuthId = multiAuth.activeLocalSessionUserId.value
+      if (!localMultiAuthId.isNullOrBlank()) {
+        val localUser = database.userDao().getUserById(localMultiAuthId)
+        if (localUser != null && !localUser.isBanned) {
+          _currentUser.value = localUser
+          syncWalletForUser(localUser.id)
+          roomEngine.syncAudioSettingsOnLogin(localUser.id)
+          return
+        }
+      }
+      _currentUser.value = null
       return
     }
     val users = database.userDao().observeAllUsers().firstOrNull() ?: emptyList()
@@ -389,6 +464,7 @@ class LivoRepository(
       enterprise.ensureOwnerPanelBootstrapped(user)
     }
     enterprise.recordLoginSession(user, isSuccess = true)
+    multiAuth.bindGoogleSessionRecord(user)
     _currentUser.value = user
     syncWalletForUser(user.id)
     roomEngine.syncAudioSettingsOnLogin(user.id)
@@ -401,6 +477,7 @@ class LivoRepository(
 
   suspend fun logoutWithFirebaseAuth(callerContext: Context) {
     val credentialManager = CredentialManager.create(callerContext)
+    multiAuth.clearLocalAuthSession()
     FirestoreAuthManager.signOut(
       context = callerContext,
       credentialManager = credentialManager,
@@ -741,8 +818,9 @@ class LivoRepository(
       cloudSyncEngine.writers.upsertActivityLog(hostSession)
     }
 
-    // Connect audio & websocket
+    // Connect audio & websocket + keep room alive in foreground service
     voiceEngine.joinRoomVoice(roomId)
+    VoiceRoomForegroundService.startOrUpdate(context, updatedRoom.title, updatedRoom.roomNumber)
     webSocketClient.connectToRoom(roomId)
     startHeartbeat(roomId, user.id)
     roomEngine.syncRoomCounts(roomId)
@@ -851,6 +929,7 @@ class LivoRepository(
   fun leaveCurrentRoom() {
     heartbeatJob?.cancel()
     heartbeatJob = null
+    VoiceRoomForegroundService.stop(context)
     val room = _currentRoom.value ?: return
     val user = _currentUser.value
     voiceEngine.leaveRoomVoice()
@@ -862,6 +941,7 @@ class LivoRepository(
   }
 
   suspend fun leaveCurrentRoomSuspending() = withContext(Dispatchers.IO) {
+    VoiceRoomForegroundService.stop(context)
     val room = _currentRoom.value ?: return@withContext
     val user = _currentUser.value
     voiceEngine.leaveRoomVoice()
@@ -1578,7 +1658,7 @@ class LivoRepository(
       platformRevenueCoins = commissionCoins
     )
 
-    // 7. Charm Power (CP) progression
+    // 7. Charm Power (CP) + 100-Level Charm & Wealth + Couple Partner progression
     cp.recordVerifiedGiftCp(
       receiver = updatedReceiver,
       senderId = sender.id,
@@ -1588,6 +1668,19 @@ class LivoRepository(
       giftName = gift.name,
       giftCoinValue = totalCost,
       isLuckyGift = isLucky
+    )
+    charmWealthLevels.recordValidGiftProgression(
+      sender = updatedSender,
+      receiver = updatedReceiver,
+      coinsSpent = totalCost,
+      giftTransactionId = txId,
+      giftStatus = giftTx.status
+    )
+    coupleAndMentions.recordPartnerGiftPoints(
+      senderId = sender.id,
+      receiverId = receiver.id,
+      coins = totalCost,
+      giftName = gift.name
     )
 
     // 8. Global cloud sync
