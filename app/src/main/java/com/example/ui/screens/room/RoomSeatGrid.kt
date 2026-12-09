@@ -25,6 +25,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -41,6 +42,7 @@ fun RoomSeatsSection(
   room: RoomEntity?,
   seats: List<RoomSeatEntity>,
   roomPermissionsByUser: Map<String, RoomMemberPermissionEntity>,
+  usersById: Map<String, UserEntity> = emptyMap(),
   userLevelsById: Map<String, Int>,
   vipLevelsById: Map<String, Int> = emptyMap(),
   cpLevelsById: Map<String, Int> = emptyMap(),
@@ -57,9 +59,9 @@ fun RoomSeatsSection(
   }.getOrDefault(RoomSeatStyle.CIRCLE_NEON)
 
   val gridHeight = when {
-    seats.size <= 8 -> 196.dp
-    seats.size <= 12 -> 236.dp
-    else -> 260.dp
+    seats.size <= 8 -> 228.dp
+    seats.size <= 12 -> 284.dp
+    else -> 320.dp
   }
 
   LazyVerticalGrid(
@@ -73,26 +75,43 @@ fun RoomSeatsSection(
       .testTag("room_seats_grid")
   ) {
     items(seats, key = { "${it.roomId}_${it.seatIndex}" }) { seat ->
-      val isMeOnSeat = seat.userId != null && seat.userId == currentUserId
+      val occupantId = seat.userId
+      val liveUser = occupantId?.let { usersById[it] }
+      val isMeOnSeat = occupantId != null && occupantId == currentUserId
       val effectiveMuted = if (isMeOnSeat) isCurrentUserMuted else seat.isMuted
       val activeSpeaking = if (isMeOnSeat) (!isCurrentUserMuted && speakingLevel > 0.08f) else (!seat.isMuted && seat.isSpeaking)
-      val staffRole = seat.userId?.let { uid ->
+      val staffRole = occupantId?.let { uid ->
         if (room?.ownerId == uid) RoomRoleType.ROOM_OWNER
         else roomPermissionsByUser[uid]?.let {
           runCatching { RoomRoleType.valueOf(it.roomRole) }.getOrNull()
         }
       }
-      val userLevel = seat.userId?.let { userLevelsById[it] } ?: 1
-      val vipLevel = seat.userId?.let { vipLevelsById[it] } ?: 0
-      val cpLevel = seat.userId?.let { cpLevelsById[it] } ?: 1
-      val customFrame = seat.equippedFrameId?.let { customFramesById[it] }
-      val soundWave = seat.userId?.let { soundWavesByUser[it] }
-      val userBadges = seat.userId?.let { badgesByUser[it] }.orEmpty()
+      val resolvedName = if (occupantId != null) {
+        liveUser?.nickname?.takeIf { it.isNotBlank() }
+          ?: seat.userName?.takeIf { it.isNotBlank() }
+          ?: ""
+      } else ""
+      val resolvedAvatar = if (occupantId != null) {
+        liveUser?.avatarUrl?.takeIf { it.isNotBlank() }
+          ?: seat.userAvatar.orEmpty()
+      } else ""
+      val resolvedFrameId = if (occupantId != null) {
+        liveUser?.equippedFrameId ?: seat.equippedFrameId
+      } else null
+      val userLevel = occupantId?.let { liveUser?.level ?: userLevelsById[it] } ?: 1
+      val vipLevel = occupantId?.let { vipLevelsById[it] } ?: 0
+      val cpLevel = occupantId?.let { cpLevelsById[it] } ?: 1
+      val customFrame = resolvedFrameId?.let { customFramesById[it] }
+      val soundWave = occupantId?.let { soundWavesByUser[it] }
+      val userBadges = occupantId?.let { badgesByUser[it] }.orEmpty()
 
       VoiceSeatCard(
         seat = seat,
+        resolvedName = resolvedName,
+        resolvedAvatar = resolvedAvatar,
+        resolvedFrameId = resolvedFrameId,
         seatStyle = seatStyle,
-        isOwner = seat.userId != null && seat.userId == room?.ownerId,
+        isOwner = occupantId != null && occupantId == room?.ownerId,
         staffRole = staffRole,
         userLevel = userLevel,
         vipLevel = vipLevel,
@@ -112,6 +131,9 @@ fun RoomSeatsSection(
 @Composable
 private fun VoiceSeatCard(
   seat: RoomSeatEntity,
+  resolvedName: String,
+  resolvedAvatar: String,
+  resolvedFrameId: String?,
   seatStyle: RoomSeatStyle,
   isOwner: Boolean,
   staffRole: RoomRoleType?,
@@ -185,9 +207,9 @@ private fun VoiceSeatCard(
           }
         }
         VipFrameAvatar(
-          avatarUrl = seat.userAvatar.orEmpty(),
+          avatarUrl = resolvedAvatar,
           vipLevel = vipLevel,
-          fallbackFrameId = seat.equippedFrameId,
+          fallbackFrameId = resolvedFrameId,
           size = 48.dp,
           isSpeaking = isSpeaking
         )
@@ -282,40 +304,52 @@ private fun VoiceSeatCard(
       }
     }
 
-    Spacer(modifier = Modifier.height(3.dp))
+    Spacer(modifier = Modifier.height(4.dp))
     if (seat.userId != null) {
-      Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center
-      ) {
+      if (resolvedName.isNotBlank()) {
         Text(
-          text = seat.userName.orEmpty(),
+          text = resolvedName,
           color = vipNameColor(vipLevel, Color.White),
-          fontSize = 10.sp,
+          fontSize = 11.sp,
           fontWeight = FontWeight.SemiBold,
+          textAlign = TextAlign.Center,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
-          modifier = Modifier.widthIn(max = 54.dp)
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 2.dp)
+            .testTag("room_seat_name_${seat.seatIndex}")
         )
-        Spacer(modifier = Modifier.width(2.dp))
+      }
+      Spacer(modifier = Modifier.height(2.dp))
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
+        modifier = Modifier.fillMaxWidth()
+      ) {
+        if (vipLevel in 1..7) {
+          VipBadgePill(
+            vipLevel = vipLevel,
+            compact = true,
+            modifier = Modifier.testTag("room_seat_vip_${seat.seatIndex}")
+          )
+        }
         Text(
           text = "L$userLevel",
           color = LivoGoldLight,
-          fontSize = 8.sp,
+          fontSize = 8.5.sp,
           fontWeight = FontWeight.Bold
         )
+        if (cpLevel >= 2) {
+          CpLevelBadge(cpLevel = cpLevel, compact = true)
+        }
       }
-      Text(
-        text = "ID:${seat.userLivoId ?: 0}",
-        color = TextTertiary,
-        fontSize = 8.sp,
-        maxLines = 1
-      )
-      if (userBadges.isNotEmpty() || cpLevel >= 2) {
+      if (userBadges.isNotEmpty()) {
         Spacer(modifier = Modifier.height(1.5.dp))
         Row(
           verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(2.dp)
+          horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally),
+          modifier = Modifier.fillMaxWidth()
         ) {
           userBadges.take(2).forEach { badge ->
             if (badge.imageUrl.isNotBlank()) {
@@ -328,9 +362,6 @@ private fun VoiceSeatCard(
               Text(badge.iconEmoji, fontSize = 9.sp)
             }
           }
-          if (cpLevel >= 2) {
-            CpLevelBadge(cpLevel = cpLevel, compact = true)
-          }
         }
       }
     } else {
@@ -338,7 +369,9 @@ private fun VoiceSeatCard(
         text = if (seat.isLocked) "Locked" else "Seat ${seat.seatIndex + 1}",
         color = if (seat.isLocked) LivoRose else Color(0xFFA0AEC0),
         fontSize = 10.sp,
-        maxLines = 1
+        textAlign = TextAlign.Center,
+        maxLines = 1,
+        modifier = Modifier.fillMaxWidth()
       )
     }
   }
@@ -350,6 +383,7 @@ fun SeatActionAndModerationSheet(
   seat: RoomSeatEntity,
   allSeats: List<RoomSeatEntity>,
   audienceMembers: List<RoomParticipantEntity>,
+  usersById: Map<String, UserEntity> = emptyMap(),
   currentUserId: String?,
   isOwner: Boolean,
   permissions: Set<RoomPermission>,
@@ -368,6 +402,8 @@ fun SeatActionAndModerationSheet(
   onKickUser: (String) -> Unit
 ) {
   val isOccupied = seat.userId != null
+  val liveUser = seat.userId?.let { usersById[it] }
+  val resolvedSeatName = liveUser?.nickname?.takeIf { it.isNotBlank() } ?: seat.userName.orEmpty()
   val isMe = seat.userId == currentUserId
   val myCurrentSeat = allSeats.find { it.userId == currentUserId }
   val openSeats = allSeats.filter { it.userId == null && !it.isLocked && it.seatIndex != seat.seatIndex }
@@ -394,7 +430,7 @@ fun SeatActionAndModerationSheet(
     ) {
       item {
         Text(
-          text = if (isOccupied) "${seat.userName} • Seat #${seat.seatIndex + 1}" else "Seat #${seat.seatIndex + 1} (${if (seat.isLocked) "Locked" else "Available"})",
+          text = if (isOccupied) "${resolvedSeatName.ifBlank { "Participant" }} • Seat #${seat.seatIndex + 1}" else "Seat #${seat.seatIndex + 1} (${if (seat.isLocked) "Locked" else "Available"})",
           color = Color.White,
           fontWeight = FontWeight.Bold,
           fontSize = 17.sp
@@ -415,7 +451,7 @@ fun SeatActionAndModerationSheet(
         }
         if (!isMe) {
           item {
-            SheetActionButton("Send Gift to ${seat.userName}", Icons.Default.CardGiftcard, LivoRose) {
+            SheetActionButton("Send Gift to ${resolvedSeatName.ifBlank { "User" }}", Icons.Default.CardGiftcard, LivoRose) {
               onDismiss()
               onSendGiftToUser(targetId)
             }
@@ -532,7 +568,8 @@ fun SeatActionAndModerationSheet(
                     .padding(horizontal = 10.dp, vertical = 8.dp)
                 ) {
                   Column(modifier = Modifier.weight(1f)) {
-                    Text(member.userName, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    val memberName = usersById[member.userId]?.nickname?.takeIf { it.isNotBlank() } ?: member.userName
+                    Text(memberName, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     Text("ID: ${member.userLivoId}", color = TextTertiary, fontSize = 11.sp)
                   }
                   Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

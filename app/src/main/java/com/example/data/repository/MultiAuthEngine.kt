@@ -216,6 +216,10 @@ class MultiAuthEngine(
       return@withContext Result.failure(IllegalStateException("Account suspended: ${user.banReason ?: "Policy violation"}"))
     }
 
+    val currentFb = FirestoreAuthManager.currentFirebaseUserOrNull(context)
+    if (currentFb != null && currentFb.uid != user.id) {
+      runCatching { FirebaseAuth.getInstance().signOut() }
+    }
     dao.upsertAuthMethod(record.copy(failedAttempts = 0, lockedUntilMillis = 0L, updatedAt = now))
     val sess = recordActiveSession(user.id, methodType)
     _activeLocalSessionUserId.value = user.id
@@ -255,11 +259,17 @@ class MultiAuthEngine(
         override fun onVerificationCompleted(credential: PhoneAuthCredential) {
           auth.signInWithCredential(credential)
             .addOnSuccessListener { onAutoVerified(null) }
-            .addOnFailureListener { e -> onError(e.message ?: "Phone verification failed") }
+            .addOnFailureListener { e ->
+              val diag = FirestoreAuthManager.formatDiagnostic("PhoneAuth.onVerificationCompleted", e)
+              android.util.Log.e("Auth", diag, e)
+              onError(diag)
+            }
         }
 
         override fun onVerificationFailed(e: FirebaseException) {
-          onError(e.message ?: "SMS OTP request failed. Verify Phone Auth in Firebase Console.")
+          val diag = FirestoreAuthManager.formatDiagnostic("PhoneAuth.onVerificationFailed", e)
+          android.util.Log.e("Auth", diag, e)
+          onError(diag)
         }
 
         override fun onCodeSent(verificationId: String, token: PhoneAuthProvider.ForceResendingToken) {

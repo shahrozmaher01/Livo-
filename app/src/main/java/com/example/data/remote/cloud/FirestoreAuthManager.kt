@@ -79,9 +79,11 @@ object FirestoreAuthManager {
     }
   }
 
-  private tailrec fun Context.findActivity(): Activity? = when (this) {
+  fun findActivity(context: Context): Activity? = context.unwrapActivity()
+
+  private tailrec fun Context.unwrapActivity(): Activity? = when (this) {
     is Activity -> this
-    is ContextWrapper -> baseContext.findActivity()
+    is ContextWrapper -> baseContext.unwrapActivity()
     else -> null
   }
 
@@ -102,7 +104,15 @@ object FirestoreAuthManager {
       val cMsg = cause.message?.takeIf { it.isNotBlank() } ?: "(no cause message)"
       "\nCause: ${cause::class.java.name}: $cMsg"
     }.orEmpty()
-    return "Stage: $stage\n$className$meta: $msg$causeText"
+    val hint = when {
+      msg.contains("10:") || msg.contains("DEVELOPER_ERROR", ignoreCase = true) ->
+        "\nHint: Verify app SHA-1 fingerprint matches Firebase Console OAuth Android client for com.aistudio.livo.app."
+      msg.contains("No credentials available", ignoreCase = true) ||
+        (throwable is GetCredentialException && throwable.type.contains("NO_CREDENTIAL")) ->
+        "\nHint: Ensure a Google account is signed in on this device and Play Services is up to date."
+      else -> ""
+    }
+    return "Stage: $stage\n$className$meta: $msg$causeText$hint"
   }
 
   fun attemptAutoSignIn(
@@ -136,9 +146,15 @@ object FirestoreAuthManager {
 
     scope.launch {
       try {
-        val activityContext: Context = context.findActivity() ?: context
+        val activityContext: Context = context.unwrapActivity() ?: context
         val response = try {
-          credentialManager.getCredential(activityContext, request)
+          kotlinx.coroutines.withTimeout(5_000L) {
+            credentialManager.getCredential(activityContext, request)
+          }
+        } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+          Log.w(TAG, "AutoSignIn timed out after 5s; showing login options.")
+          onUnauthenticated()
+          return@launch
         } catch (e: GetCredentialCancellationException) {
           Log.w(TAG, formatDiagnostic("AutoSignIn.getCredential (Cancelled)", e), e)
           onUnauthenticated()
@@ -260,7 +276,7 @@ object FirestoreAuthManager {
 
     scope.launch {
       try {
-        val activityContext: Context = context.findActivity() ?: context
+        val activityContext: Context = context.unwrapActivity() ?: context
         if (activityContext !is Activity) {
           Log.w(TAG, "Stage: CredentialManager.Context | Caller context is not an Activity (${activityContext::class.java.name}).")
         }

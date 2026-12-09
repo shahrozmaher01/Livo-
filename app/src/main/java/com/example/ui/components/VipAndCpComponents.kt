@@ -18,6 +18,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -289,15 +291,33 @@ fun VipEntryBannerOverlay(
           )
           .padding(horizontal = 12.dp, vertical = 8.dp)
       ) {
-        AsyncImage(
-          model = avatarUrl.ifBlank { "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200" },
-          contentDescription = "VIP Entry Avatar",
-          contentScale = ContentScale.Crop,
-          modifier = Modifier
-            .size(34.dp)
-            .clip(CircleShape)
-            .border(1.5.dp, Color(style.glowHex), CircleShape)
-        )
+        if (avatarUrl.isNotBlank()) {
+          AsyncImage(
+            model = avatarUrl,
+            contentDescription = "VIP Entry Avatar",
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+              .size(34.dp)
+              .clip(CircleShape)
+              .border(1.5.dp, Color(style.glowHex), CircleShape)
+          )
+        } else {
+          Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+              .size(34.dp)
+              .clip(CircleShape)
+              .background(Color(style.primaryHex).copy(alpha = 0.6f))
+              .border(1.5.dp, Color(style.glowHex), CircleShape)
+          ) {
+            Icon(
+              imageVector = Icons.Default.Person,
+              contentDescription = "VIP Entry Avatar",
+              tint = Color.White,
+              modifier = Modifier.size(20.dp)
+            )
+          }
+        }
         Spacer(modifier = Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
           Row(verticalAlignment = Alignment.CenterVertically) {

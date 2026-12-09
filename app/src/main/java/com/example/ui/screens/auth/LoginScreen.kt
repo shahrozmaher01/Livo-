@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.credentials.CredentialManager
 import com.example.data.model.AuthSystemSettingsEntity
+import com.example.data.remote.cloud.AccountSyncState
 import com.example.data.remote.cloud.FirestoreAuthManager
 import com.example.data.repository.LivoRepository
 import com.example.ui.components.LivoBrandLogo
@@ -78,7 +79,12 @@ fun LoginScreen(
           Toast.makeText(context, "Welcome to Livo, ${user.nickname}!", Toast.LENGTH_SHORT).show()
           onLoginSuccess()
         } else {
-          val msg = "Stage: LivoProfileSync\nIllegalStateException: Firebase user authenticated (uid=${firebaseUser.uid}), but Livo profile sync returned null."
+          val syncErr = repository.accountSyncState.value as? AccountSyncState.Error
+          val msg = if (syncErr != null) {
+            "Stage: ${syncErr.stage}\nCode: ${syncErr.errorCode}\n${syncErr.message}"
+          } else {
+            "Stage: LivoProfileSync\nIllegalStateException: Firebase user authenticated (uid=${firebaseUser.uid}), but Livo profile sync returned null."
+          }
           android.util.Log.e("Auth", msg)
           errorMessage = msg
         }
@@ -118,6 +124,7 @@ fun LoginScreen(
 
   fun performGoogleSignIn() {
     if (isLoading) return
+    isCheckingAutoSignIn = false
     errorMessage = null
     if (!authSettings.enableGoogleSignIn) {
       errorMessage = "Google Sign-In is temporarily disabled by Official."
@@ -273,9 +280,9 @@ fun LoginScreen(
                 lineHeight = 17.sp
               )
               LivoButton(
-                text = if (isCheckingAutoSignIn) "Checking Google Session..." else "Continue with Google",
+                text = if (isCheckingAutoSignIn) "Continue with Google (Checking session...)" else "Continue with Google",
                 onClick = { performGoogleSignIn() },
-                isLoading = isLoading || isCheckingAutoSignIn,
+                isLoading = isLoading,
                 containerColor = Color(0xFF4285F4),
                 modifier = Modifier.testTag("google_sign_in_button")
               )
@@ -331,7 +338,9 @@ fun LoginScreen(
                       Toast.makeText(context, "Welcome back, ${user.nickname}!", Toast.LENGTH_SHORT).show()
                       onLoginSuccess()
                     }.onFailure { err ->
-                      errorMessage = err.message ?: "Login failed"
+                      val diag = FirestoreAuthManager.formatDiagnostic("PasswordAuth.loginWithPasswordMethod", err)
+                      android.util.Log.e("Auth", diag, err)
+                      errorMessage = err.message ?: diag
                     }
                   }
                 },
@@ -364,9 +373,9 @@ fun LoginScreen(
               Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 OutlinedButton(
                   onClick = {
-                    val act = context as? Activity
+                    val act = FirestoreAuthManager.findActivity(context)
                     if (act == null) {
-                      errorMessage = "Activity context unavailable for SMS verification"
+                      errorMessage = "Stage: PhoneAuth.Context\nIllegalStateException: Activity context unavailable for SMS verification"
                       return@OutlinedButton
                     }
                     if (!authSettings.enableMobileOtp) {
@@ -409,11 +418,16 @@ fun LoginScreen(
                         val res = repository.multiAuth.verifyFirebasePhoneOtp(otpCodeInput)
                         isLoading = false
                         res.onSuccess {
-                          FirestoreAuthManager.currentFirebaseUserOrNull(context)?.let { fb ->
+                          val fb = FirestoreAuthManager.currentFirebaseUserOrNull(context)
+                          if (fb != null) {
                             handleAuthenticatedFirebaseUser(fb)
+                          } else {
+                            errorMessage = "Stage: PhoneAuth.verifyOtp\nIllegalStateException: OTP verified but FirebaseAuth.currentUser is null."
                           }
                         }.onFailure { err ->
-                          errorMessage = err.message ?: "Invalid OTP"
+                          val diag = FirestoreAuthManager.formatDiagnostic("PhoneAuth.verifyFirebasePhoneOtp", err)
+                          android.util.Log.e("Auth", diag, err)
+                          errorMessage = diag
                         }
                       }
                     },

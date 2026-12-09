@@ -173,15 +173,33 @@ fun AvatarWithFrame(
     }
 
     // Avatar image (circular, center always transparent/open for avatar)
-    AsyncImage(
-      model = avatarUrl.ifBlank { "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200" },
-      contentDescription = "User Avatar",
-      contentScale = ContentScale.Crop,
-      modifier = Modifier
-        .size(if (frameBorderColor != null) size - (if (isVipFrame) 8.dp else 6.dp) else size)
-        .clip(CircleShape)
-        .background(DarkSurfaceElevated)
-    )
+    val avatarSize = if (frameBorderColor != null) size - (if (isVipFrame) 8.dp else 6.dp) else size
+    if (avatarUrl.isNotBlank()) {
+      AsyncImage(
+        model = avatarUrl,
+        contentDescription = "User Avatar",
+        contentScale = ContentScale.Crop,
+        modifier = Modifier
+          .size(avatarSize)
+          .clip(CircleShape)
+          .background(DarkSurfaceElevated)
+      )
+    } else {
+      Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+          .size(avatarSize)
+          .clip(CircleShape)
+          .background(Brush.linearGradient(listOf(LivoViolet.copy(alpha = 0.65f), LivoCyan.copy(alpha = 0.55f))))
+      ) {
+        Icon(
+          imageVector = Icons.Default.Person,
+          contentDescription = "User Avatar",
+          tint = Color.White.copy(alpha = 0.9f),
+          modifier = Modifier.size(avatarSize * 0.56f)
+        )
+      }
+    }
 
     // Decorative outer + inner 3D ring overlay
     if (frameBorderColor != null) {

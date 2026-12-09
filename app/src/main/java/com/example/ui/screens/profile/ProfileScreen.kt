@@ -121,13 +121,25 @@ fun ProfileScreen(
   ) { uri ->
     if (uri != null) {
       coroutineScope.launch {
+        Toast.makeText(context, "Uploading profile picture...", Toast.LENGTH_SHORT).show()
+        val uploadRes = repository.managerAssets.uploadAssetFromUri(
+          uri = uri,
+          category = "AVATAR",
+          assetName = "avatar_${currentUser?.id ?: "user"}",
+          preferredTypeHint = "IMAGE"
+        )
+        val resolvedUrl = uploadRes.getOrNull()?.first ?: uri.toString()
         repository.updateUserProfile(
-          nickname = currentUser?.nickname ?: "SHERRY",
+          nickname = currentUser?.nickname.orEmpty(),
           bio = currentUser?.bio ?: "",
-          avatarUrl = uri.toString(),
+          avatarUrl = resolvedUrl,
           countryCode = currentUser?.countryCode ?: "US"
         )
-        Toast.makeText(context, "Profile picture updated", Toast.LENGTH_SHORT).show()
+        if (uploadRes.isSuccess) {
+          Toast.makeText(context, "Profile picture updated", Toast.LENGTH_SHORT).show()
+        } else {
+          Toast.makeText(context, "Profile picture updated locally", Toast.LENGTH_SHORT).show()
+        }
       }
     }
   }
@@ -358,7 +370,7 @@ fun ProfileScreen(
                 modifier = Modifier.weight(1f, fill = false)
               ) {
                 Text(
-                  text = (currentUser?.nickname ?: "SHERRY").uppercase(),
+                  text = currentUser?.nickname.orEmpty().uppercase(),
                   color = vipNameColor(activeVipLevel, Color.White),
                   fontSize = 18.sp,
                   fontWeight = FontWeight.ExtraBold,
@@ -1040,7 +1052,7 @@ fun ProfileScreen(
 
   // 1. Edit Profile Dialog
   if (showEditProfileDialog) {
-    var editNickname by remember { mutableStateOf(currentUser?.nickname ?: "SHERRY") }
+    var editNickname by remember { mutableStateOf(currentUser?.nickname.orEmpty()) }
     var editBio by remember { mutableStateOf(currentUser?.bio ?: "") }
 
     AlertDialog(
@@ -1085,7 +1097,7 @@ fun ProfileScreen(
           onClick = {
             coroutineScope.launch {
               repository.updateUserProfile(
-                nickname = editNickname.ifBlank { "SHERRY" },
+                nickname = editNickname.trim().ifBlank { currentUser?.nickname.orEmpty() },
                 bio = editBio,
                 avatarUrl = currentUser?.avatarUrl ?: "",
                 countryCode = currentUser?.countryCode ?: "US"
@@ -1173,7 +1185,8 @@ fun ProfileScreen(
 
   // 3. Create Voice Room Dialog
   if (showCreateRoomDialog) {
-    var roomTitle by remember { mutableStateOf("${currentUser?.nickname ?: "SHERRY"}'s Party") }
+    val hostLabel = currentUser?.nickname?.takeIf { it.isNotBlank() } ?: "My"
+    var roomTitle by remember { mutableStateOf(if (hostLabel == "My") "My Party Room" else "$hostLabel's Party") }
     var roomCategory by remember { mutableStateOf("Social Chat") }
 
     AlertDialog(

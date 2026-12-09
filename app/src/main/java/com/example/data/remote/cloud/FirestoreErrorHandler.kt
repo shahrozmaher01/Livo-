@@ -23,10 +23,71 @@ sealed class UiState<out T> {
   data class Error(val message: String) : UiState<Nothing>()
 }
 
+sealed class AccountSyncState {
+  data object Idle : AccountSyncState()
+  data class Syncing(val stage: String = "Connecting to Livo cloud...") : AccountSyncState()
+  data class Error(
+    val stage: String,
+    val errorCode: String,
+    val message: String,
+    val isTimeout: Boolean = false
+  ) : AccountSyncState()
+  data object Success : AccountSyncState()
+}
+
+class CloudSyncStageException(
+  val stage: String,
+  val errorCode: String,
+  val isTimeout: Boolean,
+  cause: Throwable
+) : Exception(cause.message ?: cause::class.java.simpleName, cause)
+
 fun unwrapFirestoreException(error: Throwable): FirebaseFirestoreException? {
   return generateSequence(error) { it.cause }
     .filterIsInstance<FirebaseFirestoreException>()
     .firstOrNull()
+}
+
+fun buildSyncError(defaultStage: String, throwable: Throwable): AccountSyncState.Error {
+  if (throwable is CloudSyncStageException) {
+    val root = throwable.cause ?: throwable
+    val fsEx = unwrapFirestoreException(root)
+    val detail = fsEx?.localizedMessage
+      ?: root.localizedMessage
+      ?: root.message
+      ?: throwable.errorCode
+    return AccountSyncState.Error(
+      stage = throwable.stage,
+      errorCode = throwable.errorCode,
+      message = detail,
+      isTimeout = throwable.isTimeout
+    )
+  }
+
+  val causes = generateSequence(throwable) { it.cause }.toList()
+  val isTimeout = causes.any { it is kotlinx.coroutines.TimeoutCancellationException }
+  val fsEx = unwrapFirestoreException(throwable)
+  val root = fsEx ?: causes.firstOrNull { it !is CancellationException } ?: throwable
+  val errorCode = when {
+    isTimeout -> "DEADLINE_EXCEEDED (TIMEOUT)"
+    fsEx != null -> fsEx.code.name
+    else -> root::class.java.simpleName.ifBlank { "SYNC_ERROR" }
+  }
+  val message = when {
+    isTimeout ->
+      "Firestore sync timed out waiting for server response at '$defaultStage'. " +
+        "Check your internet connection, Firebase Firestore database setup, and Firestore security rules."
+    fsEx != null ->
+      fsEx.localizedMessage ?: fsEx.message ?: "Firestore error: ${fsEx.code.name}"
+    else ->
+      root.localizedMessage ?: root.message ?: root.toString()
+  }
+  return AccountSyncState.Error(
+    stage = defaultStage,
+    errorCode = errorCode,
+    message = message,
+    isTimeout = isTimeout
+  )
 }
 
 fun handleFirestoreError(

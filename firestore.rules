@@ -684,7 +684,7 @@ service cloud.firestore {
     function isValidLoginAuditLog(data) {
       return data.id is string && isValidId(data.id) &&
         data.authMethod is string && data.authMethod.size() >= 2 && data.authMethod.size() <= 40 &&
-        data.status in ['SUCCESS', 'FAILED', 'LOCKED'] &&
+        data.status in ['SUCCESS', 'FAILED', 'LOCKED', 'LOGOUT_ALL'] &&
         data.timestamp is int &&
         (!('userId' in data) || (data.userId is string && data.userId.size() <= 128)) &&
         (!('identifier' in data) || (data.identifier is string && data.identifier.size() <= 200)) &&

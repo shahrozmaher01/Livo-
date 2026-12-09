@@ -5,8 +5,10 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
@@ -34,6 +36,7 @@ import androidx.navigation.navArgument
 import com.example.R
 import com.example.data.model.RoomPermission
 import com.example.data.model.UserEntity
+import com.example.data.remote.cloud.AccountSyncState
 import com.example.data.remote.cloud.FirestoreAuthManager
 import com.example.data.repository.LivoRepository
 import com.example.ui.components.UserProfileSheet
@@ -77,9 +80,11 @@ fun LivoNavGraph(
   }.collectAsState(initial = FirestoreAuthManager.currentFirebaseUserOrNull(context))
 
   val currentUser by repository.currentUser.collectAsState()
+  val accountSyncState by repository.accountSyncState.collectAsState()
   val currentRoom by repository.currentRoom.collectAsState()
   val localMultiAuthId by repository.multiAuth.activeLocalSessionUserId.collectAsState()
   var inspectedUser by remember { mutableStateOf<UserEntity?>(null) }
+  var syncRetryAttempt by remember { mutableIntStateOf(0) }
 
   // Gate root navigation on Firebase Auth or linked Multi-Auth credential session
   if (isFirebaseActive) {
@@ -93,8 +98,11 @@ fun LivoNavGraph(
     }
 
     if (activeAuthUser != null) {
-      LaunchedEffect(activeAuthUser.uid) {
-        repository.bindAuthenticatedFirebaseUser(activeAuthUser)
+      LaunchedEffect(activeAuthUser.uid, syncRetryAttempt) {
+        repository.bindAuthenticatedFirebaseUser(
+          firebaseUser = activeAuthUser,
+          forceRetry = syncRetryAttempt > 0
+        )
       }
 
       if (currentUser?.id != activeAuthUser.uid) {
@@ -103,15 +111,133 @@ fun LivoNavGraph(
           modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
+            .systemBarsPadding()
+            .padding(24.dp)
         ) {
-          Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            CircularProgressIndicator(color = LivoVioletLight)
-            Spacer(modifier = Modifier.height(14.dp))
-            Text(
-              text = "Syncing your Livo account...",
-              color = TextSecondary,
-              fontSize = 13.sp
-            )
+          when (val syncState = accountSyncState) {
+            is AccountSyncState.Error -> {
+              Card(
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF191926)),
+                border = BorderStroke(1.dp, Color(0xFFEF4444).copy(alpha = 0.55f)),
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .widthIn(max = 460.dp)
+              ) {
+                Column(
+                  horizontalAlignment = Alignment.CenterHorizontally,
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(20.dp)
+                ) {
+                  Icon(
+                    imageVector = Icons.Default.ErrorOutline,
+                    contentDescription = "Account sync error",
+                    tint = Color(0xFFEF4444),
+                    modifier = Modifier.size(44.dp)
+                  )
+                  Spacer(modifier = Modifier.height(12.dp))
+                  Text(
+                    text = if (syncState.isTimeout) "Account Sync Timed Out" else "Account Sync Failed",
+                    color = TextPrimary,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold
+                  )
+                  Spacer(modifier = Modifier.height(8.dp))
+                  Surface(
+                    color = Color(0xFFEF4444).copy(alpha = 0.16f),
+                    shape = RoundedCornerShape(8.dp)
+                  ) {
+                    Text(
+                      text = "Code: ${syncState.errorCode}",
+                      color = Color(0xFFFCA5A5),
+                      fontSize = 12.sp,
+                      fontWeight = FontWeight.SemiBold,
+                      modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                  }
+                  Spacer(modifier = Modifier.height(8.dp))
+                  Text(
+                    text = "Stage: ${syncState.stage}",
+                    color = TextSecondary,
+                    fontSize = 12.sp
+                  )
+                  Spacer(modifier = Modifier.height(12.dp))
+                  Surface(
+                    color = Color(0xFF11111B),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                  ) {
+                    Text(
+                      text = syncState.message,
+                      color = Color(0xFFE2E8F0),
+                      fontSize = 12.sp,
+                      lineHeight = 17.sp,
+                      modifier = Modifier.padding(12.dp)
+                    )
+                  }
+                  Spacer(modifier = Modifier.height(18.dp))
+                  Button(
+                    onClick = { syncRetryAttempt++ },
+                    colors = ButtonDefaults.buttonColors(containerColor = LivoViolet),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                      .fillMaxWidth()
+                      .heightIn(min = 48.dp)
+                      .testTag("retry_sync_button")
+                  ) {
+                    Icon(
+                      imageVector = Icons.Default.Refresh,
+                      contentDescription = null,
+                      modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Retry", fontWeight = FontWeight.SemiBold)
+                  }
+                  Spacer(modifier = Modifier.height(10.dp))
+                  OutlinedButton(
+                    onClick = {
+                      coroutineScope.launch {
+                        repository.logoutWithFirebaseAuth(context)
+                      }
+                    },
+                    border = BorderStroke(1.dp, TextSecondary.copy(alpha = 0.4f)),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                      .fillMaxWidth()
+                      .heightIn(min = 48.dp)
+                      .testTag("sync_sign_out_button")
+                  ) {
+                    Text("Back to Login (Sign Out)", color = TextPrimary)
+                  }
+                }
+              }
+            }
+
+            else -> {
+              val stageText = (syncState as? AccountSyncState.Syncing)?.stage
+                ?: "Connecting to Livo cloud..."
+              Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.widthIn(max = 360.dp)
+              ) {
+                CircularProgressIndicator(color = LivoVioletLight)
+                Spacer(modifier = Modifier.height(14.dp))
+                Text(
+                  text = "Syncing your Livo account...",
+                  color = TextPrimary,
+                  fontSize = 15.sp,
+                  fontWeight = FontWeight.Medium
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                  text = stageText,
+                  color = TextSecondary,
+                  fontSize = 12.sp
+                )
+              }
+            }
           }
         }
         return

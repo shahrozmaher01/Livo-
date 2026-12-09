@@ -5,6 +5,7 @@ import android.util.Log
 import com.example.R
 import com.example.data.local.LivoDatabase
 import com.example.data.model.*
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
@@ -12,10 +13,12 @@ import com.google.firebase.firestore.ListenerRegistration
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import java.util.UUID
 import kotlin.math.abs
 
@@ -32,6 +35,7 @@ class LivoCloudSyncEngine(
   companion object {
     const val OFFICIAL_OWNER_EMAIL = "shahrozmaher01@gmail.com"
     private const val TAG = "LivoCloudSync"
+    const val ACCOUNT_SYNC_TIMEOUT_MS = 15_000L
   }
 
   val writers: LivoCloudWriters = LivoCloudWriters(this)
@@ -54,11 +58,24 @@ class LivoCloudSyncEngine(
     } catch (_: Exception) {
       ""
     }
-    if (databaseId.isBlank()) return null
+    val projectId = try {
+      FirebaseApp.getInstance().options.projectId.orEmpty()
+    } catch (_: Exception) {
+      ""
+    }
+    // User's own Firebase Console project (e.g. livo-d83b1) uses the standard (default) Firestore database
+    val useDefaultDatabase = databaseId.isBlank() ||
+      databaseId.equals("(default)", ignoreCase = true) ||
+      (projectId == "livo-d83b1" && databaseId.startsWith("ai-studio-"))
+
     return try {
-      FirebaseFirestore.getInstance(databaseId)
+      if (useDefaultDatabase) {
+        FirebaseFirestore.getInstance()
+      } else {
+        FirebaseFirestore.getInstance(databaseId)
+      }
     } catch (e: Exception) {
-      Log.w(TAG, "Unable to obtain FirebaseFirestore($databaseId): ${e.message}")
+      Log.w(TAG, "Unable to obtain FirebaseFirestore(${if (useDefaultDatabase) "(default)" else databaseId}): ${e.message}")
       null
     }
   }
@@ -74,7 +91,10 @@ class LivoCloudSyncEngine(
     return isOfficialVerified(authUser.email, authUser.isEmailVerified)
   }
 
-  suspend fun fetchOrCreateCloudUser(firebaseUser: FirebaseUser): UserEntity? = withContext(Dispatchers.IO) {
+  suspend fun fetchOrCreateCloudUser(
+    firebaseUser: FirebaseUser,
+    onStageUpdate: (String) -> Unit = {}
+  ): UserEntity? = withContext(Dispatchers.IO) {
     val uid = firebaseUser.uid
     val email = firebaseUser.email?.trim().orEmpty().ifBlank { "$uid@livo.user" }
     val isOfficial = isOfficialVerified(firebaseUser.email, firebaseUser.isEmailVerified)
@@ -97,103 +117,172 @@ class LivoCloudSyncEngine(
       return@withContext localUser
     }
 
+    var currentStage = "Connecting to Firestore"
+    fun setStage(stage: String) {
+      currentStage = stage
+      onStageUpdate(stage)
+    }
+
     try {
-      // 1. Bootstrap / maintain /admins/{uid} for verified Official Owner
-      if (isOfficial) {
-        val adminRef = firestore.collection("admins").document(uid)
-        val adminSnap = adminRef.get().await()
-        if (!adminSnap.exists()) {
-          adminRef.set(
-            mapOf(
-              "userId" to uid,
-              "role" to "OFFICIAL",
-              "hierarchyLevel" to 1,
-              "email" to email,
-              "grantedBy" to "SYSTEM",
-              "createdAt" to FieldValue.serverTimestamp(),
-              "updatedAt" to FieldValue.serverTimestamp()
-            )
-          ).await()
+      withTimeout(ACCOUNT_SYNC_TIMEOUT_MS) {
+        // 1. Bootstrap / maintain /admins/{uid} for verified Official Owner
+        if (isOfficial) {
+          setStage("Verifying admin grant (admins/$uid)")
+          val adminRef = firestore.collection("admins").document(uid)
+          val adminSnap = adminRef.get().await()
+          if (!adminSnap.exists()) {
+            adminRef.set(
+              mapOf(
+                "userId" to uid,
+                "role" to "OFFICIAL",
+                "hierarchyLevel" to 1,
+                "email" to email,
+                "grantedBy" to "SYSTEM",
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+              )
+            ).await()
+          } else {
+            adminRef.update(
+              mapOf(
+                "role" to "OFFICIAL",
+                "hierarchyLevel" to 1,
+                "email" to email,
+                "updatedAt" to FieldValue.serverTimestamp()
+              )
+            ).await()
+          }
+        }
+
+        // 2. Read private user doc & public profile doc
+        setStage("Reading user profile (users/$uid)")
+        val privateRef = firestore.collection("users").document(uid)
+        val publicRef = firestore.collection("public_profiles").document(uid)
+        val privateSnap = privateRef.get().await()
+        setStage("Reading public profile (public_profiles/$uid)")
+        val publicSnap = publicRef.get().await()
+
+        val resolvedUser: UserEntity = if (privateSnap.exists()) {
+          val parsed = FirestoreMappers.userFromDoc(privateSnap, fallbackEmail = email)
+            ?: buildMergedUser(uid, email, firebaseUser, legacyLocal, isOfficial)
+          val effectiveRole = if (isOfficial) UserRole.OFFICIAL else parsed.role
+          val resolvedName = resolveRealDisplayName(
+            firebaseUser = firebaseUser,
+            existingNickname = parsed.nickname,
+            email = email,
+            isOfficial = isOfficial
+          )
+          val updated = parsed.copy(
+            id = uid,
+            email = email,
+            nickname = resolvedName,
+            avatarUrl = parsed.avatarUrl.ifBlank { firebaseUser.photoUrl?.toString().orEmpty() },
+            role = effectiveRole,
+            isOnline = true,
+            googleSubId = uid
+          )
+          database.userDao().insertUser(updated)
+          if (!publicSnap.exists()) {
+            setStage("Creating public profile (public_profiles/$uid)")
+            publicRef.set(FirestoreMappers.userToPublicCreateMap(updated)).await()
+          }
+          setStage("Updating user profile (users/$uid)")
+          val updateRes = writers.updateUserProfiles(updated)
+          if (updateRes.isFailure) {
+            throw updateRes.exceptionOrNull() ?: IllegalStateException("Failed to update user profile")
+          }
+          updated
         } else {
-          adminRef.update(
-            mapOf(
-              "role" to "OFFICIAL",
-              "hierarchyLevel" to 1,
-              "email" to email,
-              "updatedAt" to FieldValue.serverTimestamp()
-            )
-          ).await()
+          val newUser = buildMergedUser(uid, email, firebaseUser, legacyLocal, isOfficial)
+          setStage("Creating user profile (users/$uid)")
+          privateRef.set(FirestoreMappers.userToPrivateCreateMap(newUser)).await()
+          if (!publicSnap.exists()) {
+            setStage("Creating public profile (public_profiles/$uid)")
+            publicRef.set(FirestoreMappers.userToPublicCreateMap(newUser)).await()
+          } else {
+            setStage("Updating public profile (public_profiles/$uid)")
+            val updateRes = writers.updateUserProfiles(newUser)
+            if (updateRes.isFailure) {
+              throw updateRes.exceptionOrNull() ?: IllegalStateException("Failed to update public profile")
+            }
+          }
+          database.userDao().insertUser(newUser)
+          newUser
         }
-      }
 
-      // 2. Read private user doc & public profile doc
-      val privateRef = firestore.collection("users").document(uid)
-      val publicRef = firestore.collection("public_profiles").document(uid)
-      val privateSnap = privateRef.get().await()
-      val publicSnap = publicRef.get().await()
-
-      val resolvedUser: UserEntity = if (privateSnap.exists()) {
-        val parsed = FirestoreMappers.userFromDoc(privateSnap, fallbackEmail = email)
-          ?: buildMergedUser(uid, email, firebaseUser, legacyLocal, isOfficial)
-        val effectiveRole = if (isOfficial) UserRole.OFFICIAL else parsed.role
-        val updated = parsed.copy(
-          id = uid,
-          email = email,
-          nickname = parsed.nickname.ifBlank { firebaseUser.displayName ?: "LivoUser" },
-          avatarUrl = parsed.avatarUrl.ifBlank { firebaseUser.photoUrl?.toString().orEmpty() },
-          role = effectiveRole,
-          isOnline = true,
-          googleSubId = uid
-        )
-        database.userDao().insertUser(updated)
-        if (!publicSnap.exists()) {
-          publicRef.set(FirestoreMappers.userToPublicCreateMap(updated)).await()
+        // Clean up legacy UUID row if migrated to uid
+        if (legacyLocal != null && legacyLocal.id != uid) {
+          database.userDao().deleteUser(legacyLocal.id)
         }
-        writers.updateUserProfiles(updated)
-        updated
-      } else {
-        val newUser = buildMergedUser(uid, email, firebaseUser, legacyLocal, isOfficial)
-        privateRef.set(FirestoreMappers.userToPrivateCreateMap(newUser)).await()
-        if (!publicSnap.exists()) {
-          publicRef.set(FirestoreMappers.userToPublicCreateMap(newUser)).await()
-        } else {
-          writers.updateUserProfiles(newUser)
-        }
-        database.userDao().insertUser(newUser)
-        newUser
-      }
 
-      // Clean up legacy UUID row if migrated to uid
-      if (legacyLocal != null && legacyLocal.id != uid) {
-        database.userDao().deleteUser(legacyLocal.id)
-      }
-
-      // 3. Ensure primary wallet exists in cloud and Room
-      val walletRef = privateRef.collection("wallet").document("primary")
-      val walletSnap = walletRef.get().await()
-      if (walletSnap.exists()) {
-        val cloudWallet = FirestoreMappers.walletFromDoc(walletSnap)
-        if (cloudWallet != null) {
-          database.walletDao().insertOrUpdateWallet(cloudWallet)
+        // 3. Ensure primary wallet exists in cloud and Room
+        setStage("Syncing wallet (users/$uid/wallet/primary)")
+        val walletRef = privateRef.collection("wallet").document("primary")
+        val walletSnap = walletRef.get().await()
+        if (walletSnap.exists()) {
+          val cloudWallet = FirestoreMappers.walletFromDoc(walletSnap)
+          if (cloudWallet != null) {
+            database.walletDao().insertOrUpdateWallet(cloudWallet)
+          } else {
+            val w = ensureLocalWallet(uid, legacyWallet)
+            walletRef.set(FirestoreMappers.walletToCreateMap(w)).await()
+          }
         } else {
           val w = ensureLocalWallet(uid, legacyWallet)
           walletRef.set(FirestoreMappers.walletToCreateMap(w)).await()
         }
-      } else {
-        val w = ensureLocalWallet(uid, legacyWallet)
-        walletRef.set(FirestoreMappers.walletToCreateMap(w)).await()
-      }
 
-      resolvedUser
+        resolvedUser
+      }
+    } catch (e: TimeoutCancellationException) {
+      handleFirestoreError(e, OperationType.GET, "users/$uid [$currentStage]")
+      throw CloudSyncStageException(
+        stage = currentStage,
+        errorCode = "DEADLINE_EXCEEDED (TIMEOUT)",
+        isTimeout = true,
+        cause = e
+      )
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
-      handleFirestoreError(e, OperationType.GET, "users/$uid")
-      val fallback = existingByUid ?: buildMergedUser(uid, email, firebaseUser, legacyLocal, isOfficial)
-      database.userDao().insertUser(fallback)
-      ensureLocalWallet(uid, legacyWallet)
-      fallback
+      handleFirestoreError(e, OperationType.WRITE, "users/$uid [$currentStage]")
+      val fsEx = unwrapFirestoreException(e)
+      val code = fsEx?.code?.name ?: e::class.java.simpleName.ifBlank { "SYNC_ERROR" }
+      throw CloudSyncStageException(
+        stage = currentStage,
+        errorCode = code,
+        isTimeout = false,
+        cause = fsEx ?: e
+      )
     }
+  }
+
+  private fun String.isPlaceholderNickname(): Boolean {
+    val trimmed = trim()
+    return trimmed.isBlank() ||
+      trimmed == "LivoUser" ||
+      trimmed == "User" ||
+      trimmed == "Guest" ||
+      trimmed.matches(Regex("^LivoUser_\\d+$"))
+  }
+
+  private fun resolveRealDisplayName(
+    firebaseUser: FirebaseUser,
+    existingNickname: String?,
+    email: String,
+    isOfficial: Boolean
+  ): String {
+    val existingReal = existingNickname?.trim()?.takeIf { !it.isPlaceholderNickname() }
+    val firebaseName = firebaseUser.displayName?.trim()?.takeIf { !it.isPlaceholderNickname() }
+    val emailHandle = email.substringBefore("@").trim()
+      .takeIf { it.isNotBlank() && !email.endsWith("@livo.user", ignoreCase = true) }
+    val phoneLabel = firebaseUser.phoneNumber?.trim()?.takeIf { it.isNotBlank() }
+    return existingReal
+      ?: firebaseName
+      ?: (if (isOfficial) "Shahroz Maher" else null)
+      ?: emailHandle
+      ?: phoneLabel
+      ?: "User ${firebaseUser.uid.take(6)}"
   }
 
   private fun buildMergedUser(
@@ -205,9 +294,12 @@ class LivoCloudSyncEngine(
   ): UserEntity {
     val derivedLivoId = legacyLocal?.livoId?.takeIf { it >= 1000000L }
       ?: (10000000L + (abs(uid.hashCode().toLong()) % 89999999L))
-    val displayName = firebaseUser.displayName?.trim()?.takeIf { it.isNotBlank() }
-      ?: legacyLocal?.nickname?.takeIf { it.isNotBlank() }
-      ?: if (isOfficial) "Shahroz Maher" else "LivoUser_${derivedLivoId % 10000}"
+    val displayName = resolveRealDisplayName(
+      firebaseUser = firebaseUser,
+      existingNickname = legacyLocal?.nickname,
+      email = email,
+      isOfficial = isOfficial
+    )
     val avatar = firebaseUser.photoUrl?.toString()?.takeIf { it.isNotBlank() }
       ?: legacyLocal?.avatarUrl
       ?: ""
@@ -331,6 +423,22 @@ class LivoCloudSyncEngine(
                 pub
               }
               database.userDao().insertUser(merged)
+              database.roomDao().updateSeatProfileForUser(
+                userId = merged.id,
+                userName = merged.nickname,
+                userAvatar = merged.avatarUrl,
+                equippedFrameId = merged.equippedFrameId
+              )
+              database.roomDao().updateParticipantProfileForUser(
+                userId = merged.id,
+                userName = merged.nickname,
+                userAvatar = merged.avatarUrl
+              )
+              database.roomDao().updateOwnerProfileForRooms(
+                ownerId = merged.id,
+                ownerName = merged.nickname,
+                ownerAvatar = merged.avatarUrl
+              )
               if (merged.id == uid) {
                 onCurrentUserSynced(merged)
               }

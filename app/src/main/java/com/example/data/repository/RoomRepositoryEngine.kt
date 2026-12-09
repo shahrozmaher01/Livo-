@@ -221,7 +221,8 @@ class RoomRepositoryEngine(
   }
 
   suspend fun takeSeat(roomId: String, seatIndex: Int): Result<Boolean> = withContext(Dispatchers.IO) {
-    val user = getCurrentUser() ?: return@withContext Result.failure(IllegalStateException("Not logged in"))
+    val rawUser = getCurrentUser() ?: return@withContext Result.failure(IllegalStateException("Not logged in"))
+    val user = userDao.getUserById(rawUser.id) ?: rawUser
     val room = roomDao.getRoomById(roomId) ?: return@withContext Result.failure(IllegalArgumentException("Room not found"))
 
     val restriction = getActiveRestriction(roomId, user.id)

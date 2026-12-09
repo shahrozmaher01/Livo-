@@ -165,6 +165,18 @@ interface RoomDao {
   @Query("SELECT * FROM room_seats WHERE roomId = :roomId ORDER BY seatIndex ASC")
   suspend fun getSeatsForRoom(roomId: String): List<RoomSeatEntity>
 
+  @Query("SELECT * FROM room_seats WHERE userId = :userId")
+  suspend fun getOccupiedSeatsForUser(userId: String): List<RoomSeatEntity>
+
+  @Query("UPDATE room_seats SET userName = :userName, userAvatar = :userAvatar, equippedFrameId = :equippedFrameId WHERE userId = :userId")
+  suspend fun updateSeatProfileForUser(userId: String, userName: String, userAvatar: String, equippedFrameId: String?)
+
+  @Query("UPDATE room_participants SET userName = :userName, userAvatar = :userAvatar WHERE userId = :userId")
+  suspend fun updateParticipantProfileForUser(userId: String, userName: String, userAvatar: String)
+
+  @Query("UPDATE rooms SET ownerName = :ownerName, ownerAvatar = :ownerAvatar WHERE ownerId = :ownerId")
+  suspend fun updateOwnerProfileForRooms(ownerId: String, ownerName: String, ownerAvatar: String)
+
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun insertSeats(seats: List<RoomSeatEntity>)
 

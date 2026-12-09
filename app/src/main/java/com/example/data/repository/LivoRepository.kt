@@ -2,6 +2,7 @@ package com.example.data.repository
 
 import android.content.Context
 import android.net.Uri
+import android.util.Log
 import androidx.credentials.CredentialManager
 import com.example.data.audio.VoiceConnectionState
 import com.example.data.audio.VoiceEngine
@@ -12,12 +13,16 @@ import com.example.data.remote.LivoApiService
 import com.example.data.remote.LivoWebSocketClient
 import com.example.data.remote.NetworkStatus
 import com.example.data.remote.SendGiftResponse
+import com.example.data.remote.cloud.AccountSyncState
 import com.example.data.remote.cloud.FirestoreAuthManager
 import com.example.data.remote.cloud.LivoCloudMediaManager
 import com.example.data.remote.cloud.LivoCloudSyncEngine
+import com.example.data.remote.cloud.buildSyncError
 import com.google.firebase.auth.FirebaseUser
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Calendar
@@ -31,10 +36,14 @@ class LivoRepository(
 ) {
   private val repoScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
   private val cloudSyncScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+  private val firebaseBindMutex = Mutex()
   val webSocketClient = LivoWebSocketClient()
 
   private val _currentUser = MutableStateFlow<UserEntity?>(null)
   val currentUser: StateFlow<UserEntity?> = _currentUser.asStateFlow()
+
+  private val _accountSyncState = MutableStateFlow<AccountSyncState>(AccountSyncState.Idle)
+  val accountSyncState: StateFlow<AccountSyncState> = _accountSyncState.asStateFlow()
 
   val cloudSyncEngine: LivoCloudSyncEngine by lazy {
     LivoCloudSyncEngine(
@@ -458,26 +467,81 @@ class LivoRepository(
     }
   }
 
-  suspend fun bindAuthenticatedFirebaseUser(firebaseUser: FirebaseUser): UserEntity? = withContext(Dispatchers.IO) {
-    val user = cloudSyncEngine.fetchOrCreateCloudUser(firebaseUser) ?: return@withContext null
-    if (user.role == UserRole.OFFICIAL) {
-      enterprise.ensureOwnerPanelBootstrapped(user)
+  suspend fun bindAuthenticatedFirebaseUser(
+    firebaseUser: FirebaseUser,
+    forceRetry: Boolean = false
+  ): UserEntity? = withContext(Dispatchers.IO) {
+    firebaseBindMutex.withLock {
+      if (!forceRetry &&
+        _currentUser.value?.id == firebaseUser.uid &&
+        _accountSyncState.value is AccountSyncState.Success
+      ) {
+        return@withLock _currentUser.value
+      }
+
+      _accountSyncState.value = AccountSyncState.Syncing("Connecting to Firestore...")
+      try {
+        val user = cloudSyncEngine.fetchOrCreateCloudUser(firebaseUser) { stage ->
+          _accountSyncState.value = AccountSyncState.Syncing(stage)
+        }
+        if (user == null) {
+          _accountSyncState.value = AccountSyncState.Error(
+            stage = "fetchOrCreateCloudUser",
+            errorCode = "NULL_PROFILE",
+            message = "Livo user profile could not be initialized."
+          )
+          return@withLock null
+        }
+
+        _accountSyncState.value = AccountSyncState.Syncing("Finalizing local session...")
+        syncWalletForUser(user.id)
+        roomEngine.syncAudioSettingsOnLogin(user.id)
+
+        // Secondary enterprise/audit writes are bounded by a timeout so they never hang the sync screen
+        runCatching {
+          withTimeout(8_000L) {
+            if (user.role == UserRole.OFFICIAL) {
+              enterprise.ensureOwnerPanelBootstrapped(user)
+            }
+            enterprise.recordLoginSession(user, isSuccess = true)
+            multiAuth.bindGoogleSessionRecord(user)
+          }
+        }.onFailure { secondaryErr ->
+          if (secondaryErr is CancellationException && secondaryErr !is TimeoutCancellationException) {
+            throw secondaryErr
+          }
+          Log.w("LivoRepository", "Non-fatal secondary session sync warning: ${secondaryErr.message}")
+        }
+
+        _currentUser.value = user
+        _accountSyncState.value = AccountSyncState.Success
+        cloudSyncEngine.startCloudSync(user.id, user.email)
+        if (user.role == UserRole.OFFICIAL) {
+          repoScope.launch {
+            runCatching { withTimeout(10_000L) { banners.syncAllBannersToCloud() } }
+          }
+        }
+        user
+      } catch (e: TimeoutCancellationException) {
+        val err = buildSyncError("Firestore sync timeout", e)
+        _accountSyncState.value = err
+        Log.e("LivoRepository", "Account sync timed out [${err.errorCode}] at ${err.stage}: ${err.message}", e)
+        null
+      } catch (e: CancellationException) {
+        throw e
+      } catch (t: Throwable) {
+        val err = buildSyncError("Account sync", t)
+        _accountSyncState.value = err
+        Log.e("LivoRepository", "Account sync failed [${err.errorCode}] at ${err.stage}: ${err.message}", t)
+        null
+      }
     }
-    enterprise.recordLoginSession(user, isSuccess = true)
-    multiAuth.bindGoogleSessionRecord(user)
-    _currentUser.value = user
-    syncWalletForUser(user.id)
-    roomEngine.syncAudioSettingsOnLogin(user.id)
-    cloudSyncEngine.startCloudSync(user.id, user.email)
-    if (user.role == UserRole.OFFICIAL) {
-      banners.syncAllBannersToCloud()
-    }
-    user
   }
 
   suspend fun logoutWithFirebaseAuth(callerContext: Context) {
     val credentialManager = CredentialManager.create(callerContext)
     multiAuth.clearLocalAuthSession()
+    _accountSyncState.value = AccountSyncState.Idle
     FirestoreAuthManager.signOut(
       context = callerContext,
       credentialManager = credentialManager,
@@ -488,7 +552,11 @@ class LivoRepository(
           val offline = current.copy(isOnline = false)
           database.roomDao().removeParticipantsForUser(current.id)
           database.userDao().updateUser(offline)
-          cloudSyncEngine.writers.updateUserProfiles(offline)
+          runCatching {
+            withTimeout(4_000L) {
+              cloudSyncEngine.writers.updateUserProfiles(offline)
+            }
+          }
         }
         cloudSyncEngine.stopCloudSync()
         _currentUser.value = null
@@ -523,8 +591,8 @@ class LivoRepository(
         id = UUID.randomUUID().toString(),
         livoId = generatedLivoId,
         email = email,
-        nickname = displayName.ifBlank { "LivoUser_${generatedLivoId % 10000}" },
-        avatarUrl = avatarUrl ?: "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200",
+        nickname = displayName.trim().ifBlank { email.substringBefore("@").ifBlank { "User" } },
+        avatarUrl = avatarUrl ?: "",
         googleSubId = googleSubId,
         role = if (email.equals("shahrozmaher01@gmail.com", ignoreCase = true)) {
           UserRole.OFFICIAL
@@ -588,15 +656,63 @@ class LivoRepository(
     countryCode: String
   ) = withContext(Dispatchers.IO) {
     val user = _currentUser.value ?: return@withContext
+    val cleanNickname = nickname.trim().ifBlank { user.nickname }
     val updated = user.copy(
-      nickname = nickname.trim(),
+      nickname = cleanNickname,
       bio = bio.trim(),
       avatarUrl = avatarUrl,
       countryCode = countryCode
     )
     database.userDao().updateUser(updated)
     _currentUser.value = updated
+    database.roomDao().updateSeatProfileForUser(
+      userId = updated.id,
+      userName = updated.nickname,
+      userAvatar = updated.avatarUrl,
+      equippedFrameId = updated.equippedFrameId
+    )
+    database.roomDao().updateParticipantProfileForUser(
+      userId = updated.id,
+      userName = updated.nickname,
+      userAvatar = updated.avatarUrl
+    )
+    database.roomDao().updateOwnerProfileForRooms(
+      ownerId = updated.id,
+      ownerName = updated.nickname,
+      ownerAvatar = updated.avatarUrl
+    )
     cloudSyncEngine.writers.updateUserProfiles(updated)
+
+    // Propagate updated display name & DP to any active voice seats & room metadata in Firestore
+    val occupiedSeats = database.roomDao().getOccupiedSeatsForUser(updated.id)
+    occupiedSeats.forEach { seat ->
+      val room = database.roomDao().getRoomById(seat.roomId)
+      val isOwnerOrAdmin = room?.ownerId == updated.id ||
+        updated.role == UserRole.OFFICIAL ||
+        updated.role == UserRole.SUPER_ADMIN
+      cloudSyncEngine.writers.upsertRoomSeat(seat, isOwnerOrAdmin = isOwnerOrAdmin)
+    }
+    _currentRoom.value?.let { activeRoom ->
+      if (activeRoom.ownerId == updated.id) {
+        val refreshedRoom = activeRoom.copy(ownerName = updated.nickname, ownerAvatar = updated.avatarUrl)
+        _currentRoom.value = refreshedRoom
+        cloudSyncEngine.writers.updateRoomFields(
+          activeRoom.id,
+          mapOf("ownerName" to updated.nickname, "ownerAvatar" to updated.avatarUrl)
+        )
+      }
+      cloudSyncEngine.writers.upsertRoomParticipant(
+        RoomParticipantEntity(
+          roomId = activeRoom.id,
+          userId = updated.id,
+          userLivoId = updated.livoId,
+          userName = updated.nickname,
+          userAvatar = updated.avatarUrl,
+          lastHeartbeatAt = System.currentTimeMillis(),
+          isConnected = true
+        )
+      )
+    }
   }
 
   suspend fun searchUsers(query: String): List<UserEntity> = withContext(Dispatchers.IO) {
