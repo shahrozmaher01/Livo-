@@ -4,10 +4,12 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas as AndroidCanvas
+import android.graphics.ImageDecoder
 import android.graphics.Matrix
 import android.graphics.Paint
-import android.media.ExifInterface
 import android.net.Uri
+import android.os.Build
+import android.util.Log
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -43,18 +45,28 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.exifinterface.media.ExifInterface
 import com.example.ui.theme.LivoViolet
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileInputStream
+import java.io.FileNotFoundException
 import java.io.FileOutputStream
+import java.io.IOException
+import java.util.UUID
 import kotlin.math.max
 import kotlin.math.min
 
+private const val TAG = "ImageCropDialog"
+private const val MAX_DECODE_DIMENSION_PX = 2048
+
 /**
  * In-app interactive image cropper with pinch-zoom, pan, rotate, and square/circle frame overlay.
- * Writes a crisp compressed JPEG to cacheDir and returns its file:// Uri.
+ * Immediately copies the Photo Picker URI via ContentResolver.openInputStream(uri) into cacheDir,
+ * downscales via inSampleSize to <= 2048px, applies EXIF orientation, and writes a compressed JPEG to cacheDir.
  */
 @Composable
 fun ImageCropDialog(
@@ -68,6 +80,9 @@ fun ImageCropDialog(
 ) {
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
+
+  var cachedSourceFile by remember(sourceUri) { mutableStateOf<File?>(null) }
+  var baseOrientedBitmap by remember(sourceUri) { mutableStateOf<Bitmap?>(null) }
   var loadedBitmap by remember(sourceUri) { mutableStateOf<Bitmap?>(null) }
   var loadError by remember(sourceUri) { mutableStateOf<String?>(null) }
   var isSaving by remember { mutableStateOf(false) }
@@ -78,17 +93,75 @@ fun ImageCropDialog(
   var extraRotation by remember { mutableStateOf(0f) }
   var boxSize by remember { mutableStateOf(IntSize.Zero) }
 
-  LaunchedEffect(sourceUri, extraRotation) {
-    withContext(Dispatchers.IO) {
-      loadOrientedBitmap(context, sourceUri, extraRotation.toInt())
-    }.onSuccess { bmp ->
-      loadedBitmap = bmp
-      loadError = null
+  DisposableEffect(sourceUri) {
+    onDispose {
+      cachedSourceFile?.let { file ->
+        runCatching { file.delete() }
+      }
+    }
+  }
+
+  LaunchedEffect(sourceUri) {
+    loadError = null
+    baseOrientedBitmap = null
+    loadedBitmap = null
+    extraRotation = 0f
+    try {
+      val (tempFile, orientedBitmap) = withContext(Dispatchers.IO) {
+        val copiedFile = copyUriStreamToCacheTempFile(context, sourceUri)
+        val bitmap = decodeAndOrientTempImageFile(
+          tempFile = copiedFile,
+          mimeHint = context.contentResolver.getType(sourceUri),
+          maxDimensionPx = MAX_DECODE_DIMENSION_PX
+        )
+        copiedFile to bitmap
+      }
+      cachedSourceFile = tempFile
+      baseOrientedBitmap = orientedBitmap
+      loadedBitmap = orientedBitmap
       scale = 1f
       offsetX = 0f
       offsetY = 0f
-    }.onFailure { err ->
-      loadError = err.message ?: "Failed to decode selected image"
+    } catch (ce: CancellationException) {
+      throw ce
+    } catch (err: Throwable) {
+      Log.e(
+        TAG,
+        "Failed to load image for cropping: uri=$sourceUri (${err::class.java.simpleName}: ${err.message})",
+        err
+      )
+      loadError = "${err::class.java.simpleName}: ${err.message ?: "Unable to decode selected image"}"
+    }
+  }
+
+  LaunchedEffect(baseOrientedBitmap, extraRotation) {
+    val base = baseOrientedBitmap ?: return@LaunchedEffect
+    val normalizedDeg = ((extraRotation % 360f) + 360f) % 360f
+    if (normalizedDeg == 0f) {
+      loadedBitmap = base
+      scale = 1f
+      offsetX = 0f
+      offsetY = 0f
+      return@LaunchedEffect
+    }
+    try {
+      val rotated = withContext(Dispatchers.Default) {
+        val matrix = Matrix().apply { postRotate(normalizedDeg) }
+        Bitmap.createBitmap(base, 0, 0, base.width, base.height, matrix, true)
+      }
+      loadedBitmap = rotated
+      scale = 1f
+      offsetX = 0f
+      offsetY = 0f
+    } catch (ce: CancellationException) {
+      throw ce
+    } catch (err: Throwable) {
+      Log.e(
+        TAG,
+        "Failed to rotate preview bitmap by $normalizedDeg deg (${err::class.java.simpleName}: ${err.message})",
+        err
+      )
+      loadError = "${err::class.java.simpleName}: ${err.message ?: "Rotate failed"}"
     }
   }
 
@@ -119,7 +192,7 @@ fun ImageCropDialog(
           Row {
             IconButton(
               onClick = { extraRotation = (extraRotation + 90f) % 360f },
-              enabled = !isSaving && loadedBitmap != null
+              enabled = !isSaving && baseOrientedBitmap != null
             ) {
               Icon(Icons.Default.RotateRight, contentDescription = "Rotate", tint = Color.White)
             }
@@ -156,7 +229,14 @@ fun ImageCropDialog(
         ) {
           val bmp = loadedBitmap
           if (loadError != null) {
-            Text(loadError!!, color = Color(0xFFFF6B6B), fontSize = 13.sp, modifier = Modifier.padding(16.dp))
+            Text(
+              text = loadError!!,
+              color = Color(0xFFFF6B6B),
+              fontSize = 13.sp,
+              modifier = Modifier
+                .padding(16.dp)
+                .testTag("crop_error_text")
+            )
           } else if (bmp == null) {
             CircularProgressIndicator(color = LivoViolet)
           } else {
@@ -262,7 +342,14 @@ fun ImageCropDialog(
                 }
                 isSaving = false
                 res.onSuccess { uri -> onCropped(uri) }
-                  .onFailure { err -> loadError = err.message ?: "Crop failed" }
+                  .onFailure { err ->
+                    Log.e(
+                      TAG,
+                      "Failed to save cropped image (${err::class.java.simpleName}: ${err.message})",
+                      err
+                    )
+                    loadError = "${err::class.java.simpleName}: ${err.message ?: "Crop failed"}"
+                  }
               }
             },
             enabled = !isSaving && loadedBitmap != null,
@@ -285,40 +372,168 @@ fun ImageCropDialog(
   }
 }
 
-private fun loadOrientedBitmap(context: Context, uri: Uri, extraRotationDeg: Int): Result<Bitmap> = runCatching {
+/**
+ * Copies the selected image stream strictly via [android.content.ContentResolver.openInputStream]
+ * (never reading raw file paths) into a temporary file inside [Context.getCacheDir].
+ */
+internal fun copyUriStreamToCacheTempFile(context: Context, uri: Uri): File {
   val resolver = context.contentResolver
-  val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-  resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-    ?: error("Cannot open selected image")
-
-  var sample = 1
-  val maxInitial = 2048
-  while (bounds.outWidth / sample > maxInitial || bounds.outHeight / sample > maxInitial) {
-    sample *= 2
+  val mimeType = runCatching { resolver.getType(uri)?.lowercase() }.getOrNull().orEmpty()
+  val ext = when {
+    mimeType.contains("png") -> "png"
+    mimeType.contains("webp") -> "webp"
+    mimeType.contains("heic") -> "heic"
+    mimeType.contains("heif") -> "heif"
+    mimeType.contains("jpeg") || mimeType.contains("jpg") -> "jpg"
+    else -> "img"
   }
-  val decoded = resolver.openInputStream(uri)?.use {
-    BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
-  } ?: error("Image decode failed")
 
-  val exifDeg = resolver.openInputStream(uri)?.use { stream ->
-    runCatching {
-      when (ExifInterface(stream).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
-        ExifInterface.ORIENTATION_ROTATE_90 -> 90f
-        ExifInterface.ORIENTATION_ROTATE_180 -> 180f
-        ExifInterface.ORIENTATION_ROTATE_270 -> 270f
-        else -> 0f
+  val tempDir = File(context.cacheDir, "crop_source").apply { mkdirs() }
+  val tempFile = File(tempDir, "src_${System.currentTimeMillis()}_${UUID.randomUUID()}.$ext")
+
+  val inputStream = resolver.openInputStream(uri)
+    ?: throw FileNotFoundException("ContentResolver.openInputStream returned null for uri=$uri (mime=${mimeType.ifBlank { "unknown" }})")
+
+  try {
+    val copiedBytes = inputStream.use { input ->
+      FileOutputStream(tempFile).use { output ->
+        input.copyTo(output, bufferSize = 16 * 1024)
       }
-    }.getOrDefault(0f)
-  } ?: 0f
+    }
+    if (copiedBytes <= 0L || !tempFile.exists() || tempFile.length() <= 0L) {
+      throw IOException("Selected image stream is empty (0 bytes) for uri=$uri")
+    }
+    return tempFile
+  } catch (t: Throwable) {
+    runCatching { tempFile.delete() }
+    throw t
+  }
+}
 
-  val totalDeg = (exifDeg + extraRotationDeg) % 360f
-  if (totalDeg != 0f) {
-    val m = Matrix().apply { postRotate(totalDeg) }
-    Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, m, true).also {
-      if (it != decoded) decoded.recycle()
+/**
+ * Decodes JPG, PNG, WEBP, and HEIC from a cached temp file, computes power-of-two inSampleSize
+ * so the longest side is at most [maxDimensionPx] (default 2048px), applies EXIF orientation,
+ * and falls back to ImageDecoder on Android 9+ for HEIC/WebP variants if needed.
+ */
+internal fun decodeAndOrientTempImageFile(
+  tempFile: File,
+  mimeHint: String? = null,
+  maxDimensionPx: Int = MAX_DECODE_DIMENSION_PX
+): Bitmap {
+  if (!tempFile.exists() || tempFile.length() <= 0L) {
+    throw FileNotFoundException("Cached temp image file missing or empty: ${tempFile.absolutePath}")
+  }
+
+  // Note: BitmapFactory.decodeFile(..., inJustDecodeBounds = true) always returns null;
+  // inspect bounds.outWidth / bounds.outHeight instead of checking return value.
+  val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+  FileInputStream(tempFile).use { stream ->
+    BitmapFactory.decodeStream(stream, null, bounds)
+  }
+
+  val decodedByBitmapFactory: Bitmap? = if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+    val sampleSize = computeInSampleSize(
+      width = bounds.outWidth,
+      height = bounds.outHeight,
+      maxDimensionPx = maxDimensionPx
+    )
+    val decodeOpts = BitmapFactory.Options().apply {
+      inSampleSize = sampleSize
+      inPreferredConfig = Bitmap.Config.ARGB_8888
+    }
+    FileInputStream(tempFile).use { stream ->
+      BitmapFactory.decodeStream(stream, null, decodeOpts)
     }
   } else {
-    decoded
+    null
+  }
+
+  val orientedBitmap = if (decodedByBitmapFactory != null) {
+    applyExifOrientationFromFile(decodedByBitmapFactory, tempFile)
+  } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+    // Fallback for HEIC / HEIF / animated WebP variants via Android 9+ ImageDecoder
+    // (ImageDecoder automatically applies EXIF orientation).
+    val source = ImageDecoder.createSource(tempFile)
+    ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+      decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+      val srcW = info.size.width.coerceAtLeast(1)
+      val srcH = info.size.height.coerceAtLeast(1)
+      val sampleSize = computeInSampleSize(srcW, srcH, maxDimensionPx)
+      if (sampleSize > 1) {
+        decoder.setTargetSampleSize(sampleSize)
+      } else if (max(srcW, srcH) > maxDimensionPx) {
+        val scale = maxDimensionPx.toFloat() / max(srcW, srcH).toFloat()
+        decoder.setTargetSize(
+          (srcW * scale).toInt().coerceAtLeast(1),
+          (srcH * scale).toInt().coerceAtLeast(1)
+        )
+      }
+    }
+  } else {
+    null
+  }
+
+  if (orientedBitmap == null) {
+    throw IllegalStateException(
+      "Unable to decode image file (${tempFile.length()} bytes, mime=${bounds.outMimeType ?: mimeHint ?: "unknown"}, bounds=${bounds.outWidth}x${bounds.outHeight})"
+    )
+  }
+
+  return clampMaxDimension(orientedBitmap, maxDimensionPx)
+}
+
+internal fun computeInSampleSize(width: Int, height: Int, maxDimensionPx: Int = MAX_DECODE_DIMENSION_PX): Int {
+  if (width <= 0 || height <= 0 || maxDimensionPx <= 0) return 1
+  var sample = 1
+  while ((width / sample) > maxDimensionPx || (height / sample) > maxDimensionPx) {
+    sample *= 2
+  }
+  return sample
+}
+
+internal fun applyExifOrientationFromFile(bitmap: Bitmap, imageFile: File): Bitmap {
+  val orientation = try {
+    ExifInterface(imageFile).getAttributeInt(
+      ExifInterface.TAG_ORIENTATION,
+      ExifInterface.ORIENTATION_NORMAL
+    )
+  } catch (err: Throwable) {
+    Log.w(TAG, "Failed to read EXIF orientation from ${imageFile.name}: ${err::class.java.simpleName}: ${err.message}", err)
+    ExifInterface.ORIENTATION_NORMAL
+  }
+
+  val matrix = Matrix()
+  when (orientation) {
+    ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
+    ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+    ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
+    ExifInterface.ORIENTATION_TRANSPOSE -> {
+      matrix.postRotate(90f)
+      matrix.postScale(-1f, 1f)
+    }
+    ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+    ExifInterface.ORIENTATION_TRANSVERSE -> {
+      matrix.postRotate(270f)
+      matrix.postScale(-1f, 1f)
+    }
+    ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+    else -> return bitmap
+  }
+
+  if (matrix.isIdentity) return bitmap
+  return Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true).also { transformed ->
+    if (transformed != bitmap) bitmap.recycle()
+  }
+}
+
+private fun clampMaxDimension(bitmap: Bitmap, maxDimensionPx: Int): Bitmap {
+  val longest = max(bitmap.width, bitmap.height)
+  if (longest <= maxDimensionPx || longest <= 0) return bitmap
+  val scale = maxDimensionPx.toFloat() / longest.toFloat()
+  val targetW = (bitmap.width * scale).toInt().coerceAtLeast(1)
+  val targetH = (bitmap.height * scale).toInt().coerceAtLeast(1)
+  return Bitmap.createScaledBitmap(bitmap, targetW, targetH, true).also { scaled ->
+    if (scaled != bitmap) bitmap.recycle()
   }
 }
 
@@ -363,7 +578,7 @@ private fun renderCroppedBitmapToFile(
   canvas.drawBitmap(source, matrix, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
 
   val outDir = File(context.cacheDir, "cropped_media").apply { mkdirs() }
-  val outFile = File(outDir, "crop_${System.currentTimeMillis()}.jpg")
+  val outFile = File(outDir, "crop_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}.jpg")
   FileOutputStream(outFile).use { fos ->
     outBmp.compress(Bitmap.CompressFormat.JPEG, 90, fos)
   }

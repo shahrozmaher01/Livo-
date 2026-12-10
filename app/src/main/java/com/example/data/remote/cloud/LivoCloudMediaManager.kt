@@ -3,13 +3,15 @@ package com.example.data.remote.cloud
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.graphics.Matrix
-import android.media.ExifInterface
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.Build
 import android.provider.OpenableColumns
 import android.util.Base64
 import android.util.Log
+import androidx.exifinterface.media.ExifInterface
 import com.example.data.model.MediaUploadProgress
 import com.example.data.model.StorySystemConfigEntity
 import com.example.data.model.UploadedMediaResult
@@ -99,15 +101,11 @@ class LivoCloudMediaManager(
             }
           }
 
-        if (size <= 0L && uri.scheme == "file") {
-          uri.path?.let { path ->
-            val f = File(path)
-            if (f.exists()) size = f.length()
-          }
-        }
         if (size <= 0L) {
-          resolver.openAssetFileDescriptor(uri, "r")?.use { afd ->
-            if (afd.length > 0) size = afd.length
+          runCatching {
+            resolver.openAssetFileDescriptor(uri, "r")?.use { afd ->
+              if (afd.length > 0) size = afd.length
+            }
           }
         }
 
@@ -116,7 +114,7 @@ class LivoCloudMediaManager(
           mimeType.startsWith("video/") -> true
           mimeType.startsWith("image/") -> false
           lowerName.endsWith(".mp4") || lowerName.endsWith(".mov") || lowerName.endsWith(".webm") || lowerName.endsWith(".3gp") || lowerName.endsWith(".mkv") -> true
-          lowerName.endsWith(".jpg") || lowerName.endsWith(".jpeg") || lowerName.endsWith(".png") || lowerName.endsWith(".webp") || lowerName.endsWith(".heic") -> false
+          lowerName.endsWith(".jpg") || lowerName.endsWith(".jpeg") || lowerName.endsWith(".png") || lowerName.endsWith(".webp") || lowerName.endsWith(".heic") || lowerName.endsWith(".heif") -> false
           preferredTypeHint == "VIDEO" -> true
           else -> false
         }
@@ -182,7 +180,8 @@ class LivoCloudMediaManager(
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
-        Result.failure(IllegalStateException("Unable to inspect media file: ${e.message ?: "Unknown error"}"))
+        Log.e(TAG, "Unable to inspect media uri=$uri (${e::class.java.simpleName}: ${e.message})", e)
+        Result.failure(IllegalStateException("Unable to inspect media file (${e::class.java.simpleName}): ${e.message ?: "Unknown error"}", e))
       }
     }
 
@@ -476,102 +475,158 @@ class LivoCloudMediaManager(
 
   private fun prepareImagePayload(uri: Uri, originalMime: String): Triple<ByteArray, String, String> {
     val resolver = context.contentResolver
-    // Preserve raw animated GIF / WEBP / transparent PNG when compact enough
-    if (originalMime in setOf("image/gif", "image/webp", "image/png")) {
-      val rawBytes = resolver.openInputStream(uri)?.use { it.readBytes() } ?: ByteArray(0)
-      if (rawBytes.isNotEmpty() && rawBytes.size <= 3_000_000) {
-        val thumbB64 = runCatching {
-          val bmp = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size)
-          if (bmp != null) {
-            val scale = 220f / max(bmp.width, bmp.height).coerceAtLeast(1).toFloat()
-            val tb = Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt().coerceAtLeast(1), (bmp.height * scale).toInt().coerceAtLeast(1), true)
-            val baos = ByteArrayOutputStream()
-            tb.compress(Bitmap.CompressFormat.PNG, 85, baos)
-            if (tb != bmp) tb.recycle()
-            bmp.recycle()
-            Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
-          } else ""
-        }.getOrDefault("")
-        return Triple(rawBytes, originalMime, thumbB64)
+    val tempSourceFile = File(cacheDir, "tmp_img_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}")
+    try {
+      val inputStream = resolver.openInputStream(uri)
+        ?: throw IllegalStateException("ContentResolver.openInputStream returned null for uri=$uri")
+      val copiedBytes = inputStream.use { input ->
+        FileOutputStream(tempSourceFile).use { output ->
+          input.copyTo(output, bufferSize = 16 * 1024)
+        }
       }
-    }
+      if (copiedBytes <= 0L || !tempSourceFile.exists()) {
+        throw IllegalStateException("Copied 0 bytes from uri=$uri")
+      }
 
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+      // Preserve raw animated GIF / WEBP / transparent PNG when compact enough
+      if (originalMime in setOf("image/gif", "image/webp", "image/png") && tempSourceFile.length() <= 3_000_000L) {
+        val rawBytes = tempSourceFile.readBytes()
+        if (rawBytes.isNotEmpty()) {
+          val thumbB64 = runCatching {
+            val bmp = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size)
+            if (bmp != null) {
+              val scale = 220f / max(bmp.width, bmp.height).coerceAtLeast(1).toFloat()
+              val tb = Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt().coerceAtLeast(1), (bmp.height * scale).toInt().coerceAtLeast(1), true)
+              val baos = ByteArrayOutputStream()
+              tb.compress(Bitmap.CompressFormat.PNG, 85, baos)
+              if (tb != bmp) tb.recycle()
+              bmp.recycle()
+              Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+            } else ""
+          }.getOrDefault("")
+          return Triple(rawBytes, originalMime, thumbB64)
+        }
+      }
 
-    val maxDim = 1440
-    var sampleSize = 1
-    while ((bounds.outWidth / sampleSize) > maxDim * 2 || (bounds.outHeight / sampleSize) > maxDim * 2) {
-      sampleSize *= 2
-    }
+      val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+      BitmapFactory.decodeFile(tempSourceFile.absolutePath, bounds)
 
-    val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
-    var bitmap = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, decodeOpts) }
-      ?: return Triple(ByteArray(0), "image/jpeg", "")
+      val maxDecodeDim = 2048
+      var sampleSize = 1
+      if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+        while ((bounds.outWidth / sampleSize) > maxDecodeDim || (bounds.outHeight / sampleSize) > maxDecodeDim) {
+          sampleSize *= 2
+        }
+      }
 
-    // Apply EXIF rotation safely
-    val orientation = resolver.openInputStream(uri)?.use { stream ->
-      runCatching {
-        ExifInterface(stream).getAttributeInt(
-          ExifInterface.TAG_ORIENTATION,
-          ExifInterface.ORIENTATION_NORMAL
-        )
-      }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
-    } ?: ExifInterface.ORIENTATION_NORMAL
-
-    val degrees = when (orientation) {
-      ExifInterface.ORIENTATION_ROTATE_90 -> 90f
-      ExifInterface.ORIENTATION_ROTATE_180 -> 180f
-      ExifInterface.ORIENTATION_ROTATE_270 -> 270f
-      else -> 0f
-    }
-    if (degrees != 0f) {
-      val matrix = Matrix().apply { postRotate(degrees) }
-      val rotated = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
-      if (rotated != bitmap) bitmap.recycle()
-      bitmap = rotated
-    }
-
-    // Scale down if still above maxDim
-    val longest = max(bitmap.width, bitmap.height)
-    if (longest > maxDim) {
-      val scale = maxDim.toFloat() / longest.toFloat()
-      val targetW = (bitmap.width * scale).toInt().coerceAtLeast(1)
-      val targetH = (bitmap.height * scale).toInt().coerceAtLeast(1)
-      val scaled = Bitmap.createScaledBitmap(bitmap, targetW, targetH, true)
-      if (scaled != bitmap) bitmap.recycle()
-      bitmap = scaled
-    }
-
-    val preservePng = originalMime == "image/png"
-    var quality = 86
-    var outBytes: ByteArray
-    do {
-      val baos = ByteArrayOutputStream()
-      if (preservePng) {
-        bitmap.compress(Bitmap.CompressFormat.PNG, 100, baos)
-        outBytes = baos.toByteArray()
-        break
+      val decodeOpts = BitmapFactory.Options().apply {
+        inSampleSize = sampleSize
+        inPreferredConfig = Bitmap.Config.ARGB_8888
+      }
+      var bitmap: Bitmap? = if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+        BitmapFactory.decodeFile(tempSourceFile.absolutePath, decodeOpts)
       } else {
-        bitmap.compress(Bitmap.CompressFormat.JPEG, quality, baos)
-        outBytes = baos.toByteArray()
-        quality -= 8
+        null
       }
-    } while (outBytes.size > 1_800_000 && quality >= 50)
 
-    // Generate compact 260px thumbnail
-    val thumbScale = 260f / max(bitmap.width, bitmap.height).coerceAtLeast(1).toFloat()
-    val tw = (bitmap.width * thumbScale).toInt().coerceAtLeast(1)
-    val th = (bitmap.height * thumbScale).toInt().coerceAtLeast(1)
-    val thumbBmp = Bitmap.createScaledBitmap(bitmap, tw, th, true)
-    val thumbOut = ByteArrayOutputStream()
-    thumbBmp.compress(if (preservePng) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, 72, thumbOut)
-    val thumbBase64 = Base64.encodeToString(thumbOut.toByteArray(), Base64.NO_WRAP)
+      if (bitmap != null) {
+        val orientation = runCatching {
+          ExifInterface(tempSourceFile).getAttributeInt(
+            ExifInterface.TAG_ORIENTATION,
+            ExifInterface.ORIENTATION_NORMAL
+          )
+        }.onFailure { err ->
+          Log.w(TAG, "EXIF read failed for ${tempSourceFile.name}: ${err::class.java.simpleName}: ${err.message}", err)
+        }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
 
-    if (thumbBmp != bitmap) thumbBmp.recycle()
-    bitmap.recycle()
+        val matrix = Matrix()
+        when (orientation) {
+          ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
+          ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+          ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
+          ExifInterface.ORIENTATION_TRANSPOSE -> {
+            matrix.postRotate(90f)
+            matrix.postScale(-1f, 1f)
+          }
+          ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+          ExifInterface.ORIENTATION_TRANSVERSE -> {
+            matrix.postRotate(270f)
+            matrix.postScale(-1f, 1f)
+          }
+          ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+        }
+        if (!matrix.isIdentity) {
+          val rotated = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+          if (rotated != bitmap) bitmap.recycle()
+          bitmap = rotated
+        }
+      } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        // Fallback for HEIC / HEIF / WebP variants via Android 9+ ImageDecoder (EXIF auto-applied)
+        val source = ImageDecoder.createSource(tempSourceFile)
+        bitmap = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+          decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+          val srcW = info.size.width.coerceAtLeast(1)
+          val srcH = info.size.height.coerceAtLeast(1)
+          val longest = max(srcW, srcH)
+          if (longest > maxDecodeDim) {
+            val scale = maxDecodeDim.toFloat() / longest.toFloat()
+            decoder.setTargetSize(
+              (srcW * scale).toInt().coerceAtLeast(1),
+              (srcH * scale).toInt().coerceAtLeast(1)
+            )
+          }
+        }
+      }
 
-    return Triple(outBytes, if (preservePng) "image/png" else "image/jpeg", thumbBase64)
+      val resolvedBitmap = bitmap ?: return Triple(ByteArray(0), "image/jpeg", "")
+      var workingBitmap = resolvedBitmap
+
+      val maxUploadDim = 1440
+      val longest = max(workingBitmap.width, workingBitmap.height)
+      if (longest > maxUploadDim) {
+        val scale = maxUploadDim.toFloat() / longest.toFloat()
+        val targetW = (workingBitmap.width * scale).toInt().coerceAtLeast(1)
+        val targetH = (workingBitmap.height * scale).toInt().coerceAtLeast(1)
+        val scaled = Bitmap.createScaledBitmap(workingBitmap, targetW, targetH, true)
+        if (scaled != workingBitmap) workingBitmap.recycle()
+        workingBitmap = scaled
+      }
+
+      val preservePng = originalMime == "image/png"
+      var quality = 86
+      var outBytes: ByteArray
+      do {
+        val baos = ByteArrayOutputStream()
+        if (preservePng) {
+          workingBitmap.compress(Bitmap.CompressFormat.PNG, 100, baos)
+          outBytes = baos.toByteArray()
+          break
+        } else {
+          workingBitmap.compress(Bitmap.CompressFormat.JPEG, quality, baos)
+          outBytes = baos.toByteArray()
+          quality -= 8
+        }
+      } while (outBytes.size > 1_800_000 && quality >= 50)
+
+      // Generate compact 260px thumbnail
+      val thumbScale = 260f / max(workingBitmap.width, workingBitmap.height).coerceAtLeast(1).toFloat()
+      val tw = (workingBitmap.width * thumbScale).toInt().coerceAtLeast(1)
+      val th = (workingBitmap.height * thumbScale).toInt().coerceAtLeast(1)
+      val thumbBmp = Bitmap.createScaledBitmap(workingBitmap, tw, th, true)
+      val thumbOut = ByteArrayOutputStream()
+      thumbBmp.compress(if (preservePng) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, 72, thumbOut)
+      val thumbBase64 = Base64.encodeToString(thumbOut.toByteArray(), Base64.NO_WRAP)
+
+      if (thumbBmp != workingBitmap) thumbBmp.recycle()
+      workingBitmap.recycle()
+
+      return Triple(outBytes, if (preservePng) "image/png" else "image/jpeg", thumbBase64)
+    } catch (t: Throwable) {
+      Log.e(TAG, "prepareImagePayload failed for uri=$uri mime=$originalMime (${t::class.java.simpleName}: ${t.message})", t)
+      throw t
+    } finally {
+      runCatching { tempSourceFile.delete() }
+    }
   }
 
   private fun prepareVideoPayload(uri: Uri, inspection: MediaInspection): Triple<ByteArray, String, String> {
