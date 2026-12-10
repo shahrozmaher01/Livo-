@@ -81,9 +81,10 @@ fun UserProfileSheet(
 
   val isMe = currentUser?.id == user.id
 
+  val themeState = LocalLivoThemeState.current
   ModalBottomSheet(
     onDismissRequest = onDismiss,
-    containerColor = DarkSurfaceElevated
+    containerColor = themeState.elevatedCardColor
   ) {
     Column(
       horizontalAlignment = Alignment.CenterHorizontally,
@@ -122,14 +123,16 @@ fun UserProfileSheet(
       Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
           text = targetUser.nickname,
-          color = vipNameColor(targetVipLevel, TextPrimary),
+          color = vipNameColor(targetVipLevel, MaterialTheme.colorScheme.onSurface),
           fontWeight = FontWeight.Bold,
           fontSize = 17.sp
         )
         Spacer(modifier = Modifier.width(6.dp))
         LevelBadge(level = targetUser.level)
-        Spacer(modifier = Modifier.width(4.dp))
-        CpLevelBadge(cpLevel = targetCpProfile?.cpLevel ?: 1, compact = true)
+        if (targetCouple != null) {
+          Spacer(modifier = Modifier.width(4.dp))
+          CpLevelBadge(cpLevel = targetCouple!!.coupleLevel, compact = true)
+        }
       }
 
       if (targetVipLevel > 0) {
@@ -224,10 +227,15 @@ fun UserProfileSheet(
         }
       }
 
+      val resolvedCountry = com.example.data.model.LivoCountries.findByCodeOrName(
+        targetUser.countryCode.ifBlank { targetUser.countryName }
+      )
+      val cFlag = targetUser.countryFlag.ifBlank { resolvedCountry?.flag.orEmpty() }
+      val cName = targetUser.countryName.ifBlank { resolvedCountry?.name ?: targetUser.countryCode }
       Spacer(modifier = Modifier.height(6.dp))
       Text(
-        text = "Livo ID: ${targetUser.livoId} • ${targetUser.countryCode}",
-        color = LivoCyanLight,
+        text = "Livo ID: ${targetUser.livoId} • ${listOf(cFlag, cName).filter { it.isNotBlank() }.joinToString(" ")}",
+        color = if (themeState.isLightMode) LivoViolet else LivoCyanLight,
         fontSize = 12.sp,
         fontWeight = FontWeight.Bold
       )
@@ -286,20 +294,20 @@ fun UserProfileSheet(
         modifier = Modifier.fillMaxWidth()
       ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-          Text(text = "${targetUser.followersCount}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-          Text(text = "Followers", color = TextTertiary, fontSize = 11.sp)
+          Text(text = "${targetUser.followersCount}", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+          Text(text = "Followers", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-          Text(text = "${targetUser.followingCount}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-          Text(text = "Following", color = TextTertiary, fontSize = 11.sp)
+          Text(text = "${targetUser.followingCount}", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+          Text(text = "Following", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
           Text(text = String.format("%,d", targetLevelProgress.wealthPoints), color = LivoGold, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-          Text(text = "Wealth 🪙", color = TextTertiary, fontSize = 11.sp)
+          Text(text = "Wealth 🪙", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
           Text(text = String.format("%,d", targetLevelProgress.charmPoints), color = LivoRose, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-          Text(text = "Charm ✨", color = TextTertiary, fontSize = 11.sp)
+          Text(text = "Charm ✨", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
         }
       }
 
@@ -459,11 +467,12 @@ fun UserProfileSheet(
     var cpNote by remember { mutableStateOf("") }
     AlertDialog(
       onDismissRequest = { showCpRequestDialog = false },
-      containerColor = DarkSurfaceElevated,
-      title = { Text("Send CP Request to ${targetUser.nickname}", color = TextPrimary, fontWeight = FontWeight.Bold) },
+      containerColor = themeState.elevatedCardColor,
+      title = { Text("CP Bind Request • ${targetUser.nickname}", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold) },
       text = {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-          Text("Choose relationship title:", color = TextSecondary, fontSize = 12.sp)
+          Text("CP Bind costs 50,000 Coins once ${targetUser.nickname} accepts.", color = LivoGold, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+          Text("Choose relationship title:", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
           LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             items(listOf("Soulmate", "Partner", "Bestie", "Sweetheart")) { title ->
               FilterChip(

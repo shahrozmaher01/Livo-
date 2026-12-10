@@ -3,6 +3,7 @@ package com.example.ui.screens.room
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -15,7 +16,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
@@ -24,6 +24,7 @@ import androidx.core.content.ContextCompat
 import com.example.data.model.*
 import com.example.data.repository.LivoRepository
 import com.example.ui.components.CpLevelUpOverlay
+import com.example.ui.components.ImageCropDialog
 import com.example.ui.components.VipEntryBannerOverlay
 import com.example.ui.theme.DarkBackground
 import kotlinx.coroutines.delay
@@ -49,6 +50,13 @@ private enum class RoomModalSheet {
   ROOM_INFO,
   GAMES_CENTER
 }
+
+private data class ActiveRoomEntryEffect(
+  val userId: String,
+  val userName: String,
+  val avatarUrl: String,
+  val effect: EntryEffectEntity
+)
 
 @Composable
 fun VoiceRoomScreen(
@@ -94,16 +102,18 @@ fun VoiceRoomScreen(
   val voiceState by repository.voiceEngine.connectionState.collectAsState()
   val audioConfig by repository.voiceEngine.audioConfig.collectAsState()
 
-  // Manager Decor, Sound Waves, Badges & Custom Emojis
+  // Manager Decor, Sound Waves, Badges, Custom Emojis & Entry Effects
   val allFrames by repository.managerAssets.observeEnabledFrames().collectAsState(initial = emptyList())
   val allBubbles by repository.managerAssets.observeEnabledBubbles().collectAsState(initial = emptyList())
   val allSoundWaves by repository.managerAssets.observeEnabledSoundWaves().collectAsState(initial = emptyList())
   val allBadges by repository.managerAssets.observeEnabledBadges().collectAsState(initial = emptyList())
+  val allEntryEffects by repository.managerAssets.observeEnabledEntryEffects().collectAsState(initial = emptyList())
   val allEquippedDecor by repository.managerAssets.observeAllEquippedDecorations().collectAsState(initial = emptyList())
   val allBadgeAssigns by repository.managerAssets.observeAllBadgeAssignments().collectAsState(initial = emptyList())
   val customEmojis by repository.managerAssets.observeEnabledCustomEmojis().collectAsState(initial = emptyList())
 
   val framesById = remember(allFrames) { allFrames.associateBy { it.frameId } }
+  val entryEffectsById = remember(allEntryEffects) { allEntryEffects.associateBy { it.effectId } }
   val bubblesByUser = remember(allBubbles, allEquippedDecor) {
     val mapById = allBubbles.associateBy { it.bubbleId }
     allEquippedDecor.filter { it.assetType == "BUBBLE" && it.isEquipped }
@@ -128,7 +138,7 @@ fun VoiceRoomScreen(
   var entryCheck by remember(roomId) { mutableStateOf<RoomEntryCheckResult?>(null) }
   var hasJoinedRoom by remember(roomId) { mutableStateOf(false) }
 
-  // UI modal states
+  // UI modal & dialog states
   var activeSheet by remember { mutableStateOf(RoomModalSheet.NONE) }
   var selectedSeat by remember { mutableStateOf<RoomSeatEntity?>(null) }
   var selectedMessageMenu by remember { mutableStateOf<RoomMessageEntity?>(null) }
@@ -136,6 +146,9 @@ fun VoiceRoomScreen(
   var replyTarget by remember { mutableStateOf<RoomMessageEntity?>(null) }
   var messageInput by remember { mutableStateOf("") }
   var latestGiftBanner by remember { mutableStateOf<String?>(null) }
+  var showExitConfirmDialog by remember { mutableStateOf(false) }
+  var pendingRoomAvatarCropUri by remember { mutableStateOf<Uri?>(null) }
+  var pendingWallpaperCropUri by remember { mutableStateOf<Uri?>(null) }
   val chatListState = rememberLazyListState()
 
   // Compute RBAC role & permissions cleanly
@@ -155,19 +168,26 @@ fun VoiceRoomScreen(
   }
   val staffByUser = remember(staffList) { staffList.associateBy { it.userId } }
   val usersById = remember(allUsers) { allUsers.associateBy { it.id } }
-  val userLevelsById = remember(allUsers) { allUsers.associate { it.id to it.level } }
 
   val allUserVips by repository.vip.observeAllUserVips().collectAsState(initial = emptyList())
-  val allCpProfiles by repository.cp.observeAllCpProfiles().collectAsState(initial = emptyList())
+  val topActiveCouples by repository.coupleAndMentions.observeTopCouples().collectAsState(initial = emptyList())
   val myVip by repository.vip.observeUserVip(userId).collectAsState(initial = null)
   val vipLevelsById = remember(allUserVips) {
     val now = System.currentTimeMillis()
     allUserVips.filter { it.status == "ACTIVE" && it.expiresAt > now }.associate { it.userId to it.vipLevel }
   }
-  val cpLevelsById = remember(allCpProfiles) {
-    allCpProfiles.associate { it.userId to it.cpLevel }
+  val activeCpLevelsByUserId = remember(topActiveCouples) {
+    buildMap {
+      topActiveCouples.filter { it.status == "ACTIVE" }.forEach { rel ->
+        put(rel.partnerOneId, rel.coupleLevel)
+        put(rel.partnerTwoId, rel.coupleLevel)
+      }
+    }
   }
+
   var showEntryBanner by remember(roomId) { mutableStateOf(false) }
+  var activeEntryEffect by remember(roomId) { mutableStateOf<ActiveRoomEntryEffect?>(null) }
+  val announcedEntryUsers = remember(roomId) { mutableStateListOf<String>() }
   val cpLevelUpEvent by repository.cp.levelUpEvents.collectAsState(initial = null)
   var dismissedLevelUp by remember { mutableStateOf<CpLevelUpEvent?>(null) }
   var activeGiftAnimation by remember(roomId) { mutableStateOf<RoomGiftAnimationEvent?>(null) }
@@ -180,11 +200,42 @@ fun VoiceRoomScreen(
     }
   }
 
-  LaunchedEffect(hasJoinedRoom, myVip) {
-    if (hasJoinedRoom) {
+  // Trigger VIP & Equipped Entry Effect banner on join + for joining participants
+  LaunchedEffect(hasJoinedRoom, myVip, currentUser?.equippedEntryEffectId, entryEffectsById) {
+    if (hasJoinedRoom && currentUser != null) {
       val vipLvl = myVip?.let { if (it.status == "ACTIVE" && it.expiresAt > System.currentTimeMillis()) it.vipLevel else 0 } ?: 0
       if (vipLvl > 0 && (myVip?.showEntryAnimation != false)) {
         showEntryBanner = true
+      }
+      val effId = currentUser?.equippedEntryEffectId
+      val effect = effId?.let { entryEffectsById[it] }
+      if (effect != null && userId !in announcedEntryUsers) {
+        announcedEntryUsers.add(userId)
+        activeEntryEffect = ActiveRoomEntryEffect(
+          userId = userId,
+          userName = currentUser?.nickname.orEmpty().ifBlank { "Member" },
+          avatarUrl = currentUser?.avatarUrl.orEmpty(),
+          effect = effect
+        )
+      }
+    }
+  }
+
+  LaunchedEffect(hasJoinedRoom, participants, usersById, entryEffectsById) {
+    if (!hasJoinedRoom) return@LaunchedEffect
+    participants.forEach { p ->
+      if (p.userId !in announcedEntryUsers) {
+        announcedEntryUsers.add(p.userId)
+        val u = usersById[p.userId]
+        val eff = u?.equippedEntryEffectId?.let { entryEffectsById[it] }
+        if (eff != null && p.userId != userId) {
+          activeEntryEffect = ActiveRoomEntryEffect(
+            userId = p.userId,
+            userName = u.nickname.ifBlank { p.userName },
+            avatarUrl = u.avatarUrl.ifBlank { p.userAvatar },
+            effect = eff
+          )
+        }
       }
     }
   }
@@ -206,7 +257,7 @@ fun VoiceRoomScreen(
 
   LaunchedEffect(roomId, userId) {
     if (userId.isNotBlank()) {
-      if (repository.currentRoom.value?.id == roomId) {
+      if (repository.isUserAlreadyInActiveRoomSession(roomId)) {
         hasJoinedRoom = true
         entryCheck = RoomEntryCheckResult(true, "Already joined")
       } else {
@@ -253,28 +304,16 @@ fun VoiceRoomScreen(
   val avatarPickerLauncher = rememberLauncherForActivityResult(
     contract = ActivityResultContracts.PickVisualMedia()
   ) { uri ->
-    val r = currentRoom ?: return@rememberLauncherForActivityResult
     if (uri != null) {
-      scope.launch {
-        repository.roomEngine.updateRoomCustomization(roomId = r.id, coverUrl = uri.toString())
-        Toast.makeText(context, "Room avatar updated", Toast.LENGTH_SHORT).show()
-      }
+      pendingRoomAvatarCropUri = uri
     }
   }
 
   val wallpaperPickerLauncher = rememberLauncherForActivityResult(
     contract = ActivityResultContracts.PickVisualMedia()
   ) { uri ->
-    val r = currentRoom ?: return@rememberLauncherForActivityResult
     if (uri != null) {
-      scope.launch {
-        repository.roomEngine.updateRoomCustomization(
-          roomId = r.id,
-          backgroundUrl = uri.toString(),
-          themeId = RoomThemePreset.CUSTOM.id
-        )
-        Toast.makeText(context, "Custom wallpaper updated", Toast.LENGTH_SHORT).show()
-      }
+      pendingWallpaperCropUri = uri
     }
   }
 
@@ -329,6 +368,8 @@ fun VoiceRoomScreen(
   val canEditSettings = isOwner || isPlatformAdmin || (staffRecord?.roomRole in listOf(RoomRoleType.SUPER_ADMIN.name, RoomRoleType.ADMIN.name))
   val canManageNotices = isOwner || RoomPermission.MANAGE_ANNOUNCEMENTS in myPermissions
   val canManageChat = isOwner || RoomPermission.RESTRICT_CHAT in myPermissions
+  val canMuteAll = isOwner || RoomPermission.MUTE_USERS in myPermissions
+  val canLockSeats = isOwner || RoomPermission.LOCK_SEATS in myPermissions || RoomPermission.UNLOCK_SEATS in myPermissions
   val isChatBanned = bans.any { it.userId == userId && it.restrictionType == "CHAT_MUTED" }
   val canUserChat = when {
     canManageChat -> true
@@ -343,12 +384,22 @@ fun VoiceRoomScreen(
     currentRoom?.chatRestriction == "SEATED_ONLY" -> "Seated speakers only"
     else -> null
   }
+  val activeMyVipLevel = myVip?.let {
+    if (it.status == "ACTIVE" && it.expiresAt > System.currentTimeMillis()) it.vipLevel else 0
+  } ?: 0
 
   Box(modifier = Modifier.fillMaxSize().background(DarkBackground)) {
     RoomThemeBackground(room = currentRoom)
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
       val maxContentWidth = if (maxWidth > 720.dp) 680.dp else maxWidth
+
+      // Exact Vertical Layout Order:
+      // 1. Top Header (Room DP left; Three-dot + Exit right)
+      // 2. Voice Seats Grid
+      // 3. "Welcome to My Room" / Announcement + Invite Banner DIRECTLY below Voice Seats
+      // 4. Paginated Chat Stream
+      // 5. Bottom Control Bar
       Column(
         modifier = Modifier
           .widthIn(max = maxContentWidth)
@@ -357,22 +408,25 @@ fun VoiceRoomScreen(
       ) {
         RoomTopHeader(
           room = currentRoom,
-          voiceState = voiceState,
-          hasUnreadAnnouncement = announcements.isNotEmpty() || !currentRoom?.announcement.isNullOrBlank(),
-          canEditSettings = canEditSettings,
-          onBackClick = {
-            // Minimize room: stays active in VoiceRoomForegroundService + Floating Mini-Player
-            onLeaveRoom()
-          },
-          onLeaveRoomPermanently = {
-            repository.leaveCurrentRoom()
-            onLeaveRoom()
-          },
-          onOpenAudience = { activeSheet = RoomModalSheet.AUDIENCE_MEMBERS },
-          onOpenAudioSettings = { activeSheet = RoomModalSheet.AUDIO_SETTINGS },
-          onOpenRoomSettings = { activeSheet = RoomModalSheet.OWNER_SETTINGS },
-          onOpenMoreOptions = { activeSheet = RoomModalSheet.MORE_OPTIONS },
-          onReconnectVoice = { repository.voiceEngine.reconnectVoice(roomId) }
+          onClickRoomAvatar = { activeSheet = RoomModalSheet.ROOM_INFO },
+          onExitRoomClick = { showExitConfirmDialog = true },
+          onOpenMoreOptions = { activeSheet = RoomModalSheet.MORE_OPTIONS }
+        )
+
+        RoomSeatsSection(
+          room = currentRoom,
+          seats = seats,
+          roomPermissionsByUser = staffByUser,
+          usersById = usersById,
+          vipLevelsById = vipLevelsById,
+          activeCpLevelsByUserId = activeCpLevelsByUserId,
+          soundWavesByUser = wavesByUser,
+          customFramesById = framesById,
+          badgesByUser = badgesByUser,
+          currentUserId = userId,
+          speakingLevel = speakingLevel,
+          isCurrentUserMuted = isMuted,
+          onSeatClick = { selectedSeat = it }
         )
 
         RoomAnnouncementAndInviteBanners(
@@ -396,43 +450,11 @@ fun VoiceRoomScreen(
           onOpenRequestsSheet = { activeSheet = RoomModalSheet.AUDIENCE_MEMBERS }
         )
 
-        RoomGiftAnimationBanner(bannerText = latestGiftBanner)
-
-        val activeMyVipLevel = myVip?.let {
-          if (it.status == "ACTIVE" && it.expiresAt > System.currentTimeMillis()) it.vipLevel else 0
-        } ?: 0
-        if (activeMyVipLevel > 0) {
-          VipEntryBannerOverlay(
-            nickname = currentUser?.nickname ?: "VIP Guest",
-            vipLevel = activeMyVipLevel,
-            avatarUrl = currentUser?.avatarUrl.orEmpty(),
-            visible = showEntryBanner,
-            onFinished = { showEntryBanner = false }
-          )
-        }
-
-        RoomSeatsSection(
-          room = currentRoom,
-          seats = seats,
-          roomPermissionsByUser = staffByUser,
-          usersById = usersById,
-          userLevelsById = userLevelsById,
-          vipLevelsById = vipLevelsById,
-          cpLevelsById = cpLevelsById,
-          soundWavesByUser = wavesByUser,
-          customFramesById = framesById,
-          badgesByUser = badgesByUser,
-          currentUserId = userId,
-          speakingLevel = speakingLevel,
-          isCurrentUserMuted = isMuted,
-          onSeatClick = { selectedSeat = it }
-        )
-
         RoomChatStream(
           messages = messages,
           listState = chatListState,
           vipLevelsById = vipLevelsById,
-          cpLevelsById = cpLevelsById,
+          activeCpLevelsByUserId = activeCpLevelsByUserId,
           usersById = usersById,
           bubblesByUser = bubblesByUser,
           badgesByUser = badgesByUser,
@@ -525,11 +547,121 @@ fun VoiceRoomScreen(
             giftRecipientId = currentRoom?.ownerId
             activeSheet = RoomModalSheet.GIFT_BACKPACK
           },
-          onOpenGamesSheet = { activeSheet = RoomModalSheet.GAMES_CENTER },
-          onOpenMoreOptions = { activeSheet = RoomModalSheet.MORE_OPTIONS }
+          onOpenGamesSheet = { activeSheet = RoomModalSheet.GAMES_CENTER }
         )
       }
+
+      // Floating Entry Effect, VIP Entry & Gift Banner Overlays
+      Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+          .widthIn(max = maxContentWidth)
+          .align(Alignment.TopCenter)
+          .statusBarsPadding()
+          .padding(top = 64.dp)
+      ) {
+        RoomGiftAnimationBanner(bannerText = latestGiftBanner)
+
+        activeEntryEffect?.let { entry ->
+          RoomEntryEffectOverlay(
+            userName = entry.userName,
+            avatarUrl = entry.avatarUrl,
+            effect = entry.effect,
+            visible = true,
+            onFinished = { activeEntryEffect = null }
+          )
+        }
+
+        if (activeMyVipLevel > 0) {
+          VipEntryBannerOverlay(
+            nickname = currentUser?.nickname ?: "VIP Guest",
+            vipLevel = activeMyVipLevel,
+            avatarUrl = currentUser?.avatarUrl.orEmpty(),
+            visible = showEntryBanner,
+            onFinished = { showEntryBanner = false }
+          )
+        }
+      }
     }
+  }
+
+  // Exit / Close Room Confirmation Dialog
+  if (showExitConfirmDialog) {
+    val r = currentRoom
+    RoomExitConfirmDialog(
+      roomTitle = r?.title ?: "Livo Room",
+      isOwner = isOwner,
+      onMinimizeRoom = {
+        showExitConfirmDialog = false
+        onLeaveRoom()
+      },
+      onLeaveRoom = {
+        showExitConfirmDialog = false
+        repository.leaveCurrentRoom()
+        onLeaveRoom()
+      },
+      onCloseRoom = {
+        showExitConfirmDialog = false
+        val idToClose = r?.id ?: roomId
+        scope.launch {
+          repository.closeRoom(idToClose)
+          onLeaveRoom()
+        }
+      },
+      onDismiss = { showExitConfirmDialog = false }
+    )
+  }
+
+  // Image Cropper for Room DP -> Cloud Storage Upload
+  pendingRoomAvatarCropUri?.let { srcUri ->
+    ImageCropDialog(
+      sourceUri = srcUri,
+      title = "Crop Room Picture",
+      isCircularPreview = true,
+      aspectRatio = 1f,
+      onCropped = { croppedUri ->
+        pendingRoomAvatarCropUri = null
+        val r = currentRoom ?: return@ImageCropDialog
+        scope.launch {
+          val uploadRes = repository.uploadImageToCloudStorage(croppedUri, "rooms", "cover")
+          uploadRes.onSuccess { url ->
+            repository.roomEngine.updateRoomCustomization(roomId = r.id, coverUrl = url)
+            Toast.makeText(context, "Room picture updated", Toast.LENGTH_SHORT).show()
+          }.onFailure { err ->
+            Toast.makeText(context, err.message ?: "Room picture upload failed", Toast.LENGTH_LONG).show()
+          }
+        }
+      },
+      onDismiss = { pendingRoomAvatarCropUri = null }
+    )
+  }
+
+  // Image Cropper for Room Wallpaper -> Cloud Storage Upload
+  pendingWallpaperCropUri?.let { srcUri ->
+    ImageCropDialog(
+      sourceUri = srcUri,
+      title = "Crop Room Wallpaper",
+      isCircularPreview = false,
+      aspectRatio = 9f / 16f,
+      onCropped = { croppedUri ->
+        pendingWallpaperCropUri = null
+        val r = currentRoom ?: return@ImageCropDialog
+        scope.launch {
+          val uploadRes = repository.uploadImageToCloudStorage(croppedUri, "rooms", "wallpaper")
+          uploadRes.onSuccess { url ->
+            repository.roomEngine.updateRoomCustomization(
+              roomId = r.id,
+              backgroundUrl = url,
+              themeId = RoomThemePreset.CUSTOM.id
+            )
+            Toast.makeText(context, "Custom room wallpaper updated", Toast.LENGTH_SHORT).show()
+          }.onFailure { err ->
+            Toast.makeText(context, err.message ?: "Wallpaper upload failed", Toast.LENGTH_LONG).show()
+          }
+        }
+      },
+      onDismiss = { pendingWallpaperCropUri = null }
+    )
   }
 
   // Seat Action & Moderation Sheet
@@ -743,11 +875,14 @@ fun VoiceRoomScreen(
       isOwner = isOwner || isPlatformAdmin,
       canEditSettings = canEditSettings,
       canManageNotices = canManageNotices,
+      canMuteAll = canMuteAll,
+      canLockSeats = canLockSeats,
       repository = repository,
       onSelectOption = { opt ->
         activeSheet = when (opt) {
           "INFO" -> RoomModalSheet.ROOM_INFO
           "MEMBERS" -> RoomModalSheet.AUDIENCE_MEMBERS
+          "GAMES" -> RoomModalSheet.GAMES_CENTER
           "RANKINGS" -> RoomModalSheet.RANKINGS
           "GIFT_HISTORY" -> RoomModalSheet.GIFT_HISTORY
           "AUDIO" -> RoomModalSheet.AUDIO_SETTINGS
@@ -760,6 +895,42 @@ fun VoiceRoomScreen(
           "ROLES" -> RoomModalSheet.ADMIN_ROLES
           "STATS" -> RoomModalSheet.STATISTICS
           "SAFETY" -> RoomModalSheet.SAFETY_APPEALS
+          "MUTE_ALL" -> {
+            scope.launch {
+              repository.roomEngine.setAllSpeakersMuted(roomId, true)
+              Toast.makeText(context, "All speakers muted", Toast.LENGTH_SHORT).show()
+            }
+            RoomModalSheet.NONE
+          }
+          "UNMUTE_ALL" -> {
+            scope.launch {
+              repository.roomEngine.setAllSpeakersMuted(roomId, false)
+              Toast.makeText(context, "All speakers unmuted", Toast.LENGTH_SHORT).show()
+            }
+            RoomModalSheet.NONE
+          }
+          "LOCK_ALL" -> {
+            scope.launch {
+              seats.forEach { s ->
+                if (!s.isLocked) repository.roomEngine.setSeatLocked(roomId, s.seatIndex, true)
+              }
+              Toast.makeText(context, "All seats locked", Toast.LENGTH_SHORT).show()
+            }
+            RoomModalSheet.NONE
+          }
+          "UNLOCK_ALL" -> {
+            scope.launch {
+              seats.forEach { s ->
+                if (s.isLocked) repository.roomEngine.setSeatLocked(roomId, s.seatIndex, false)
+              }
+              Toast.makeText(context, "All seats unlocked", Toast.LENGTH_SHORT).show()
+            }
+            RoomModalSheet.NONE
+          }
+          "MINIMIZE" -> {
+            onLeaveRoom()
+            RoomModalSheet.NONE
+          }
           else -> RoomModalSheet.NONE
         }
       },
@@ -767,6 +938,12 @@ fun VoiceRoomScreen(
     )
     RoomModalSheet.ROOM_INFO -> RoomInfoDialog(
       room = room,
+      voiceState = voiceState,
+      onReconnectVoice = { repository.voiceEngine.reconnectVoice(roomId) },
+      onMinimizeRoom = {
+        activeSheet = RoomModalSheet.NONE
+        onLeaveRoom()
+      },
       onShareRoom = {
         val text = repository.roomEngine.buildShareRoomPayload(room)
         val intent = Intent(Intent.ACTION_SEND).apply {

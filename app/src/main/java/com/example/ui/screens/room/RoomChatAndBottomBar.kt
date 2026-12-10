@@ -43,7 +43,7 @@ fun RoomChatStream(
   messages: List<RoomMessageEntity>,
   listState: LazyListState,
   vipLevelsById: Map<String, Int> = emptyMap(),
-  cpLevelsById: Map<String, Int> = emptyMap(),
+  activeCpLevelsByUserId: Map<String, Int> = emptyMap(),
   usersById: Map<String, UserEntity> = emptyMap(),
   bubblesByUser: Map<String, ChatBubbleEntity> = emptyMap(),
   badgesByUser: Map<String, List<CustomBadgeEntity>> = emptyMap(),
@@ -53,6 +53,12 @@ fun RoomChatStream(
   onMentionClick: (String) -> Unit = {}
 ) {
   val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+  var pageSize by remember { mutableStateOf(50) }
+  val visibleMessages = remember(messages, pageSize) {
+    if (messages.size > pageSize) messages.takeLast(pageSize) else messages
+  }
+  val hasEarlier = messages.size > visibleMessages.size
+
   LazyColumn(
     state = listState,
     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
@@ -61,7 +67,42 @@ fun RoomChatStream(
       .fillMaxWidth()
       .testTag("room_chat_list")
   ) {
-    items(messages, key = { it.id }) { msg ->
+    if (messages.isEmpty()) {
+      item(key = "chat_empty_state") {
+        Surface(
+          shape = RoundedCornerShape(12.dp),
+          color = Color(0x660B0E1E),
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp)
+        ) {
+          Text(
+            text = "No messages yet. Say hello to start chatting!",
+            color = Color(0xFFCBD5E1),
+            fontSize = 12.sp,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+          )
+        }
+      }
+    } else {
+      if (hasEarlier) {
+        item(key = "load_earlier_chat") {
+          Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)
+          ) {
+            TextButton(onClick = { pageSize += 50 }) {
+              Text(
+                text = "Load earlier messages (${messages.size - visibleMessages.size} more)",
+                color = LivoCyanLight,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold
+              )
+            }
+          }
+        }
+      }
+      items(visibleMessages, key = { it.id }) { msg ->
       when (msg.messageType) {
         "GIFT" -> {
           Surface(
@@ -236,7 +277,7 @@ fun RoomChatStream(
                   }
                 }
                 val senderVipLevel = msg.senderId?.let { vipLevelsById[it] } ?: 0
-                val senderCpLevel = msg.senderId?.let { cpLevelsById[it] } ?: 1
+                val senderCpLevel = msg.senderId?.let { activeCpLevelsByUserId[it] }
                 Row(
                   verticalAlignment = Alignment.CenterVertically,
                   horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -247,7 +288,7 @@ fun RoomChatStream(
                   if (senderVipLevel > 0) {
                     VipBadgePill(vipLevel = senderVipLevel, compact = true)
                   }
-                  if (senderCpLevel >= 2) {
+                  if (senderCpLevel != null && senderCpLevel >= 1) {
                     CpLevelBadge(cpLevel = senderCpLevel, compact = true)
                   }
                   senderBadges.take(2).forEach { b ->
@@ -312,6 +353,7 @@ fun RoomChatStream(
             }
           }
         }
+        }
       }
     }
   }
@@ -336,8 +378,7 @@ fun RoomBottomControlBar(
   onSendEmojiOrSticker: (emoji: String, isSticker: Boolean, stickerCode: String?) -> Unit,
   onSelectCustomEmoji: (CustomEmojiEntity) -> Unit = {},
   onOpenGiftSheet: () -> Unit,
-  onOpenGamesSheet: () -> Unit = {},
-  onOpenMoreOptions: () -> Unit
+  onOpenGamesSheet: () -> Unit = {}
 ) {
   var showEmojiTray by remember { mutableStateOf(false) }
   var selectedEmojiCat by remember { mutableStateOf("ALL") }
@@ -622,22 +663,6 @@ fun RoomBottomControlBar(
           tint = LivoGold
         )
       }
-
-      // More Options Button
-      IconButton(
-        onClick = onOpenMoreOptions,
-        modifier = Modifier
-          .size(48.dp)
-          .clip(CircleShape)
-          .background(DarkSurfaceElevated)
-          .testTag("room_bottom_more_button")
-      ) {
-        Icon(
-          imageVector = Icons.Default.GridView,
-          contentDescription = "More Room Options",
-          tint = Color.White
-        )
-      }
     }
   }
 }
@@ -657,9 +682,12 @@ fun ChatMessageOptionsSheet(
   onTogglePin: (String) -> Unit,
   onReportMessage: (RoomMessageEntity) -> Unit
 ) {
+  val themeState = LocalLivoThemeState.current
+  val primaryText = MaterialTheme.colorScheme.onSurface
+
   ModalBottomSheet(
     onDismissRequest = onDismiss,
-    containerColor = DarkSurfaceElevated
+    containerColor = themeState.elevatedCardColor
   ) {
     Column(
       verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -669,15 +697,15 @@ fun ChatMessageOptionsSheet(
     ) {
       Text(
         text = "${message.senderName}: ${message.content}",
-        color = Color.White,
+        color = primaryText,
         fontWeight = FontWeight.SemiBold,
         fontSize = 14.sp,
         maxLines = 2,
         overflow = TextOverflow.Ellipsis
       )
-      HorizontalDivider(color = DarkSurfaceBorder)
+      HorizontalDivider(color = themeState.borderColor)
 
-      ChatMenuRow("Reply to Message", Icons.Default.Reply, LivoCyanLight) {
+      ChatMenuRow("Reply to Message", Icons.Default.Reply, LivoCyan) {
         onReply(message)
         onDismiss()
       }
@@ -685,7 +713,7 @@ fun ChatMessageOptionsSheet(
         onMention(message.senderName)
         onDismiss()
       }
-      ChatMenuRow("Copy Text", Icons.Default.ContentCopy, Color.White) {
+      ChatMenuRow("Copy Text", Icons.Default.ContentCopy, primaryText) {
         onCopy(message.content)
         onDismiss()
       }
@@ -734,6 +762,6 @@ private fun ChatMenuRow(
   ) {
     Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
     Spacer(modifier = Modifier.width(12.dp))
-    Text(label, color = Color.White, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+    Text(label, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Medium, fontSize = 14.sp)
   }
 }

@@ -1,5 +1,6 @@
 package com.example.ui.screens.settings
 
+import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -23,13 +24,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 import com.example.data.model.UserThemePreferencesEntity
 import com.example.data.repository.LivoRepository
+import com.example.ui.components.ImageCropDialog
 import com.example.ui.localization.LivoLanguageRegistry
 import com.example.ui.localization.livoStr
 import com.example.ui.theme.*
@@ -43,6 +47,7 @@ fun ThemeCustomizationScreen(
 ) {
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
+  val themeState = LocalLivoThemeState.current
   val currentUser by repository.currentUser.collectAsState()
   val userId = currentUser?.id ?: "__guest__"
   val prefs by repository.themeAndLanguage
@@ -50,33 +55,19 @@ fun ThemeCustomizationScreen(
     .collectAsState(initial = UserThemePreferencesEntity(userId = userId))
   val presets by repository.themeAndLanguage.observeEnabledThemes().collectAsState(initial = emptyList())
 
+  var pendingBgUri by remember { mutableStateOf<Uri?>(null) }
+  var isUploadingBg by remember { mutableStateOf(false) }
+
   val bgPickerLauncher = rememberLauncherForActivityResult(
     contract = ActivityResultContracts.PickVisualMedia()
   ) { uri ->
     if (uri != null) {
-      scope.launch {
-        val uploaded = repository.managerAssets.uploadAssetFromUri(
-          uri = uri,
-          category = "CUSTOM_THEME_BG",
-          assetName = "user_bg_${userId.take(6)}",
-          preferredTypeHint = "IMAGE"
-        )
-        val url = uploaded.getOrNull()?.first ?: uri.toString()
-        repository.themeAndLanguage.saveUserThemePrefs(
-          prefs.copy(
-            userId = userId,
-            themeMode = "CUSTOM",
-            customBgType = "IMAGE",
-            customBackgroundUrl = url
-          )
-        )
-        Toast.makeText(context, "Custom background saved!", Toast.LENGTH_SHORT).show()
-      }
+      pendingBgUri = uri
     }
   }
 
   Scaffold(
-    containerColor = Color.Transparent,
+    containerColor = themeState.screenContainerColor,
     topBar = {
       TopAppBar(
         title = { Text(livoStr("profile_themes", "Themes & Appearance"), fontWeight = FontWeight.Bold) },
@@ -85,7 +76,7 @@ fun ThemeCustomizationScreen(
             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
           }
         },
-        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = themeState.topBarContainerColor)
       )
     }
   ) { padding ->
@@ -101,15 +92,15 @@ fun ThemeCustomizationScreen(
         Spacer(modifier = Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
           listOf(
-            Triple("WHITE", "White Mode", Icons.Default.LightMode),
-            Triple("BLACK", "Black Mode", Icons.Default.DarkMode),
+            Triple("WHITE", "Light Mode", Icons.Default.LightMode),
+            Triple("BLACK", "Dark Mode", Icons.Default.DarkMode),
             Triple("CUSTOM", "Custom BG", Icons.Default.Wallpaper)
           ).forEach { (mode, label, icon) ->
             val selected = prefs.themeMode == mode
             Surface(
               shape = RoundedCornerShape(14.dp),
-              color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.2f) else MaterialTheme.colorScheme.surface,
-              border = BorderStroke(if (selected) 1.5.dp else 0.8.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline),
+              color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.2f) else themeState.cardColor,
+              border = BorderStroke(if (selected) 1.5.dp else 0.8.dp, if (selected) MaterialTheme.colorScheme.primary else themeState.borderColor),
               modifier = Modifier
                 .weight(1f)
                 .heightIn(min = 68.dp)
@@ -139,21 +130,43 @@ fun ThemeCustomizationScreen(
       item {
         Card(
           shape = RoundedCornerShape(16.dp),
-          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-          border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outline)
+          colors = CardDefaults.cardColors(containerColor = themeState.cardColor),
+          border = BorderStroke(0.8.dp, themeState.borderColor)
         ) {
           Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(14.dp)) {
             Text("Custom Background & Overlay", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            if (prefs.customBackgroundUrl.isNotBlank()) {
+              Box(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .height(110.dp)
+                  .clip(RoundedCornerShape(12.dp))
+              ) {
+                AsyncImage(
+                  model = prefs.customBackgroundUrl,
+                  contentDescription = "Active Custom Background",
+                  contentScale = ContentScale.Crop,
+                  modifier = Modifier.fillMaxSize()
+                )
+              }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
               Button(
                 onClick = {
                   bgPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                 },
+                enabled = !isUploadingBg,
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp)
               ) {
-                Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Gallery Photo", fontSize = 12.sp)
+                if (isUploadingBg) {
+                  CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                  Spacer(modifier = Modifier.width(6.dp))
+                  Text("Uploading...", fontSize = 12.sp)
+                } else {
+                  Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
+                  Spacer(modifier = Modifier.width(6.dp))
+                  Text(if (prefs.customBackgroundUrl.isNotBlank()) "Change Image" else "Gallery Photo", fontSize = 12.sp)
+                }
               }
               OutlinedButton(
                 onClick = {
@@ -161,11 +174,13 @@ fun ThemeCustomizationScreen(
                     repository.themeAndLanguage.saveUserThemePrefs(
                       prefs.copy(userId = userId, customBackgroundUrl = "", themeMode = "BLACK")
                     )
+                    Toast.makeText(context, "Restored default dark theme", Toast.LENGTH_SHORT).show()
                   }
                 },
+                enabled = !isUploadingBg,
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp)
               ) {
-                Text("Reset Default", fontSize = 12.sp)
+                Text("Restore Default", fontSize = 12.sp)
               }
             }
 
@@ -282,8 +297,8 @@ fun ThemeCustomizationScreen(
         val isActive = prefs.activePresetId == preset.themeId
         Card(
           shape = RoundedCornerShape(14.dp),
-          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-          border = BorderStroke(if (isActive) 1.5.dp else 0.8.dp, if (isActive) LivoGold else MaterialTheme.colorScheme.outline),
+          colors = CardDefaults.cardColors(containerColor = themeState.cardColor),
+          border = BorderStroke(if (isActive) 1.5.dp else 0.8.dp, if (isActive) LivoGold else themeState.borderColor),
           modifier = Modifier.fillMaxWidth()
         ) {
           Row(
@@ -322,6 +337,38 @@ fun ThemeCustomizationScreen(
       }
     }
   }
+
+  if (pendingBgUri != null) {
+    ImageCropDialog(
+      sourceUri = pendingBgUri!!,
+      title = "Crop App Background",
+      isCircularPreview = false,
+      aspectRatio = 9f / 16f,
+      onCropped = { croppedUri ->
+        pendingBgUri = null
+        isUploadingBg = true
+        scope.launch {
+          val uploaded = repository.uploadImageToCloudStorage(croppedUri, "themes", "bg")
+          isUploadingBg = false
+          uploaded.onSuccess { url ->
+            repository.themeAndLanguage.saveUserThemePrefs(
+              prefs.copy(
+                userId = userId,
+                themeMode = "CUSTOM",
+                customBgType = "IMAGE",
+                customBackgroundUrl = url,
+                applyScope = "WHOLE_APP"
+              )
+            )
+            Toast.makeText(context, "Custom background applied across Livo!", Toast.LENGTH_SHORT).show()
+          }.onFailure { err ->
+            Toast.makeText(context, err.message ?: "Failed to upload background", Toast.LENGTH_LONG).show()
+          }
+        }
+      },
+      onDismiss = { pendingBgUri = null }
+    )
+  }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -332,11 +379,12 @@ fun LanguageSettingsScreen(
 ) {
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
+  val themeState = LocalLivoThemeState.current
   val languages by repository.themeAndLanguage.observeEnabledLanguages().collectAsState(initial = emptyList())
   val activeCode by repository.themeAndLanguage.activeLanguageCode.collectAsState()
 
   Scaffold(
-    containerColor = Color.Transparent,
+    containerColor = themeState.screenContainerColor,
     topBar = {
       TopAppBar(
         title = { Text(livoStr("profile_language", "App Language"), fontWeight = FontWeight.Bold) },

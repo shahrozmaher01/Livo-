@@ -134,9 +134,10 @@ class Converters {
     AuthSystemSettingsEntity::class,
     UserAuthMethodEntity::class,
     UserAuthSessionEntity::class,
-    LoginAuditLogEntity::class
+    LoginAuditLogEntity::class,
+    EntryEffectEntity::class
   ],
-  version = 10,
+  version = 11,
   exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -1348,6 +1349,44 @@ abstract class LivoDatabase : RoomDatabase() {
       }
     }
 
+    val MIGRATION_10_11 = object : Migration(10, 11) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE users ADD COLUMN countryName TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE users ADD COLUMN countryFlag TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE users ADD COLUMN profileCompleted INTEGER NOT NULL DEFAULT 1")
+        db.execSQL("ALTER TABLE users ADD COLUMN equippedEntryEffectId TEXT")
+
+        db.execSQL("ALTER TABLE agencies ADD COLUMN countryCode TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE agencies ADD COLUMN countryName TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE agencies ADD COLUMN countryFlag TEXT NOT NULL DEFAULT ''")
+
+        db.execSQL("ALTER TABLE couple_requests ADD COLUMN bindCostCoins INTEGER NOT NULL DEFAULT 50000")
+        db.execSQL("ALTER TABLE couple_requests ADD COLUMN coinSettled INTEGER NOT NULL DEFAULT 0")
+
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `entry_effects` (
+            `effectId` TEXT NOT NULL,
+            `name` TEXT NOT NULL,
+            `description` TEXT NOT NULL,
+            `mediaUrl` TEXT NOT NULL,
+            `animationStyle` TEXT NOT NULL,
+            `primaryColorHex` INTEGER NOT NULL,
+            `secondaryColorHex` INTEGER NOT NULL,
+            `durationSec` INTEGER NOT NULL,
+            `coinPrice` INTEGER NOT NULL,
+            `isFree` INTEGER NOT NULL,
+            `isEnabled` INTEGER NOT NULL,
+            `sortOrder` INTEGER NOT NULL,
+            `createdBy` TEXT NOT NULL,
+            `updatedAt` INTEGER NOT NULL,
+            PRIMARY KEY(`effectId`)
+          )
+          """.trimIndent()
+        )
+      }
+    }
+
     fun getDatabase(context: Context): LivoDatabase {
       return INSTANCE ?: synchronized(this) {
         val instance = Room.databaseBuilder(
@@ -1355,7 +1394,15 @@ abstract class LivoDatabase : RoomDatabase() {
           LivoDatabase::class.java,
           "livo_production.db"
         )
-          .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
+          .addMigrations(
+            MIGRATION_4_5,
+            MIGRATION_5_6,
+            MIGRATION_6_7,
+            MIGRATION_7_8,
+            MIGRATION_8_9,
+            MIGRATION_9_10,
+            MIGRATION_10_11
+          )
           .fallbackToDestructiveMigration()
           .build()
         INSTANCE = instance

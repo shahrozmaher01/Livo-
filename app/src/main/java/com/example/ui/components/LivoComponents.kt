@@ -101,7 +101,7 @@ fun LivoBrandHeader(
     Column {
       Text(
         text = title,
-        color = TextPrimary,
+        color = MaterialTheme.colorScheme.onSurface,
         fontWeight = FontWeight.ExtraBold,
         fontSize = 17.sp,
         letterSpacing = 0.5.sp
@@ -109,7 +109,7 @@ fun LivoBrandHeader(
       if (subtitle != null) {
         Text(
           text = subtitle,
-          color = TextSecondary,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
           fontSize = 11.sp
         )
       }
@@ -280,9 +280,10 @@ fun CoinPill(
   onClick: (() -> Unit)? = null,
   modifier: Modifier = Modifier
 ) {
+  val themeState = LocalLivoThemeState.current
   Surface(
     shape = RoundedCornerShape(16.dp),
-    color = DarkSurfaceCard,
+    color = themeState.cardColor,
     border = androidx.compose.foundation.BorderStroke(1.dp, LivoGold.copy(alpha = 0.5f)),
     modifier = modifier
       .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
@@ -295,7 +296,7 @@ fun CoinPill(
       Spacer(modifier = Modifier.width(4.dp))
       Text(
         text = String.format("%,d", balance),
-        color = LivoGoldLight,
+        color = if (themeState.isLightMode) Color(0xFFB45309) else LivoGoldLight,
         fontSize = 12.sp,
         fontWeight = FontWeight.Bold
       )
@@ -303,7 +304,7 @@ fun CoinPill(
         Spacer(modifier = Modifier.width(4.dp))
         Icon(
           imageVector = Icons.Default.Add,
-          contentDescription = "Recharge",
+          contentDescription = "Wallet",
           tint = LivoGold,
           modifier = Modifier.size(14.dp)
         )
@@ -355,11 +356,13 @@ fun LivoTopBar(
   onBackClick: (() -> Unit)? = null,
   actions: @Composable RowScope.() -> Unit = {}
 ) {
+  val themeState = LocalLivoThemeState.current
+  val onSurface = MaterialTheme.colorScheme.onSurface
   TopAppBar(
     title = {
       Text(
         text = title,
-        color = TextPrimary,
+        color = onSurface,
         fontWeight = FontWeight.Bold,
         fontSize = 18.sp
       )
@@ -370,15 +373,15 @@ fun LivoTopBar(
           Icon(
             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
             contentDescription = "Back",
-            tint = TextPrimary
+            tint = onSurface
           )
         }
       }
     },
     actions = actions,
     colors = TopAppBarDefaults.topAppBarColors(
-      containerColor = DarkBackground,
-      titleContentColor = TextPrimary
+      containerColor = themeState.topBarContainerColor,
+      titleContentColor = onSurface
     )
   )
 }
@@ -456,7 +459,7 @@ fun EmptyStateView(
         modifier = Modifier
           .size(72.dp)
           .clip(CircleShape)
-          .background(DarkSurfaceElevated)
+          .background(LocalLivoThemeState.current.elevatedCardColor)
       ) {
         Icon(
           imageVector = icon,
@@ -469,7 +472,7 @@ fun EmptyStateView(
     Spacer(modifier = Modifier.height(16.dp))
     Text(
       text = title,
-      color = TextPrimary,
+      color = MaterialTheme.colorScheme.onSurface,
       fontWeight = FontWeight.Bold,
       fontSize = 17.sp,
       textAlign = TextAlign.Center
@@ -477,7 +480,7 @@ fun EmptyStateView(
     Spacer(modifier = Modifier.height(6.dp))
     Text(
       text = description,
-      color = TextSecondary,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
       fontSize = 13.sp,
       textAlign = TextAlign.Center
     )
@@ -516,14 +519,14 @@ fun ErrorRetryView(
     Spacer(modifier = Modifier.height(12.dp))
     Text(
       text = "Operation Failed",
-      color = TextPrimary,
+      color = MaterialTheme.colorScheme.onSurface,
       fontWeight = FontWeight.Bold,
       fontSize = 16.sp
     )
     Spacer(modifier = Modifier.height(4.dp))
     Text(
       text = errorMessage,
-      color = TextSecondary,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
       fontSize = 13.sp,
       textAlign = TextAlign.Center
     )
@@ -546,10 +549,11 @@ fun RoomCard(
   onClick: () -> Unit,
   modifier: Modifier = Modifier
 ) {
+  val themeState = LocalLivoThemeState.current
   Card(
     shape = RoundedCornerShape(16.dp),
-    colors = CardDefaults.cardColors(containerColor = DarkSurfaceElevated),
-    border = BorderStroke(1.dp, DarkSurfaceBorder),
+    colors = CardDefaults.cardColors(containerColor = themeState.elevatedCardColor),
+    border = BorderStroke(1.dp, themeState.borderColor),
     modifier = modifier
       .fillMaxWidth()
       .clickable(onClick = onClick)
@@ -602,7 +606,7 @@ fun RoomCard(
         Row(verticalAlignment = Alignment.CenterVertically) {
           Text(
             text = room.title,
-            color = Color.White,
+            color = MaterialTheme.colorScheme.onSurface,
             fontWeight = FontWeight.Bold,
             fontSize = 15.sp,
             maxLines = 1,
@@ -672,7 +676,7 @@ fun RoomCard(
           Spacer(modifier = Modifier.width(6.dp))
           Text(
             text = "${room.ownerName} • ID: ${room.roomNumber}",
-            color = TextSecondary,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 12.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -751,7 +755,7 @@ fun GiftSendingModalSheet(
   val totalCost = (activeGift?.coinPrice ?: 0L) * selectedMultiplier
 
   val targetVipLevel by repository.vip.observeActiveVipLevel(targetUser.id).collectAsState(initial = 0)
-  val targetCpProfile by repository.cp.observeCpProfile(targetUser.id).collectAsState(initial = null)
+  val targetCouple by repository.coupleAndMentions.observeActiveCoupleForUser(targetUser.id).collectAsState(initial = null)
   val userBalance = wallet?.balance ?: 0L
 
   ModalBottomSheet(
@@ -794,7 +798,9 @@ fun GiftSendingModalSheet(
                 VipBadgePill(vipLevel = targetVipLevel, compact = true)
                 Spacer(modifier = Modifier.width(4.dp))
               }
-              CpLevelBadge(cpLevel = targetCpProfile?.cpLevel ?: 1, compact = true)
+              if (targetCouple != null) {
+                CpLevelBadge(cpLevel = targetCouple!!.coupleLevel, compact = true)
+              }
             }
             Text(
               text = "ID: ${targetUser.livoId} • Earns 💎 + Charm Power",

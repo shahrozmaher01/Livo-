@@ -31,6 +31,8 @@ class ManagerAssetsEngine(
   fun observeEnabledSoundWaves(): Flow<List<SoundWaveEntity>> = dao.observeEnabledSoundWaves()
   fun observeAllBadges(): Flow<List<CustomBadgeEntity>> = dao.observeAllBadges()
   fun observeEnabledBadges(): Flow<List<CustomBadgeEntity>> = dao.observeEnabledBadges()
+  fun observeAllEntryEffects(): Flow<List<EntryEffectEntity>> = dao.observeAllEntryEffects()
+  fun observeEnabledEntryEffects(): Flow<List<EntryEffectEntity>> = dao.observeEnabledEntryEffects()
   fun observeUserBadges(userId: String): Flow<List<UserBadgeAssignmentEntity>> = dao.observeUserBadges(userId)
   fun observeAllBadgeAssignments(): Flow<List<UserBadgeAssignmentEntity>> = dao.observeAllBadgeAssignments()
   fun observeUserDecorations(userId: String): Flow<List<UserDecorationOwnershipEntity>> = dao.observeUserDecorations(userId)
@@ -52,13 +54,188 @@ class ManagerAssetsEngine(
         .associate { it.userId to it.assetId }
     }
 
+  enum class StoreCategory(val label: String, val assetType: String) {
+    ENTRY_EFFECT("Entry Effects", "ENTRY_EFFECT"),
+    FRAME("Profile Frames", "FRAME"),
+    AVATAR_DECORATION("Avatar Decorations", "AVATAR_DECORATION"),
+    BADGE("Badges", "BADGE"),
+    BUBBLE("Chat Bubbles", "BUBBLE"),
+    SOUND_WAVE("Sound Waves", "SOUND_WAVE"),
+    THEME("Themes", "THEME")
+  }
+
+  data class LivoStoreCatalogItem(
+    val id: String,
+    val category: StoreCategory,
+    val name: String,
+    val description: String,
+    val previewEmoji: String,
+    val mediaUrl: String,
+    val primaryColorHex: Long,
+    val secondaryColorHex: Long,
+    val coinPrice: Long,
+    val isFree: Boolean,
+    val isVipOnly: Boolean,
+    val minVipLevel: Int,
+    val durationDays: Int
+  )
+
+  fun observeUnifiedStoreCatalog(): Flow<List<LivoStoreCatalogItem>> {
+    val firstFive = kotlinx.coroutines.flow.combine(
+      dao.observeEnabledEntryEffects(),
+      dao.observeEnabledFrames(),
+      dao.observeEnabledBadges(),
+      dao.observeEnabledBubbles(),
+      dao.observeEnabledSoundWaves()
+    ) { effects, frames, badges, bubbles, waves ->
+      val list = mutableListOf<LivoStoreCatalogItem>()
+      effects.forEach { eff ->
+        val emoji = when (eff.animationStyle) {
+          "PHOENIX_FLAME" -> "🔥"
+          "NEON_STREAK" -> "⚡"
+          "STAR_PORTAL" -> "🌌"
+          else -> "👑"
+        }
+        list += LivoStoreCatalogItem(
+          id = eff.effectId,
+          category = StoreCategory.ENTRY_EFFECT,
+          name = eff.name,
+          description = eff.description.ifBlank { "${eff.durationSec}s room entrance animation" },
+          previewEmoji = emoji,
+          mediaUrl = eff.mediaUrl,
+          primaryColorHex = eff.primaryColorHex,
+          secondaryColorHex = eff.secondaryColorHex,
+          coinPrice = eff.coinPrice,
+          isFree = eff.isFree || eff.coinPrice <= 0L,
+          isVipOnly = false,
+          minVipLevel = 0,
+          durationDays = -1
+        )
+      }
+      frames.forEach { frm ->
+        val cat = if (frm.category.equals("AVATAR_DECORATION", ignoreCase = true)) {
+          StoreCategory.AVATAR_DECORATION
+        } else {
+          StoreCategory.FRAME
+        }
+        list += LivoStoreCatalogItem(
+          id = frm.frameId,
+          category = cat,
+          name = frm.name,
+          description = frm.description,
+          previewEmoji = if (cat == StoreCategory.AVATAR_DECORATION) "✨" else "🖼️",
+          mediaUrl = frm.mediaUrl,
+          primaryColorHex = when {
+            frm.category == "VIP" || frm.category == "ROYAL" -> 0xFFF59E0BL
+            cat == StoreCategory.AVATAR_DECORATION -> 0xFFEC4899L
+            else -> 0xFF8B5CF6L
+          },
+          secondaryColorHex = 0xFF22D3EEL,
+          coinPrice = frm.coinPrice,
+          isFree = frm.isFree || frm.coinPrice <= 0L,
+          isVipOnly = frm.isVipOnly,
+          minVipLevel = frm.minVipLevel,
+          durationDays = frm.durationDays
+        )
+      }
+      badges.forEach { bdg ->
+        list += LivoStoreCatalogItem(
+          id = bdg.badgeId,
+          category = StoreCategory.BADGE,
+          name = bdg.name,
+          description = "${bdg.rarity} • ${bdg.description}".trim(' ', '•'),
+          previewEmoji = bdg.iconEmoji,
+          mediaUrl = bdg.imageUrl,
+          primaryColorHex = 0xFFF59E0BL,
+          secondaryColorHex = 0xFFEC4899L,
+          coinPrice = bdg.coinPrice,
+          isFree = bdg.isFree || bdg.coinPrice <= 0L,
+          isVipOnly = bdg.badgeTierType.equals("VIP", ignoreCase = true),
+          minVipLevel = if (bdg.badgeTierType.equals("VIP", ignoreCase = true)) 1 else 0,
+          durationDays = bdg.durationDays
+        )
+      }
+      bubbles.forEach { bbl ->
+        list += LivoStoreCatalogItem(
+          id = bbl.bubbleId,
+          category = StoreCategory.BUBBLE,
+          name = bbl.name,
+          description = bbl.description,
+          previewEmoji = "💬",
+          mediaUrl = bbl.mediaUrl,
+          primaryColorHex = bbl.borderColorHex,
+          secondaryColorHex = bbl.bgColorHex,
+          coinPrice = bbl.coinPrice,
+          isFree = bbl.isFree || bbl.coinPrice <= 0L,
+          isVipOnly = bbl.isVipOnly,
+          minVipLevel = if (bbl.isVipOnly) 1 else 0,
+          durationDays = bbl.durationDays
+        )
+      }
+      waves.forEach { wav ->
+        list += LivoStoreCatalogItem(
+          id = wav.waveId,
+          category = StoreCategory.SOUND_WAVE,
+          name = wav.name,
+          description = wav.description.ifBlank { wav.animationPattern },
+          previewEmoji = "〰️",
+          mediaUrl = wav.mediaUrl,
+          primaryColorHex = wav.primaryColorHex,
+          secondaryColorHex = wav.secondaryColorHex,
+          coinPrice = wav.coinPrice,
+          isFree = wav.isFree || wav.coinPrice <= 0L,
+          isVipOnly = false,
+          minVipLevel = 0,
+          durationDays = wav.durationDays
+        )
+      }
+      list
+    }
+    return kotlinx.coroutines.flow.combine(firstFive, dao.observeEnabledThemePresets()) { base, themes ->
+      val themeItems = themes.map { thm ->
+        LivoStoreCatalogItem(
+          id = thm.themeId,
+          category = StoreCategory.THEME,
+          name = thm.name,
+          description = "${thm.baseMode} theme preset",
+          previewEmoji = "🎨",
+          mediaUrl = thm.backgroundImageUrl,
+          primaryColorHex = thm.primaryColorHex,
+          secondaryColorHex = thm.secondaryColorHex,
+          coinPrice = thm.coinPrice,
+          isFree = thm.isFree || thm.coinPrice <= 0L,
+          isVipOnly = thm.isVipOnly,
+          minVipLevel = if (thm.isVipOnly) 1 else 0,
+          durationDays = -1
+        )
+      }
+      base + themeItems
+    }
+  }
+
   suspend fun ensureSeeded() = withContext(Dispatchers.IO) {
-    if (dao.observeAllFrames().firstOrNull().isNullOrEmpty()) {
+    val existingFrames = dao.observeAllFrames().firstOrNull().orEmpty()
+    if (existingFrames.isEmpty()) {
       listOf(
         CustomFrameEntity("frm_aurora_crown", "Aurora Crown", "Shimmering cosmic halo", "VIP", "", "", "image/png", false, 0L, true, false, 0, -1, true, 1),
         CustomFrameEntity("frm_royal_gold", "Royal Sovereign", "Official gold filigree border", "ROYAL", "", "", "image/png", false, 800L, false, false, 0, 30, true, 2),
-        CustomFrameEntity("frm_neon_cyber", "Cyber Neon Ring", "Electric cyan neon ring", "GENERAL", "", "", "image/png", false, 400L, false, false, 0, 15, true, 3)
+        CustomFrameEntity("frm_neon_cyber", "Cyber Neon Ring", "Electric cyan neon ring", "GENERAL", "", "", "image/png", false, 400L, false, false, 0, 15, true, 3),
+        CustomFrameEntity("dec_celestial_halo", "Celestial Star Halo", "Floating starlight avatar decoration", "AVATAR_DECORATION", "", "", "image/png", false, 650L, false, false, 0, 30, true, 4),
+        CustomFrameEntity("dec_sakura_petals", "Sakura Glow Ring", "Blossom pink avatar aura decoration", "AVATAR_DECORATION", "", "", "image/png", false, 450L, false, false, 0, 30, true, 5)
       ).forEach { dao.upsertFrame(it) }
+    } else if (existingFrames.none { it.category.equals("AVATAR_DECORATION", ignoreCase = true) }) {
+      listOf(
+        CustomFrameEntity("dec_celestial_halo", "Celestial Star Halo", "Floating starlight avatar decoration", "AVATAR_DECORATION", "", "", "image/png", false, 650L, false, false, 0, 30, true, 4),
+        CustomFrameEntity("dec_sakura_petals", "Sakura Glow Ring", "Blossom pink avatar aura decoration", "AVATAR_DECORATION", "", "", "image/png", false, 450L, false, false, 0, 30, true, 5)
+      ).forEach { dao.upsertFrame(it) }
+    }
+    if (dao.observeAllEntryEffects().firstOrNull().isNullOrEmpty()) {
+      listOf(
+        EntryEffectEntity("eff_galaxy_arrival", "Galaxy Arrival", "Luminous violet nebula entrance swirl", "", "STAR_PORTAL", 0xFF8B5CF6, 0xFF22D3EE, 4, 1200L, false, true, 1),
+        EntryEffectEntity("eff_golden_chariot", "Golden Chariot", "Royal gold crest spotlight on room join", "", "ROYAL_ARRIVAL", 0xFFF59E0B, 0xFFFDE047, 5, 3500L, false, true, 2),
+        EntryEffectEntity("eff_phoenix_wings", "Phoenix Wings", "Fiery crimson-gold wing reveal", "", "PHOENIX_FLAME", 0xFFEF4444, 0xFFF97316, 5, 5000L, false, true, 3),
+        EntryEffectEntity("eff_cyber_pulse", "Cyber Neon Pulse", "Electric cyan holographic ring entrance", "", "NEON_STREAK", 0xFF06B6D4, 0xFF3B82F6, 4, 900L, false, true, 4)
+      ).forEach { dao.upsertEntryEffect(it) }
     }
     if (dao.observeAllBubbles().firstOrNull().isNullOrEmpty()) {
       listOf(
@@ -163,8 +340,23 @@ class ManagerAssetsEngine(
   suspend fun deleteFrame(frameId: String): Result<String> = withContext(Dispatchers.IO) {
     dao.deleteFrame(frameId)
     dao.deleteOwnershipForAsset("FRAME", frameId)
+    dao.deleteOwnershipForAsset("AVATAR_DECORATION", frameId)
     cloudWriters().deleteAssetDoc("custom_frames", frameId)
     Result.success("Frame deleted")
+  }
+
+  suspend fun saveEntryEffect(effect: EntryEffectEntity): Result<String> = withContext(Dispatchers.IO) {
+    val clean = effect.copy(updatedAt = System.currentTimeMillis())
+    dao.upsertEntryEffect(clean)
+    cloudWriters().syncEntryEffect(clean)
+    Result.success("Entry effect '${clean.name}' saved")
+  }
+
+  suspend fun deleteEntryEffect(effectId: String): Result<String> = withContext(Dispatchers.IO) {
+    dao.deleteEntryEffect(effectId)
+    dao.deleteOwnershipForAsset("ENTRY_EFFECT", effectId)
+    cloudWriters().deleteAssetDoc("entry_effects", effectId)
+    Result.success("Entry effect deleted")
   }
 
   suspend fun saveBubble(bubble: ChatBubbleEntity): Result<String> = withContext(Dispatchers.IO) {
@@ -211,7 +403,7 @@ class ManagerAssetsEngine(
 
   suspend fun assignDecorationToUser(
     targetUserId: String,
-    assetType: String, // FRAME, BUBBLE, SOUND_WAVE, BADGE
+    assetType: String, // FRAME, AVATAR_DECORATION, ENTRY_EFFECT, BUBBLE, SOUND_WAVE, BADGE, THEME
     assetId: String,
     assetName: String,
     durationDays: Int = -1
@@ -229,7 +421,12 @@ class ManagerAssetsEngine(
       acquiredAt = now,
       expiresAt = exp
     )
+    val existingTypeItems = dao.observeUserDecorations(targetUserId).firstOrNull().orEmpty()
+      .filter { it.assetType == assetType && it.isEquipped && it.assetId != assetId }
     dao.unequipDecorationType(targetUserId, assetType)
+    existingTypeItems.forEach { prev ->
+      cloudWriters().syncUserDecorationOwnership(prev.copy(isEquipped = false))
+    }
     dao.upsertUserDecoration(ownership)
     if (assetType == "BADGE") {
       val badgeAssign = UserBadgeAssignmentEntity(
@@ -242,22 +439,128 @@ class ManagerAssetsEngine(
       )
       dao.upsertUserBadgeAssignment(badgeAssign)
       cloudWriters().syncUserBadgeAssignment(badgeAssign)
-    } else if (assetType == "FRAME") {
+    } else if (assetType == "FRAME" || assetType == "AVATAR_DECORATION") {
       database.userDao().getUserById(targetUserId)?.let { u ->
         val updated = u.copy(equippedFrameId = assetId)
+        database.userDao().updateUser(updated)
+        database.roomDao().updateSeatProfileForUser(u.id, u.nickname, u.avatarUrl, assetId)
+        onUserMutated(targetUserId)
+        cloudWriters().updateUserProfiles(updated)
+      }
+    } else if (assetType == "ENTRY_EFFECT") {
+      database.userDao().getUserById(targetUserId)?.let { u ->
+        val updated = u.copy(equippedEntryEffectId = assetId)
         database.userDao().updateUser(updated)
         onUserMutated(targetUserId)
         cloudWriters().updateUserProfiles(updated)
       }
     }
     cloudWriters().syncUserDecorationOwnership(ownership)
-    Result.success("Assigned $assetName to user")
+    Result.success("Equipped $assetName")
   }
 
   suspend fun removeUserBadge(targetUserId: String, badgeId: String): Result<String> = withContext(Dispatchers.IO) {
     dao.removeUserBadgeAssignment(targetUserId, badgeId)
     cloudWriters().deleteUserBadgeAssignment(targetUserId, badgeId)
     Result.success("Badge removed from user")
+  }
+
+  suspend fun purchaseStoreItemAtomic(item: LivoStoreCatalogItem): Result<String> = withContext(Dispatchers.IO) {
+    val user = getCurrentUser() ?: return@withContext Result.failure(IllegalStateException("Not logged in"))
+    val now = System.currentTimeMillis()
+    val existing = dao.getUserDecoration(user.id, item.category.assetType, item.id)
+    val validExisting = existing != null && (existing.expiresAt <= 0L || existing.expiresAt > now)
+    if (validExisting) {
+      return@withContext Result.failure(IllegalStateException("You already own ${item.name}. Open Backpack to equip it."))
+    }
+    if (item.isVipOnly && item.minVipLevel > 0) {
+      val vip = database.growthAndBannerDao().getUserVip(user.id)
+      val vipActive = vip != null && vip.vipLevel >= item.minVipLevel && (vip.expiresAt <= 0L || vip.expiresAt > now)
+      if (!vipActive) {
+        return@withContext Result.failure(IllegalStateException("Requires VIP ${item.minVipLevel} to unlock ${item.name}."))
+      }
+    }
+    if (!item.isFree && item.coinPrice > 0L) {
+      val wallet = database.walletDao().getWallet(user.id)
+        ?: return@withContext Result.failure(IllegalStateException("Wallet not initialized"))
+      if (wallet.balance < item.coinPrice) {
+        return@withContext Result.failure(IllegalStateException("Insufficient coins (${item.coinPrice} Coins required)."))
+      }
+      val updatedWallet = wallet.copy(
+        balance = wallet.balance - item.coinPrice,
+        totalSpent = wallet.totalSpent + item.coinPrice,
+        updatedAt = now
+      )
+      database.walletDao().insertOrUpdateWallet(updatedWallet)
+      val tx = CoinTransactionEntity(
+        transactionId = "tx_store_${UUID.randomUUID().toString().take(12)}",
+        userId = user.id,
+        amount = -item.coinPrice,
+        balanceBefore = wallet.balance,
+        balanceAfter = updatedWallet.balance,
+        type = "STORE_PURCHASE",
+        referenceId = item.id,
+        description = "Store purchase (${item.category.label}): ${item.name}",
+        timestamp = now
+      )
+      database.walletDao().insertTransaction(tx)
+      cloudWriters().syncWallet(updatedWallet)
+      cloudWriters().syncCoinTransaction(tx)
+    }
+    assignDecorationToUser(
+      targetUserId = user.id,
+      assetType = item.category.assetType,
+      assetId = item.id,
+      assetName = item.name,
+      durationDays = item.durationDays
+    ).map {
+      "Purchased and equipped ${item.name}"
+    }
+  }
+
+  suspend fun toggleEquipBackpackItem(
+    assetType: String,
+    assetId: String,
+    assetName: String,
+    equip: Boolean
+  ): Result<String> = withContext(Dispatchers.IO) {
+    val user = getCurrentUser() ?: return@withContext Result.failure(IllegalStateException("Not logged in"))
+    val now = System.currentTimeMillis()
+    val owned = dao.getUserDecoration(user.id, assetType, assetId)
+      ?: return@withContext Result.failure(IllegalStateException("Item is not owned in your Backpack."))
+    if (owned.expiresAt in 1..now) {
+      return@withContext Result.failure(IllegalStateException("This item has expired."))
+    }
+
+    if (equip) {
+      assignDecorationToUser(
+        targetUserId = user.id,
+        assetType = assetType,
+        assetId = assetId,
+        assetName = assetName.ifBlank { owned.assetName },
+        durationDays = if (owned.expiresAt > 0L) ((owned.expiresAt - now) / 86_400_000L).toInt().coerceAtLeast(1) else -1
+      ).map { "Equipped ${owned.assetName}" }
+    } else {
+      val updatedOwned = owned.copy(isEquipped = false)
+      dao.upsertUserDecoration(updatedOwned)
+      cloudWriters().syncUserDecorationOwnership(updatedOwned)
+      if (assetType == "BADGE") {
+        dao.removeUserBadgeAssignment(user.id, assetId)
+        cloudWriters().deleteUserBadgeAssignment(user.id, assetId)
+      } else if ((assetType == "FRAME" || assetType == "AVATAR_DECORATION") && user.equippedFrameId == assetId) {
+        val updatedUser = user.copy(equippedFrameId = null)
+        database.userDao().updateUser(updatedUser)
+        database.roomDao().updateSeatProfileForUser(user.id, user.nickname, user.avatarUrl, null)
+        onUserMutated(user.id)
+        cloudWriters().updateUserProfiles(updatedUser)
+      } else if (assetType == "ENTRY_EFFECT" && user.equippedEntryEffectId == assetId) {
+        val updatedUser = user.copy(equippedEntryEffectId = null)
+        database.userDao().updateUser(updatedUser)
+        onUserMutated(user.id)
+        cloudWriters().updateUserProfiles(updatedUser)
+      }
+      Result.success("Unequipped ${owned.assetName}")
+    }
   }
 
   suspend fun acquireAndEquipDecoration(
@@ -278,22 +581,26 @@ class ManagerAssetsEngine(
       if (wallet.balance < coinPrice) {
         return@withContext Result.failure(IllegalStateException("Insufficient coins ($coinPrice required)"))
       }
-      database.walletDao().insertOrUpdateWallet(
-        wallet.copy(balance = wallet.balance - coinPrice, totalSpent = wallet.totalSpent + coinPrice, updatedAt = now)
+      val updatedWallet = wallet.copy(
+        balance = wallet.balance - coinPrice,
+        totalSpent = wallet.totalSpent + coinPrice,
+        updatedAt = now
       )
-      database.walletDao().insertTransaction(
-        CoinTransactionEntity(
-          transactionId = "tx_dec_${UUID.randomUUID().toString().take(12)}",
-          userId = user.id,
-          amount = -coinPrice,
-          balanceBefore = wallet.balance,
-          balanceAfter = wallet.balance - coinPrice,
-          type = "DECORATION_PURCHASE",
-          referenceId = assetId,
-          description = "Purchased $assetType: $assetName",
-          timestamp = now
-        )
+      database.walletDao().insertOrUpdateWallet(updatedWallet)
+      val tx = CoinTransactionEntity(
+        transactionId = "tx_dec_${UUID.randomUUID().toString().take(12)}",
+        userId = user.id,
+        amount = -coinPrice,
+        balanceBefore = wallet.balance,
+        balanceAfter = updatedWallet.balance,
+        type = "DECORATION_PURCHASE",
+        referenceId = assetId,
+        description = "Purchased $assetType: $assetName",
+        timestamp = now
       )
+      database.walletDao().insertTransaction(tx)
+      cloudWriters().syncWallet(updatedWallet)
+      cloudWriters().syncCoinTransaction(tx)
     }
     assignDecorationToUser(user.id, assetType, assetId, assetName, durationDays)
   }

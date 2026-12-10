@@ -124,6 +124,8 @@ data class CoupleRequestEntity(
   val relationshipTitle: String = "Soulmate", // Partner, Bestie, Soulmate, Sweetheart
   val message: String = "",
   val status: String = "PENDING", // PENDING, ACCEPTED, REJECTED, CANCELLED
+  val bindCostCoins: Long = 50_000L,
+  val coinSettled: Boolean = false,
   val createdAt: Long = System.currentTimeMillis(),
   val respondedAt: Long = 0L
 )

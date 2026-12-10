@@ -83,6 +83,16 @@ suspend fun LivoCloudWriters.syncCustomBadge(b: CustomBadgeEntity): Result<Unit>
     "sortOrder" to b.sortOrder, "createdBy" to b.createdBy, "updatedAt" to FieldValue.serverTimestamp()
   ))
 
+suspend fun LivoCloudWriters.syncEntryEffect(e: EntryEffectEntity): Result<Unit> =
+  writeDoc("entry_effects", e.effectId, mapOf(
+    "effectId" to e.effectId, "name" to e.name, "description" to e.description,
+    "mediaUrl" to e.mediaUrl, "animationStyle" to e.animationStyle,
+    "primaryColorHex" to e.primaryColorHex, "secondaryColorHex" to e.secondaryColorHex,
+    "durationSec" to e.durationSec, "coinPrice" to e.coinPrice,
+    "isFree" to e.isFree, "isEnabled" to e.isEnabled, "sortOrder" to e.sortOrder,
+    "createdBy" to e.createdBy, "updatedAt" to FieldValue.serverTimestamp()
+  ))
+
 suspend fun LivoCloudWriters.syncUserBadgeAssignment(a: UserBadgeAssignmentEntity): Result<Unit> =
   writeDoc("user_badge_assignments", "${a.userId}_${a.badgeId}", mapOf(
     "userId" to a.userId, "badgeId" to a.badgeId, "isEquipped" to a.isEquipped,
@@ -161,7 +171,8 @@ suspend fun LivoCloudWriters.syncCoupleRequest(r: CoupleRequestEntity): Result<U
     "senderName" to r.senderName, "senderAvatar" to r.senderAvatar, "receiverId" to r.receiverId,
     "receiverLivoId" to r.receiverLivoId, "receiverName" to r.receiverName,
     "receiverAvatar" to r.receiverAvatar, "relationshipTitle" to r.relationshipTitle,
-    "message" to r.message, "status" to r.status, "createdAt" to r.createdAt,
+    "message" to r.message, "bindCostCoins" to r.bindCostCoins, "coinSettled" to r.coinSettled,
+    "status" to r.status, "createdAt" to r.createdAt,
     "respondedAt" to r.respondedAt, "updatedAt" to FieldValue.serverTimestamp()
   ))
 
@@ -458,20 +469,79 @@ fun LivoCloudSyncEngine.attachPlatformUpgradeListeners(uid: String) {
     }
   })
 
+  addUpgradeRegistration(firestore.collection("entry_effects").addSnapshotListener { snaps, err ->
+    if (err != null || snaps == null) return@addSnapshotListener
+    upgradeSyncScope.launch {
+      snaps.documents.forEach { d ->
+        if (d.str("name").isNotBlank()) {
+          dao.upsertEntryEffect(EntryEffectEntity(
+            effectId = d.str("effectId", d.id),
+            name = d.str("name"),
+            description = d.str("description"),
+            mediaUrl = d.str("mediaUrl"),
+            animationStyle = d.str("animationStyle", "ROYAL_ARRIVAL"),
+            primaryColorHex = d.lng("primaryColorHex", d.lng("accentColorHex", 0xFF8B5CF6)),
+            secondaryColorHex = d.lng("secondaryColorHex", 0xFF22D3EE),
+            durationSec = d.intVal("durationSec", d.intVal("durationSeconds", 4)),
+            coinPrice = d.lng("coinPrice"),
+            isFree = d.boolVal("isFree"),
+            isEnabled = d.boolVal("isEnabled", true),
+            sortOrder = d.intVal("sortOrder", 1),
+            createdBy = d.str("createdBy", "OFFICIAL")
+          ))
+        }
+      }
+    }
+  })
+
+  addUpgradeRegistration(firestore.collection("user_decorations").whereEqualTo("userId", uid).addSnapshotListener { snaps, err ->
+    if (err != null || snaps == null) return@addSnapshotListener
+    upgradeSyncScope.launch {
+      snaps.documents.forEach { d ->
+        val aType = d.str("assetType")
+        val aId = d.str("assetId")
+        if (aType.isNotBlank() && aId.isNotBlank()) {
+          dao.upsertUserDecoration(UserDecorationOwnershipEntity(
+            userId = d.str("userId", uid), assetType = aType, assetId = aId,
+            assetName = d.str("assetName", aId), isEquipped = d.boolVal("isEquipped"),
+            assignedBy = d.str("assignedBy", "STORE"), acquiredAt = d.lng("acquiredAt"),
+            expiresAt = d.lng("expiresAt", -1L)
+          ))
+        }
+      }
+    }
+  })
+
+  fun parseCoupleRequest(d: DocumentSnapshot): CoupleRequestEntity = CoupleRequestEntity(
+    requestId = d.str("requestId", d.id), senderId = d.str("senderId"),
+    senderLivoId = d.lng("senderLivoId"), senderName = d.str("senderName"),
+    senderAvatar = d.str("senderAvatar"), receiverId = d.str("receiverId"),
+    receiverLivoId = d.lng("receiverLivoId"), receiverName = d.str("receiverName"),
+    receiverAvatar = d.str("receiverAvatar"), relationshipTitle = d.str("relationshipTitle", "Soulmate"),
+    message = d.str("message"), bindCostCoins = d.lng("bindCostCoins", 50_000L),
+    coinSettled = d.boolVal("coinSettled"), status = d.str("status", "PENDING"),
+    createdAt = d.lng("createdAt"), respondedAt = d.lng("respondedAt")
+  )
+
   addUpgradeRegistration(
     firestore.collection("couple_requests").whereEqualTo("receiverId", uid).addSnapshotListener { snaps, err ->
       if (err != null || snaps == null) return@addSnapshotListener
       upgradeSyncScope.launch {
+        snaps.documents.forEach { d -> dao.upsertCoupleRequest(parseCoupleRequest(d)) }
+      }
+    }
+  )
+
+  addUpgradeRegistration(
+    firestore.collection("couple_requests").whereEqualTo("senderId", uid).addSnapshotListener { snaps, err ->
+      if (err != null || snaps == null) return@addSnapshotListener
+      upgradeSyncScope.launch {
         snaps.documents.forEach { d ->
-          dao.upsertCoupleRequest(CoupleRequestEntity(
-            requestId = d.str("requestId", d.id), senderId = d.str("senderId"),
-            senderLivoId = d.lng("senderLivoId"), senderName = d.str("senderName"),
-            senderAvatar = d.str("senderAvatar"), receiverId = d.str("receiverId"),
-            receiverLivoId = d.lng("receiverLivoId"), receiverName = d.str("receiverName"),
-            receiverAvatar = d.str("receiverAvatar"), relationshipTitle = d.str("relationshipTitle", "Soulmate"),
-            message = d.str("message"), status = d.str("status", "PENDING"),
-            createdAt = d.lng("createdAt"), respondedAt = d.lng("respondedAt")
-          ))
+          val req = parseCoupleRequest(d)
+          dao.upsertCoupleRequest(req)
+          if (req.status == "ACCEPTED" && !req.coinSettled) {
+            onOutgoingCoupleRequestAccepted(req)
+          }
         }
       }
     }

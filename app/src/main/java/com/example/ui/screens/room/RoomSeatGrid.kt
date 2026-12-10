@@ -43,9 +43,8 @@ fun RoomSeatsSection(
   seats: List<RoomSeatEntity>,
   roomPermissionsByUser: Map<String, RoomMemberPermissionEntity>,
   usersById: Map<String, UserEntity> = emptyMap(),
-  userLevelsById: Map<String, Int>,
   vipLevelsById: Map<String, Int> = emptyMap(),
-  cpLevelsById: Map<String, Int> = emptyMap(),
+  activeCpLevelsByUserId: Map<String, Int> = emptyMap(),
   soundWavesByUser: Map<String, SoundWaveEntity> = emptyMap(),
   customFramesById: Map<String, CustomFrameEntity> = emptyMap(),
   badgesByUser: Map<String, List<CustomBadgeEntity>> = emptyMap(),
@@ -59,9 +58,9 @@ fun RoomSeatsSection(
   }.getOrDefault(RoomSeatStyle.CIRCLE_NEON)
 
   val gridHeight = when {
-    seats.size <= 8 -> 228.dp
-    seats.size <= 12 -> 284.dp
-    else -> 320.dp
+    seats.size <= 8 -> 216.dp
+    seats.size <= 12 -> 276.dp
+    else -> 312.dp
   }
 
   LazyVerticalGrid(
@@ -98,9 +97,8 @@ fun RoomSeatsSection(
       val resolvedFrameId = if (occupantId != null) {
         liveUser?.equippedFrameId ?: seat.equippedFrameId
       } else null
-      val userLevel = occupantId?.let { liveUser?.level ?: userLevelsById[it] } ?: 1
       val vipLevel = occupantId?.let { vipLevelsById[it] } ?: 0
-      val cpLevel = occupantId?.let { cpLevelsById[it] } ?: 1
+      val activeCpLevel = occupantId?.let { activeCpLevelsByUserId[it] }
       val customFrame = resolvedFrameId?.let { customFramesById[it] }
       val soundWave = occupantId?.let { soundWavesByUser[it] }
       val userBadges = occupantId?.let { badgesByUser[it] }.orEmpty()
@@ -113,15 +111,13 @@ fun RoomSeatsSection(
         seatStyle = seatStyle,
         isOwner = occupantId != null && occupantId == room?.ownerId,
         staffRole = staffRole,
-        userLevel = userLevel,
         vipLevel = vipLevel,
-        cpLevel = cpLevel,
+        activeCpLevel = activeCpLevel,
         customFrame = customFrame,
         soundWave = soundWave,
         userBadges = userBadges,
         isMuted = effectiveMuted,
         isSpeaking = activeSpeaking,
-        speakingLevel = if (isMeOnSeat) speakingLevel else if (activeSpeaking) 0.55f else 0f,
         onClick = { onSeatClick(seat) }
       )
     }
@@ -137,15 +133,13 @@ private fun VoiceSeatCard(
   seatStyle: RoomSeatStyle,
   isOwner: Boolean,
   staffRole: RoomRoleType?,
-  userLevel: Int,
   vipLevel: Int,
-  cpLevel: Int,
+  activeCpLevel: Int?,
   customFrame: CustomFrameEntity? = null,
   soundWave: SoundWaveEntity? = null,
   userBadges: List<CustomBadgeEntity> = emptyList(),
   isMuted: Boolean,
   isSpeaking: Boolean,
-  speakingLevel: Float,
   onClick: () -> Unit
 ) {
   val glowTransition = rememberInfiniteTransition(label = "seat_glow_${seat.seatIndex}")
@@ -310,7 +304,7 @@ private fun VoiceSeatCard(
         Text(
           text = resolvedName,
           color = vipNameColor(vipLevel, Color.White),
-          fontSize = 11.sp,
+          fontSize = 11.5.sp,
           fontWeight = FontWeight.SemiBold,
           textAlign = TextAlign.Center,
           maxLines = 1,
@@ -321,36 +315,23 @@ private fun VoiceSeatCard(
             .testTag("room_seat_name_${seat.seatIndex}")
         )
       }
-      Spacer(modifier = Modifier.height(2.dp))
-      Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
-        modifier = Modifier.fillMaxWidth()
-      ) {
-        if (vipLevel in 1..7) {
-          VipBadgePill(
-            vipLevel = vipLevel,
-            compact = true,
-            modifier = Modifier.testTag("room_seat_vip_${seat.seatIndex}")
-          )
-        }
-        Text(
-          text = "L$userLevel",
-          color = LivoGoldLight,
-          fontSize = 8.5.sp,
-          fontWeight = FontWeight.Bold
-        )
-        if (cpLevel >= 2) {
-          CpLevelBadge(cpLevel = cpLevel, compact = true)
-        }
-      }
-      if (userBadges.isNotEmpty()) {
-        Spacer(modifier = Modifier.height(1.5.dp))
+      if (vipLevel in 1..7 || (activeCpLevel != null && activeCpLevel >= 1) || userBadges.isNotEmpty()) {
+        Spacer(modifier = Modifier.height(2.dp))
         Row(
           verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally),
+          horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
           modifier = Modifier.fillMaxWidth()
         ) {
+          if (vipLevel in 1..7) {
+            VipBadgePill(
+              vipLevel = vipLevel,
+              compact = true,
+              modifier = Modifier.testTag("room_seat_vip_${seat.seatIndex}")
+            )
+          }
+          if (activeCpLevel != null && activeCpLevel >= 1) {
+            CpLevelBadge(cpLevel = activeCpLevel, compact = true)
+          }
           userBadges.take(2).forEach { badge ->
             if (badge.imageUrl.isNotBlank()) {
               AsyncImage(
@@ -417,9 +398,12 @@ fun SeatActionAndModerationSheet(
   var showTransferPicker by remember { mutableStateOf(false) }
   var showInvitePicker by remember { mutableStateOf(false) }
 
+  val themeState = LocalLivoThemeState.current
+  val primaryText = MaterialTheme.colorScheme.onSurface
+
   ModalBottomSheet(
     onDismissRequest = onDismiss,
-    containerColor = DarkSurfaceElevated
+    containerColor = themeState.elevatedCardColor
   ) {
     LazyColumn(
       contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
@@ -431,12 +415,12 @@ fun SeatActionAndModerationSheet(
       item {
         Text(
           text = if (isOccupied) "${resolvedSeatName.ifBlank { "Participant" }} • Seat #${seat.seatIndex + 1}" else "Seat #${seat.seatIndex + 1} (${if (seat.isLocked) "Locked" else "Available"})",
-          color = Color.White,
+          color = primaryText,
           fontWeight = FontWeight.Bold,
           fontSize = 17.sp
         )
         if (isOccupied) {
-          Text("Livo ID: ${seat.userLivoId}", color = LivoCyanLight, fontSize = 12.sp)
+          Text("Livo ID: ${seat.userLivoId}", color = LivoCyan, fontSize = 12.sp)
         }
         Spacer(modifier = Modifier.height(6.dp))
       }
@@ -622,10 +606,11 @@ private fun SheetActionButton(
   tint: Color,
   onClick: () -> Unit
 ) {
+  val themeState = LocalLivoThemeState.current
   Surface(
     shape = RoundedCornerShape(12.dp),
-    color = DarkSurfaceCard,
-    border = BorderStroke(0.6.dp, DarkSurfaceBorder),
+    color = themeState.cardColor,
+    border = BorderStroke(0.6.dp, themeState.borderColor),
     modifier = Modifier
       .fillMaxWidth()
       .heightIn(min = 48.dp)
@@ -637,7 +622,7 @@ private fun SheetActionButton(
     ) {
       Icon(imageVector = icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
       Spacer(modifier = Modifier.width(12.dp))
-      Text(text = label, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+      Text(text = label, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
     }
   }
 }

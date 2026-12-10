@@ -80,7 +80,7 @@ object LivoLanguageRegistry {
 
   val defaultEnglish: Map<String, String> = linkedMapOf(
     "nav_home" to "Home",
-    "nav_reel" to "Reels",
+    "nav_reel" to "Reel",
     "nav_chat" to "Chat",
     "nav_me" to "Me",
     "home_live_rooms" to "Live Voice Rooms",

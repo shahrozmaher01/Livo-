@@ -1,6 +1,10 @@
 package com.example.ui.screens.home
 
+import android.net.Uri
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -115,8 +119,8 @@ fun HomeScreen(
   }
 
   val GoldAccent = Color(0xFFF5BA42)
-  val DarkCardBg = themeState.cardSurface
-  val BorderSubtle = MaterialTheme.colorScheme.outline
+  val DarkCardBg = themeState.cardColor
+  val BorderSubtle = themeState.borderColor
 
   Box(
     modifier = Modifier
@@ -156,7 +160,7 @@ fun HomeScreen(
               .fillMaxWidth()
               .height(42.dp)
               .clip(RoundedCornerShape(22.dp))
-              .background(Color(0xFF141419))
+              .background(themeState.elevatedCardColor)
               .border(BorderStroke(1.dp, BorderSubtle), RoundedCornerShape(22.dp))
               .clickable { onOpenSearch() }
               .padding(horizontal = 14.dp)
@@ -164,13 +168,13 @@ fun HomeScreen(
             Icon(
               imageVector = Icons.Default.Search,
               contentDescription = "Search",
-              tint = Color(0xFF7A7A85),
+              tint = MaterialTheme.colorScheme.onSurfaceVariant,
               modifier = Modifier.size(18.dp)
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
               text = "Search...",
-              color = Color(0xFF7A7A85),
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
               fontSize = 13.sp
             )
           }
@@ -298,7 +302,7 @@ fun HomeScreen(
             if (topRankedUsers.isEmpty()) {
               Text(
                 text = "Ranking data will appear when users become active.",
-                color = TextSecondary,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 11.sp,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -346,7 +350,7 @@ fun HomeScreen(
         ) {
           Text(
             text = "Top Categories",
-            color = Color.White,
+            color = MaterialTheme.colorScheme.onBackground,
             fontWeight = FontWeight.Bold,
             fontSize = 16.sp
           )
@@ -357,13 +361,13 @@ fun HomeScreen(
           ) {
             Text(
               text = "More",
-              color = Color(0xFF8E8E93),
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
               fontSize = 13.sp
             )
             Spacer(modifier = Modifier.width(2.dp))
             Text(
               text = ">",
-              color = Color(0xFF8E8E93),
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
               fontSize = 12.sp
             )
           }
@@ -430,7 +434,7 @@ fun HomeScreen(
         }
       }
 
-      // 7. User-Uploaded Reels Section (Hidden when no real reels exist)
+      // 7. User-Uploaded LIVO Media Section (Hidden when no real reels exist)
       if (reelsList.isNotEmpty()) {
         item {
           Row(
@@ -441,14 +445,14 @@ fun HomeScreen(
           ) {
             Icon(
               painter = painterResource(id = R.drawable.ic_reel),
-              contentDescription = "Reels",
-              tint = Color.White,
+              contentDescription = "LIVO",
+              tint = MaterialTheme.colorScheme.onBackground,
               modifier = Modifier.size(20.dp)
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
-              text = "Reels",
-              color = Color.White,
+              text = "LIVO",
+              color = MaterialTheme.colorScheme.onBackground,
               fontWeight = FontWeight.Bold,
               fontSize = 18.sp
             )
@@ -562,7 +566,7 @@ fun HomeScreen(
         item {
           Card(
             shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = DarkSurfaceCard),
+            colors = CardDefaults.cardColors(containerColor = DarkCardBg),
             border = BorderStroke(1.dp, BorderSubtle),
             modifier = Modifier
               .fillMaxWidth()
@@ -583,7 +587,7 @@ fun HomeScreen(
               Spacer(modifier = Modifier.width(12.dp))
               Text(
                 text = "Loading live rooms...",
-                color = TextSecondary,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 13.sp
               )
             }
@@ -593,7 +597,7 @@ fun HomeScreen(
         item {
           Card(
             shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = DarkSurfaceCard),
+            colors = CardDefaults.cardColors(containerColor = DarkCardBg),
             border = BorderStroke(1.dp, BorderSubtle),
             modifier = Modifier
               .fillMaxWidth()
@@ -610,13 +614,13 @@ fun HomeScreen(
               Icon(
                 imageVector = Icons.Default.MeetingRoom,
                 contentDescription = null,
-                tint = TextTertiary,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(54.dp)
               )
               Spacer(modifier = Modifier.height(14.dp))
               Text(
                 text = "No Live Rooms Available",
-                color = Color.White,
+                color = MaterialTheme.colorScheme.onSurface,
                 fontSize = 17.sp,
                 fontWeight = FontWeight.Bold
               )
@@ -627,7 +631,7 @@ fun HomeScreen(
                 } else {
                   "No active rooms in $selectedCategory right now."
                 },
-                color = TextSecondary,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 13.sp,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
               )
@@ -726,22 +730,28 @@ fun HomeScreen(
 
     // Create Room Dialog
     if (showCreateRoomDialog) {
+      var isCreatingRoom by remember { mutableStateOf(false) }
+      var createError by remember { mutableStateOf<String?>(null) }
       CreateRoomDialog(
-        onDismiss = { showCreateRoomDialog = false },
-        onCreate = { title, announcement, category ->
+        isSubmitting = isCreatingRoom,
+        errorMessage = createError,
+        onDismiss = { if (!isCreatingRoom) showCreateRoomDialog = false },
+        onCreate = { title, announcement, category, croppedCoverUri ->
+          isCreatingRoom = true
+          createError = null
           coroutineScope.launch {
-            try {
-              val created = repository.createRoom(
-                title = title,
-                category = category,
-                coverUrl = "",
-                backgroundUrl = "",
-                announcement = announcement
-              )
+            val res = repository.createRoomWithImageUpload(
+              title = title,
+              category = category,
+              coverImageUri = croppedCoverUri,
+              announcement = announcement
+            )
+            isCreatingRoom = false
+            res.onSuccess { created ->
               showCreateRoomDialog = false
               onOpenRoom(created.id)
-            } catch (e: Exception) {
-              Toast.makeText(context, e.message ?: "Failed to create room", Toast.LENGTH_SHORT).show()
+            }.onFailure { err ->
+              createError = err.message ?: "Failed to create room"
             }
           }
         }
@@ -753,10 +763,10 @@ fun HomeScreen(
       AlertDialog(
         onDismissRequest = { selectedBannerDetails = null },
         containerColor = DarkCardBg,
-        title = { Text(b.title, color = Color.White, fontWeight = FontWeight.Bold) },
+        title = { Text(b.title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold) },
         text = {
           Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (b.subtitle.isNotBlank()) Text(b.subtitle, color = TextSecondary, fontSize = 13.sp)
+            if (b.subtitle.isNotBlank()) Text(b.subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
             if (b.targetValue.isNotBlank()) Text(b.targetValue, color = LivoCyanLight, fontSize = 12.sp)
           }
         },
@@ -774,7 +784,7 @@ fun HomeScreen(
         onDismissRequest = { showAllRoomsDialog = false },
         containerColor = DarkCardBg,
         title = {
-          Text("All Voice Categories", color = Color.White, fontWeight = FontWeight.Bold)
+          Text("All Voice Categories", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
         },
         text = {
           Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -789,21 +799,20 @@ fun HomeScreen(
               }
               Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = Color(0xFF1B1A24),
+                color = themeState.elevatedCardColor,
                 modifier = Modifier
                   .fillMaxWidth()
                   .clickable {
                     selectedCategory = cat.displayName
                     showAllRoomsDialog = false
                   }
-                  .padding(12.dp)
               ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(12.dp)) {
                   Text(emoji, fontSize = 20.sp)
                   Spacer(modifier = Modifier.width(10.dp))
                   Column {
-                    Text(cat.displayName, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                    Text("Browse active rooms", color = Color.Gray, fontSize = 11.sp)
+                    Text(cat.displayName, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Text("Browse active rooms", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                   }
                 }
               }
@@ -955,7 +964,7 @@ private fun RankUserPodiumItem(
     Column {
       Text(
         text = username,
-        color = Color.White,
+        color = MaterialTheme.colorScheme.onSurface,
         fontSize = 10.sp,
         fontWeight = FontWeight.Bold,
         maxLines = 1,
@@ -963,7 +972,7 @@ private fun RankUserPodiumItem(
       )
       Text(
         text = "🔥 $score",
-        color = Color(0xFFFDE68A),
+        color = Color(0xFFF5BA42),
         fontSize = 9.sp,
         fontWeight = FontWeight.SemiBold,
         maxLines = 1
@@ -980,12 +989,13 @@ private fun CategoryChip(
   modifier: Modifier = Modifier,
   onClick: () -> Unit
 ) {
+  val themeState = LocalLivoThemeState.current
   Surface(
     shape = RoundedCornerShape(14.dp),
-    color = if (isSelected) Color(0xFF261D0C) else Color(0xFF16151E),
+    color = if (isSelected) Color(0xFFE5A93C).copy(alpha = 0.18f) else themeState.cardColor,
     border = BorderStroke(
       width = if (isSelected) 1.2.dp else 0.8.dp,
-      color = if (isSelected) Color(0xFFE5A93C) else Color(0xFF2A2838)
+      color = if (isSelected) Color(0xFFE5A93C) else themeState.borderColor
     ),
     modifier = modifier
       .height(38.dp)
@@ -1002,7 +1012,7 @@ private fun CategoryChip(
       Spacer(modifier = Modifier.width(6.dp))
       Text(
         text = title,
-        color = if (isSelected) Color(0xFFFDE68A) else Color.White,
+        color = if (isSelected) Color(0xFFE5A93C) else MaterialTheme.colorScheme.onSurface,
         fontSize = 12.sp,
         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
         maxLines = 1
@@ -1017,9 +1027,11 @@ private fun ReelCardItem(
   modifier: Modifier = Modifier,
   onClick: () -> Unit
 ) {
+  val themeState = LocalLivoThemeState.current
   Card(
     shape = RoundedCornerShape(14.dp),
-    colors = CardDefaults.cardColors(containerColor = Color(0xFF16151E)),
+    colors = CardDefaults.cardColors(containerColor = themeState.cardColor),
+    border = BorderStroke(0.8.dp, themeState.borderColor),
     modifier = modifier
       .fillMaxWidth()
       .clickable(onClick = onClick)
@@ -1105,10 +1117,10 @@ private fun ReelCardItem(
         }
       }
 
-      // Reel Caption Below Image
+      // LIVO Caption Below Image
       Text(
         text = reel.caption,
-        color = Color(0xFFE2E8F0),
+        color = MaterialTheme.colorScheme.onSurface,
         fontSize = 11.sp,
         lineHeight = 14.sp,
         maxLines = 2,
@@ -1129,31 +1141,110 @@ private fun formatReelCount(count: Long): String {
 
 @Composable
 fun CreateRoomDialog(
+  isSubmitting: Boolean = false,
+  errorMessage: String? = null,
   onDismiss: () -> Unit,
-  onCreate: (title: String, announcement: String, category: RoomCategory) -> Unit
+  onCreate: (title: String, announcement: String, category: RoomCategory, coverImageUri: Uri) -> Unit
 ) {
+  val themeState = LocalLivoThemeState.current
   var title by remember { mutableStateOf("") }
   var announcement by remember { mutableStateOf("") }
   var selectedCategory by remember { mutableStateOf(RoomCategory.CHAT) }
+  var rawImageUri by remember { mutableStateOf<Uri?>(null) }
+  var croppedCoverUri by remember { mutableStateOf<Uri?>(null) }
+  var localError by remember { mutableStateOf<String?>(null) }
+
+  val coverPicker = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.PickVisualMedia()
+  ) { uri ->
+    if (uri != null) {
+      rawImageUri = uri
+      localError = null
+    }
+  }
 
   AlertDialog(
-    onDismissRequest = onDismiss,
-    containerColor = Color(0xFF14131A),
+    onDismissRequest = { if (!isSubmitting) onDismiss() },
+    containerColor = themeState.elevatedCardColor,
     title = {
       Row(verticalAlignment = Alignment.CenterVertically) {
         LivoBrandLogo(size = 24.dp, showGlow = false)
         Spacer(modifier = Modifier.width(8.dp))
-        Text("Create Voice Room", color = Color.White, fontWeight = FontWeight.Bold)
+        Text("Create Voice Room", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
       }
     },
     text = {
       Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        // Mandatory Room DP Picker
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(12.dp),
+          modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(themeState.cardColor)
+            .border(
+              BorderStroke(
+                1.dp,
+                if (croppedCoverUri != null) Color(0xFFF5BA42) else themeState.borderColor
+              ),
+              RoundedCornerShape(14.dp)
+            )
+            .clickable(enabled = !isSubmitting) {
+              coverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            }
+            .padding(10.dp)
+            .testTag("create_room_dp_picker")
+        ) {
+          Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+              .size(56.dp)
+              .clip(RoundedCornerShape(12.dp))
+              .background(themeState.elevatedCardColor)
+              .border(1.dp, themeState.borderColor, RoundedCornerShape(12.dp))
+          ) {
+            if (croppedCoverUri != null) {
+              AsyncImage(
+                model = croppedCoverUri,
+                contentDescription = "Room DP Preview",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+              )
+            } else {
+              Icon(
+                imageVector = Icons.Default.AddAPhoto,
+                contentDescription = "Select Room DP",
+                tint = Color(0xFFF5BA42),
+                modifier = Modifier.size(24.dp)
+              )
+            }
+          }
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = if (croppedCoverUri != null) "Room DP Selected" else "Select Room DP *",
+              color = MaterialTheme.colorScheme.onSurface,
+              fontWeight = FontWeight.Bold,
+              fontSize = 13.sp
+            )
+            Text(
+              text = if (croppedCoverUri != null) "Tap to change & crop cover photo" else "Required: choose & crop a room cover image",
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              fontSize = 11.sp
+            )
+          }
+        }
+
         OutlinedTextField(
           value = title,
-          onValueChange = { title = it },
-          label = { Text("Room Name") },
+          onValueChange = {
+            title = it
+            localError = null
+          },
+          label = { Text("Room Name *") },
           placeholder = { Text("e.g. Late Night Hangout") },
           singleLine = true,
+          enabled = !isSubmitting,
           modifier = Modifier
             .fillMaxWidth()
             .testTag("create_room_title_input")
@@ -1163,47 +1254,85 @@ fun CreateRoomDialog(
           onValueChange = { announcement = it },
           label = { Text("Announcement / Rules") },
           placeholder = { Text("Welcome to our voice room!") },
+          enabled = !isSubmitting,
           modifier = Modifier
             .fillMaxWidth()
             .testTag("create_room_announcement_input")
         )
-        Text("Room Category", color = Color(0xFFE2E8F0), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        Text("Room Category", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
           items(RoomCategory.values()) { cat ->
             FilterChip(
               selected = selectedCategory == cat,
-              onClick = { selectedCategory = cat },
+              onClick = { if (!isSubmitting) selectedCategory = cat },
               label = { Text(cat.displayName, fontSize = 11.sp) },
               colors = FilterChipDefaults.filterChipColors(
                 selectedContainerColor = Color(0xFFF5BA42),
                 selectedLabelColor = Color.Black,
-                containerColor = Color(0xFF1E1D29),
-                labelColor = Color.White
+                containerColor = themeState.cardColor,
+                labelColor = MaterialTheme.colorScheme.onSurface
               )
             )
           }
+        }
+        val activeError = localError ?: errorMessage
+        if (!activeError.isNullOrBlank()) {
+          Text(
+            text = activeError,
+            color = Color(0xFFEF4444),
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold
+          )
         }
       }
     },
     confirmButton = {
       Button(
         onClick = {
-          if (title.isNotBlank()) {
-            onCreate(title.trim(), announcement.trim(), selectedCategory)
+          when {
+            title.trim().isEmpty() -> localError = "Please enter a room name."
+            croppedCoverUri == null -> localError = "Please select and crop a Room DP."
+            else -> {
+              localError = null
+              onCreate(title.trim(), announcement.trim(), selectedCategory, croppedCoverUri!!)
+            }
           }
         },
+        enabled = !isSubmitting,
         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF5BA42)),
         modifier = Modifier.testTag("confirm_create_room_button")
       ) {
-        Text("Create", color = Color.Black, fontWeight = FontWeight.Bold)
+        if (isSubmitting) {
+          CircularProgressIndicator(color = Color.Black, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+          Spacer(modifier = Modifier.width(6.dp))
+          Text("Uploading...", color = Color.Black, fontWeight = FontWeight.Bold)
+        } else {
+          Text("Create", color = Color.Black, fontWeight = FontWeight.Bold)
+        }
       }
     },
     dismissButton = {
-      TextButton(onClick = onDismiss) {
-        Text("Cancel", color = Color.Gray)
+      if (!isSubmitting) {
+        TextButton(onClick = onDismiss) {
+          Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
       }
     }
   )
+
+  if (rawImageUri != null) {
+    ImageCropDialog(
+      sourceUri = rawImageUri!!,
+      title = "Crop Room DP",
+      isCircularPreview = false,
+      aspectRatio = 1f,
+      onCropped = { cropped ->
+        croppedCoverUri = cropped
+        rawImageUri = null
+      },
+      onDismiss = { rawImageUri = null }
+    )
+  }
 }
 
 @Composable

@@ -40,9 +40,12 @@ fun RoomAudioSettingsSheet(
   onReconnectAudio: () -> Unit,
   onDismiss: () -> Unit
 ) {
+  val themeState = LocalLivoThemeState.current
+  val primaryText = MaterialTheme.colorScheme.onSurface
+
   ModalBottomSheet(
     onDismissRequest = onDismiss,
-    containerColor = DarkSurfaceElevated
+    containerColor = themeState.elevatedCardColor
   ) {
     LazyColumn(
       contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
@@ -58,7 +61,7 @@ fun RoomAudioSettingsSheet(
           horizontalArrangement = Arrangement.SpaceBetween,
           modifier = Modifier.fillMaxWidth()
         ) {
-          Text("Room Audio & Sound", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+          Text("Room Audio & Sound", color = primaryText, fontWeight = FontWeight.Bold, fontSize = 18.sp)
           OutlinedButton(onClick = onReconnectAudio) {
             Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(modifier = Modifier.width(4.dp))
@@ -178,8 +181,8 @@ private fun AudioSwitchRow(
     modifier = Modifier.fillMaxWidth()
   ) {
     Column(modifier = Modifier.weight(1f)) {
-      Text(label, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-      Text(subtitle, color = TextTertiary, fontSize = 11.sp)
+      Text(label, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+      Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
     }
     Switch(checked = checked, onCheckedChange = onCheckedChange)
   }
@@ -189,8 +192,8 @@ private fun AudioSwitchRow(
 private fun AudioSliderRow(label: String, value: Int, onValueChange: (Int) -> Unit) {
   Column(modifier = Modifier.fillMaxWidth()) {
     Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-      Text(label, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-      Text("$value%", color = LivoCyanLight, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+      Text(label, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+      Text("$value%", color = LivoCyan, fontWeight = FontWeight.Bold, fontSize = 12.sp)
     }
     Slider(
       value = value.toFloat(),
@@ -236,9 +239,13 @@ fun RoomAudienceAndMembersSheet(
       it.userLivoId.toString().contains(searchQuery.trim())
   }
 
+  val themeState = LocalLivoThemeState.current
+  val primaryText = MaterialTheme.colorScheme.onSurface
+  val secondaryText = MaterialTheme.colorScheme.onSurfaceVariant
+
   ModalBottomSheet(
     onDismissRequest = onDismiss,
-    containerColor = DarkSurfaceElevated
+    containerColor = themeState.elevatedCardColor
   ) {
     Column(
       modifier = Modifier
@@ -254,7 +261,7 @@ fun RoomAudienceAndMembersSheet(
       ) {
         Text(
           text = "Audience & Members (${participants.size})",
-          color = Color.White,
+          color = primaryText,
           fontWeight = FontWeight.Bold,
           fontSize = 17.sp
         )
@@ -306,7 +313,7 @@ fun RoomAudienceAndMembersSheet(
       }
       ScrollableTabRow(
         selectedTabIndex = selectedTab.coerceIn(0, tabs.lastIndex),
-        containerColor = DarkSurfaceCard,
+        containerColor = themeState.cardColor,
         edgePadding = 4.dp
       ) {
         tabs.forEachIndexed { idx, title ->
@@ -327,7 +334,7 @@ fun RoomAudienceAndMembersSheet(
           0 -> {
             if (filteredParticipants.isEmpty()) {
               item {
-                Text("No connected participants matched.", color = TextTertiary, fontSize = 13.sp, modifier = Modifier.padding(16.dp))
+                Text("No connected participants matched.", color = secondaryText, fontSize = 13.sp, modifier = Modifier.padding(16.dp))
               }
             } else {
               items(filteredParticipants, key = { it.userId }) { p ->
@@ -336,8 +343,8 @@ fun RoomAudienceAndMembersSheet(
                 val isTargetOwner = p.userId == room.ownerId
                 Surface(
                   shape = RoundedCornerShape(12.dp),
-                  color = DarkSurfaceCard,
-                  border = BorderStroke(0.6.dp, DarkSurfaceBorder),
+                  color = themeState.cardColor,
+                  border = BorderStroke(0.6.dp, themeState.borderColor),
                   modifier = Modifier.fillMaxWidth()
                 ) {
                   Row(
@@ -355,15 +362,15 @@ fun RoomAudienceAndMembersSheet(
                     Spacer(modifier = Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
                       Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(p.userName, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Text(p.userName, color = primaryText, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Lv.${userObj?.level ?: 1}", color = LivoGoldLight, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Text("Lv.${userObj?.level ?: 1}", color = LivoGold, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         if (isSeated) {
                           Spacer(modifier = Modifier.width(6.dp))
                           Text("🎙️ Speaker", color = SpeakingGreen, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                         }
                       }
-                      Text("LIVO ID: ${p.userLivoId} • Online", color = TextTertiary, fontSize = 11.sp)
+                      Text("LIVO ID: ${p.userLivoId} • Online", color = secondaryText, fontSize = 11.sp)
                     }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -500,10 +507,11 @@ fun RoomAudienceAndMembersSheet(
 
 @Composable
 private fun ModLogCard(log: AuditLogEntity) {
-  Surface(shape = RoundedCornerShape(10.dp), color = DarkSurfaceCard, modifier = Modifier.fillMaxWidth()) {
+  val themeState = LocalLivoThemeState.current
+  Surface(shape = RoundedCornerShape(10.dp), color = themeState.cardColor, modifier = Modifier.fillMaxWidth()) {
     Column(modifier = Modifier.padding(10.dp)) {
-      Text("${log.action} • ${log.actorName}", color = LivoGoldLight, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-      Text(log.details, color = Color.White, fontSize = 11.sp)
+      Text("${log.action} • ${log.actorName}", color = LivoGold, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+      Text(log.details, color = MaterialTheme.colorScheme.onSurface, fontSize = 11.sp)
     }
   }
 }
@@ -519,6 +527,10 @@ fun RoomChatHistorySheet(
   onUnpin: (String) -> Unit,
   onDismiss: () -> Unit
 ) {
+  val themeState = LocalLivoThemeState.current
+  val primaryText = MaterialTheme.colorScheme.onSurface
+  val secondaryText = MaterialTheme.colorScheme.onSurfaceVariant
+
   var searchQuery by remember { mutableStateOf("") }
   var chatEnabled by remember { mutableStateOf(room.isChatEnabled) }
   var slowModeSec by remember { mutableStateOf(room.slowModeSeconds) }
@@ -532,7 +544,7 @@ fun RoomChatHistorySheet(
 
   ModalBottomSheet(
     onDismissRequest = onDismiss,
-    containerColor = DarkSurfaceElevated
+    containerColor = themeState.elevatedCardColor
   ) {
     Column(
       verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -541,17 +553,17 @@ fun RoomChatHistorySheet(
         .heightIn(max = 580.dp)
         .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
-      Text("Chat History & Moderation Controls", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+      Text("Chat History & Moderation Controls", color = primaryText, fontWeight = FontWeight.Bold, fontSize = 17.sp)
 
       if (canManageChat) {
-        Surface(shape = RoundedCornerShape(12.dp), color = DarkSurfaceCard, modifier = Modifier.fillMaxWidth()) {
+        Surface(shape = RoundedCornerShape(12.dp), color = themeState.cardColor, modifier = Modifier.fillMaxWidth()) {
           Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(12.dp)) {
             Row(
               verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.SpaceBetween,
               modifier = Modifier.fillMaxWidth()
             ) {
-              Text("Enable Room Chat", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+              Text("Enable Room Chat", color = primaryText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
               Switch(
                 checked = chatEnabled,
                 onCheckedChange = {
@@ -560,7 +572,7 @@ fun RoomChatHistorySheet(
                 }
               )
             }
-            Text("Slow Mode Cooldown", color = TextSecondary, fontSize = 11.sp)
+            Text("Slow Mode Cooldown", color = secondaryText, fontSize = 11.sp)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
               items(listOf(0, 5, 10, 30)) { sec ->
                 FilterChip(
@@ -596,7 +608,7 @@ fun RoomChatHistorySheet(
       }
 
       if (pinnedMessages.isNotEmpty()) {
-        Text("Pinned Messages", color = LivoGoldLight, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+        Text("Pinned Messages", color = LivoGold, fontWeight = FontWeight.Bold, fontSize = 12.sp)
         pinnedMessages.forEach { pm ->
           Surface(shape = RoundedCornerShape(10.dp), color = LivoViolet.copy(alpha = 0.2f), modifier = Modifier.fillMaxWidth()) {
             Row(
@@ -604,7 +616,7 @@ fun RoomChatHistorySheet(
               horizontalArrangement = Arrangement.SpaceBetween,
               modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
             ) {
-              Text("${pm.senderName}: ${pm.content}", color = Color.White, fontSize = 12.sp, modifier = Modifier.weight(1f))
+              Text("${pm.senderName}: ${pm.content}", color = primaryText, fontSize = 12.sp, modifier = Modifier.weight(1f))
               if (canManageChat) {
                 TextButton(onClick = { onUnpin(pm.id) }) { Text("Unpin", fontSize = 11.sp) }
               }
@@ -623,10 +635,10 @@ fun RoomChatHistorySheet(
 
       LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
         items(filtered, key = { "hist_${it.id}" }) { m ->
-          Surface(shape = RoundedCornerShape(8.dp), color = DarkSurfaceCard, modifier = Modifier.fillMaxWidth()) {
+          Surface(shape = RoundedCornerShape(8.dp), color = themeState.cardColor, modifier = Modifier.fillMaxWidth()) {
             Text(
               text = "[${m.messageType}] ${m.senderName}: ${m.content}",
-              color = Color.White,
+              color = primaryText,
               fontSize = 12.sp,
               modifier = Modifier.padding(8.dp)
             )

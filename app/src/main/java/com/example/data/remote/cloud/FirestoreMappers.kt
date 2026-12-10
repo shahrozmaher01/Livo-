@@ -38,6 +38,9 @@ object FirestoreMappers {
       "bio" to user.bio.take(300),
       "gender" to user.gender.take(32),
       "countryCode" to user.countryCode.take(16),
+      "countryName" to user.countryName.take(80),
+      "countryFlag" to user.countryFlag.take(16),
+      "profileCompleted" to user.profileCompleted,
       "role" to user.role.name,
       "level" to user.level.coerceIn(1, 200),
       "experiencePoints" to user.experiencePoints.coerceAtLeast(0L),
@@ -47,6 +50,7 @@ object FirestoreMappers {
       "followingCount" to user.followingCount.coerceAtLeast(0),
       "visitorsCount" to user.visitorsCount.coerceAtLeast(0),
       "equippedFrameId" to user.equippedFrameId?.take(80),
+      "equippedEntryEffectId" to user.equippedEntryEffectId?.take(80),
       "isOnline" to user.isOnline,
       "isBanned" to user.isBanned,
       "banReason" to user.banReason?.take(300),
@@ -66,6 +70,9 @@ object FirestoreMappers {
       "avatarUrl" to user.avatarUrl.take(1000),
       "bio" to user.bio.take(300),
       "countryCode" to user.countryCode.take(16),
+      "countryName" to user.countryName.take(80),
+      "countryFlag" to user.countryFlag.take(16),
+      "profileCompleted" to user.profileCompleted,
       "role" to user.role.name,
       "level" to user.level.coerceIn(1, 200),
       "experiencePoints" to user.experiencePoints.coerceAtLeast(0L),
@@ -75,6 +82,7 @@ object FirestoreMappers {
       "followingCount" to user.followingCount.coerceAtLeast(0),
       "visitorsCount" to user.visitorsCount.coerceAtLeast(0),
       "equippedFrameId" to user.equippedFrameId?.take(80),
+      "equippedEntryEffectId" to user.equippedEntryEffectId?.take(80),
       "isOnline" to user.isOnline,
       "isBanned" to user.isBanned,
       "status" to if (user.isBanned) "BANNED" else "ACTIVE",
@@ -90,15 +98,25 @@ object FirestoreMappers {
     val userId = d["userId"].asStr(doc.id)
     if (userId.isBlank()) return null
     val livoId = d["livoId"].asLong(10000000L).coerceAtLeast(1000000L)
+    val rawCountryCode = d["countryCode"].asStr("US")
+    val resolvedCountry = LivoCountries.findByCodeOrName(rawCountryCode)
+    val countryName = d["countryName"].asStr("").ifBlank { resolvedCountry?.name.orEmpty() }
+    val countryFlag = d["countryFlag"].asStr("").ifBlank { resolvedCountry?.flag.orEmpty() }
+    val hasExplicitCompleted = d.containsKey("profileCompleted")
+    val nickname = d["nickname"].asStr("LivoUser")
+    val inferredCompleted = if (hasExplicitCompleted) d["profileCompleted"].asBool(true) else nickname.isNotBlank()
     return UserEntity(
       id = userId,
       livoId = livoId,
       email = d["email"].asStr(fallbackEmail),
-      nickname = d["nickname"].asStr("LivoUser"),
+      nickname = nickname,
       avatarUrl = d["avatarUrl"].asStr(""),
       bio = d["bio"].asStr(""),
       gender = d["gender"].asStr("unspecified"),
-      countryCode = d["countryCode"].asStr("US"),
+      countryCode = rawCountryCode,
+      countryName = countryName,
+      countryFlag = countryFlag,
+      profileCompleted = inferredCompleted,
       role = safeEnum(d["role"].asNullableStr(), UserRole.USER),
       level = d["level"].asInt(1).coerceIn(1, 200),
       experiencePoints = d["experiencePoints"].asLong(0L),
@@ -108,6 +126,7 @@ object FirestoreMappers {
       followingCount = d["followingCount"].asInt(0),
       visitorsCount = d["visitorsCount"].asInt(0),
       equippedFrameId = d["equippedFrameId"].asNullableStr(),
+      equippedEntryEffectId = d["equippedEntryEffectId"].asNullableStr(),
       isOnline = d["isOnline"].asBool(false),
       isBanned = d["isBanned"].asBool(false),
       banReason = d["banReason"].asNullableStr(),
@@ -612,6 +631,11 @@ object FirestoreMappers {
       ownerId = ownerId,
       ownerLivoId = d["ownerLivoId"].asLong(0L),
       ownerName = d["ownerName"].asStr(""),
+      bdId = d["bdId"].asNullableStr(),
+      logoUrl = d["logoUrl"].asStr(""),
+      countryCode = d["countryCode"].asStr(""),
+      countryName = d["countryName"].asStr(""),
+      countryFlag = d["countryFlag"].asStr(""),
       description = d["description"].asStr(""),
       commissionRate = d["commissionRate"].asDouble(0.0),
       status = d["status"].asStr("ACTIVE"),

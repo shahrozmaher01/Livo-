@@ -6,26 +6,32 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items as rowItems
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items as rowItems
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Backpack
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.example.data.model.UserDecorationOwnershipEntity
 import com.example.data.repository.LivoRepository
 import com.example.ui.components.*
 import com.example.ui.theme.*
@@ -38,24 +44,86 @@ fun BackpackScreen(
 ) {
   val context = LocalContext.current
   val coroutineScope = rememberCoroutineScope()
+  val themeState = LocalLivoThemeState.current
   val currentUser by repository.currentUser.collectAsState()
   val userId = currentUser?.id.orEmpty()
+
   val vipInventory by repository.vip.observeVipInventory(userId).collectAsState(initial = emptyList())
-  val customFrames by repository.managerAssets.observeEnabledFrames().collectAsState(initial = emptyList())
-  val customBubbles by repository.managerAssets.observeEnabledBubbles().collectAsState(initial = emptyList())
-  val customWaves by repository.managerAssets.observeEnabledSoundWaves().collectAsState(initial = emptyList())
-  val customBadges by repository.managerAssets.observeEnabledBadges().collectAsState(initial = emptyList())
+  val storeCatalog by repository.managerAssets.observeUnifiedStoreCatalog().collectAsState(initial = emptyList())
   val userDecorations by repository.managerAssets.observeUserDecorations(userId).collectAsState(initial = emptyList())
   val userBadges by repository.managerAssets.observeUserBadges(userId).collectAsState(initial = emptyList())
 
-  var selectedFrameId by remember(currentUser?.equippedFrameId) { mutableStateOf(currentUser?.equippedFrameId ?: "frame_none") }
-  var selectedTab by remember { mutableStateOf(0) } // 0=Frames, 1=Bubbles, 2=Sound Waves, 3=Badges
+  var selectedTab by remember { mutableStateOf(0) }
+  var previewItem by remember { mutableStateOf<BackpackDisplayItem?>(null) }
+
   val now = System.currentTimeMillis()
-  val equippedMap = remember(userDecorations) {
-    userDecorations.filter { it.isEquipped }.associate { it.assetType to it.assetId }
+  val catalogMap = remember(storeCatalog) {
+    storeCatalog.associateBy { "${it.category.assetType}:${it.id}" }
   }
-  val ownedIds = remember(userDecorations, now) {
-    userDecorations.filter { it.expiresAt <= 0L || it.expiresAt > now }.map { "${it.assetType}:${it.assetId}" }.toSet()
+
+  val ownedValid = remember(userDecorations, now) {
+    userDecorations.filter { it.expiresAt <= 0L || it.expiresAt > now }
+  }
+
+  val tabs = remember {
+    listOf(
+      "ENTRY_EFFECT" to "Entry Effects",
+      "FRAME" to "Frames",
+      "AVATAR_DECORATION" to "Avatar Decor",
+      "BUBBLE" to "Bubbles",
+      "SOUND_WAVE" to "Sound Waves",
+      "BADGE" to "Badges"
+    )
+  }
+
+  val currentTabType = tabs.getOrElse(selectedTab) { tabs.first() }.first
+  val tabItems = remember(ownedValid, userBadges, catalogMap, currentTabType, currentUser) {
+    val fromDecorations = ownedValid.filter { it.assetType == currentTabType }.map { own ->
+      val cat = catalogMap["${own.assetType}:${own.assetId}"]
+      val isActive = when (own.assetType) {
+        "ENTRY_EFFECT" -> currentUser?.equippedEntryEffectId == own.assetId || own.isEquipped
+        "FRAME", "AVATAR_DECORATION" -> currentUser?.equippedFrameId == own.assetId || own.isEquipped
+        else -> own.isEquipped
+      }
+      BackpackDisplayItem(
+        assetType = own.assetType,
+        assetId = own.assetId,
+        name = own.assetName.ifBlank { cat?.name ?: own.assetId },
+        description = cat?.description ?: own.assetType.replace('_', ' '),
+        mediaUrl = cat?.mediaUrl.orEmpty(),
+        previewEmoji = cat?.previewEmoji ?: when (own.assetType) {
+          "ENTRY_EFFECT" -> "✨"
+          "FRAME" -> "🖼️"
+          "AVATAR_DECORATION" -> "💫"
+          "BUBBLE" -> "💬"
+          "SOUND_WAVE" -> "〰️"
+          else -> "🏅"
+        },
+        primaryColorHex = cat?.primaryColorHex ?: 0xFF8B5CF6L,
+        isEquipped = isActive,
+        expiresAt = own.expiresAt
+      )
+    }
+    if (currentTabType == "BADGE") {
+      val existingIds = fromDecorations.map { it.assetId }.toSet()
+      val badgeExtras = userBadges.filter { it.badgeId !in existingIds }.map { assign ->
+        val cat = catalogMap["BADGE:${assign.badgeId}"]
+        BackpackDisplayItem(
+          assetType = "BADGE",
+          assetId = assign.badgeId,
+          name = cat?.name ?: assign.badgeId,
+          description = cat?.description ?: "Assigned Badge",
+          mediaUrl = cat?.mediaUrl.orEmpty(),
+          previewEmoji = cat?.previewEmoji ?: "🏅",
+          primaryColorHex = cat?.primaryColorHex ?: 0xFFF59E0BL,
+          isEquipped = assign.isEquipped,
+          expiresAt = assign.expiresAt
+        )
+      }
+      fromDecorations + badgeExtras
+    } else {
+      fromDecorations
+    }
   }
 
   Scaffold(
@@ -66,7 +134,7 @@ fun BackpackScreen(
           .statusBarsPadding()
       ) {
         LivoTopBar(
-          title = "Backpack & Decorations",
+          title = "My Backpack",
           onBackClick = onBackClick,
           actions = {
             LivoBrandLogo(size = 30.dp, showGlow = false)
@@ -75,7 +143,7 @@ fun BackpackScreen(
         )
       }
     },
-    containerColor = DarkBackground
+    containerColor = themeState.screenContainerColor
   ) { innerPadding ->
     Column(
       modifier = Modifier
@@ -86,30 +154,44 @@ fun BackpackScreen(
     ) {
       Card(
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = DarkSurfaceElevated),
+        colors = CardDefaults.cardColors(containerColor = themeState.elevatedCardColor),
+        border = BorderStroke(0.8.dp, themeState.borderColor),
         modifier = Modifier.fillMaxWidth()
       ) {
-        Column(
-          horizontalAlignment = Alignment.CenterHorizontally,
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
           modifier = Modifier
             .fillMaxWidth()
             .padding(14.dp)
         ) {
           AvatarWithFrame(
             avatarUrl = currentUser?.avatarUrl ?: "",
-            frameId = if (selectedFrameId == "frame_none") null else selectedFrameId,
-            size = 78.dp
+            frameId = currentUser?.equippedFrameId?.takeIf { it != "frame_none" },
+            size = 66.dp
           )
-          Spacer(modifier = Modifier.height(8.dp))
-          Text("Active Decoration Preview", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-          Text("Equip frames, chat bubbles, sound waves & badges for live rooms", color = TextTertiary, fontSize = 11.sp)
+          Spacer(modifier = Modifier.width(14.dp))
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = currentUser?.nickname ?: "My Decorations",
+              color = MaterialTheme.colorScheme.onSurface,
+              fontWeight = FontWeight.Bold,
+              fontSize = 15.sp
+            )
+            Text(
+              text = "Owned items: ${ownedValid.size} • Entry Effect: ${
+                ownedValid.firstOrNull { it.assetId == currentUser?.equippedEntryEffectId }?.assetName ?: "None"
+              }",
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              fontSize = 11.5.sp
+            )
+          }
         }
       }
 
       if (vipInventory.isNotEmpty()) {
         Spacer(modifier = Modifier.height(10.dp))
         Text(
-          text = "Unlocked VIP Perks",
+          text = "VIP Unlocked Items",
           color = LivoGold,
           fontWeight = FontWeight.Bold,
           fontSize = 13.sp,
@@ -126,16 +208,15 @@ fun BackpackScreen(
             Card(
               shape = RoundedCornerShape(12.dp),
               colors = CardDefaults.cardColors(
-                containerColor = if (vipItem.isEquipped && !expired) LivoViolet.copy(alpha = 0.25f) else DarkSurfaceCard
+                containerColor = if (vipItem.isEquipped && !expired) LivoViolet.copy(alpha = 0.22f) else themeState.cardColor
               ),
-              border = if (vipItem.isEquipped && !expired) BorderStroke(1.2.dp, LivoGold) else null,
+              border = if (vipItem.isEquipped && !expired) BorderStroke(1.2.dp, LivoGold) else BorderStroke(0.6.dp, themeState.borderColor),
               modifier = Modifier
                 .width(130.dp)
                 .clickable(enabled = !expired) {
                   coroutineScope.launch {
                     val res = repository.vip.equipVipInventoryItem(vipItem.itemId)
                     res.onSuccess {
-                      if (vipItem.itemCategory == "VIP_FRAME") selectedFrameId = vipItem.itemId
                       Toast.makeText(context, "Equipped ${vipItem.itemName}", Toast.LENGTH_SHORT).show()
                     }.onFailure { err ->
                       Toast.makeText(context, err.message ?: "Failed", Toast.LENGTH_SHORT).show()
@@ -146,7 +227,7 @@ fun BackpackScreen(
               Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(10.dp)) {
                 Text(vipItem.previewEmoji, fontSize = 22.sp)
                 Spacer(modifier = Modifier.height(4.dp))
-                Text(vipItem.itemName, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 11.sp, maxLines = 1)
+                Text(vipItem.itemName, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 11.sp, maxLines = 1)
                 Text(
                   text = if (expired) "Expired" else "${daysLeft}d left",
                   color = if (expired) LivoRose else SpeakingGreen,
@@ -161,266 +242,249 @@ fun BackpackScreen(
 
       Spacer(modifier = Modifier.height(10.dp))
 
-      TabRow(
+      ScrollableTabRow(
         selectedTabIndex = selectedTab,
-        containerColor = DarkSurfaceCard,
-        contentColor = LivoCyanLight
+        containerColor = themeState.cardColor,
+        contentColor = LivoCyan,
+        edgePadding = 8.dp
       ) {
-        Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("Frames", fontSize = 11.5.sp) }, modifier = Modifier.testTag("backpack_tab_frames"))
-        Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("Bubbles", fontSize = 11.5.sp) }, modifier = Modifier.testTag("backpack_tab_bubbles"))
-        Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text("Waves", fontSize = 11.5.sp) }, modifier = Modifier.testTag("backpack_tab_waves"))
-        Tab(selected = selectedTab == 3, onClick = { selectedTab = 3 }, text = { Text("Badges", fontSize = 11.5.sp) }, modifier = Modifier.testTag("backpack_tab_badges"))
+        tabs.forEachIndexed { idx, (typeKey, label) ->
+          Tab(
+            selected = selectedTab == idx,
+            onClick = { selectedTab = idx },
+            text = { Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) },
+            modifier = Modifier.testTag("backpack_tab_$typeKey")
+          )
+        }
       }
 
-      Spacer(modifier = Modifier.height(10.dp))
+      Spacer(modifier = Modifier.height(12.dp))
 
-      when (selectedTab) {
-        0 -> {
-          LazyVerticalGrid(
-            columns = GridCells.Fixed(2),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.weight(1f)
-          ) {
-            items(customFrames, key = { it.frameId }) { frame ->
-              val isEquipped = selectedFrameId == frame.frameId || equippedMap["FRAME"] == frame.frameId
-              val isOwned = "FRAME:${frame.frameId}" in ownedIds || frame.isFree || frame.coinPrice <= 0L
-              DecorationGridCard(
-                title = frame.name,
-                subtitle = frame.description.ifBlank { frame.category },
-                imageUrl = frame.mediaUrl,
-                fallbackEmoji = "🖼️",
-                priceCoins = frame.coinPrice,
-                isFree = frame.isFree,
-                isOwned = isOwned,
-                isEquipped = isEquipped,
-                onAction = {
-                  coroutineScope.launch {
-                    val res = repository.managerAssets.acquireAndEquipDecoration(
-                      assetType = "FRAME",
-                      assetId = frame.frameId,
-                      assetName = frame.name,
-                      coinPrice = frame.coinPrice,
-                      isFree = frame.isFree,
-                      durationDays = frame.durationDays
-                    )
-                    res.onSuccess {
-                      selectedFrameId = frame.frameId
-                      Toast.makeText(context, "Equipped ${frame.name}", Toast.LENGTH_SHORT).show()
-                    }.onFailure { Toast.makeText(context, it.message ?: "Failed", Toast.LENGTH_SHORT).show() }
-                  }
-                }
-              )
-            }
-            items(repository.availableFrames, key = { it.id }) { frame ->
-              val isEquipped = selectedFrameId == frame.id
-              Card(
-                shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(
-                  containerColor = if (isEquipped) LivoViolet.copy(alpha = 0.25f) else DarkSurfaceCard
-                ),
-                border = if (isEquipped) BorderStroke(1.5.dp, LivoViolet) else null,
-                modifier = Modifier.fillMaxWidth().clickable {
-                  selectedFrameId = frame.id
-                  coroutineScope.launch {
-                    repository.equipFrame(frame.id)
-                    Toast.makeText(context, "Equipped ${frame.name}", Toast.LENGTH_SHORT).show()
-                  }
-                }
-              ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(12.dp)) {
-                  AvatarWithFrame(
-                    avatarUrl = currentUser?.avatarUrl ?: "",
-                    frameId = if (frame.id == "frame_none") null else frame.id,
-                    size = 50.dp
+      if (tabItems.isEmpty()) {
+        Box(
+          contentAlignment = Alignment.Center,
+          modifier = Modifier
+            .fillMaxWidth()
+            .weight(1f)
+        ) {
+          EmptyStateView(
+            icon = Icons.Default.Backpack,
+            title = "No Owned ${tabs[selectedTab].second}",
+            description = "Items you purchase or unlock from the Livo Store appear here."
+          )
+        }
+      } else {
+        LazyVerticalGrid(
+          columns = GridCells.Fixed(2),
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+          verticalArrangement = Arrangement.spacedBy(10.dp),
+          modifier = Modifier.weight(1f)
+        ) {
+          items(tabItems, key = { "${it.assetType}:${it.assetId}" }) { item ->
+            OwnedBackpackItemCard(
+              item = item,
+              onPreview = { previewItem = item },
+              onToggleEquip = {
+                coroutineScope.launch {
+                  val res = repository.managerAssets.toggleEquipBackpackItem(
+                    assetType = item.assetType,
+                    assetId = item.assetId,
+                    assetName = item.name,
+                    equip = !item.isEquipped
                   )
-                  Spacer(modifier = Modifier.height(6.dp))
-                  Text(frame.name, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
-                  Text(if (isEquipped) "Equipped" else "Equip", color = if (isEquipped) SpeakingGreen else TextSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                  Toast.makeText(
+                    context,
+                    res.fold({ it }, { it.message ?: "Action failed" }),
+                    Toast.LENGTH_SHORT
+                  ).show()
                 }
               }
-            }
-          }
-        }
-
-        1 -> {
-          LazyVerticalGrid(
-            columns = GridCells.Fixed(2),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.weight(1f)
-          ) {
-            items(customBubbles, key = { it.bubbleId }) { bubble ->
-              val isEquipped = equippedMap["BUBBLE"] == bubble.bubbleId
-              val isOwned = "BUBBLE:${bubble.bubbleId}" in ownedIds || bubble.isFree || bubble.coinPrice <= 0L
-              DecorationGridCard(
-                title = bubble.name,
-                subtitle = bubble.description.ifBlank { "Chat Bubble" },
-                imageUrl = bubble.mediaUrl,
-                fallbackEmoji = "💬",
-                accentColor = Color(bubble.borderColorHex),
-                priceCoins = bubble.coinPrice,
-                isFree = bubble.isFree,
-                isOwned = isOwned,
-                isEquipped = isEquipped,
-                onAction = {
-                  coroutineScope.launch {
-                    val res = repository.managerAssets.acquireAndEquipDecoration(
-                      assetType = "BUBBLE",
-                      assetId = bubble.bubbleId,
-                      assetName = bubble.name,
-                      coinPrice = bubble.coinPrice,
-                      isFree = bubble.isFree,
-                      durationDays = bubble.durationDays
-                    )
-                    Toast.makeText(context, res.fold({ "Equipped ${bubble.name}" }, { it.message ?: "Failed" }), Toast.LENGTH_SHORT).show()
-                  }
-                }
-              )
-            }
-          }
-        }
-
-        2 -> {
-          LazyVerticalGrid(
-            columns = GridCells.Fixed(2),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.weight(1f)
-          ) {
-            items(customWaves, key = { it.waveId }) { wave ->
-              val isEquipped = equippedMap["SOUND_WAVE"] == wave.waveId
-              val isOwned = "SOUND_WAVE:${wave.waveId}" in ownedIds || wave.isFree || wave.coinPrice <= 0L
-              DecorationGridCard(
-                title = wave.name,
-                subtitle = wave.animationPattern,
-                imageUrl = wave.mediaUrl,
-                fallbackEmoji = "〰️",
-                accentColor = Color(wave.primaryColorHex),
-                priceCoins = wave.coinPrice,
-                isFree = wave.isFree,
-                isOwned = isOwned,
-                isEquipped = isEquipped,
-                onAction = {
-                  coroutineScope.launch {
-                    val res = repository.managerAssets.acquireAndEquipDecoration(
-                      assetType = "SOUND_WAVE",
-                      assetId = wave.waveId,
-                      assetName = wave.name,
-                      coinPrice = wave.coinPrice,
-                      isFree = wave.isFree,
-                      durationDays = wave.durationDays
-                    )
-                    Toast.makeText(context, res.fold({ "Equipped ${wave.name}" }, { it.message ?: "Failed" }), Toast.LENGTH_SHORT).show()
-                  }
-                }
-              )
-            }
-          }
-        }
-
-        else -> {
-          val assignedIds = userBadges.map { it.badgeId }.toSet()
-          LazyVerticalGrid(
-            columns = GridCells.Fixed(2),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.weight(1f)
-          ) {
-            items(customBadges, key = { it.badgeId }) { badge ->
-              val isOwned = badge.badgeId in assignedIds || "BADGE:${badge.badgeId}" in ownedIds || badge.isFree || badge.coinPrice <= 0L
-              val isEquipped = equippedMap["BADGE"] == badge.badgeId || userBadges.any { it.badgeId == badge.badgeId && it.isEquipped }
-              DecorationGridCard(
-                title = badge.name,
-                subtitle = "${badge.rarity} • ${badge.badgeTierType}",
-                imageUrl = badge.imageUrl,
-                fallbackEmoji = badge.iconEmoji,
-                accentColor = LivoGold,
-                priceCoins = badge.coinPrice,
-                isFree = badge.isFree,
-                isOwned = isOwned,
-                isEquipped = isEquipped,
-                onAction = {
-                  coroutineScope.launch {
-                    val res = repository.managerAssets.acquireAndEquipDecoration(
-                      assetType = "BADGE",
-                      assetId = badge.badgeId,
-                      assetName = badge.name,
-                      coinPrice = badge.coinPrice,
-                      isFree = badge.isFree,
-                      durationDays = badge.durationDays
-                    )
-                    Toast.makeText(context, res.fold({ "Equipped ${badge.name}" }, { it.message ?: "Failed" }), Toast.LENGTH_SHORT).show()
-                  }
-                }
-              )
-            }
+            )
           }
         }
       }
     }
   }
+
+  // Item Preview Modal
+  if (previewItem != null) {
+    val item = previewItem!!
+    AlertDialog(
+      onDismissRequest = { previewItem = null },
+      containerColor = themeState.elevatedCardColor,
+      title = {
+        Text(item.name, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
+      },
+      text = {
+        Column(
+          horizontalAlignment = Alignment.CenterHorizontally,
+          verticalArrangement = Arrangement.spacedBy(12.dp),
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+              .size(108.dp)
+              .clip(RoundedCornerShape(20.dp))
+              .background(
+                Brush.linearGradient(
+                  listOf(Color(item.primaryColorHex).copy(alpha = 0.35f), LivoViolet.copy(alpha = 0.35f))
+                )
+              )
+          ) {
+            if (item.mediaUrl.isNotBlank()) {
+              AsyncImage(
+                model = item.mediaUrl,
+                contentDescription = item.name,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(20.dp))
+              )
+            } else {
+              Text(item.previewEmoji, fontSize = 44.sp)
+            }
+          }
+          Text(
+            text = item.description,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 13.sp,
+            textAlign = TextAlign.Center
+          )
+          val expiryLabel = if (item.expiresAt <= 0L) "Permanent Ownership" else {
+            val days = ((item.expiresAt - now) / 86_400_000L).coerceAtLeast(0L)
+            "${days}d remaining"
+          }
+          Text(
+            text = expiryLabel,
+            color = LivoGold,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold
+          )
+        }
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            coroutineScope.launch {
+              val res = repository.managerAssets.toggleEquipBackpackItem(
+                assetType = item.assetType,
+                assetId = item.assetId,
+                assetName = item.name,
+                equip = !item.isEquipped
+              )
+              Toast.makeText(context, res.fold({ it }, { it.message ?: "Failed" }), Toast.LENGTH_SHORT).show()
+              previewItem = null
+            }
+          },
+          colors = ButtonDefaults.buttonColors(containerColor = if (item.isEquipped) LivoRose else SpeakingGreen)
+        ) {
+          Text(if (item.isEquipped) "Deactivate" else "Activate", color = Color.White, fontWeight = FontWeight.Bold)
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { previewItem = null }) {
+          Text("Close", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+      }
+    )
+  }
 }
 
+private data class BackpackDisplayItem(
+  val assetType: String,
+  val assetId: String,
+  val name: String,
+  val description: String,
+  val mediaUrl: String,
+  val previewEmoji: String,
+  val primaryColorHex: Long,
+  val isEquipped: Boolean,
+  val expiresAt: Long
+)
+
 @Composable
-private fun DecorationGridCard(
-  title: String,
-  subtitle: String,
-  imageUrl: String,
-  fallbackEmoji: String,
-  accentColor: Color = LivoViolet,
-  priceCoins: Long,
-  isFree: Boolean,
-  isOwned: Boolean,
-  isEquipped: Boolean,
-  onAction: () -> Unit
+private fun OwnedBackpackItemCard(
+  item: BackpackDisplayItem,
+  onPreview: () -> Unit,
+  onToggleEquip: () -> Unit
 ) {
+  val themeState = LocalLivoThemeState.current
+  val accentColor = Color(item.primaryColorHex)
   Card(
     shape = RoundedCornerShape(14.dp),
     colors = CardDefaults.cardColors(
-      containerColor = if (isEquipped) accentColor.copy(alpha = 0.22f) else DarkSurfaceCard
+      containerColor = if (item.isEquipped) accentColor.copy(alpha = 0.18f) else themeState.cardColor
     ),
-    border = BorderStroke(if (isEquipped) 1.5.dp else 0.7.dp, if (isEquipped) accentColor else DarkSurfaceBorder),
-    modifier = Modifier.fillMaxWidth().clickable(onClick = onAction)
+    border = BorderStroke(if (item.isEquipped) 1.5.dp else 0.8.dp, if (item.isEquipped) accentColor else themeState.borderColor),
+    modifier = Modifier
+      .fillMaxWidth()
+      .clickable(onClick = onPreview)
   ) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(12.dp)) {
-      if (imageUrl.isNotBlank()) {
-        AsyncImage(
-          model = imageUrl,
-          contentDescription = title,
-          contentScale = ContentScale.Fit,
-          modifier = Modifier.size(52.dp).clip(CircleShape)
-        )
-      } else {
-        Box(
-          contentAlignment = Alignment.Center,
-          modifier = Modifier.size(52.dp).clip(CircleShape).background(accentColor.copy(alpha = 0.22f))
+      Box(modifier = Modifier.fillMaxWidth()) {
+        if (item.mediaUrl.isNotBlank()) {
+          AsyncImage(
+            model = item.mediaUrl,
+            contentDescription = item.name,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.size(56.dp).align(Alignment.Center).clip(CircleShape)
+          )
+        } else {
+          Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+              .size(56.dp)
+              .align(Alignment.Center)
+              .clip(CircleShape)
+              .background(accentColor.copy(alpha = 0.22f))
+          ) {
+            Text(item.previewEmoji, fontSize = 26.sp)
+          }
+        }
+        IconButton(
+          onClick = onPreview,
+          modifier = Modifier.align(Alignment.TopEnd).size(26.dp)
         ) {
-          Text(fallbackEmoji, fontSize = 24.sp)
+          Icon(
+            imageVector = Icons.Default.Visibility,
+            contentDescription = "Preview",
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(16.dp)
+          )
         }
       }
       Spacer(modifier = Modifier.height(6.dp))
-      Text(title, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
-      Text(subtitle, color = TextTertiary, fontSize = 10.sp, textAlign = TextAlign.Center, maxLines = 1)
-      Spacer(modifier = Modifier.height(6.dp))
-      Surface(
-        shape = RoundedCornerShape(8.dp),
-        color = when {
-          isEquipped -> SpeakingGreen
-          isOwned || isFree || priceCoins <= 0L -> DarkSurfaceBorder
-          else -> LivoGold.copy(alpha = 0.25f)
-        }
+      Text(
+        text = item.name,
+        color = MaterialTheme.colorScheme.onSurface,
+        fontWeight = FontWeight.Bold,
+        fontSize = 13.sp,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis
+      )
+      Text(
+        text = item.description,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        fontSize = 10.sp,
+        textAlign = TextAlign.Center,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis
+      )
+      Spacer(modifier = Modifier.height(8.dp))
+      Button(
+        onClick = onToggleEquip,
+        colors = ButtonDefaults.buttonColors(
+          containerColor = if (item.isEquipped) SpeakingGreen else LivoViolet
+        ),
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+        modifier = Modifier
+          .fillMaxWidth()
+          .height(34.dp)
       ) {
         Text(
-          text = when {
-            isEquipped -> "Equipped"
-            isOwned || isFree || priceCoins <= 0L -> "Equip Free"
-            else -> "🪙 $priceCoins"
-          },
-          color = if (isEquipped) Color.White else if (isOwned || isFree || priceCoins <= 0L) TextSecondary else LivoGold,
-          fontSize = 10.sp,
-          fontWeight = FontWeight.Bold,
-          modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+          text = if (item.isEquipped) "Active" else "Inactive • Activate",
+          color = Color.White,
+          fontSize = 11.sp,
+          fontWeight = FontWeight.Bold
         )
       }
     }

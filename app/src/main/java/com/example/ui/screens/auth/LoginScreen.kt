@@ -1,18 +1,20 @@
 package com.example.ui.screens.auth
 
-import android.app.Activity
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.Email
-import androidx.compose.material.icons.filled.HelpOutline
-import androidx.compose.material.icons.filled.Key
-import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MarkEmailRead
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -23,6 +25,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -35,6 +38,7 @@ import com.example.ui.components.LivoBrandLogo
 import com.example.ui.components.LivoButton
 import com.example.ui.theme.*
 import com.google.firebase.auth.FirebaseUser
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -46,27 +50,47 @@ fun LoginScreen(
   val coroutineScope = rememberCoroutineScope()
   val credentialManager = remember(context) { CredentialManager.create(context) }
   val authSettings by repository.multiAuth.observeAuthSettings().collectAsState(initial = AuthSystemSettingsEntity())
+  val themeState = LocalLivoThemeState.current
 
   var isLoading by remember { mutableStateOf(false) }
   var isCheckingAutoSignIn by remember { mutableStateOf(true) }
   var errorMessage by remember { mutableStateOf<String?>(null) }
   var infoMessage by remember { mutableStateOf<String?>(null) }
-  var selectedTab by remember { mutableStateOf(0) } // 0=Google, 1=Password, 2=Mobile OTP, 3=WhatsApp/Gmail Code
-  var showForgotDialog by remember { mutableStateOf(false) }
 
-  // Password login state
-  var pwMethod by remember { mutableStateOf("LIVO_ID_PASSWORD") }
-  var pwIdentifier by remember { mutableStateOf("") }
-  var pwSecret by remember { mutableStateOf("") }
+  // ONLY 4 Login Methods:
+  // 0 = Continue with Google
+  // 1 = Email and Password
+  // 2 = Livo ID and Password
+  // 3 = Email Verification Code (OTP)
+  var selectedMethod by remember { mutableIntStateOf(0) }
 
-  // Phone OTP state
-  var phoneInput by remember { mutableStateOf("+92") }
-  var otpCodeInput by remember { mutableStateOf("") }
-  var otpSent by remember { mutableStateOf(false) }
+  // Email & Password state
+  var emailInput by remember { mutableStateOf("") }
+  var emailPassword by remember { mutableStateOf("") }
+  var showEmailPassword by remember { mutableStateOf(false) }
+  var isRegisterMode by remember { mutableStateOf(false) }
+  var showUnverifiedActions by remember { mutableStateOf(false) }
+  var showPasswordResetDialog by remember { mutableStateOf(false) }
 
-  // Webhook OTP state
-  var webhookChannel by remember { mutableStateOf("WHATSAPP_OTP") }
-  var webhookTarget by remember { mutableStateOf("") }
+  // Livo ID & Password state
+  var livoIdInput by remember { mutableStateOf("") }
+  var livoIdPassword by remember { mutableStateOf("") }
+  var showLivoIdPassword by remember { mutableStateOf(false) }
+
+  // Email Verification Code (OTP) state
+  var otpEmail by remember { mutableStateOf("") }
+  var otpCode by remember { mutableStateOf("") }
+  var otpRequested by remember { mutableStateOf(false) }
+  var otpResendCountdownSec by remember { mutableIntStateOf(0) }
+  var otpExpiryCountdownSec by remember { mutableIntStateOf(0) }
+
+  LaunchedEffect(otpResendCountdownSec, otpExpiryCountdownSec) {
+    if (otpResendCountdownSec > 0 || otpExpiryCountdownSec > 0) {
+      delay(1000L)
+      if (otpResendCountdownSec > 0) otpResendCountdownSec--
+      if (otpExpiryCountdownSec > 0) otpExpiryCountdownSec--
+    }
+  }
 
   fun handleAuthenticatedFirebaseUser(firebaseUser: FirebaseUser) {
     coroutineScope.launch {
@@ -76,14 +100,13 @@ fun LoginScreen(
         val user = repository.bindAuthenticatedFirebaseUser(firebaseUser)
         isLoading = false
         if (user != null) {
-          Toast.makeText(context, "Welcome to Livo, ${user.nickname}!", Toast.LENGTH_SHORT).show()
           onLoginSuccess()
         } else {
           val syncErr = repository.accountSyncState.value as? AccountSyncState.Error
           val msg = if (syncErr != null) {
-            "Stage: ${syncErr.stage}\nCode: ${syncErr.errorCode}\n${syncErr.message}"
+            "Code: ${syncErr.errorCode}\n${syncErr.message}"
           } else {
-            "Stage: LivoProfileSync\nIllegalStateException: Firebase user authenticated (uid=${firebaseUser.uid}), but Livo profile sync returned null."
+            "Unable to sync your Livo account. Please try again."
           }
           android.util.Log.e("Auth", msg)
           errorMessage = msg
@@ -126,12 +149,13 @@ fun LoginScreen(
     if (isLoading) return
     isCheckingAutoSignIn = false
     errorMessage = null
+    infoMessage = null
     if (!authSettings.enableGoogleSignIn) {
-      errorMessage = "Google Sign-In is temporarily disabled by Official."
+      errorMessage = "Google Sign-In is currently disabled."
       return
     }
     if (!FirestoreAuthManager.isFirebaseInitialized(context)) {
-      errorMessage = "Stage: FirebaseInit\nIllegalStateException: Cloud authentication service is unavailable. Verify google-services.json."
+      errorMessage = "Cloud authentication service is unavailable. Verify google-services.json."
       return
     }
     isLoading = true
@@ -160,13 +184,20 @@ fun LoginScreen(
     }
   }
 
+  val onSurface = MaterialTheme.colorScheme.onSurface
+  val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
+
   Box(
     modifier = Modifier
       .fillMaxSize()
       .background(
-        Brush.verticalGradient(
-          listOf(DarkBackground, Color(0xFF131535), DarkBackground)
-        )
+        if (themeState.hasCustomWallpaper) {
+          Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent))
+        } else if (themeState.isLightMode) {
+          Brush.verticalGradient(listOf(Color(0xFFF8FAFC), Color(0xFFE2E8F0)))
+        } else {
+          Brush.verticalGradient(listOf(DarkBackground, Color(0xFF131535), DarkBackground))
+        }
       )
   ) {
     Column(
@@ -176,70 +207,40 @@ fun LoginScreen(
         .statusBarsPadding()
         .navigationBarsPadding()
         .verticalScroll(scrollState)
-        .padding(horizontal = 24.dp, vertical = 24.dp)
+        .padding(horizontal = 24.dp, vertical = 28.dp)
+        .widthIn(max = 480.dp)
     ) {
-      Spacer(modifier = Modifier.height(16.dp))
-      LivoBrandLogo(size = 96.dp, showGlow = true)
-      Spacer(modifier = Modifier.height(14.dp))
+      Spacer(modifier = Modifier.height(12.dp))
+      LivoBrandLogo(size = 88.dp, showGlow = true)
+      Spacer(modifier = Modifier.height(12.dp))
       Text(
         text = "Livo",
-        fontSize = 36.sp,
+        fontSize = 32.sp,
         fontWeight = FontWeight.ExtraBold,
-        color = TextPrimary,
+        color = onSurface,
         letterSpacing = 1.sp
       )
-      Text(
-        text = "Live Social Audio & Voice Communities",
-        fontSize = 13.sp,
-        color = TextSecondary,
-        textAlign = TextAlign.Center
-      )
 
-      Spacer(modifier = Modifier.height(20.dp))
-
-      // Method Selector Tabs
-      ScrollableTabRow(
-        selectedTabIndex = selectedTab,
-        containerColor = Color.Transparent,
-        contentColor = LivoCyanLight,
-        edgePadding = 0.dp,
-        divider = {}
-      ) {
-        Tab(selected = selectedTab == 0, onClick = { selectedTab = 0; errorMessage = null }, text = { Text("Google", fontSize = 12.sp, fontWeight = FontWeight.Bold) })
-        Tab(selected = selectedTab == 1, onClick = { selectedTab = 1; errorMessage = null }, text = { Text("ID / Password", fontSize = 12.sp, fontWeight = FontWeight.Bold) })
-        Tab(selected = selectedTab == 2, onClick = { selectedTab = 2; errorMessage = null }, text = { Text("Mobile OTP", fontSize = 12.sp, fontWeight = FontWeight.Bold) })
-        Tab(selected = selectedTab == 3, onClick = { selectedTab = 3; errorMessage = null }, text = { Text("WhatsApp / Mail", fontSize = 12.sp, fontWeight = FontWeight.Bold) })
-      }
-
-      Spacer(modifier = Modifier.height(14.dp))
+      Spacer(modifier = Modifier.height(22.dp))
 
       if (!errorMessage.isNullOrBlank()) {
         Surface(
           shape = RoundedCornerShape(12.dp),
-          color = Color(0xFFEF4444).copy(alpha = 0.16f),
-          border = BorderStroke(1.dp, Color(0xFFEF4444).copy(alpha = 0.5f)),
+          color = Color(0xFFEF4444).copy(alpha = 0.14f),
+          border = BorderStroke(1.dp, Color(0xFFEF4444).copy(alpha = 0.45f)),
           modifier = Modifier
             .fillMaxWidth()
             .padding(bottom = 12.dp)
             .testTag("login_error_banner")
         ) {
-          Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+          androidx.compose.foundation.text.selection.SelectionContainer {
             Text(
-              text = "Authentication Error",
-              color = Color(0xFFFCA5A5),
+              text = errorMessage.orEmpty(),
+              color = if (themeState.isLightMode) Color(0xFF991B1B) else Color(0xFFFEE2E2),
               fontSize = 12.sp,
-              fontWeight = FontWeight.Bold
+              lineHeight = 17.sp,
+              modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
             )
-            Spacer(modifier = Modifier.height(4.dp))
-            androidx.compose.foundation.text.selection.SelectionContainer {
-              Text(
-                text = errorMessage.orEmpty(),
-                color = Color(0xFFFEE2E2),
-                fontSize = 11.sp,
-                lineHeight = 16.sp,
-                textAlign = TextAlign.Start
-              )
-            }
           }
         }
       }
@@ -247,12 +248,16 @@ fun LoginScreen(
       if (!infoMessage.isNullOrBlank()) {
         Surface(
           shape = RoundedCornerShape(12.dp),
-          color = SpeakingGreen.copy(alpha = 0.16f),
-          modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)
+          color = SpeakingGreen.copy(alpha = 0.14f),
+          border = BorderStroke(1.dp, SpeakingGreen.copy(alpha = 0.45f)),
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 12.dp)
+            .testTag("login_info_banner")
         ) {
           Text(
             text = infoMessage.orEmpty(),
-            color = SpeakingGreen,
+            color = if (themeState.isLightMode) Color(0xFF065F46) else SpeakingGreen,
             fontSize = 12.sp,
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
@@ -260,283 +265,411 @@ fun LoginScreen(
         }
       }
 
-      Card(
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = DarkSurfaceElevated.copy(alpha = 0.9f)),
-        border = BorderStroke(0.8.dp, DarkSurfaceBorder),
+      // Primary 1: Continue with Google
+      LivoButton(
+        text = if (isCheckingAutoSignIn && selectedMethod == 0) "Continue with Google" else "Continue with Google",
+        onClick = {
+          selectedMethod = 0
+          performGoogleSignIn()
+        },
+        isLoading = isLoading && selectedMethod == 0,
+        containerColor = Color(0xFF4285F4),
+        modifier = Modifier.testTag("google_sign_in_button")
+      )
+
+      Spacer(modifier = Modifier.height(14.dp))
+
+      // Clean 3-option switcher for the remaining 3 sign-in methods
+      Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.fillMaxWidth()
       ) {
-        Column(
-          verticalArrangement = Arrangement.spacedBy(12.dp),
-          modifier = Modifier.padding(18.dp)
-        ) {
-          when (selectedTab) {
-            0 -> {
-              Text("Global Cloud Account", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-              Text(
-                text = "Sign in with Google to sync your permanent Livo ID, wallet, VIP status, voice rooms, and chats across devices in real time.",
-                color = TextSecondary,
-                fontSize = 12.sp,
-                lineHeight = 17.sp
-              )
-              LivoButton(
-                text = if (isCheckingAutoSignIn) "Continue with Google (Checking session...)" else "Continue with Google",
-                onClick = { performGoogleSignIn() },
-                isLoading = isLoading,
-                containerColor = Color(0xFF4285F4),
-                modifier = Modifier.testTag("google_sign_in_button")
-              )
-            }
+        MethodPillButton(
+          label = "Email & Pass",
+          selected = selectedMethod == 1,
+          onClick = { selectedMethod = 1; errorMessage = null; infoMessage = null },
+          modifier = Modifier.weight(1f).testTag("login_method_email_pw")
+        )
+        MethodPillButton(
+          label = "Livo ID",
+          selected = selectedMethod == 2,
+          onClick = { selectedMethod = 2; errorMessage = null; infoMessage = null },
+          modifier = Modifier.weight(1f).testTag("login_method_livo_id")
+        )
+        MethodPillButton(
+          label = "Email Code",
+          selected = selectedMethod == 3,
+          onClick = { selectedMethod = 3; errorMessage = null; infoMessage = null },
+          modifier = Modifier.weight(1f).testTag("login_method_email_otp")
+        )
+      }
 
-            1 -> {
-              Text("Sign In with Password", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-              Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf(
-                  "LIVO_ID_PASSWORD" to "Livo ID",
-                  "GMAIL_PASSWORD" to "Gmail",
-                  "MOBILE_PASSWORD" to "Mobile"
-                ).forEach { (key, lbl) ->
-                  FilterChip(
-                    selected = pwMethod == key,
-                    onClick = { pwMethod = key },
-                    label = { Text(lbl, fontSize = 11.sp) }
-                  )
-                }
-              }
-              OutlinedTextField(
-                value = pwIdentifier,
-                onValueChange = { pwIdentifier = it },
-                label = {
+      if (selectedMethod in 1..3) {
+        Spacer(modifier = Modifier.height(14.dp))
+        Card(
+          shape = RoundedCornerShape(18.dp),
+          colors = CardDefaults.cardColors(containerColor = themeState.cardColor),
+          border = BorderStroke(0.8.dp, themeState.borderColor),
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Column(
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.padding(18.dp)
+          ) {
+            when (selectedMethod) {
+              1 -> {
+                // Email and Password Login & Registration
+                Row(
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  verticalAlignment = Alignment.CenterVertically,
+                  modifier = Modifier.fillMaxWidth()
+                ) {
                   Text(
-                    when (pwMethod) {
-                      "LIVO_ID_PASSWORD" -> "Livo ID (e.g. 2556340)"
-                      "GMAIL_PASSWORD" -> "Gmail Address"
-                      else -> "Mobile Number (+92...)"
-                    }
+                    text = if (isRegisterMode) "Create Account" else "Login with Email & Password",
+                    color = onSurface,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp
                   )
-                },
-                leadingIcon = { Icon(Icons.Default.Key, contentDescription = null) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth().testTag("login_pw_identifier")
-              )
-              OutlinedTextField(
-                value = pwSecret,
-                onValueChange = { pwSecret = it },
-                label = { Text("Password") },
-                visualTransformation = PasswordVisualTransformation(),
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth().testTag("login_pw_secret")
-              )
-              Button(
-                onClick = {
-                  coroutineScope.launch {
-                    isLoading = true
-                    errorMessage = null
-                    val res = repository.multiAuth.loginWithPasswordMethod(pwMethod, pwIdentifier, pwSecret)
-                    isLoading = false
-                    res.onSuccess { user ->
-                      Toast.makeText(context, "Welcome back, ${user.nickname}!", Toast.LENGTH_SHORT).show()
-                      onLoginSuccess()
-                    }.onFailure { err ->
-                      val diag = FirestoreAuthManager.formatDiagnostic("PasswordAuth.loginWithPasswordMethod", err)
-                      android.util.Log.e("Auth", diag, err)
-                      errorMessage = err.message ?: diag
+                  TextButton(
+                    onClick = {
+                      isRegisterMode = !isRegisterMode
+                      errorMessage = null
+                      infoMessage = null
+                      showUnverifiedActions = false
+                    }
+                  ) {
+                    Text(
+                      text = if (isRegisterMode) "Login" else "Register",
+                      color = LivoCyan,
+                      fontWeight = FontWeight.Bold,
+                      fontSize = 12.sp
+                    )
+                  }
+                }
+
+                OutlinedTextField(
+                  value = emailInput,
+                  onValueChange = { emailInput = it },
+                  label = { Text("Email Address") },
+                  leadingIcon = { Icon(Icons.Default.Email, contentDescription = null) },
+                  singleLine = true,
+                  modifier = Modifier.fillMaxWidth().testTag("login_email_input")
+                )
+
+                OutlinedTextField(
+                  value = emailPassword,
+                  onValueChange = { emailPassword = it },
+                  label = { Text(if (isRegisterMode) "Password (min 8 chars)" else "Password") },
+                  leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null) },
+                  trailingIcon = {
+                    IconButton(onClick = { showEmailPassword = !showEmailPassword }) {
+                      Icon(
+                        imageVector = if (showEmailPassword) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                        contentDescription = "Toggle password"
+                      )
+                    }
+                  },
+                  visualTransformation = if (showEmailPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                  singleLine = true,
+                  modifier = Modifier.fillMaxWidth().testTag("login_email_password_input")
+                )
+
+                Button(
+                  onClick = {
+                    coroutineScope.launch {
+                      isLoading = true
+                      errorMessage = null
+                      infoMessage = null
+                      showUnverifiedActions = false
+                      if (isRegisterMode) {
+                        val res = repository.multiAuth.registerWithEmailPassword(emailInput, emailPassword)
+                        isLoading = false
+                        res.onSuccess { msg ->
+                          infoMessage = msg
+                          isRegisterMode = false
+                        }.onFailure { err ->
+                          errorMessage = err.message ?: "Registration failed."
+                        }
+                      } else {
+                        val res = repository.multiAuth.loginWithEmailPasswordFirebase(emailInput, emailPassword)
+                        res.onSuccess { fbUser ->
+                          handleAuthenticatedFirebaseUser(fbUser)
+                        }.onFailure { err ->
+                          isLoading = false
+                          val msg = err.message ?: "Sign in failed."
+                          errorMessage = msg
+                          if (msg.contains("verify", ignoreCase = true)) {
+                            showUnverifiedActions = true
+                          }
+                        }
+                      }
+                    }
+                  },
+                  enabled = !isLoading,
+                  colors = ButtonDefaults.buttonColors(containerColor = LivoViolet),
+                  shape = RoundedCornerShape(12.dp),
+                  modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("login_email_submit")
+                ) {
+                  if (isLoading) {
+                    CircularProgressIndicator(color = Color.White, modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                  } else {
+                    Text(if (isRegisterMode) "Register" else "Login", fontWeight = FontWeight.Bold)
+                  }
+                }
+
+                Row(
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  modifier = Modifier.fillMaxWidth()
+                ) {
+                  TextButton(onClick = { showPasswordResetDialog = true }) {
+                    Text("Forgot Password?", color = onSurfaceVariant, fontSize = 12.sp)
+                  }
+                  if (showUnverifiedActions) {
+                    TextButton(
+                      onClick = {
+                        coroutineScope.launch {
+                          isLoading = true
+                          val res = repository.multiAuth.resendVerificationEmail(emailInput, emailPassword)
+                          isLoading = false
+                          res.onSuccess { infoMessage = it }
+                            .onFailure { errorMessage = it.message }
+                        }
+                      }
+                    ) {
+                      Text("Resend Verification", color = LivoCyan, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
                   }
-                },
-                enabled = !isLoading,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("login_pw_submit")
-              ) {
-                Text("Sign In", fontWeight = FontWeight.Bold)
+                }
               }
-            }
 
-            2 -> {
-              Text("Mobile Number + SMS OTP", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-              OutlinedTextField(
-                value = phoneInput,
-                onValueChange = { phoneInput = it },
-                label = { Text("Phone Number (E.164, e.g. +923001234567)") },
-                leadingIcon = { Icon(Icons.Default.PhoneAndroid, contentDescription = null) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth().testTag("login_phone_input")
-              )
-              if (otpSent) {
-                OutlinedTextField(
-                  value = otpCodeInput,
-                  onValueChange = { otpCodeInput = it },
-                  label = { Text("6-Digit OTP Code") },
-                  singleLine = true,
-                  modifier = Modifier.fillMaxWidth().testTag("login_phone_otp_input")
+              2 -> {
+                // Livo ID and Password Login
+                Text(
+                  text = "Login with Livo ID & Password",
+                  color = onSurface,
+                  fontWeight = FontWeight.Bold,
+                  fontSize = 15.sp
                 )
-              }
-              Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                OutlinedButton(
-                  onClick = {
-                    val act = FirestoreAuthManager.findActivity(context)
-                    if (act == null) {
-                      errorMessage = "Stage: PhoneAuth.Context\nIllegalStateException: Activity context unavailable for SMS verification"
-                      return@OutlinedButton
+                OutlinedTextField(
+                  value = livoIdInput,
+                  onValueChange = { ch -> livoIdInput = ch.filter { it.isDigit() } },
+                  label = { Text("Livo ID") },
+                  leadingIcon = { Icon(Icons.Default.Badge, contentDescription = null) },
+                  singleLine = true,
+                  modifier = Modifier.fillMaxWidth().testTag("login_livo_id_input")
+                )
+                OutlinedTextField(
+                  value = livoIdPassword,
+                  onValueChange = { livoIdPassword = it },
+                  label = { Text("Password") },
+                  leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null) },
+                  trailingIcon = {
+                    IconButton(onClick = { showLivoIdPassword = !showLivoIdPassword }) {
+                      Icon(
+                        imageVector = if (showLivoIdPassword) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                        contentDescription = "Toggle password"
+                      )
                     }
-                    if (!authSettings.enableMobileOtp) {
-                      errorMessage = "Mobile OTP is disabled by Official."
-                      return@OutlinedButton
-                    }
-                    isLoading = true
-                    errorMessage = null
-                    repository.multiAuth.startFirebasePhoneOtp(
-                      activity = act,
-                      phoneNumberE164 = phoneInput,
-                      onCodeSent = {
-                        isLoading = false
-                        otpSent = true
-                        infoMessage = "SMS OTP sent to $phoneInput"
-                      },
-                      onAutoVerified = {
-                        isLoading = false
-                        FirestoreAuthManager.currentFirebaseUserOrNull(context)?.let { fb ->
-                          handleAuthenticatedFirebaseUser(fb)
-                        }
-                      },
-                      onError = { err ->
-                        isLoading = false
-                        errorMessage = err
-                      }
-                    )
                   },
-                  modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                  visualTransformation = if (showLivoIdPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                  singleLine = true,
+                  modifier = Modifier.fillMaxWidth().testTag("login_livo_id_password_input")
+                )
+                Button(
+                  onClick = {
+                    coroutineScope.launch {
+                      isLoading = true
+                      errorMessage = null
+                      infoMessage = null
+                      val res = repository.multiAuth.loginWithLivoIdAndPassword(livoIdInput, livoIdPassword)
+                      res.onSuccess { fbUser ->
+                        handleAuthenticatedFirebaseUser(fbUser)
+                      }.onFailure { err ->
+                        isLoading = false
+                        errorMessage = err.message ?: "Invalid Livo ID or password."
+                      }
+                    }
+                  },
+                  enabled = !isLoading,
+                  colors = ButtonDefaults.buttonColors(containerColor = LivoViolet),
+                  shape = RoundedCornerShape(12.dp),
+                  modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("login_livo_id_submit")
                 ) {
-                  Text(if (otpSent) "Resend OTP" else "Send SMS OTP", fontSize = 12.sp)
+                  if (isLoading) {
+                    CircularProgressIndicator(color = Color.White, modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                  } else {
+                    Text("Login", fontWeight = FontWeight.Bold)
+                  }
+                }
+              }
+
+              else -> {
+                // Email Verification Code (OTP)
+                Text(
+                  text = "Login with Email Code",
+                  color = onSurface,
+                  fontWeight = FontWeight.Bold,
+                  fontSize = 15.sp
+                )
+                OutlinedTextField(
+                  value = otpEmail,
+                  onValueChange = { otpEmail = it },
+                  label = { Text("Registered Email Address") },
+                  leadingIcon = { Icon(Icons.Default.MarkEmailRead, contentDescription = null) },
+                  singleLine = true,
+                  modifier = Modifier.fillMaxWidth().testTag("login_otp_email_input")
+                )
+
+                if (otpRequested) {
+                  OutlinedTextField(
+                    value = otpCode,
+                    onValueChange = { ch -> otpCode = ch.filter { it.isDigit() || it.isLetter() }.take(8) },
+                    label = { Text("Verification Code") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("login_otp_code_input")
+                  )
+                  if (otpExpiryCountdownSec > 0) {
+                    Text(
+                      text = "Code expires in ${otpExpiryCountdownSec / 60}:${(otpExpiryCountdownSec % 60).toString().padStart(2, '0')}",
+                      color = onSurfaceVariant,
+                      fontSize = 11.sp
+                    )
+                  }
                 }
 
-                if (otpSent) {
-                  Button(
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                  OutlinedButton(
                     onClick = {
                       coroutineScope.launch {
                         isLoading = true
                         errorMessage = null
-                        val res = repository.multiAuth.verifyFirebasePhoneOtp(otpCodeInput)
+                        infoMessage = null
+                        val res = repository.multiAuth.requestEmailOtp(otpEmail)
                         isLoading = false
-                        res.onSuccess {
-                          val fb = FirestoreAuthManager.currentFirebaseUserOrNull(context)
-                          if (fb != null) {
-                            handleAuthenticatedFirebaseUser(fb)
-                          } else {
-                            errorMessage = "Stage: PhoneAuth.verifyOtp\nIllegalStateException: OTP verified but FirebaseAuth.currentUser is null."
-                          }
+                        res.onSuccess { msg ->
+                          otpRequested = true
+                          otpResendCountdownSec = authSettings.otpCooldownSeconds.coerceIn(15, 300)
+                          otpExpiryCountdownSec = authSettings.otpExpirySeconds.coerceIn(30, 1800)
+                          infoMessage = msg
                         }.onFailure { err ->
-                          val diag = FirestoreAuthManager.formatDiagnostic("PhoneAuth.verifyFirebasePhoneOtp", err)
-                          android.util.Log.e("Auth", diag, err)
-                          errorMessage = diag
+                          errorMessage = err.message ?: "Unable to send verification code."
                         }
                       }
                     },
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                    enabled = !isLoading && otpResendCountdownSec == 0,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("login_otp_send_button")
                   ) {
-                    Text("Verify OTP", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    val sendLabel = when {
+                      otpResendCountdownSec > 0 -> "Resend (${otpResendCountdownSec}s)"
+                      otpRequested -> "Resend Code"
+                      else -> "Send Code"
+                    }
+                    Text(sendLabel, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                  }
+
+                  if (otpRequested) {
+                    Button(
+                      onClick = {
+                        coroutineScope.launch {
+                          isLoading = true
+                          errorMessage = null
+                          val res = repository.multiAuth.verifyEmailOtp(otpEmail, otpCode)
+                          res.onSuccess { fbUser ->
+                            handleAuthenticatedFirebaseUser(fbUser)
+                          }.onFailure { err ->
+                            isLoading = false
+                            errorMessage = err.message ?: "Invalid or expired verification code."
+                          }
+                        }
+                      },
+                      enabled = !isLoading,
+                      colors = ButtonDefaults.buttonColors(containerColor = LivoViolet),
+                      shape = RoundedCornerShape(12.dp),
+                      modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("login_otp_verify_button")
+                    ) {
+                      Text("Verify & Login", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
                   }
                 }
               }
             }
-
-            else -> {
-              Text("WhatsApp OTP & Gmail Code", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-              Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
-                  selected = webhookChannel == "WHATSAPP_OTP",
-                  onClick = { webhookChannel = "WHATSAPP_OTP" },
-                  label = { Text("WhatsApp OTP", fontSize = 11.sp) }
-                )
-                FilterChip(
-                  selected = webhookChannel == "GMAIL_CODE",
-                  onClick = { webhookChannel = "GMAIL_CODE" },
-                  label = { Text("Gmail Code", fontSize = 11.sp) }
-                )
-              }
-              OutlinedTextField(
-                value = webhookTarget,
-                onValueChange = { webhookTarget = it },
-                label = { Text(if (webhookChannel == "WHATSAPP_OTP") "WhatsApp Number (+92...)" else "Gmail Address") },
-                leadingIcon = { Icon(Icons.Default.Email, contentDescription = null) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-              )
-              Button(
-                onClick = {
-                  coroutineScope.launch {
-                    isLoading = true
-                    errorMessage = null
-                    infoMessage = null
-                    val res = repository.multiAuth.requestWebhookOtp(webhookChannel, webhookTarget)
-                    isLoading = false
-                    res.onSuccess { msg -> infoMessage = msg }
-                      .onFailure { err -> errorMessage = err.message }
-                  }
-                },
-                enabled = !isLoading,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-              ) {
-                Text("Request Verification Code", fontWeight = FontWeight.Bold)
-              }
-            }
           }
         }
       }
-
-      Spacer(modifier = Modifier.height(10.dp))
-
-      Row(
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth()
-      ) {
-        TextButton(onClick = { showForgotDialog = true }) {
-          Icon(Icons.Default.HelpOutline, contentDescription = "Forgot Password", modifier = Modifier.size(16.dp), tint = LivoCyanLight)
-          Spacer(modifier = Modifier.width(4.dp))
-          Text("Forgot Password / Link Account", color = LivoCyanLight, fontSize = 12.sp)
-        }
-        if (selectedTab != 0) {
-          TextButton(onClick = { performGoogleSignIn() }) {
-            Text("Use Google Instead", color = Color(0xFF93C5FD), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-          }
-        }
-      }
-
-      Spacer(modifier = Modifier.height(12.dp))
-      Text(
-        text = "By signing in, you agree to Livo's Terms of Service and Privacy Policy.",
-        fontSize = 11.sp,
-        color = TextTertiary,
-        textAlign = TextAlign.Center,
-        lineHeight = 15.sp
-      )
     }
   }
 
-  if (showForgotDialog) {
+  if (showPasswordResetDialog) {
+    var resetEmail by remember(emailInput) { mutableStateOf(emailInput) }
     AlertDialog(
-      onDismissRequest = { showForgotDialog = false },
-      containerColor = DarkSurfaceElevated,
-      title = { Text("Recover or Link Account", color = TextPrimary, fontWeight = FontWeight.Bold) },
+      onDismissRequest = { showPasswordResetDialog = false },
+      containerColor = themeState.elevatedCardColor,
+      title = { Text("Reset Password", color = onSurface, fontWeight = FontWeight.Bold) },
       text = {
-        Text(
-          text = "To reset a Livo ID, Gmail, or Mobile password, sign in using your verified Google Account first and open Profile → Account Security to update your password or revoke device sessions.",
-          color = TextSecondary,
-          fontSize = 13.sp,
-          lineHeight = 18.sp
-        )
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          Text("Enter your registered email address to receive a password reset link.", color = onSurfaceVariant, fontSize = 12.sp)
+          OutlinedTextField(
+            value = resetEmail,
+            onValueChange = { resetEmail = it },
+            label = { Text("Email Address") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+          )
+        }
       },
       confirmButton = {
-        Button(onClick = {
-          showForgotDialog = false
-          performGoogleSignIn()
-        }) {
-          Text("Sign In with Google")
+        Button(
+          onClick = {
+            coroutineScope.launch {
+              val res = repository.multiAuth.sendPasswordResetEmail(resetEmail)
+              showPasswordResetDialog = false
+              res.onSuccess { msg ->
+                infoMessage = msg
+                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+              }.onFailure { err ->
+                errorMessage = err.message
+              }
+            }
+          },
+          colors = ButtonDefaults.buttonColors(containerColor = LivoViolet)
+        ) {
+          Text("Send Reset Link", color = Color.White)
         }
       },
       dismissButton = {
-        TextButton(onClick = { showForgotDialog = false }) { Text("Close", color = TextSecondary) }
+        TextButton(onClick = { showPasswordResetDialog = false }) {
+          Text("Cancel", color = onSurfaceVariant)
+        }
       }
     )
+  }
+}
+
+@Composable
+private fun MethodPillButton(
+  label: String,
+  selected: Boolean,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier
+) {
+  val themeState = LocalLivoThemeState.current
+  Surface(
+    shape = RoundedCornerShape(12.dp),
+    color = if (selected) LivoViolet.copy(alpha = 0.22f) else themeState.cardColor,
+    border = BorderStroke(1.dp, if (selected) LivoViolet else themeState.borderColor),
+    modifier = modifier
+      .heightIn(min = 48.dp)
+      .clickable(onClick = onClick)
+  ) {
+    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp)) {
+      Text(
+        text = label,
+        color = if (selected) LivoVioletLight else MaterialTheme.colorScheme.onSurfaceVariant,
+        fontSize = 11.sp,
+        fontWeight = FontWeight.Bold,
+        maxLines = 1
+      )
+    }
   }
 }

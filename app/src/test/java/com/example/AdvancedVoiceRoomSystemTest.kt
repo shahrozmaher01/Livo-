@@ -438,15 +438,15 @@ class AdvancedVoiceRoomSystemTest {
       waitTries++
     }
 
-    composeTestRule.onNodeWithText("Sherry", useUnmergedTree = true).assertIsDisplayed()
-    composeTestRule.onNodeWithTag("room_online_count_text", useUnmergedTree = true).assertIsDisplayed()
-    composeTestRule.onNodeWithText("ID: ${room.roomNumber}", substring = true, useUnmergedTree = true).assertIsDisplayed()
+    composeTestRule.onNodeWithTag("room_dp_button").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("room_more_options_button").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("room_leave_permanently_button").assertIsDisplayed()
     composeTestRule.onNodeWithTag("room_seats_grid").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("room_announcement_banner").assertIsDisplayed()
     composeTestRule.onNodeWithTag("room_mic_button").assertIsDisplayed()
     composeTestRule.onNodeWithTag("room_chat_input").assertIsDisplayed()
     composeTestRule.onNodeWithTag("room_gift_button").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("room_more_options_button").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("room_bottom_more_button").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("room_bottom_more_button").assertDoesNotExist()
 
     // Unmount active Room Flow collectors before database.close()
     showUi.value = false

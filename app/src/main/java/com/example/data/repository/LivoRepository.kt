@@ -88,6 +88,9 @@ class LivoRepository(
       },
       onRoomGiftEventReceived = { event ->
         giftEngine.emitRoomGiftAnimation(event)
+      },
+      onOutgoingCoupleRequestAccepted = { req ->
+        coupleAndMentions.settleAcceptedOutgoingCoupleRequest(req)
       }
     )
   }
@@ -244,6 +247,12 @@ class LivoRepository(
 
   private var heartbeatJob: Job? = null
   private var activeHostSessionId: String? = null
+  @Volatile private var currentRoomSessionUserId: String? = null
+
+  fun isUserAlreadyInActiveRoomSession(roomId: String): Boolean {
+    val uid = _currentUser.value?.id ?: return false
+    return _currentRoom.value?.id == roomId && currentRoomSessionUserId == uid
+  }
 
   val activeRooms: Flow<List<RoomEntity>> = database.roomDao().observeActiveRooms()
   val totalUnreadMessages: Flow<Int> = database.messageDao().observeTotalUnreadCount().map { it ?: 0 }
@@ -502,6 +511,17 @@ class LivoRepository(
           withTimeout(8_000L) {
             if (user.role == UserRole.OFFICIAL) {
               enterprise.ensureOwnerPanelBootstrapped(user)
+              database.socialDao().insertAuditLog(
+                AuditLogEntity(
+                  actorId = user.id,
+                  actorName = user.nickname,
+                  actorRole = user.role.displayName,
+                  action = "OFFICIAL_PANEL_BOOTSTRAPPED",
+                  targetType = "ENTERPRISE_PANEL",
+                  targetId = "PNL-L1-OWNER",
+                  details = "Verified Official session activated for Livo ID ${user.livoId}"
+                )
+              )
             }
             enterprise.recordLoginSession(user, isSuccess = true)
             multiAuth.bindGoogleSessionRecord(user)
@@ -603,6 +623,15 @@ class LivoRepository(
         experiencePoints = 0
       )
     }
+    val prevUserId = _currentUser.value?.id
+    if (prevUserId != null && prevUserId != user.id && _currentRoom.value != null) {
+      heartbeatJob?.cancel()
+      heartbeatJob = null
+      voiceEngine.leaveRoomVoice()
+      webSocketClient.disconnect()
+      _currentRoom.value = null
+      currentRoomSessionUserId = null
+    }
     database.userDao().insertUser(user)
     if (user.role == UserRole.OFFICIAL) {
       enterprise.ensureOwnerPanelBootstrapped(user)
@@ -649,19 +678,95 @@ class LivoRepository(
   // ==========================================================================
   // User Management
   // ==========================================================================
+  suspend fun uploadImageToCloudStorage(
+    uri: Uri,
+    folder: String,
+    prefix: String = "img"
+  ): Result<String> = mediaManager.uploadImageToCloudStorage(uri, folder, prefix)
+
+  suspend fun uploadAndSaveProfileAvatar(croppedUri: Uri): Result<String> = withContext(Dispatchers.IO) {
+    val user = _currentUser.value ?: return@withContext Result.failure(IllegalStateException("Not logged in"))
+    val uploadedUrl = mediaManager.uploadImageToCloudStorage(croppedUri, "avatars", "dp")
+      .getOrElse { return@withContext Result.failure(it) }
+    updateUserProfile(
+      nickname = user.nickname,
+      bio = user.bio,
+      avatarUrl = uploadedUrl,
+      countryCode = user.countryCode,
+      countryName = user.countryName,
+      countryFlag = user.countryFlag
+    )
+    Result.success(uploadedUrl)
+  }
+
+  suspend fun completeInitialProfileSetup(
+    fullName: String,
+    country: LivoCountry,
+    avatarUri: Uri?
+  ): Result<UserEntity> = withContext(Dispatchers.IO) {
+    val user = _currentUser.value ?: return@withContext Result.failure(IllegalStateException("Authentication required."))
+    val cleanName = fullName.trim()
+    if (cleanName.length < 2) {
+      return@withContext Result.failure(IllegalArgumentException("Please enter your full name (at least 2 characters)."))
+    }
+    if (country.code.isBlank() || country.name.isBlank()) {
+      return@withContext Result.failure(IllegalArgumentException("Please select your country."))
+    }
+
+    val finalAvatarUrl = if (avatarUri != null) {
+      mediaManager.uploadImageToCloudStorage(avatarUri, "avatars", "dp")
+        .getOrElse { return@withContext Result.failure(it) }
+    } else if (user.avatarUrl.startsWith("https://", ignoreCase = true)) {
+      user.avatarUrl
+    } else {
+      return@withContext Result.failure(IllegalArgumentException("Please select and crop a profile picture."))
+    }
+
+    val updated = user.copy(
+      nickname = cleanName,
+      avatarUrl = finalAvatarUrl,
+      countryCode = country.code,
+      countryName = country.name,
+      countryFlag = country.flag,
+      profileCompleted = true
+    )
+    database.userDao().updateUser(updated)
+    _currentUser.value = updated
+    database.roomDao().updateSeatProfileForUser(updated.id, updated.nickname, updated.avatarUrl, updated.equippedFrameId)
+    database.roomDao().updateParticipantProfileForUser(updated.id, updated.nickname, updated.avatarUrl)
+    database.roomDao().updateOwnerProfileForRooms(updated.id, updated.nickname, updated.avatarUrl)
+
+    val cloudRes = cloudSyncEngine.writers.updateUserProfiles(updated)
+    if (cloudRes.isFailure) {
+      return@withContext Result.failure(cloudRes.exceptionOrNull() ?: IllegalStateException("Failed to save profile to cloud."))
+    }
+    Result.success(updated)
+  }
+
   suspend fun updateUserProfile(
     nickname: String,
     bio: String,
     avatarUrl: String,
-    countryCode: String
+    countryCode: String,
+    countryName: String = "",
+    countryFlag: String = "",
+    profileCompleted: Boolean? = null
   ) = withContext(Dispatchers.IO) {
     val user = _currentUser.value ?: return@withContext
     val cleanNickname = nickname.trim().ifBlank { user.nickname }
+    val resolvedCountry = LivoCountries.findByCodeOrName(countryCode)
+      ?: LivoCountries.findByCodeOrName(countryName)
+    val finalCode = resolvedCountry?.code ?: countryCode.ifBlank { user.countryCode }
+    val finalName = countryName.ifBlank { resolvedCountry?.name ?: user.countryName }
+    val finalFlag = countryFlag.ifBlank { resolvedCountry?.flag ?: user.countryFlag }
     val updated = user.copy(
       nickname = cleanNickname,
       bio = bio.trim(),
       avatarUrl = avatarUrl,
-      countryCode = countryCode
+      countryCode = finalCode,
+      countryName = finalName,
+      countryFlag = finalFlag,
+      profileCompleted = profileCompleted ?: user.profileCompleted
     )
     database.userDao().updateUser(updated)
     _currentUser.value = updated
@@ -720,6 +825,11 @@ class LivoRepository(
     database.userDao().searchUsers(numeric, query.trim())
   }
 
+  suspend fun searchUserByLivoIdOnline(livoId: Long): UserEntity? = withContext(Dispatchers.IO) {
+    database.userDao().getUserByLivoId(livoId)?.let { return@withContext it }
+    cloudSyncEngine.queryUserByLivoIdFromCloud(livoId)
+  }
+
   suspend fun getUserById(userId: String): UserEntity? = withContext(Dispatchers.IO) {
     database.userDao().getUserById(userId)
   }
@@ -774,6 +884,31 @@ class LivoRepository(
   // ==========================================================================
   // Voice Rooms, Real-Time Online Presence & Heartbeat Detection
   // ==========================================================================
+  suspend fun createRoomWithImageUpload(
+    title: String,
+    category: RoomCategory,
+    coverImageUri: Uri,
+    announcement: String,
+    seatCount: Int = 8
+  ): Result<RoomEntity> = withContext(Dispatchers.IO) {
+    val cleanTitle = title.trim()
+    if (cleanTitle.isBlank()) {
+      return@withContext Result.failure(IllegalArgumentException("Room name cannot be empty."))
+    }
+    val uploadedCover = mediaManager.uploadImageToCloudStorage(coverImageUri, "rooms", "cover")
+      .getOrElse { return@withContext Result.failure(it) }
+    runCatching {
+      createRoom(
+        title = cleanTitle,
+        category = category,
+        coverUrl = uploadedCover,
+        backgroundUrl = "",
+        announcement = announcement,
+        seatCount = seatCount
+      )
+    }
+  }
+
   suspend fun createRoom(
     title: String,
     category: RoomCategory,
@@ -880,6 +1015,7 @@ class LivoRepository(
       isActive = true
     )
     database.roomDao().updateRoom(updatedRoom)
+    currentRoomSessionUserId = user.id
     _currentRoom.value = updatedRoom
 
     cloudSyncEngine.startRoomDetailSync(roomId)
@@ -1050,6 +1186,7 @@ class LivoRepository(
     val user = _currentUser.value
     voiceEngine.leaveRoomVoice()
     webSocketClient.disconnect()
+    currentRoomSessionUserId = null
     _currentRoom.value = null
     repoScope.launch(Dispatchers.IO) {
       leaveRoomInternal(room.id, user?.id)
@@ -1062,6 +1199,7 @@ class LivoRepository(
     val user = _currentUser.value
     voiceEngine.leaveRoomVoice()
     webSocketClient.disconnect()
+    currentRoomSessionUserId = null
     _currentRoom.value = null
     leaveRoomInternal(room.id, user?.id)
   }

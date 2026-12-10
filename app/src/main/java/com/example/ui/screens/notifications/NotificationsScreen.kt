@@ -28,6 +28,9 @@ fun NotificationsScreen(
   onBackClick: () -> Unit
 ) {
   val coroutineScope = rememberCoroutineScope()
+  val themeState = LocalLivoThemeState.current
+  val primaryText = MaterialTheme.colorScheme.onSurface
+  val secondaryText = MaterialTheme.colorScheme.onSurfaceVariant
   val currentUser by repository.currentUser.collectAsState()
   val notifications by repository.observeNotifications(currentUser?.id ?: "").collectAsState(initial = emptyList())
   val dateFormat = remember { SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()) }
@@ -65,7 +68,7 @@ fun NotificationsScreen(
         )
       }
     },
-    containerColor = DarkBackground
+    containerColor = themeState.screenContainerColor
   ) { innerPadding ->
     Box(
       modifier = Modifier
@@ -87,7 +90,7 @@ fun NotificationsScreen(
           items(notifications) { notif ->
             Card(
               shape = RoundedCornerShape(14.dp),
-              colors = CardDefaults.cardColors(containerColor = DarkSurfaceCard),
+              colors = CardDefaults.cardColors(containerColor = themeState.cardColor),
               modifier = Modifier.fillMaxWidth()
             ) {
               Column(modifier = Modifier.padding(14.dp)) {
@@ -97,20 +100,20 @@ fun NotificationsScreen(
                 ) {
                   Text(
                     text = notif.title,
-                    color = TextPrimary,
+                    color = primaryText,
                     fontWeight = FontWeight.Bold,
                     fontSize = 14.sp
                   )
                   Text(
                     text = dateFormat.format(Date(notif.timestamp)),
-                    color = TextTertiary,
+                    color = secondaryText,
                     fontSize = 11.sp
                   )
                 }
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                   text = notif.content,
-                  color = TextSecondary,
+                  color = secondaryText,
                   fontSize = 13.sp
                 )
               }

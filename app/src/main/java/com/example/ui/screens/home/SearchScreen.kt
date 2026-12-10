@@ -60,6 +60,8 @@ fun SearchScreen(
     performSearch()
   }
 
+  val themeState = LocalLivoThemeState.current
+
   Scaffold(
     topBar = {
       Column(
@@ -82,15 +84,15 @@ fun SearchScreen(
             Text(if (selectedTab == 0) "Enter Room ID or Room Name..." else "Enter Livo ID or Nickname...")
           },
           leadingIcon = {
-            Icon(Icons.Default.Search, contentDescription = null, tint = TextSecondary)
+            Icon(Icons.Default.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
           },
           singleLine = true,
           shape = RoundedCornerShape(14.dp),
           colors = OutlinedTextFieldDefaults.colors(
-            focusedContainerColor = DarkSurfaceElevated,
-            unfocusedContainerColor = DarkSurfaceElevated,
+            focusedContainerColor = themeState.elevatedCardColor,
+            unfocusedContainerColor = themeState.elevatedCardColor,
             focusedBorderColor = LivoViolet,
-            unfocusedBorderColor = DarkSurfaceBorder
+            unfocusedBorderColor = themeState.borderColor
           ),
           modifier = Modifier
             .fillMaxWidth()
@@ -99,8 +101,8 @@ fun SearchScreen(
 
         TabRow(
           selectedTabIndex = selectedTab,
-          containerColor = DarkBackground,
-          contentColor = TextPrimary
+          containerColor = themeState.topBarContainerColor,
+          contentColor = MaterialTheme.colorScheme.onSurface
         ) {
           Tab(
             selected = selectedTab == 0,
@@ -117,7 +119,7 @@ fun SearchScreen(
         }
       }
     },
-    containerColor = DarkBackground
+    containerColor = themeState.screenContainerColor
   ) { innerPadding ->
     Box(
       modifier = Modifier
@@ -166,11 +168,21 @@ fun SearchScreen(
           ) {
             items(userResults) { user ->
               val vipLevel by repository.vip.observeActiveVipLevel(user.id).collectAsState(initial = 0)
-              val cpProfile by repository.cp.observeCpProfile(user.id).collectAsState(initial = null)
+              val activeCouple by repository.coupleAndMentions
+                .observeActiveCoupleForUser(user.id)
+                .collectAsState(initial = null)
+              val countryInfo = remember(user.countryCode, user.countryName) {
+                com.example.data.model.LivoCountries.findByCode(user.countryCode)
+              }
+              val countryDisplay = when {
+                user.countryFlag.isNotBlank() && user.countryName.isNotBlank() -> "${user.countryFlag} ${user.countryName}"
+                countryInfo != null -> "${countryInfo.flag} ${countryInfo.name}"
+                else -> user.countryCode
+              }
               Card(
                 shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(containerColor = DarkSurfaceCard),
-                border = androidx.compose.foundation.BorderStroke(1.dp, DarkSurfaceBorder),
+                colors = CardDefaults.cardColors(containerColor = themeState.cardColor),
+                border = androidx.compose.foundation.BorderStroke(1.dp, themeState.borderColor),
                 modifier = Modifier
                   .fillMaxWidth()
                   .clickable { onOpenUserProfile(user) }
@@ -190,7 +202,7 @@ fun SearchScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                       Text(
                         text = user.nickname,
-                        color = vipNameColor(vipLevel, TextPrimary),
+                        color = vipNameColor(vipLevel, MaterialTheme.colorScheme.onSurface),
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp
                       )
@@ -199,14 +211,16 @@ fun SearchScreen(
                         VipBadgePill(vipLevel = vipLevel, compact = true)
                         Spacer(modifier = Modifier.width(4.dp))
                       }
-                      CpLevelBadge(cpLevel = cpProfile?.cpLevel ?: 1, compact = true)
-                      Spacer(modifier = Modifier.width(4.dp))
+                      if (activeCouple != null) {
+                        CpLevelBadge(cpLevel = activeCouple!!.coupleLevel, compact = true)
+                        Spacer(modifier = Modifier.width(4.dp))
+                      }
                       RoleBadge(role = user.role)
                     }
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                      text = "Livo ID: ${user.livoId} • Followers: ${user.followersCount}",
-                      color = TextTertiary,
+                      text = "Livo ID: ${user.livoId} • $countryDisplay",
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
                       fontSize = 12.sp
                     )
                   }

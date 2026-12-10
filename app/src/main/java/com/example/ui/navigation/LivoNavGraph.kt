@@ -43,6 +43,7 @@ import com.example.ui.components.UserProfileSheet
 import com.example.ui.screens.admin.AdminPanelScreen
 import com.example.ui.screens.agency.AgencyScreen
 import com.example.ui.screens.auth.LoginScreen
+import com.example.ui.screens.auth.ProfileSetupScreen
 import com.example.ui.screens.cp.CpOverviewAndHistoryScreen
 import com.example.ui.screens.events.EventsScreen
 import com.example.ui.screens.home.HomeScreen
@@ -216,8 +217,6 @@ fun LivoNavGraph(
             }
 
             else -> {
-              val stageText = (syncState as? AccountSyncState.Syncing)?.stage
-                ?: "Connecting to Livo cloud..."
               Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.widthIn(max = 360.dp)
@@ -225,16 +224,10 @@ fun LivoNavGraph(
                 CircularProgressIndicator(color = LivoVioletLight)
                 Spacer(modifier = Modifier.height(14.dp))
                 Text(
-                  text = "Syncing your Livo account...",
-                  color = TextPrimary,
+                  text = "Syncing...",
+                  color = MaterialTheme.colorScheme.onSurface,
                   fontSize = 15.sp,
                   fontWeight = FontWeight.Medium
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                  text = stageText,
-                  color = TextSecondary,
-                  fontSize = 12.sp
                 )
               }
             }
@@ -255,11 +248,30 @@ fun LivoNavGraph(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
         ) {
-          CircularProgressIndicator(color = LivoVioletLight)
+          Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            CircularProgressIndicator(color = LivoVioletLight)
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+              text = "Syncing...",
+              color = MaterialTheme.colorScheme.onSurface,
+              fontSize = 15.sp,
+              fontWeight = FontWeight.Medium
+            )
+          }
         }
         return
       }
     }
+  }
+
+  // Mandatory first-time Profile Setup Gate (Full Name + Country + Profile Picture DP)
+  val signedInUser = currentUser
+  if (signedInUser != null && !signedInUser.profileCompleted) {
+    ProfileSetupScreen(
+      user = signedInUser,
+      repository = repository
+    )
+    return
   }
 
   LaunchedEffect(deepLinkRoomNumber, currentUser?.id) {
@@ -665,12 +677,16 @@ fun MainTabContainer(
   val GoldActive = Color(0xFFF5BA42)
   val InactiveTab = Color(0xFF9E9EA7)
 
+  val themeState = LocalLivoThemeState.current
+  val tabSelectedTint = if (themeState.isLightMode) Color(0xFF6D28D9) else Color.White
+  val tabInactiveTint = if (themeState.isLightMode) Color(0xFF64748B) else Color(0xFF718096)
+
   Scaffold(
     bottomBar = {
       Surface(
-        color = Color(0xFF070A14),
+        color = themeState.bottomBarColor,
         tonalElevation = 8.dp,
-        border = BorderStroke(0.6.dp, Color(0xFF161F33)),
+        border = BorderStroke(0.6.dp, themeState.borderColor),
         modifier = Modifier.fillMaxWidth()
       ) {
         Row(
@@ -686,7 +702,7 @@ fun MainTabContainer(
             label = livoStr("nav_home", "Home"),
             isSelected = selectedTab == BottomTab.HOME,
             activeColor = Color(0xFF818CF8),
-            inactiveColor = Color(0xFF718096),
+            inactiveColor = tabInactiveTint,
             showIndicator = true,
             onClick = { selectedTab = BottomTab.HOME },
             modifier = Modifier.weight(1f),
@@ -694,7 +710,7 @@ fun MainTabContainer(
               Icon(
                 imageVector = Icons.Filled.Home,
                 contentDescription = livoStr("nav_home", "Home"),
-                tint = if (selectedTab == BottomTab.HOME) Color.White else Color(0xFF718096),
+                tint = if (selectedTab == BottomTab.HOME) tabSelectedTint else tabInactiveTint,
                 modifier = Modifier.size(21.dp)
               )
             }
@@ -705,7 +721,7 @@ fun MainTabContainer(
             label = livoStr("nav_reel", "Reel"),
             isSelected = selectedTab == BottomTab.MOMENT,
             activeColor = Color(0xFF818CF8),
-            inactiveColor = Color(0xFF718096),
+            inactiveColor = tabInactiveTint,
             showIndicator = true,
             onClick = { selectedTab = BottomTab.MOMENT },
             modifier = Modifier.weight(1f),
@@ -713,7 +729,7 @@ fun MainTabContainer(
               Icon(
                 imageVector = Icons.Filled.AutoAwesome,
                 contentDescription = livoStr("nav_reel", "Reel"),
-                tint = if (selectedTab == BottomTab.MOMENT) Color.White else Color(0xFF718096),
+                tint = if (selectedTab == BottomTab.MOMENT) tabSelectedTint else tabInactiveTint,
                 modifier = Modifier.size(20.dp)
               )
             }
@@ -724,7 +740,7 @@ fun MainTabContainer(
             label = livoStr("nav_chat", "Chat"),
             isSelected = selectedTab == BottomTab.CHAT,
             activeColor = Color(0xFF818CF8),
-            inactiveColor = Color(0xFF718096),
+            inactiveColor = tabInactiveTint,
             showIndicator = unreadMessages > 0,
             badgeCount = unreadMessages,
             onClick = { selectedTab = BottomTab.CHAT },
@@ -733,7 +749,7 @@ fun MainTabContainer(
               Icon(
                 imageVector = Icons.Filled.ChatBubble,
                 contentDescription = livoStr("nav_chat", "Chat"),
-                tint = if (selectedTab == BottomTab.CHAT) Color.White else Color(0xFF718096),
+                tint = if (selectedTab == BottomTab.CHAT) tabSelectedTint else tabInactiveTint,
                 modifier = Modifier.size(20.dp)
               )
             }
@@ -744,7 +760,7 @@ fun MainTabContainer(
             label = livoStr("nav_me", "Me"),
             isSelected = selectedTab == BottomTab.ME,
             activeColor = Color(0xFFC084FC),
-            inactiveColor = Color(0xFF718096),
+            inactiveColor = tabInactiveTint,
             showIndicator = true,
             onClick = { selectedTab = BottomTab.ME },
             modifier = Modifier.weight(1f),
@@ -759,7 +775,7 @@ fun MainTabContainer(
                 Icon(
                   imageVector = Icons.Filled.Person,
                   contentDescription = "Me",
-                  tint = if (selectedTab == BottomTab.ME) Color.White else Color(0xFF718096),
+                  tint = if (selectedTab == BottomTab.ME) Color.White else tabInactiveTint,
                   modifier = Modifier.size(18.dp)
                 )
               }
@@ -768,7 +784,7 @@ fun MainTabContainer(
         }
       }
     },
-    containerColor = Color.Black
+    containerColor = themeState.screenContainerColor
   ) { innerPadding ->
     Box(
       modifier = Modifier

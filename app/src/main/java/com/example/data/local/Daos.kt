@@ -310,6 +310,9 @@ interface SocialDao {
   @Query("SELECT * FROM agencies WHERE agencyCode = :code LIMIT 1")
   suspend fun getAgencyByCode(code: String): AgencyEntity?
 
+  @Query("SELECT * FROM agencies WHERE LOWER(TRIM(name)) = LOWER(TRIM(:name)) LIMIT 1")
+  suspend fun getAgencyByName(name: String): AgencyEntity?
+
   @Query("SELECT * FROM agencies WHERE id = :id LIMIT 1")
   suspend fun getAgencyById(id: String): AgencyEntity?
 

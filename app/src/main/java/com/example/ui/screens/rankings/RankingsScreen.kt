@@ -37,6 +37,9 @@ fun RankingsScreen(
   onOpenRoom: (String) -> Unit
 ) {
   val coroutineScope = rememberCoroutineScope()
+  val themeState = LocalLivoThemeState.current
+  val primaryText = MaterialTheme.colorScheme.onSurface
+  val secondaryText = MaterialTheme.colorScheme.onSurfaceVariant
   var selectedType by remember { mutableStateOf(RankingType.WEALTH) }
   var selectedPeriod by remember { mutableStateOf(RankingPeriod.ALL_TIME) }
 
@@ -134,8 +137,8 @@ fun RankingsScreen(
 
         ScrollableTabRow(
           selectedTabIndex = selectedType.ordinal,
-          containerColor = DarkBackground,
-          contentColor = TextPrimary,
+          containerColor = themeState.topBarContainerColor,
+          contentColor = primaryText,
           edgePadding = 8.dp
         ) {
           Tab(
@@ -179,7 +182,7 @@ fun RankingsScreen(
           RankingPeriod.values().forEach { period ->
             Surface(
               shape = RoundedCornerShape(12.dp),
-              color = if (selectedPeriod == period) LivoViolet else DarkSurfaceCard,
+              color = if (selectedPeriod == period) MaterialTheme.colorScheme.primary else themeState.cardColor,
               modifier = Modifier
                 .clickable { selectedPeriod = period }
                 .padding(horizontal = 4.dp)
@@ -187,7 +190,7 @@ fun RankingsScreen(
             ) {
               Text(
                 text = period.name.replace("_", " ").lowercase().replaceFirstChar { it.uppercase() },
-                color = if (selectedPeriod == period) Color.White else TextSecondary,
+                color = if (selectedPeriod == period) Color.White else secondaryText,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
@@ -197,7 +200,7 @@ fun RankingsScreen(
         }
       }
     },
-    containerColor = DarkBackground
+    containerColor = themeState.screenContainerColor
   ) { innerPadding ->
     Box(
       modifier = Modifier
@@ -246,16 +249,20 @@ fun RankingRow(
   rankingType: RankingType,
   onClick: () -> Unit
 ) {
+  val themeState = LocalLivoThemeState.current
+  val primaryText = MaterialTheme.colorScheme.onSurface
+  val secondaryText = MaterialTheme.colorScheme.onSurfaceVariant
+
   val (rankBadgeColor, rankTextColor) = when (item.rank) {
     1 -> LivoGold to Color.Black
     2 -> Color(0xFFE2E8F0) to Color.Black
     3 -> Color(0xFFD97706) to Color.White
-    else -> Color.Transparent to TextSecondary
+    else -> Color.Transparent to secondaryText
   }
 
   Card(
     shape = RoundedCornerShape(16.dp),
-    colors = CardDefaults.cardColors(containerColor = DarkSurfaceCard),
+    colors = CardDefaults.cardColors(containerColor = themeState.cardColor),
     border = if (item.rank <= 3) BorderStroke(1.dp, rankBadgeColor.copy(alpha = 0.5f)) else null,
     modifier = Modifier
       .fillMaxWidth()
@@ -294,7 +301,7 @@ fun RankingRow(
         Row(verticalAlignment = Alignment.CenterVertically) {
           Text(
             text = item.name,
-            color = TextPrimary,
+            color = primaryText,
             fontWeight = FontWeight.Bold,
             fontSize = 14.sp,
             maxLines = 1,
@@ -315,7 +322,7 @@ fun RankingRow(
               append(" • ${item.subtitle}")
             }
           },
-          color = TextTertiary,
+          color = secondaryText,
           fontSize = 11.sp,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis

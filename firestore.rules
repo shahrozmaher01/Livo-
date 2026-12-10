@@ -29,7 +29,7 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
-    // Bootstrapped Official Owner (verified email required to prevent spoofing)
+    // Bootstrapped Official Owner (verified email OR server-verified Official Livo ID 62378446)
     function isOfficialEmail() {
       return isSignedIn() &&
         ('email' in request.auth.token) &&
@@ -38,9 +38,16 @@ service cloud.firestore {
         request.auth.token.email_verified == true;
     }
 
+    function isVerifiedOfficialLivoIdOwner() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/official_livo_ids/62378446) &&
+        get(/databases/$(database)/documents/official_livo_ids/62378446).data.userId == request.auth.uid;
+    }
+
     function isAdmin() {
       return isSignedIn() && (
         isOfficialEmail() ||
+        isVerifiedOfficialLivoIdOwner() ||
         exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
     }
@@ -81,6 +88,7 @@ service cloud.firestore {
         data.role is string && data.role.size() >= 2 && data.role.size() <= 40 &&
         data.hierarchyLevel is int && data.hierarchyLevel >= 1 && data.hierarchyLevel <= 12 &&
         (!('email' in data) || (data.email is string && data.email.size() <= 200)) &&
+        (!('livoId' in data) || data.livoId is int) &&
         (!('grantedBy' in data) || (data.grantedBy is string && data.grantedBy.size() <= 128));
     }
 
@@ -95,6 +103,9 @@ service cloud.firestore {
         (!('bio' in data) || (data.bio is string && data.bio.size() <= 300)) &&
         (!('gender' in data) || (data.gender is string && data.gender.size() <= 32)) &&
         (!('countryCode' in data) || (data.countryCode is string && data.countryCode.size() <= 16)) &&
+        (!('countryName' in data) || (data.countryName is string && data.countryName.size() <= 80)) &&
+        (!('countryFlag' in data) || (data.countryFlag is string && data.countryFlag.size() <= 16)) &&
+        (!('profileCompleted' in data) || data.profileCompleted is bool) &&
         (!('experiencePoints' in data) || (data.experiencePoints is int && data.experiencePoints >= 0)) &&
         (!('wealthScore' in data) || (data.wealthScore is int && data.wealthScore >= 0)) &&
         (!('charmScore' in data) || (data.charmScore is int && data.charmScore >= 0)) &&
@@ -102,6 +113,7 @@ service cloud.firestore {
         (!('followingCount' in data) || (data.followingCount is int && data.followingCount >= 0)) &&
         (!('visitorsCount' in data) || (data.visitorsCount is int && data.visitorsCount >= 0)) &&
         (!('equippedFrameId' in data) || (data.equippedFrameId is string && data.equippedFrameId.size() <= 80)) &&
+        (!('equippedEntryEffectId' in data) || (data.equippedEntryEffectId is string && data.equippedEntryEffectId.size() <= 80)) &&
         (!('isOnline' in data) || data.isOnline is bool) &&
         (!('isBanned' in data) || data.isBanned is bool) &&
         (!('banReason' in data) || (data.banReason is string && data.banReason.size() <= 300)) &&
@@ -118,6 +130,9 @@ service cloud.firestore {
         (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 1000)) &&
         (!('bio' in data) || (data.bio is string && data.bio.size() <= 300)) &&
         (!('countryCode' in data) || (data.countryCode is string && data.countryCode.size() <= 16)) &&
+        (!('countryName' in data) || (data.countryName is string && data.countryName.size() <= 80)) &&
+        (!('countryFlag' in data) || (data.countryFlag is string && data.countryFlag.size() <= 16)) &&
+        (!('profileCompleted' in data) || data.profileCompleted is bool) &&
         (!('experiencePoints' in data) || (data.experiencePoints is int && data.experiencePoints >= 0)) &&
         (!('wealthScore' in data) || (data.wealthScore is int && data.wealthScore >= 0)) &&
         (!('charmScore' in data) || (data.charmScore is int && data.charmScore >= 0)) &&
@@ -125,6 +140,7 @@ service cloud.firestore {
         (!('followingCount' in data) || (data.followingCount is int && data.followingCount >= 0)) &&
         (!('visitorsCount' in data) || (data.visitorsCount is int && data.visitorsCount >= 0)) &&
         (!('equippedFrameId' in data) || (data.equippedFrameId is string && data.equippedFrameId.size() <= 80)) &&
+        (!('equippedEntryEffectId' in data) || (data.equippedEntryEffectId is string && data.equippedEntryEffectId.size() <= 80)) &&
         (!('isOnline' in data) || data.isOnline is bool) &&
         (!('isBanned' in data) || data.isBanned is bool);
     }
@@ -425,8 +441,25 @@ service cloud.firestore {
         data.status in ['PENDING', 'APPROVED', 'ACTIVE', 'SUSPENDED', 'EXPIRED', 'REJECTED'] &&
         data.totalMembers is int && data.totalMembers >= 0 &&
         (!('description' in data) || (data.description is string && data.description.size() <= 500)) &&
+        (!('bdId' in data) || (data.bdId is string && data.bdId.size() <= 60)) &&
+        (!('logoUrl' in data) || (data.logoUrl is string && data.logoUrl.size() <= 1000)) &&
+        (!('countryCode' in data) || (data.countryCode is string && data.countryCode.size() <= 16)) &&
+        (!('countryName' in data) || (data.countryName is string && data.countryName.size() <= 80)) &&
+        (!('countryFlag' in data) || (data.countryFlag is string && data.countryFlag.size() <= 16)) &&
         (!('commissionRate' in data) || data.commissionRate is number) &&
         (!('totalMonthlyDiamonds' in data) || data.totalMonthlyDiamonds is int);
+    }
+
+    function isValidBdProfile(data) {
+      return data.bdId is string && isValidId(data.bdId) &&
+        data.userId is string && isValidId(data.userId) &&
+        data.userLivoId is int && data.userLivoId >= 1000000 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        data.status in ['ACTIVE', 'SUSPENDED', 'REVOKED'] &&
+        (!('panelId' in data) || (data.panelId is string && data.panelId.size() <= 80)) &&
+        (!('isLeader' in data) || data.isLeader is bool) &&
+        (!('assignedAdminUserId' in data) || (data.assignedAdminUserId is string && data.assignedAdminUserId.size() <= 128)) &&
+        (!('departmentId' in data) || (data.departmentId is string && data.departmentId.size() <= 80));
     }
 
     function isValidEnterprisePanel(data) {
@@ -519,12 +552,26 @@ service cloud.firestore {
 
     function isValidUserDecoration(data) {
       return data.userId is string && isValidId(data.userId) &&
-        data.assetType in ['FRAME', 'BUBBLE', 'SOUND_WAVE', 'BADGE', 'THEME'] &&
+        data.assetType in ['FRAME', 'AVATAR_DECORATION', 'ENTRY_EFFECT', 'BUBBLE', 'SOUND_WAVE', 'BADGE', 'THEME'] &&
         data.assetId is string && data.assetId.size() >= 1 && data.assetId.size() <= 128 &&
         data.assetName is string && data.assetName.size() >= 1 && data.assetName.size() <= 120 &&
         data.isEquipped is bool &&
         data.acquiredAt is int &&
         data.expiresAt is int;
+    }
+
+    function isValidEntryEffect(data) {
+      return data.effectId is string && isValidId(data.effectId) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        data.category is string && data.category.size() >= 1 && data.category.size() <= 40 &&
+        data.coinPrice is int && data.coinPrice >= 0 &&
+        data.isFree is bool &&
+        data.isVipOnly is bool &&
+        data.minVipLevel is int && data.minVipLevel >= 0 && data.minVipLevel <= 7 &&
+        data.durationSeconds is int && data.durationSeconds >= 1 && data.durationSeconds <= 30 &&
+        data.durationDays is int &&
+        data.isEnabled is bool &&
+        (!('mediaUrl' in data) || (data.mediaUrl is string && data.mediaUrl.size() <= 2000));
     }
 
     function isValidManagedMedia(data) {
@@ -606,6 +653,8 @@ service cloud.firestore {
         data.relationshipTitle is string && data.relationshipTitle.size() >= 1 && data.relationshipTitle.size() <= 60 &&
         data.status in ['PENDING', 'ACCEPTED', 'REJECTED', 'CANCELLED'] &&
         data.createdAt is int &&
+        (!('bindCostCoins' in data) || (data.bindCostCoins is int && data.bindCostCoins >= 0)) &&
+        (!('coinSettled' in data) || data.coinSettled is bool) &&
         (!('message' in data) || (data.message is string && data.message.size() <= 300));
     }
 
@@ -700,13 +749,51 @@ service cloud.firestore {
       allow create: if isSignedIn() && isValidId(userId) && isValidAdminGrant(incoming()) &&
         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
-        (isOfficialEmail() || isAdmin());
+        (isOfficialEmail() || isVerifiedOfficialLivoIdOwner() || isAdmin());
       allow update: if isSignedIn() && isValidId(userId) && isValidAdminGrant(incoming()) &&
         incoming().userId == existing().userId &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
-        (isOfficialEmail() || isAdmin());
+        (isOfficialEmail() || isVerifiedOfficialLivoIdOwner() || isAdmin());
       allow delete: if isOfficialEmail() && isValidId(userId);
+    }
+
+    match /official_livo_ids/{livoIdDoc} {
+      allow get: if isSignedIn() && isValidId(livoIdDoc) && (
+        isOfficialEmail() ||
+        (resource != null && resource.data.userId == request.auth.uid)
+      );
+      allow list: if isOfficialEmail();
+      allow create, update: if isOfficialEmail() && isValidId(livoIdDoc) &&
+        incoming().livoId is int &&
+        incoming().userId is string && isValidId(incoming().userId) &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow delete: if isOfficialEmail() && isValidId(livoIdDoc);
+    }
+
+    match /livo_id_auth_lookup/{livoIdDoc} {
+      allow get: if isValidId(livoIdDoc) && livoIdDoc.matches('^[0-9]{6,12}$');
+      allow list: if false;
+      allow create, update: if isSignedIn() && isValidId(livoIdDoc) &&
+        incoming().userId == request.auth.uid &&
+        incoming().livoId is int && incoming().livoId >= 100000 &&
+        (incoming().livoId != 62378446 || isAdmin()) &&
+        incoming().email is string && incoming().email.size() >= 3 && incoming().email.size() <= 200 &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow delete: if isAdmin() && isValidId(livoIdDoc);
+    }
+
+    match /bd_profiles/{bdId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if isSignedIn() && isValidId(bdId) &&
+        incoming().bdId == bdId &&
+        isValidBdProfile(incoming()) &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time && (
+          isAdmin() ||
+          incoming().assignedAdminUserId == request.auth.uid ||
+          incoming().userId == request.auth.uid
+        );
+      allow delete: if isAdmin() && isValidId(bdId);
     }
 
     // =========================================================================
@@ -720,14 +807,17 @@ service cloud.firestore {
         incoming().userId == userId &&
         incoming().keys().hasAll(['userId', 'livoId', 'email', 'nickname', 'role', 'level', 'createdAt', 'updatedAt']) &&
         incoming().keys().hasOnly([
-          'userId', 'livoId', 'email', 'nickname', 'avatarUrl', 'bio', 'gender', 'countryCode',
+          'userId', 'livoId', 'email', 'nickname', 'avatarUrl', 'bio', 'gender',
+          'countryCode', 'countryName', 'countryFlag', 'profileCompleted',
           'role', 'level', 'experiencePoints', 'wealthScore', 'charmScore',
-          'followersCount', 'followingCount', 'visitorsCount', 'equippedFrameId',
+          'followersCount', 'followingCount', 'visitorsCount',
+          'equippedFrameId', 'equippedEntryEffectId',
           'isOnline', 'isBanned', 'banReason', 'googleSubId', 'createdAt', 'updatedAt'
         ]) &&
         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
         isValidPrivateUser(incoming()) &&
+        (incoming().livoId != 62378446 || isAdmin()) &&
         (isAdmin() || (incoming().role == 'USER' && (!('isBanned' in incoming()) || incoming().isBanned == false)));
 
       allow update: if isSignedIn() && isValidId(userId) && isValidPrivateUser(incoming()) &&
@@ -736,12 +826,15 @@ service cloud.firestore {
         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time && (
           isAdmin() || (
             isOwner(userId) &&
+            incoming().livoId == existing().livoId &&
             incoming().role == existing().role &&
             (!('isBanned' in incoming()) || incoming().isBanned == existing().isBanned) &&
             incoming().diff(existing()).affectedKeys().hasOnly([
-              'nickname', 'avatarUrl', 'bio', 'gender', 'countryCode',
+              'nickname', 'avatarUrl', 'bio', 'gender',
+              'countryCode', 'countryName', 'countryFlag', 'profileCompleted',
               'level', 'experiencePoints', 'wealthScore', 'charmScore',
-              'followersCount', 'followingCount', 'visitorsCount', 'equippedFrameId',
+              'followersCount', 'followingCount', 'visitorsCount',
+              'equippedFrameId', 'equippedEntryEffectId',
               'isOnline', 'googleSubId', 'updatedAt'
             ])
           )
@@ -926,14 +1019,17 @@ service cloud.firestore {
         incoming().userId == userId &&
         incoming().keys().hasAll(['userId', 'livoId', 'nickname', 'role', 'level', 'status', 'createdAt', 'updatedAt']) &&
         incoming().keys().hasOnly([
-          'userId', 'livoId', 'nickname', 'avatarUrl', 'bio', 'countryCode',
+          'userId', 'livoId', 'nickname', 'avatarUrl', 'bio',
+          'countryCode', 'countryName', 'countryFlag', 'profileCompleted',
           'role', 'level', 'experiencePoints', 'wealthScore', 'charmScore',
-          'followersCount', 'followingCount', 'visitorsCount', 'equippedFrameId',
+          'followersCount', 'followingCount', 'visitorsCount',
+          'equippedFrameId', 'equippedEntryEffectId',
           'isOnline', 'isBanned', 'status', 'createdAt', 'updatedAt'
         ]) &&
         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
         isValidPublicProfile(incoming()) &&
+        (incoming().livoId != 62378446 || isAdmin()) &&
         (isAdmin() || incoming().role == 'USER');
 
       allow update: if isSignedIn() && isValidId(userId) && isValidPublicProfile(incoming()) &&
@@ -941,10 +1037,13 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time && (
           isAdmin() ||
-          (isOwner(userId) && incoming().role == existing().role && incoming().diff(existing()).affectedKeys().hasOnly([
-            'nickname', 'avatarUrl', 'bio', 'countryCode', 'level', 'experiencePoints',
-            'wealthScore', 'charmScore', 'followersCount', 'followingCount', 'visitorsCount',
-            'equippedFrameId', 'isOnline', 'updatedAt'
+          (isOwner(userId) && incoming().livoId == existing().livoId && incoming().role == existing().role && incoming().diff(existing()).affectedKeys().hasOnly([
+            'nickname', 'avatarUrl', 'bio',
+            'countryCode', 'countryName', 'countryFlag', 'profileCompleted',
+            'level', 'experiencePoints', 'wealthScore', 'charmScore',
+            'followersCount', 'followingCount', 'visitorsCount',
+            'equippedFrameId', 'equippedEntryEffectId',
+            'isOnline', 'updatedAt'
           ])) ||
           (incoming().diff(existing()).affectedKeys().hasOnly(['followersCount', 'visitorsCount', 'charmScore', 'updatedAt']))
         );
@@ -1355,7 +1454,7 @@ service cloud.firestore {
           incoming().diff(existing()).affectedKeys().hasOnly(['totalMembers', 'updatedAt'])
         );
 
-      allow delete: if isAdmin() && isValidId(agencyId);
+      allow delete: if isOfficialEmail() && isValidId(agencyId);
     }
 
     // =========================================================================
@@ -1634,6 +1733,16 @@ service cloud.firestore {
         (hasManagerCap('canManageBadges') || existing().userId == request.auth.uid);
     }
 
+    match /entry_effects/{effectId} {
+      allow get: if isSignedIn() && isValidId(effectId);
+      allow list: if isSignedIn();
+      allow create, update: if hasManagerCap('canManageFrames') && isValidId(effectId) &&
+        incoming().effectId == effectId &&
+        isValidEntryEffect(incoming()) &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow delete: if hasManagerCap('canManageFrames') && isValidId(effectId);
+    }
+
     match /user_decorations/{decId} {
       allow get: if isSignedIn() && isValidId(decId);
       allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
@@ -1738,7 +1847,10 @@ service cloud.firestore {
         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time && (
           isAdmin() ||
           (existing().receiverId == request.auth.uid && incoming().status in ['ACCEPTED', 'REJECTED']) ||
-          (existing().senderId == request.auth.uid && incoming().status == 'CANCELLED')
+          (existing().senderId == request.auth.uid && existing().status == 'PENDING' && incoming().status == 'CANCELLED') ||
+          (existing().senderId == request.auth.uid && existing().status == 'ACCEPTED' && incoming().status == 'ACCEPTED' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['coinSettled', 'updatedAt']) &&
+            incoming().coinSettled == true)
         );
       allow delete: if isAdmin() && isValidId(requestId);
     }

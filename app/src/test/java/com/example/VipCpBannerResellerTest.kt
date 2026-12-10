@@ -2,9 +2,11 @@ package com.example
 
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.audio.VoiceEngine
@@ -212,7 +214,7 @@ class VipCpBannerResellerTest {
   }
 
   @Test
-  fun testProfileMyAssignedPanelsAndOfficialPanelRenaming() = runBlocking {
+  fun testProfileMyAssignedPanelsAndOfficialPanelRenaming(): Unit = runBlocking {
     val resellerUser = createUser("Panel Holder", 30000030L)
     repository.switchAccount(officialUser.id)
     val resellerPanel = repository.enterprise.createOrAssignPanel(
@@ -241,18 +243,27 @@ class VipCpBannerResellerTest {
         }
       }
     }
-    composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithTag("my_assigned_panels_section").assertIsDisplayed()
-    composeTestRule.onNodeWithText("MY ASSIGNED PANELS").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("assigned_panel_item_${resellerPanel.panelId}").assertIsDisplayed()
+    try {
+      composeTestRule.waitForIdle()
+      composeTestRule.onNodeWithTag("my_assigned_panels_section").assertIsDisplayed()
+      composeTestRule.onNodeWithText("MY ASSIGNED PANELS").assertIsDisplayed()
+      composeTestRule.onNodeWithTag("assigned_panel_item_${resellerPanel.panelId}").assertIsDisplayed()
 
-    // Switch to Official -> sees OFFICIAL PANEL label
-    repository.switchAccount(officialUser.id)
-    composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithText("OFFICIAL PANEL").assertIsDisplayed()
-
-    showUi.value = false
-    composeTestRule.waitForIdle()
-    delay(100)
+      // Switch to Official -> sees Official Panel under MY ASSIGNED PANELS (top header portal clutter removed)
+      repository.switchAccount(officialUser.id)
+      composeTestRule.waitForIdle()
+      var tries = 0
+      while (composeTestRule.onAllNodes(hasTestTag("assigned_panel_item_PNL-L1-OWNER")).fetchSemanticsNodes().isEmpty() && tries < 30) {
+        delay(50)
+        composeTestRule.waitForIdle()
+        tries++
+      }
+      composeTestRule.onNodeWithTag("assigned_panel_item_PNL-L1-OWNER").performScrollTo().assertIsDisplayed()
+      composeTestRule.onNodeWithText("Official Panel").performScrollTo().assertIsDisplayed()
+    } finally {
+      showUi.value = false
+      composeTestRule.waitForIdle()
+      delay(150)
+    }
   }
 }

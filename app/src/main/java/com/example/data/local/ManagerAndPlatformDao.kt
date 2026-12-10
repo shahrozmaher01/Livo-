@@ -101,6 +101,22 @@ interface ManagerAndPlatformDao {
   @Query("DELETE FROM user_decoration_ownership WHERE assetType = :assetType AND assetId = :assetId")
   suspend fun deleteOwnershipForAsset(assetType: String, assetId: String)
 
+  // ---- Entry Effects ----
+  @Query("SELECT * FROM entry_effects ORDER BY sortOrder ASC, updatedAt DESC")
+  fun observeAllEntryEffects(): Flow<List<EntryEffectEntity>>
+
+  @Query("SELECT * FROM entry_effects WHERE isEnabled = 1 ORDER BY sortOrder ASC")
+  fun observeEnabledEntryEffects(): Flow<List<EntryEffectEntity>>
+
+  @Query("SELECT * FROM entry_effects WHERE effectId = :effectId LIMIT 1")
+  suspend fun getEntryEffectById(effectId: String): EntryEffectEntity?
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun upsertEntryEffect(effect: EntryEffectEntity)
+
+  @Query("DELETE FROM entry_effects WHERE effectId = :effectId")
+  suspend fun deleteEntryEffect(effectId: String)
+
   // ---- Media Center ----
   @Query("SELECT * FROM managed_media ORDER BY displayOrder ASC, updatedAt DESC")
   fun observeAllManagedMedia(): Flow<List<ManagedMediaEntity>>
@@ -244,6 +260,12 @@ interface ManagerAndPlatformDao {
 
   @Query("SELECT * FROM couple_requests WHERE requestId = :requestId LIMIT 1")
   suspend fun getCoupleRequestById(requestId: String): CoupleRequestEntity?
+
+  @Query("SELECT * FROM couple_requests WHERE status = 'PENDING' AND ((senderId = :userA AND receiverId = :userB) OR (senderId = :userB AND receiverId = :userA)) LIMIT 1")
+  suspend fun findPendingCoupleRequestBetween(userA: String, userB: String): CoupleRequestEntity?
+
+  @Query("SELECT COUNT(*) FROM couple_requests WHERE status = 'PENDING' AND senderId = :senderId")
+  suspend fun countPendingOutgoingCoupleRequests(senderId: String): Int
 
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun upsertCoupleRequest(request: CoupleRequestEntity)

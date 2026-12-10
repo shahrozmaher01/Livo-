@@ -38,6 +38,9 @@ fun RoomGamesSheet(
 ) {
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
+  val themeState = LocalLivoThemeState.current
+  val primaryText = MaterialTheme.colorScheme.onSurface
+  val secondaryText = MaterialTheme.colorScheme.onSurfaceVariant
 
   val games by repository.gamesEngine.observeGameCatalog().collectAsState(initial = emptyList())
   val managerModules by repository.managerAssets.observeEnabledGameModules().collectAsState(initial = emptyList())
@@ -68,7 +71,7 @@ fun RoomGamesSheet(
 
   ModalBottomSheet(
     onDismissRequest = onDismiss,
-    containerColor = DarkSurfaceElevated
+    containerColor = themeState.elevatedCardColor
   ) {
     Column(
       modifier = Modifier
@@ -86,7 +89,7 @@ fun RoomGamesSheet(
           Icon(Icons.Default.SportsEsports, contentDescription = null, tint = LivoGold, modifier = Modifier.size(22.dp))
           Spacer(modifier = Modifier.width(8.dp))
           Column {
-            Text("Livo Room Games", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            Text("Livo Room Games", color = primaryText, fontWeight = FontWeight.Bold, fontSize = 17.sp)
             Text(
               text = if (!settings.isGamesMasterEnabled) "Disabled by Official" else if (!room.areGamesEnabled) "Disabled by Room Owner" else "${games.count { it.isEnabledByOfficial }} interactive games live",
               color = if (settings.isGamesMasterEnabled && room.areGamesEnabled) SpeakingGreen else LivoRose,
@@ -95,7 +98,7 @@ fun RoomGamesSheet(
           }
         }
         IconButton(onClick = onDismiss, modifier = Modifier.size(44.dp)) {
-          Icon(Icons.Default.Close, contentDescription = "Close Games", tint = TextSecondary)
+          Icon(Icons.Default.Close, contentDescription = "Close Games", tint = secondaryText)
         }
       }
 
@@ -148,20 +151,20 @@ fun RoomGamesSheet(
           "HISTORY" -> {
             if (roomHistory.isEmpty()) {
               item {
-                Text("No game rounds finished in this room yet.", color = TextTertiary, fontSize = 13.sp, modifier = Modifier.padding(16.dp))
+                Text("No game rounds finished in this room yet.", color = secondaryText, fontSize = 13.sp, modifier = Modifier.padding(16.dp))
               }
             } else {
               items(roomHistory, key = { it.id }) { h ->
-                Surface(shape = RoundedCornerShape(12.dp), color = DarkSurfaceCard, modifier = Modifier.fillMaxWidth()) {
+                Surface(shape = RoundedCornerShape(12.dp), color = themeState.cardColor, modifier = Modifier.fillMaxWidth()) {
                   Column(modifier = Modifier.padding(12.dp)) {
                     Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                      Text(h.gameName, color = LivoGoldLight, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                      Text(h.gameName, color = LivoGold, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                       if (h.rewardCoinsAwarded > 0) {
                         Text("+${h.rewardCoinsAwarded} 🪙", color = SpeakingGreen, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                       }
                     }
-                    Text(h.summaryText, color = Color.White, fontSize = 12.sp)
-                    Text("Winner: ${h.winnerName}", color = LivoCyanLight, fontSize = 11.sp)
+                    Text(h.summaryText, color = primaryText, fontSize = 12.sp)
+                    Text("Winner: ${h.winnerName}", color = LivoCyan, fontSize = 11.sp)
                   }
                 }
               }
@@ -176,11 +179,11 @@ fun RoomGamesSheet(
 
             if (topWinners.isEmpty()) {
               item {
-                Text("Play a game to populate the room leaderboard!", color = TextTertiary, fontSize = 13.sp, modifier = Modifier.padding(16.dp))
+                Text("Play a game to populate the room leaderboard!", color = secondaryText, fontSize = 13.sp, modifier = Modifier.padding(16.dp))
               }
             } else {
               items(topWinners.toList()) { entry ->
-                Surface(shape = RoundedCornerShape(12.dp), color = DarkSurfaceCard, modifier = Modifier.fillMaxWidth()) {
+                Surface(shape = RoundedCornerShape(12.dp), color = themeState.cardColor, modifier = Modifier.fillMaxWidth()) {
                   Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -189,9 +192,9 @@ fun RoomGamesSheet(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                       Icon(Icons.Default.EmojiEvents, contentDescription = null, tint = LivoGold, modifier = Modifier.size(18.dp))
                       Spacer(modifier = Modifier.width(8.dp))
-                      Text(entry.key, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                      Text(entry.key, color = primaryText, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                     }
-                    Text("${entry.value.first} Wins • ${entry.value.second} 🪙", color = LivoGoldLight, fontSize = 12.sp)
+                    Text("${entry.value.first} Wins • ${entry.value.second} 🪙", color = LivoGold, fontSize = 12.sp)
                   }
                 }
               }
@@ -206,8 +209,8 @@ fun RoomGamesSheet(
                 val canLaunch = settings.isGamesMasterEnabled && room.areGamesEnabled && mod.isEnabled
                 Surface(
                   shape = RoundedCornerShape(14.dp),
-                  color = Color(0xFF151936),
-                  border = BorderStroke(0.8.dp, if (mod.isFeatured) LivoGold else DarkSurfaceBorder),
+                  color = themeState.cardColor,
+                  border = BorderStroke(0.8.dp, if (mod.isFeatured) LivoGold else themeState.borderColor),
                   modifier = Modifier.fillMaxWidth()
                 ) {
                   Row(
@@ -222,13 +225,13 @@ fun RoomGamesSheet(
                     }
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                      Text(mod.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                      Text(mod.name, color = primaryText, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                       if (mod.description.isNotBlank()) {
-                        Text(mod.description, color = TextSecondary, fontSize = 11.sp)
+                        Text(mod.description, color = secondaryText, fontSize = 11.sp)
                       }
                       Text(
                         text = "${mod.category} • ${if (mod.entryFeeCoins <= 0L) "Free" else "${mod.entryFeeCoins} 🪙"} • +${mod.rewardCoins} 🪙",
-                        color = LivoCyanLight,
+                        color = LivoCyan,
                         fontSize = 10.sp
                       )
                     }
@@ -265,8 +268,8 @@ fun RoomGamesSheet(
               val canLaunch = settings.isGamesMasterEnabled && room.areGamesEnabled && game.isEnabledByOfficial
               Surface(
                 shape = RoundedCornerShape(14.dp),
-                color = DarkSurfaceCard,
-                border = BorderStroke(0.8.dp, if (canLaunch) DarkSurfaceBorder else LivoRose.copy(alpha = 0.4f)),
+                color = themeState.cardColor,
+                border = BorderStroke(0.8.dp, if (canLaunch) themeState.borderColor else LivoRose.copy(alpha = 0.4f)),
                 modifier = Modifier.fillMaxWidth()
               ) {
                 Row(
@@ -277,11 +280,11 @@ fun RoomGamesSheet(
                   Text(game.iconEmoji, fontSize = 28.sp)
                   Spacer(modifier = Modifier.width(12.dp))
                   Column(modifier = Modifier.weight(1f)) {
-                    Text(game.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                    Text(game.description, color = TextSecondary, fontSize = 11.sp)
+                    Text(game.name, color = primaryText, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Text(game.description, color = secondaryText, fontSize = 11.sp)
                     Text(
                       text = "${if (game.isFreePlay) "Free Play" else "${game.entryCostCoins} 🪙 Entry"} • Win +${game.rewardCoinsPerWin} 🪙 • ${game.minPlayers}-${game.maxPlayers} Players",
-                      color = LivoGoldLight,
+                      color = LivoGold,
                       fontSize = 10.sp,
                       fontWeight = FontWeight.SemiBold
                     )
@@ -301,7 +304,7 @@ fun RoomGamesSheet(
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                     modifier = Modifier.heightIn(min = 42.dp).testTag("launch_game_${game.gameId}")
                   ) {
-                    Text(if (canLaunch) "Play" else "Off", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text(if (canLaunch) "Play" else "Off", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                   }
                 }
               }

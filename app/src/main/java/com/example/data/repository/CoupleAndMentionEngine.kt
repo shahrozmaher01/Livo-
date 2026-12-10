@@ -24,6 +24,10 @@ class CoupleAndMentionEngine(
     dao.observeCouplePrivacy(userId).map { it ?: CouplePrivacyEntity(userId = userId) }
   fun observeMentionsForUser(userId: String): Flow<List<MentionEntity>> = dao.observeMentionsForUser(userId)
 
+  companion object {
+    const val CP_BIND_COST_COINS = 50_000L
+  }
+
   suspend fun sendCoupleRequest(
     targetUserId: String,
     relationshipTitle: String,
@@ -45,9 +49,24 @@ class CoupleAndMentionEngine(
       return@withContext Result.failure(IllegalStateException("${receiver.nickname} already has an active CP partner."))
     }
 
+    val existingPending = dao.findPendingCoupleRequestBetween(sender.id, targetUserId)
+    if (existingPending != null) {
+      return@withContext Result.failure(IllegalStateException("A pending CP request already exists with ${receiver.nickname}."))
+    }
+
     val privacy = dao.getCouplePrivacy(targetUserId)
     if (privacy != null && !privacy.allowCpRequests) {
       return@withContext Result.failure(IllegalStateException("${receiver.nickname} has disabled incoming CP requests."))
+    }
+
+    val wallet = database.walletDao().getWallet(sender.id)
+      ?: return@withContext Result.failure(IllegalStateException("Wallet not initialized"))
+    val pendingOutgoingCount = dao.countPendingOutgoingCoupleRequests(sender.id)
+    val reservedCoins = pendingOutgoingCount * CP_BIND_COST_COINS
+    if ((wallet.balance - reservedCoins) < CP_BIND_COST_COINS) {
+      return@withContext Result.failure(
+        IllegalStateException("Insufficient coins for CP Bind ($CP_BIND_COST_COINS Coins required; available after pending requests: ${(wallet.balance - reservedCoins).coerceAtLeast(0L)}).")
+      )
     }
 
     val req = CoupleRequestEntity(
@@ -61,20 +80,22 @@ class CoupleAndMentionEngine(
       receiverAvatar = receiver.avatarUrl,
       relationshipTitle = relationshipTitle.ifBlank { "Soulmate" },
       message = message.trim().take(200),
+      bindCostCoins = CP_BIND_COST_COINS,
+      coinSettled = false,
       status = "PENDING"
     )
     dao.upsertCoupleRequest(req)
     cloudWriters().syncCoupleRequest(req)
 
-    database.socialDao().insertNotification(
-      NotificationEntity(
-        userId = receiver.id,
-        title = "New CP Request 💖",
-        content = "${sender.nickname} sent you a $relationshipTitle CP request!",
-        type = "CP_REQUEST"
-      )
+    val notif = NotificationEntity(
+      userId = receiver.id,
+      title = "New CP Request (50,000 Coins)",
+      content = "${sender.nickname} (ID: ${sender.livoId}) wants to bind ${req.relationshipTitle} CP with you!",
+      type = "CP_REQUEST"
     )
-    Result.success("CP request sent to ${receiver.nickname}")
+    database.socialDao().insertNotification(notif)
+    cloudWriters().syncNotification(notif)
+    Result.success("CP request sent to ${receiver.nickname} (50,000 Coins charged upon acceptance)")
   }
 
   suspend fun respondToCoupleRequest(requestId: String, accept: Boolean): Result<String> = withContext(Dispatchers.IO) {
@@ -91,7 +112,17 @@ class CoupleAndMentionEngine(
       val updated = req.copy(status = updatedStatus, respondedAt = now)
       dao.upsertCoupleRequest(updated)
       cloudWriters().syncCoupleRequest(updated)
-      return@withContext Result.success("CP request $updatedStatus")
+      if (updatedStatus == "REJECTED") {
+        val rejectNotif = NotificationEntity(
+          userId = req.senderId,
+          title = "CP Request Declined",
+          content = "${current.nickname} declined your CP request. No coins were deducted.",
+          type = "CP_REJECTED"
+        )
+        database.socialDao().insertNotification(rejectNotif)
+        cloudWriters().syncNotification(rejectNotif)
+      }
+      return@withContext Result.success("CP request $updatedStatus (0 coins deducted)")
     }
 
     if (current.id != req.receiverId) {
@@ -101,10 +132,26 @@ class CoupleAndMentionEngine(
     if (dao.getActiveCoupleForUser(req.senderId) != null || dao.getActiveCoupleForUser(req.receiverId) != null) {
       val cancelled = req.copy(status = "CANCELLED", respondedAt = now)
       dao.upsertCoupleRequest(cancelled)
+      cloudWriters().syncCoupleRequest(cancelled)
       return@withContext Result.failure(IllegalStateException("One of the users already has an active CP partner."))
     }
 
-    val accepted = req.copy(status = "ACCEPTED", respondedAt = now)
+    val cost = req.bindCostCoins.takeIf { it > 0L } ?: CP_BIND_COST_COINS
+    val canDirectSettleSenderWallet = current.id == req.senderId || current.role == UserRole.OFFICIAL
+    val senderWallet = if (canDirectSettleSenderWallet) database.walletDao().getWallet(req.senderId) else null
+    if (canDirectSettleSenderWallet && senderWallet != null && senderWallet.balance < cost) {
+      return@withContext Result.failure(
+        IllegalStateException("${req.senderName} no longer has enough coins ($cost required).")
+      )
+    }
+
+    var settledNow = false
+    if (canDirectSettleSenderWallet && senderWallet != null && senderWallet.balance >= cost) {
+      deductCpBindCoinsFromSender(req, cost, now)
+      settledNow = true
+    }
+
+    val accepted = req.copy(status = "ACCEPTED", coinSettled = settledNow, respondedAt = now)
     dao.upsertCoupleRequest(accepted)
     cloudWriters().syncCoupleRequest(accepted)
 
@@ -132,20 +179,62 @@ class CoupleAndMentionEngine(
         receiverId = req.receiverId,
         eventType = "FORMED",
         pointsAdded = 100L,
-        details = "${req.senderName} & ${req.receiverName} became ${req.relationshipTitle} partners!"
+        details = "${req.senderName} & ${req.receiverName} became ${req.relationshipTitle} partners (${cost} Coins)!"
       )
     )
     cloudWriters().syncCoupleRelationship(rel)
 
-    database.socialDao().insertNotification(
-      NotificationEntity(
-        userId = req.senderId,
-        title = "CP Request Accepted 💞",
-        content = "${req.receiverName} accepted your ${req.relationshipTitle} CP request!",
-        type = "CP_ACCEPTED"
-      )
+    val senderNotif = NotificationEntity(
+      userId = req.senderId,
+      title = "CP Request Accepted",
+      content = "${req.receiverName} accepted your ${req.relationshipTitle} CP request (${cost} Coins deducted).",
+      type = "CP_ACCEPTED"
     )
+    database.socialDao().insertNotification(senderNotif)
+    cloudWriters().syncNotification(senderNotif)
     Result.success("You and ${req.senderName} are now ${req.relationshipTitle} partners!")
+  }
+
+  suspend fun settleAcceptedOutgoingCoupleRequest(req: CoupleRequestEntity) = withContext(Dispatchers.IO) {
+    if (req.status != "ACCEPTED" || req.coinSettled) return@withContext
+    val current = getCurrentUser() ?: return@withContext
+    if (current.id != req.senderId) return@withContext
+    val local = dao.getCoupleRequestById(req.requestId)
+    if (local != null && local.coinSettled) return@withContext
+
+    val cost = req.bindCostCoins.takeIf { it > 0L } ?: CP_BIND_COST_COINS
+    val now = System.currentTimeMillis()
+    deductCpBindCoinsFromSender(req, cost, now)
+    val settled = req.copy(coinSettled = true)
+    dao.upsertCoupleRequest(settled)
+    cloudWriters().syncCoupleRequest(settled)
+  }
+
+  private suspend fun deductCpBindCoinsFromSender(req: CoupleRequestEntity, cost: Long, now: Long) {
+    val txId = "TX-CP-${req.requestId.take(16)}"
+    if (database.walletDao().getTransactionById(txId) != null) return
+    val wallet = database.walletDao().getWallet(req.senderId) ?: return
+    val newBalance = (wallet.balance - cost).coerceAtLeast(0L)
+    val actualSpent = (wallet.balance - newBalance).coerceAtLeast(0L)
+    val updatedWallet = wallet.copy(
+      balance = newBalance,
+      totalSpent = wallet.totalSpent + actualSpent,
+      updatedAt = now
+    )
+    database.walletDao().insertOrUpdateWallet(updatedWallet)
+    val tx = CoinTransactionEntity(
+      transactionId = txId,
+      userId = req.senderId,
+      amount = -actualSpent,
+      balanceBefore = wallet.balance,
+      balanceAfter = newBalance,
+      type = "CP_BIND",
+      referenceId = req.requestId,
+      description = "CP Bind with ${req.receiverName} (${req.relationshipTitle})"
+    )
+    database.walletDao().insertTransaction(tx)
+    cloudWriters().syncWallet(updatedWallet, asAdminAction = true)
+    cloudWriters().syncCoinTransaction(tx, asAdminAction = true)
   }
 
   suspend fun endRelationship(relationshipId: String): Result<String> = withContext(Dispatchers.IO) {

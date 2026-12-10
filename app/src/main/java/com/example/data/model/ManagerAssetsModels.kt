@@ -206,3 +206,21 @@ data class UploadLogEntity(
   val status: String = "COMPLETED",
   val timestamp: Long = System.currentTimeMillis()
 )
+
+@Entity(tableName = "entry_effects")
+data class EntryEffectEntity(
+  @PrimaryKey val effectId: String = "eff_${UUID.randomUUID().toString().take(10)}",
+  val name: String,
+  val description: String = "",
+  val mediaUrl: String = "",
+  val animationStyle: String = "ROYAL_ARRIVAL", // ROYAL_ARRIVAL, NEON_STREAK, PHOENIX_FLAME, STAR_PORTAL
+  val primaryColorHex: Long = 0xFF8B5CF6,
+  val secondaryColorHex: Long = 0xFF22D3EE,
+  val durationSec: Int = 4,
+  val coinPrice: Long = 0L,
+  val isFree: Boolean = false,
+  val isEnabled: Boolean = true,
+  val sortOrder: Int = 1,
+  val createdBy: String = "OFFICIAL",
+  val updatedAt: Long = System.currentTimeMillis()
+)

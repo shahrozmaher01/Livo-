@@ -28,6 +28,9 @@
         "bio": { "type": "string" },
         "gender": { "type": "string" },
         "countryCode": { "type": "string" },
+        "countryName": { "type": "string" },
+        "countryFlag": { "type": "string" },
+        "profileCompleted": { "type": "boolean" },
         "role": { "type": "string" },
         "level": { "type": "integer" },
         "experiencePoints": { "type": "integer" },
@@ -37,6 +40,7 @@
         "followingCount": { "type": "integer" },
         "visitorsCount": { "type": "integer" },
         "equippedFrameId": { "type": "string" },
+        "equippedEntryEffectId": { "type": "string" },
         "isOnline": { "type": "boolean" },
         "isBanned": { "type": "boolean" },
         "banReason": { "type": "string" },
@@ -57,6 +61,9 @@
         "avatarUrl": { "type": "string" },
         "bio": { "type": "string" },
         "countryCode": { "type": "string" },
+        "countryName": { "type": "string" },
+        "countryFlag": { "type": "string" },
+        "profileCompleted": { "type": "boolean" },
         "role": { "type": "string" },
         "level": { "type": "integer" },
         "experiencePoints": { "type": "integer" },
@@ -66,6 +73,7 @@
         "followingCount": { "type": "integer" },
         "visitorsCount": { "type": "integer" },
         "equippedFrameId": { "type": "string" },
+        "equippedEntryEffectId": { "type": "string" },
         "isOnline": { "type": "boolean" },
         "isBanned": { "type": "boolean" },
         "status": { "type": "string", "enum": ["ACTIVE", "BANNED"] },
@@ -423,6 +431,11 @@
         "ownerId": { "type": "string" },
         "ownerLivoId": { "type": "integer" },
         "ownerName": { "type": "string" },
+        "bdId": { "type": "string" },
+        "logoUrl": { "type": "string" },
+        "countryCode": { "type": "string" },
+        "countryName": { "type": "string" },
+        "countryFlag": { "type": "string" },
         "description": { "type": "string" },
         "commissionRate": { "type": "number" },
         "status": { "type": "string" },
@@ -796,12 +809,60 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["sessionId", "userId", "deviceLabel", "isActive", "updatedAt"]
+    },
+    "EntryEffect": {
+      "title": "EntryEffect",
+      "description": "Room join entry animation effects purchasable in Store and equipped in Backpack.",
+      "type": "object",
+      "properties": {
+        "effectId": { "type": "string" },
+        "name": { "type": "string" },
+        "category": { "type": "string" },
+        "coinPrice": { "type": "integer" },
+        "isFree": { "type": "boolean" },
+        "isVipOnly": { "type": "boolean" },
+        "minVipLevel": { "type": "integer" },
+        "durationSeconds": { "type": "integer" },
+        "isEnabled": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["effectId", "name", "category", "isEnabled", "updatedAt"]
+    },
+    "BdProfile": {
+      "title": "BdProfile",
+      "description": "Active verified BD profile used to verify agency creation.",
+      "type": "object",
+      "properties": {
+        "bdId": { "type": "string" },
+        "userId": { "type": "string" },
+        "userLivoId": { "type": "integer" },
+        "name": { "type": "string" },
+        "status": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["bdId", "userId", "userLivoId", "name", "status", "updatedAt"]
     }
   },
   "firestore": {
     "/admins/{userId}": {
       "schema": "AdminGrant",
       "description": "Trusted admin & Official Owner directory."
+    },
+    "/official_livo_ids/{livoId}": {
+      "schema": "AdminGrant",
+      "description": "Server-protected Official Livo IDs (62378446) mapped to verified UIDs."
+    },
+    "/livo_id_auth_lookup/{livoId}": {
+      "schema": "AdminGrant",
+      "description": "Single-document Livo ID lookup table for Livo ID + Password sign-in."
+    },
+    "/bd_profiles/{bdId}": {
+      "schema": "BdProfile",
+      "description": "Verified active BD directory for agency creation."
+    },
+    "/entry_effects/{effectId}": {
+      "schema": "EntryEffect",
+      "description": "Room entry effects catalog."
     },
     "/users/{userId}": {
       "schema": "UserAccountPrivate",

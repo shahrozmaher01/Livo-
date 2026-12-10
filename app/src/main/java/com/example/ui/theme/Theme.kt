@@ -40,7 +40,52 @@ data class LivoThemeRuntimeState(
   val overlayAlpha: Float = 0.85f,
   val blurDp: Float = 0f,
   val imageFitMode: String = "CROP"
-)
+) {
+  val hasCustomWallpaper: Boolean
+    get() = customBackgroundUrl.isNotBlank()
+
+  val screenContainerColor: Color
+    get() = when {
+      hasCustomWallpaper -> Color.Transparent
+      isLightMode -> Color(0xFFF8FAFC)
+      else -> backgroundStart
+    }
+
+  val topBarContainerColor: Color
+    get() = when {
+      hasCustomWallpaper && isLightMode -> Color.White.copy(alpha = 0.82f)
+      hasCustomWallpaper -> Color(0xFF0A0D1C).copy(alpha = 0.72f)
+      isLightMode -> Color.White
+      else -> backgroundStart
+    }
+
+  val cardColor: Color
+    get() = when {
+      hasCustomWallpaper && isLightMode -> Color.White.copy(alpha = 0.88f)
+      hasCustomWallpaper -> cardSurface.copy(alpha = 0.84f)
+      isLightMode -> Color.White
+      else -> cardSurface
+    }
+
+  val elevatedCardColor: Color
+    get() = when {
+      hasCustomWallpaper && isLightMode -> Color(0xFFF1F5F9).copy(alpha = 0.90f)
+      hasCustomWallpaper -> DarkSurfaceElevated.copy(alpha = 0.86f)
+      isLightMode -> Color(0xFFF1F5F9)
+      else -> DarkSurfaceElevated
+    }
+
+  val borderColor: Color
+    get() = if (isLightMode) Color(0xFFCBD5E1) else DarkSurfaceBorder
+
+  val bottomBarColor: Color
+    get() = when {
+      hasCustomWallpaper && isLightMode -> Color.White.copy(alpha = 0.92f)
+      hasCustomWallpaper -> Color(0xE6070A14)
+      isLightMode -> Color.White
+      else -> Color(0xFF070A14)
+    }
+}
 
 val LocalLivoThemeState = staticCompositionLocalOf { LivoThemeRuntimeState() }
 
@@ -107,7 +152,7 @@ fun resolveLivoThemeState(
   preset: AppThemePresetEntity?
 ): LivoThemeRuntimeState {
   val mode = prefs?.themeMode ?: preset?.baseMode ?: "BLACK"
-  val isWhite = mode == "WHITE"
+  val isWhite = mode == "WHITE" || (mode == "CUSTOM" && prefs?.activePresetId == "theme_light_mode")
   val bgStart = when {
     mode == "WHITE" && preset?.baseMode == "WHITE" -> Color(preset.backgroundStartHex)
     mode == "WHITE" -> Color(0xFFF8FAFC)

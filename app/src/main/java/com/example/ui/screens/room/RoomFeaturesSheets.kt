@@ -26,6 +26,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.audio.VoiceConnectionState
 import com.example.data.model.*
 import com.example.data.repository.LivoRepository
 import com.example.ui.theme.*
@@ -46,59 +47,95 @@ fun RoomMoreOptionsSheet(
   isOwner: Boolean,
   canEditSettings: Boolean,
   canManageNotices: Boolean,
+  canMuteAll: Boolean = isOwner,
+  canLockSeats: Boolean = isOwner,
   repository: LivoRepository,
   onSelectOption: (String) -> Unit,
   onDismiss: () -> Unit
 ) {
   val context = LocalContext.current
-  val options = remember(isOwner, canEditSettings, canManageNotices) {
+  val themeState = LocalLivoThemeState.current
+  val primaryText = MaterialTheme.colorScheme.onSurface
+  val secondaryText = MaterialTheme.colorScheme.onSurfaceVariant
+
+  val options = remember(isOwner, canEditSettings, canManageNotices, canMuteAll, canLockSeats) {
     buildList {
-      add(QuickOptionItem("INFO", "Room Info", Icons.Default.Info, LivoCyanLight))
-      add(QuickOptionItem("MEMBERS", "Members", Icons.Default.Groups, SpeakingGreen))
-      add(QuickOptionItem("RANKINGS", "Rankings", Icons.Default.EmojiEvents, LivoGold))
-      add(QuickOptionItem("GIFT_HISTORY", "Gift History", Icons.Default.CardGiftcard, LivoRose))
+      add(QuickOptionItem("INFO", "Room Info", Icons.Default.Info, LivoCyan))
+      add(QuickOptionItem("MEMBERS", "Audience", Icons.Default.Groups, SpeakingGreen))
       add(QuickOptionItem("AUDIO", "Audio", Icons.Default.GraphicEq, LivoCyan))
-      add(QuickOptionItem("CHAT_HISTORY", "Chat & Rules", Icons.Default.Forum, LivoVioletLight))
-      add(QuickOptionItem("EVENTS", "Room Events", Icons.Default.Event, LivoGoldLight))
-      add(QuickOptionItem("BACKPACK", "Backpack", Icons.Default.Backpack, Color(0xFF34D399)))
-      add(QuickOptionItem("ANNOUNCEMENTS", "Notices", Icons.Default.Campaign, LivoGold))
-      if (canEditSettings || canManageNotices) {
-        add(QuickOptionItem("THEMES", "Themes", Icons.Default.Palette, LivoVioletLight))
-      }
+      add(QuickOptionItem("GAMES", "Games", Icons.Default.SportsEsports, LivoGold))
       if (canEditSettings) {
-        add(QuickOptionItem("SETTINGS", "Settings", Icons.Default.Tune, Color.White))
+        add(QuickOptionItem("SETTINGS", "Edit & Settings", Icons.Default.Tune, LivoViolet))
       }
       if (isOwner) {
-        add(QuickOptionItem("ROLES", "Admins/Mods", Icons.Default.AdminPanelSettings, LivoGold))
+        add(QuickOptionItem("ROLES", "Staff / Roles", Icons.Default.AdminPanelSettings, LivoGold))
+      }
+      if (canEditSettings || canManageNotices) {
+        add(QuickOptionItem("THEMES", "Room Themes", Icons.Default.Palette, LivoVioletLight))
+      }
+      if (canMuteAll) {
+        add(QuickOptionItem("MUTE_ALL", "Mute All", Icons.Default.MicOff, LivoRose))
+        add(QuickOptionItem("UNMUTE_ALL", "Unmute All", Icons.Default.Mic, SpeakingGreen))
+      }
+      if (canLockSeats) {
+        add(QuickOptionItem("LOCK_ALL", "Lock Seats", Icons.Default.Lock, LivoGold))
+        add(QuickOptionItem("UNLOCK_ALL", "Unlock Seats", Icons.Default.LockOpen, LivoCyan))
+      }
+      add(QuickOptionItem("ANNOUNCEMENTS", "Notices", Icons.Default.Campaign, LivoGold))
+      add(QuickOptionItem("CHAT_HISTORY", "Chat & Rules", Icons.Default.Forum, LivoVioletLight))
+      add(QuickOptionItem("RANKINGS", "Rankings", Icons.Default.EmojiEvents, LivoGold))
+      add(QuickOptionItem("GIFT_HISTORY", "Gift History", Icons.Default.CardGiftcard, LivoRose))
+      add(QuickOptionItem("BACKPACK", "Backpack", Icons.Default.Backpack, Color(0xFF10B981)))
+      add(QuickOptionItem("EVENTS", "Room Events", Icons.Default.Event, LivoGold))
+      if (isOwner) {
         add(QuickOptionItem("STATS", "Statistics", Icons.Default.Analytics, SpeakingGreen))
       }
-      add(QuickOptionItem("SAFETY", "Report/Appeal", Icons.Default.Shield, LivoRose))
-      add(QuickOptionItem("SHARE", "Share Room", Icons.Default.Share, LivoCyanLight))
-      add(QuickOptionItem("INVITE", "Invite Friends", Icons.Default.PersonAdd, LivoVioletLight))
+      add(QuickOptionItem("INVITE", "Invite Friends", Icons.Default.PersonAdd, LivoViolet))
+      add(QuickOptionItem("SHARE", "Share Room", Icons.Default.Share, LivoCyan))
+      add(QuickOptionItem("MINIMIZE", "Minimize", Icons.Default.PictureInPictureAlt, LivoCyan))
+      add(QuickOptionItem("SAFETY", "Report/Safety", Icons.Default.Shield, LivoRose))
     }
   }
 
-  ModalBottomSheet(onDismissRequest = onDismiss, containerColor = DarkSurfaceElevated) {
+  ModalBottomSheet(onDismissRequest = onDismiss, containerColor = themeState.elevatedCardColor) {
     Column(
       modifier = Modifier
         .fillMaxWidth()
         .padding(horizontal = 16.dp, vertical = 12.dp)
         .testTag("room_more_options_sheet")
     ) {
-      Text("Room Quick Actions", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier.fillMaxWidth()
+      ) {
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = room.title,
+            color = primaryText,
+            fontWeight = FontWeight.Bold,
+            fontSize = 17.sp
+          )
+          Text(
+            text = "ID: ${room.roomNumber} • ${room.listenersCount} online • ${room.category.displayName}",
+            color = secondaryText,
+            fontSize = 11.sp
+          )
+        }
+      }
       Spacer(modifier = Modifier.height(12.dp))
 
       LazyVerticalGrid(
         columns = GridCells.Fixed(4),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
-        modifier = Modifier.heightIn(max = 360.dp)
+        modifier = Modifier.heightIn(max = 400.dp)
       ) {
         items(options, key = { it.id }) { opt ->
           Surface(
             shape = RoundedCornerShape(14.dp),
-            color = DarkSurfaceCard,
-            border = BorderStroke(0.6.dp, DarkSurfaceBorder),
+            color = themeState.cardColor,
+            border = BorderStroke(0.6.dp, themeState.borderColor),
             modifier = Modifier
               .clickable {
                 onDismiss()
@@ -129,7 +166,14 @@ fun RoomMoreOptionsSheet(
             ) {
               Icon(opt.icon, contentDescription = opt.label, tint = opt.tint, modifier = Modifier.size(22.dp))
               Spacer(modifier = Modifier.height(6.dp))
-              Text(opt.label, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 1)
+              Text(
+                text = opt.label,
+                color = primaryText,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+                maxLines = 1
+              )
             }
           }
         }
@@ -143,30 +187,62 @@ fun RoomMoreOptionsSheet(
 @Composable
 fun RoomInfoDialog(
   room: RoomEntity,
+  voiceState: VoiceConnectionState = VoiceConnectionState.CONNECTED,
+  onReconnectVoice: () -> Unit = {},
+  onMinimizeRoom: () -> Unit = {},
   onShareRoom: () -> Unit,
   onDismiss: () -> Unit
 ) {
+  val themeState = LocalLivoThemeState.current
+  val primaryText = MaterialTheme.colorScheme.onSurface
+  val secondaryText = MaterialTheme.colorScheme.onSurfaceVariant
+
   AlertDialog(
     onDismissRequest = onDismiss,
-    containerColor = DarkSurfaceElevated,
-    title = { Text(room.title, color = Color.White, fontWeight = FontWeight.Bold) },
+    containerColor = themeState.elevatedCardColor,
+    title = { Text(room.title, color = primaryText, fontWeight = FontWeight.Bold) },
     text = {
       Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("Room ID: ${room.roomNumber}", color = LivoCyanLight, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-        Text("Host: ${room.ownerName} (LIVO ID: ${room.ownerLivoId})", color = Color.White, fontSize = 12.sp)
-        Text("Category: ${room.category.displayName} • Layout: ${room.seatCount} Seats", color = TextSecondary, fontSize = 12.sp)
-        Text("Popularity: ${room.popularityScore} • Room Level: ${room.roomLevel}", color = LivoGoldLight, fontSize = 12.sp)
-        Text("Access: ${room.accessType}", color = TextSecondary, fontSize = 12.sp)
-        Text("Notice: ${room.announcement}", color = Color.White, fontSize = 12.sp)
+        Text("Room ID: ${room.roomNumber} • ${room.listenersCount} Online", color = LivoCyan, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+        Text("Host: ${room.ownerName} (LIVO ID: ${room.ownerLivoId})", color = primaryText, fontSize = 12.sp)
+        Text("Category: ${room.category.displayName} • Layout: ${room.seatCount} Seats", color = secondaryText, fontSize = 12.sp)
+        Text("Popularity: ${room.popularityScore} • Room Level: ${room.roomLevel}", color = LivoGold, fontSize = 12.sp)
+        Text("Access: ${room.accessType}", color = secondaryText, fontSize = 12.sp)
+        Text("Notice: ${room.announcement.ifBlank { "Welcome to My Room" }}", color = primaryText, fontSize = 12.sp)
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+          modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
+        ) {
+          Text(
+            text = "Voice: ${voiceState.name}",
+            color = if (voiceState == VoiceConnectionState.CONNECTED) SpeakingGreen else LivoGold,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold
+          )
+          if (voiceState != VoiceConnectionState.CONNECTED) {
+            TextButton(onClick = onReconnectVoice) {
+              Text("Reconnect", fontSize = 12.sp)
+            }
+          }
+        }
       }
     },
     confirmButton = {
       Button(onClick = onShareRoom, colors = ButtonDefaults.buttonColors(containerColor = LivoViolet)) {
-        Text("Share Link")
+        Text("Share Link", color = Color.White)
       }
     },
     dismissButton = {
-      TextButton(onClick = onDismiss) { Text("Close") }
+      Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        TextButton(onClick = {
+          onDismiss()
+          onMinimizeRoom()
+        }) {
+          Text("Minimize", color = LivoCyan)
+        }
+        TextButton(onClick = onDismiss) { Text("Close") }
+      }
     }
   )
 }
@@ -178,13 +254,15 @@ fun RoomStatisticsSheet(
   repository: LivoRepository,
   onDismiss: () -> Unit
 ) {
+  val themeState = LocalLivoThemeState.current
+  val primaryText = MaterialTheme.colorScheme.onSurface
   var stats by remember { mutableStateOf<RoomStatisticsSnapshot?>(null) }
 
   LaunchedEffect(room.id) {
     stats = repository.roomEngine.calculateRoomStatistics(room.id)
   }
 
-  ModalBottomSheet(onDismissRequest = onDismiss, containerColor = DarkSurfaceElevated) {
+  ModalBottomSheet(onDismissRequest = onDismiss, containerColor = themeState.elevatedCardColor) {
     Column(
       verticalArrangement = Arrangement.spacedBy(10.dp),
       modifier = Modifier
@@ -192,7 +270,7 @@ fun RoomStatisticsSheet(
         .padding(horizontal = 20.dp, vertical = 14.dp)
         .testTag("room_statistics_sheet")
     ) {
-      Text("Room Statistics (${room.title})", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+      Text("Room Statistics (${room.title})", color = primaryText, fontWeight = FontWeight.Bold, fontSize = 17.sp)
       val s = stats
       if (s == null) {
         CircularProgressIndicator(color = LivoViolet, modifier = Modifier.align(Alignment.CenterHorizontally))
@@ -212,14 +290,15 @@ fun RoomStatisticsSheet(
 
 @Composable
 private fun StatMetricRow(label: String, value: String) {
-  Surface(shape = RoundedCornerShape(10.dp), color = DarkSurfaceCard, modifier = Modifier.fillMaxWidth()) {
+  val themeState = LocalLivoThemeState.current
+  Surface(shape = RoundedCornerShape(10.dp), color = themeState.cardColor, modifier = Modifier.fillMaxWidth()) {
     Row(
       horizontalArrangement = Arrangement.SpaceBetween,
       verticalAlignment = Alignment.CenterVertically,
       modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
     ) {
-      Text(label, color = TextSecondary, fontSize = 12.sp)
-      Text(value, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+      Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+      Text(value, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 13.sp)
     }
   }
 }
@@ -235,6 +314,10 @@ fun RoomEventsSheet(
 ) {
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
+  val themeState = LocalLivoThemeState.current
+  val primaryText = MaterialTheme.colorScheme.onSurface
+  val secondaryText = MaterialTheme.colorScheme.onSurfaceVariant
+
   var title by remember { mutableStateOf("") }
   var description by remember { mutableStateOf("") }
   var delayMinutes by remember { mutableStateOf(30) }
@@ -247,7 +330,7 @@ fun RoomEventsSheet(
     }
   }
 
-  ModalBottomSheet(onDismissRequest = onDismiss, containerColor = DarkSurfaceElevated) {
+  ModalBottomSheet(onDismissRequest = onDismiss, containerColor = themeState.elevatedCardColor) {
     LazyColumn(
       contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
       verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -257,7 +340,7 @@ fun RoomEventsSheet(
         .testTag("room_events_sheet")
     ) {
       item {
-        Text("Room Events & Schedule", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+        Text("Room Events & Schedule", color = primaryText, fontWeight = FontWeight.Bold, fontSize = 17.sp)
       }
       if (canManage) {
         item {
@@ -309,14 +392,14 @@ fun RoomEventsSheet(
             colors = ButtonDefaults.buttonColors(containerColor = LivoViolet),
             modifier = Modifier.fillMaxWidth()
           ) {
-            Text("Create & Announce Event", fontWeight = FontWeight.Bold)
+            Text("Create & Announce Event", color = Color.White, fontWeight = FontWeight.Bold)
           }
         }
       }
 
       if (events.isEmpty()) {
         item {
-          Text("No scheduled room events yet.", color = TextTertiary, fontSize = 12.sp)
+          Text("No scheduled room events yet.", color = secondaryText, fontSize = 12.sp)
         }
       } else {
         items(events, key = { it.id }) { ev ->
@@ -328,20 +411,20 @@ fun RoomEventsSheet(
           else if (remainingSec == 0L) "LIVE NOW"
           else String.format("%02dh %02dm %02ds", hrs, mins, secs)
 
-          Surface(shape = RoundedCornerShape(12.dp), color = DarkSurfaceCard, modifier = Modifier.fillMaxWidth()) {
+          Surface(shape = RoundedCornerShape(12.dp), color = themeState.cardColor, modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(12.dp)) {
               Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier.fillMaxWidth()
               ) {
-                Text(ev.title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                Text(countdown, color = if (remainingSec == 0L && ev.status != "CANCELLED") SpeakingGreen else LivoGoldLight, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text(ev.title, color = primaryText, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Text(countdown, color = if (remainingSec == 0L && ev.status != "CANCELLED") SpeakingGreen else LivoGold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
               }
               if (ev.description.isNotBlank()) {
-                Text(ev.description, color = TextSecondary, fontSize = 12.sp)
+                Text(ev.description, color = secondaryText, fontSize = 12.sp)
               }
-              Text("Participants: ${ev.rsvpCount} • By ${ev.creatorName}", color = TextTertiary, fontSize = 11.sp)
+              Text("Participants: ${ev.rsvpCount} • By ${ev.creatorName}", color = secondaryText, fontSize = 11.sp)
               if (ev.status != "CANCELLED") {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
                   Button(
@@ -379,6 +462,10 @@ fun RoomRankingsSheet(
   repository: LivoRepository,
   onDismiss: () -> Unit
 ) {
+  val themeState = LocalLivoThemeState.current
+  val primaryText = MaterialTheme.colorScheme.onSurface
+  val secondaryText = MaterialTheme.colorScheme.onSurfaceVariant
+
   var selectedFilter by remember { mutableStateOf(RoomRankingFilter.POPULAR_ROOMS) }
   var selectedPeriod by remember { mutableStateOf(RankingPeriod.DAILY) }
   var items by remember { mutableStateOf<List<RankingItem>>(emptyList()) }
@@ -387,7 +474,7 @@ fun RoomRankingsSheet(
     items = repository.roomEngine.getFilteredRoomRankings(selectedFilter, selectedPeriod)
   }
 
-  ModalBottomSheet(onDismissRequest = onDismiss, containerColor = DarkSurfaceElevated) {
+  ModalBottomSheet(onDismissRequest = onDismiss, containerColor = themeState.elevatedCardColor) {
     Column(
       verticalArrangement = Arrangement.spacedBy(8.dp),
       modifier = Modifier
@@ -396,7 +483,7 @@ fun RoomRankingsSheet(
         .padding(horizontal = 16.dp, vertical = 12.dp)
         .testTag("room_rankings_sheet")
     ) {
-      Text("Live Room & Host Rankings", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+      Text("Live Room & Host Rankings", color = primaryText, fontWeight = FontWeight.Bold, fontSize = 17.sp)
       LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         items(RoomRankingFilter.entries) { f ->
           FilterChip(selected = selectedFilter == f, onClick = { selectedFilter = f }, label = { Text(f.displayName, fontSize = 11.sp) })
@@ -408,18 +495,18 @@ fun RoomRankingsSheet(
         }
       }
       if (items.isEmpty()) {
-        Text("No ranking activity recorded for this period yet.", color = TextTertiary, fontSize = 12.sp, modifier = Modifier.padding(16.dp))
+        Text("No ranking activity recorded for this period yet.", color = secondaryText, fontSize = 12.sp, modifier = Modifier.padding(16.dp))
       } else {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
           items(items, key = { "${selectedFilter}_${selectedPeriod}_${it.entityId}" }) { item ->
-            Surface(shape = RoundedCornerShape(10.dp), color = DarkSurfaceCard, modifier = Modifier.fillMaxWidth()) {
+            Surface(shape = RoundedCornerShape(10.dp), color = themeState.cardColor, modifier = Modifier.fillMaxWidth()) {
               Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier.padding(10.dp)
               ) {
-                Text("#${item.rank} ${item.name}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                Text("${String.format("%,d", item.score)} pts", color = LivoGoldLight, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                Text("#${item.rank} ${item.name}", color = primaryText, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                Text("${String.format("%,d", item.score)} pts", color = LivoGold, fontWeight = FontWeight.Bold, fontSize = 12.sp)
               }
             }
           }
@@ -440,11 +527,15 @@ fun RoomSafetyAndAppealsSheet(
 ) {
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
+  val themeState = LocalLivoThemeState.current
+  val primaryText = MaterialTheme.colorScheme.onSurface
+  val secondaryText = MaterialTheme.colorScheme.onSurfaceVariant
+
   var reportReason by remember { mutableStateOf("Inappropriate voice content") }
   var reportDetails by remember { mutableStateOf("") }
   var appealText by remember { mutableStateOf("") }
 
-  ModalBottomSheet(onDismissRequest = onDismiss, containerColor = DarkSurfaceElevated) {
+  ModalBottomSheet(onDismissRequest = onDismiss, containerColor = themeState.elevatedCardColor) {
     LazyColumn(
       contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
       verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -453,7 +544,7 @@ fun RoomSafetyAndAppealsSheet(
         .heightIn(max = 560.dp)
     ) {
       item {
-        Text("Room Safety, Reports & Appeals", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+        Text("Room Safety, Reports & Appeals", color = primaryText, fontWeight = FontWeight.Bold, fontSize = 17.sp)
       }
       item {
         OutlinedTextField(
@@ -483,13 +574,13 @@ fun RoomSafetyAndAppealsSheet(
           colors = ButtonDefaults.buttonColors(containerColor = LivoRose),
           modifier = Modifier.fillMaxWidth()
         ) {
-          Text("Report Room", fontWeight = FontWeight.Bold)
+          Text("Report Room", color = Color.White, fontWeight = FontWeight.Bold)
         }
       }
 
       item {
-        HorizontalDivider(color = DarkSurfaceBorder)
-        Text("Submit Restriction Appeal", color = LivoCyanLight, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+        HorizontalDivider(color = themeState.borderColor)
+        Text("Submit Restriction Appeal", color = LivoCyan, fontWeight = FontWeight.Bold, fontSize = 12.sp)
         OutlinedTextField(
           value = appealText,
           onValueChange = { appealText = it },
@@ -511,19 +602,19 @@ fun RoomSafetyAndAppealsSheet(
           enabled = appealText.isNotBlank(),
           modifier = Modifier.fillMaxWidth()
         ) {
-          Text("Submit Appeal", color = LivoCyanLight)
+          Text("Submit Appeal", color = LivoCyan)
         }
       }
 
       if (canReviewAppeals && appeals.isNotEmpty()) {
         item {
-          Text("Room Appeals Review (${appeals.size})", color = LivoGoldLight, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+          Text("Room Appeals Review (${appeals.size})", color = LivoGold, fontWeight = FontWeight.Bold, fontSize = 13.sp)
         }
         items(appeals, key = { it.id }) { ap ->
-          Surface(shape = RoundedCornerShape(10.dp), color = DarkSurfaceCard, modifier = Modifier.fillMaxWidth()) {
+          Surface(shape = RoundedCornerShape(10.dp), color = themeState.cardColor, modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(10.dp)) {
-              Text("${ap.userName} • ${ap.status}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-              Text(ap.appealReason, color = TextSecondary, fontSize = 11.sp)
+              Text("${ap.userName} • ${ap.status}", color = primaryText, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+              Text(ap.appealReason, color = secondaryText, fontSize = 11.sp)
               if (ap.status == "PENDING") {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                   TextButton(onClick = {

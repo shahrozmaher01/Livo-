@@ -8,6 +8,7 @@ import com.example.data.remote.cloud.LivoCloudWriters
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -344,21 +345,29 @@ class EnterpriseManagementEngine(
     // Auto-create specialized operational profile when assigning BD, Host, or Reseller panels
     when (panelType) {
       PanelType.BD, PanelType.BD_LEADER -> {
-        if (enterpriseDao.getBdByUserId(targetUser.id) == null) {
-          enterpriseDao.upsertBdProfile(
-            BdProfileEntity(
-              bdId = "BD-${targetUser.livoId}",
-              userId = targetUser.id,
-              userLivoId = targetUser.livoId,
-              name = targetUser.nickname,
-              panelId = panelId,
-              isLeader = panelType == PanelType.BD_LEADER,
-              assignedAdminUserId = actor.id,
-              departmentId = effectiveDepartment,
-              status = "ACTIVE"
-            )
+        val existingBd = enterpriseDao.getBdByUserId(targetUser.id)
+        val bdRecord = if (existingBd == null) {
+          BdProfileEntity(
+            bdId = "BD-${targetUser.livoId}",
+            userId = targetUser.id,
+            userLivoId = targetUser.livoId,
+            name = targetUser.nickname,
+            panelId = panelId,
+            isLeader = panelType == PanelType.BD_LEADER,
+            assignedAdminUserId = actor.id,
+            departmentId = effectiveDepartment,
+            status = "ACTIVE"
+          )
+        } else {
+          existingBd.copy(
+            panelId = panelId,
+            isLeader = panelType == PanelType.BD_LEADER,
+            departmentId = effectiveDepartment,
+            status = "ACTIVE"
           )
         }
+        enterpriseDao.upsertBdProfile(bdRecord)
+        cloudWriters()?.syncBdProfile(bdRecord)
       }
       PanelType.COIN_RESELLER, PanelType.SUPER_COIN_RESELLER -> {
         val existingReseller = enterpriseDao.getResellerByUserId(targetUser.id)
@@ -683,6 +692,218 @@ class EnterpriseManagementEngine(
       reason = "Agency registration",
       details = "Created agency ${agency.name} ($normalizedCode) for owner ${owner.nickname}"
     )
+    Result.success(agency)
+  }
+
+  suspend fun lookupActiveBdByIdOrLivoId(query: String): BdProfileEntity? = withContext(Dispatchers.IO) {
+    val clean = query.trim()
+    if (clean.isBlank()) return@withContext null
+    val normalizedUpper = clean.uppercase()
+    val numericLivo = clean.removePrefix("BD-").removePrefix("bd-").toLongOrNull()
+
+    // 1. Check local Room cache first
+    val localBds = enterpriseDao.getAllBdProfiles()
+    localBds.firstOrNull {
+      it.status == "ACTIVE" && (
+        it.bdId.equals(clean, ignoreCase = true) ||
+          (numericLivo != null && it.userLivoId == numericLivo)
+      )
+    }?.let { return@withContext it }
+
+    // Also synthesize/verify from any active BD / BD_LEADER panel in Room
+    val matchingPanel = enterpriseDao.getAllPanels().firstOrNull {
+      it.status == "ACTIVE" &&
+        (it.panelType == PanelType.BD.name || it.panelType == PanelType.BD_LEADER.name) &&
+        (it.panelId.equals(clean, ignoreCase = true) ||
+          "BD-${it.userLivoId}".equals(normalizedUpper, ignoreCase = true) ||
+          (numericLivo != null && it.userLivoId == numericLivo))
+    }
+    if (matchingPanel != null) {
+      val derived = BdProfileEntity(
+        bdId = "BD-${matchingPanel.userLivoId}",
+        userId = matchingPanel.userId,
+        userLivoId = matchingPanel.userLivoId,
+        name = matchingPanel.userName,
+        panelId = matchingPanel.panelId,
+        isLeader = matchingPanel.panelType == PanelType.BD_LEADER.name,
+        assignedAdminUserId = matchingPanel.parentUserId ?: "",
+        departmentId = matchingPanel.departmentId,
+        status = "ACTIVE"
+      )
+      enterpriseDao.upsertBdProfile(derived)
+      return@withContext derived
+    }
+
+    // 2. Query Firestore bd_profiles / enterprise_panels across devices
+    val firestore = cloudWriters()?.dbPublic() ?: return@withContext null
+    val candidateBdId = if (normalizedUpper.startsWith("BD-")) normalizedUpper else if (numericLivo != null) "BD-$numericLivo" else clean
+    val docSnap = runCatching {
+      firestore.collection("bd_profiles").document(candidateBdId).get().await()
+    }.getOrNull()
+    if (docSnap != null && docSnap.exists() && (docSnap.getString("status") ?: "ACTIVE") == "ACTIVE") {
+      val bd = BdProfileEntity(
+        bdId = docSnap.getString("bdId") ?: candidateBdId,
+        userId = docSnap.getString("userId") ?: "",
+        userLivoId = (docSnap.get("userLivoId") as? Number)?.toLong() ?: numericLivo ?: 0L,
+        name = docSnap.getString("name") ?: "Verified BD",
+        panelId = docSnap.getString("panelId") ?: "",
+        isLeader = docSnap.getBoolean("isLeader") ?: false,
+        assignedAdminUserId = docSnap.getString("assignedAdminUserId") ?: "",
+        departmentId = docSnap.getString("departmentId") ?: "GLOBAL",
+        status = docSnap.getString("status") ?: "ACTIVE"
+      )
+      if (bd.userId.isNotBlank()) {
+        enterpriseDao.upsertBdProfile(bd)
+        return@withContext bd
+      }
+    }
+
+    if (numericLivo != null) {
+      val livoSnaps = runCatching {
+        firestore.collection("bd_profiles")
+          .whereEqualTo("userLivoId", numericLivo)
+          .whereEqualTo("status", "ACTIVE")
+          .limit(1)
+          .get()
+          .await()
+      }.getOrNull()
+      val livoDoc = livoSnaps?.documents?.firstOrNull()
+      if (livoDoc != null) {
+        val bd = BdProfileEntity(
+          bdId = livoDoc.getString("bdId") ?: "BD-$numericLivo",
+          userId = livoDoc.getString("userId") ?: "",
+          userLivoId = (livoDoc.get("userLivoId") as? Number)?.toLong() ?: numericLivo,
+          name = livoDoc.getString("name") ?: "Verified BD",
+          panelId = livoDoc.getString("panelId") ?: "",
+          isLeader = livoDoc.getBoolean("isLeader") ?: false,
+          assignedAdminUserId = livoDoc.getString("assignedAdminUserId") ?: "",
+          departmentId = livoDoc.getString("departmentId") ?: "GLOBAL",
+          status = "ACTIVE"
+        )
+        if (bd.userId.isNotBlank()) {
+          enterpriseDao.upsertBdProfile(bd)
+          return@withContext bd
+        }
+      }
+    }
+    null
+  }
+
+  suspend fun createUserAgency(
+    name: String,
+    logoUrl: String,
+    description: String,
+    bdIdInput: String,
+    country: LivoCountry
+  ): Result<AgencyEntity> = withContext(Dispatchers.IO) {
+    val actor = getCurrentUser() ?: return@withContext Result.failure(IllegalStateException("Authentication required."))
+    checkSensitiveRateLimit(actor.id, "CREATE_USER_AGENCY").getOrElse { return@withContext Result.failure(it) }
+
+    val cleanName = name.trim()
+    if (cleanName.length < 2) {
+      return@withContext Result.failure(IllegalArgumentException("Agency name must be at least 2 characters."))
+    }
+    if (!logoUrl.startsWith("https://", ignoreCase = true)) {
+      return@withContext Result.failure(IllegalArgumentException("Please upload a valid Agency Profile Picture (DP)."))
+    }
+    if (bdIdInput.isBlank()) {
+      return@withContext Result.failure(IllegalArgumentException("A valid BD ID is mandatory to create an agency."))
+    }
+    if (country.code.isBlank() || country.name.isBlank()) {
+      return@withContext Result.failure(IllegalArgumentException("Please select your agency's country."))
+    }
+
+    val existingMembership = socialDao.getUserAgencyMembership(actor.id)
+    if (existingMembership != null) {
+      return@withContext Result.failure(IllegalStateException("You already belong to an active agency."))
+    }
+    if (enterpriseDao.getAllAgenciesSnapshot().any { it.ownerId == actor.id && it.status == "ACTIVE" }) {
+      return@withContext Result.failure(IllegalStateException("You already own an active agency."))
+    }
+
+    // Verify Agency Name uniqueness locally & in Firestore
+    if (socialDao.getAgencyByName(cleanName) != null) {
+      return@withContext Result.failure(IllegalArgumentException("An agency named '$cleanName' already exists."))
+    }
+    val firestore = cloudWriters()?.dbPublic()
+    if (firestore != null) {
+      val duplicateCloud = runCatching {
+        firestore.collection("agencies")
+          .whereEqualTo("name", cleanName)
+          .limit(1)
+          .get()
+          .await()
+      }.getOrNull()
+      if (duplicateCloud != null && !duplicateCloud.isEmpty) {
+        return@withContext Result.failure(IllegalArgumentException("An agency named '$cleanName' already exists."))
+      }
+    }
+
+    // Verify mandatory BD ID against registered BD profiles
+    val verifiedBd = lookupActiveBdByIdOrLivoId(bdIdInput)
+      ?: return@withContext Result.failure(IllegalArgumentException("BD ID '$bdIdInput' not found or not active."))
+
+    val now = System.currentTimeMillis()
+    val agencyCode = "AG${actor.livoId.toString().takeLast(4)}${(10..99).random()}"
+    val agency = AgencyEntity(
+      id = "AGY-${UUID.randomUUID().toString().take(8).uppercase()}",
+      agencyCode = agencyCode,
+      name = cleanName,
+      ownerId = actor.id,
+      ownerLivoId = actor.livoId,
+      ownerName = actor.nickname,
+      bdId = verifiedBd.bdId,
+      logoUrl = logoUrl,
+      countryCode = country.code,
+      countryName = country.name,
+      countryFlag = country.flag,
+      description = description.trim().ifBlank { "Verified Livo Partner Agency" },
+      commissionRate = 0.0,
+      status = "ACTIVE",
+      validityDays = -1,
+      expiresAt = -1L,
+      totalMembers = 1,
+      totalMonthlyDiamonds = 0L,
+      createdAt = now
+    )
+
+    socialDao.insertAgency(agency)
+    socialDao.insertAgencyMember(
+      AgencyMemberEntity(
+        agencyId = agency.id,
+        userId = actor.id,
+        userLivoId = actor.livoId,
+        userName = actor.nickname,
+        userAvatar = actor.avatarUrl,
+        roleInAgency = "Owner",
+        status = "ACTIVE",
+        joinedAt = now
+      )
+    )
+    cloudWriters()?.syncAgency(agency)
+
+    val bdNotif = NotificationEntity(
+      userId = verifiedBd.userId,
+      title = "New Agency Linked to Your BD ID",
+      content = "${actor.nickname} (${actor.livoId}) created agency '${agency.name}' under ${verifiedBd.bdId} (${country.flag} ${country.name}).",
+      type = "ADMIN"
+    )
+    socialDao.insertNotification(bdNotif)
+    cloudWriters()?.syncNotification(bdNotif)
+
+    recordAudit(
+      actorId = actor.id,
+      actorName = actor.nickname,
+      actorRole = actor.role.displayName,
+      action = "USER_CREATE_AGENCY",
+      targetType = "AGENCY",
+      targetId = agency.id,
+      relatedAccountId = verifiedBd.userId,
+      newValue = "name=${agency.name};bd=${verifiedBd.bdId};country=${country.code}",
+      reason = "Partner agency created by user under verified BD",
+      details = "Created agency ${agency.name} (${agency.agencyCode}) under BD ${verifiedBd.bdId}"
+    )
+
     Result.success(agency)
   }
 

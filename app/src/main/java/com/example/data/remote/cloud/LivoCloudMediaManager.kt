@@ -13,8 +13,11 @@ import android.util.Log
 import com.example.data.model.MediaUploadProgress
 import com.example.data.model.StorySystemConfigEntity
 import com.example.data.model.UploadedMediaResult
+import com.google.firebase.Firebase
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.storage.StorageMetadata
+import com.google.firebase.storage.storage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -411,6 +414,63 @@ class LivoCloudMediaManager(
       Result.failure(e)
     } finally {
       inFlightKeys.remove(dedupeKey)
+    }
+  }
+
+  /**
+   * Uploads a cropped/selected image to Firebase Cloud Storage and returns its verified HTTPS download URL.
+   * Never falls back to local file/content/Base64 URIs so cross-device images always load consistently.
+   */
+  suspend fun uploadImageToCloudStorage(
+    uri: Uri,
+    folder: String,
+    prefix: String = "img"
+  ): Result<String> = withContext(Dispatchers.IO) {
+    val uid = authUidProvider()
+      ?: return@withContext Result.failure(IllegalStateException("Authentication required before uploading media."))
+
+    val inspection = inspectUri(uri, preferredTypeHint = "IMAGE").getOrElse { err ->
+      return@withContext Result.failure(err)
+    }
+    if (inspection.mediaType != "IMAGE") {
+      return@withContext Result.failure(IllegalArgumentException("Please select an image file."))
+    }
+
+    val (payloadBytes, finalMime, _) = prepareImagePayload(uri, inspection.mimeType)
+    if (payloadBytes.isEmpty()) {
+      return@withContext Result.failure(IllegalStateException("Unable to read selected image bytes."))
+    }
+    if (payloadBytes.size > 10 * 1024 * 1024) {
+      return@withContext Result.failure(IllegalArgumentException("Image exceeds 10 MB upload limit."))
+    }
+
+    val safeFolder = folder.replace(Regex("[^a-zA-Z0-9_-]"), "_").ifBlank { "media" }
+    val safePrefix = prefix.replace(Regex("[^a-zA-Z0-9_-]"), "_").ifBlank { "img" }
+    val ext = when (finalMime) {
+      "image/png" -> "png"
+      "image/webp" -> "webp"
+      "image/gif" -> "gif"
+      else -> "jpg"
+    }
+    val objectPath = "$safeFolder/$uid/${safePrefix}_${UUID.randomUUID().toString().replace("-", "").take(16)}.$ext"
+
+    return@withContext try {
+      val storageRef = Firebase.storage.reference.child(objectPath)
+      val metadata = StorageMetadata.Builder()
+        .setContentType(finalMime)
+        .setCustomMetadata("ownerUid", uid)
+        .build()
+      storageRef.putBytes(payloadBytes, metadata).await()
+      val downloadUrl = storageRef.downloadUrl.await().toString()
+      if (!downloadUrl.startsWith("https://", ignoreCase = true)) {
+        return@withContext Result.failure(IllegalStateException("Storage did not return a valid HTTPS URL."))
+      }
+      Result.success(downloadUrl)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      Log.e(TAG, "Cloud Storage upload failed at $objectPath: ${e.message}", e)
+      Result.failure(IllegalStateException("Cloud upload failed: ${e.message ?: e::class.java.simpleName}", e))
     }
   }
 

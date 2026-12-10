@@ -27,6 +27,10 @@ fun EventsScreen(
   repository: LivoRepository,
   onBackClick: () -> Unit
 ) {
+  val themeState = LocalLivoThemeState.current
+  val primaryText = MaterialTheme.colorScheme.onSurface
+  val secondaryText = MaterialTheme.colorScheme.onSurfaceVariant
+
   Scaffold(
     topBar = {
       Column(
@@ -44,7 +48,7 @@ fun EventsScreen(
         )
       }
     },
-    containerColor = DarkBackground
+    containerColor = themeState.screenContainerColor
   ) { innerPadding ->
     LazyColumn(
       contentPadding = PaddingValues(16.dp),
@@ -56,7 +60,7 @@ fun EventsScreen(
       item {
         Card(
           shape = RoundedCornerShape(20.dp),
-          colors = CardDefaults.cardColors(containerColor = DarkSurfaceElevated),
+          colors = CardDefaults.cardColors(containerColor = themeState.elevatedCardColor),
           modifier = Modifier.fillMaxWidth()
         ) {
           Column {
@@ -89,19 +93,19 @@ fun EventsScreen(
             Column(modifier = Modifier.padding(16.dp)) {
               Text(
                 text = "Livo Summer Voice Carnival",
-                color = Color.White,
+                color = primaryText,
                 fontWeight = FontWeight.Bold,
                 fontSize = 18.sp
               )
               Spacer(modifier = Modifier.height(6.dp))
               Text(
                 text = "Participate in live voice rooms, receive event gifts, and climb the Top Wealth & Charm leaderboards to win permanent Royal Crystal frames, exclusive VIP sound badges, and 1,000,000 coin bonuses!",
-                color = TextSecondary,
+                color = secondaryText,
                 fontSize = 13.sp,
                 lineHeight = 18.sp
               )
               Spacer(modifier = Modifier.height(14.dp))
-              Divider(color = DarkSurfaceBorder)
+              HorizontalDivider(color = themeState.borderColor)
               Spacer(modifier = Modifier.height(12.dp))
               Row(
                 horizontalArrangement = Arrangement.SpaceBetween,

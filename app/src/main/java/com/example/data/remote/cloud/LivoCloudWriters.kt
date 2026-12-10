@@ -12,18 +12,28 @@ class LivoCloudWriters(
 ) {
   private fun db(): FirebaseFirestore? = engine.firestoreOrNull()
   private fun authUid(): String? = engine.authenticatedUidOrNull()
-  internal fun dbPublic(): FirebaseFirestore? = db()
-  internal fun authUidPublic(): String? = authUid()
+  fun dbPublic(): FirebaseFirestore? = db()
+  fun authUidPublic(): String? = authUid()
   internal fun cleanIdPublic(raw: String): String = sanitizeDocId(raw)
 
-  private fun isOfficialAuthEmail(): Boolean {
+  @Volatile
+  private var verifiedOfficialUids: Set<String> = emptySet()
+
+  fun registerOfficialUid(uid: String) {
+    if (uid.isNotBlank()) {
+      verifiedOfficialUids = verifiedOfficialUids + uid
+    }
+  }
+
+  fun isOfficialAuthEmail(): Boolean {
     val authUser = try {
       if (engine.authenticatedUidOrNull() != null) FirebaseAuth.getInstance().currentUser else null
     } catch (_: Exception) {
       null
-    }
-    return authUser?.email.equals(LivoCloudSyncEngine.OFFICIAL_OWNER_EMAIL, ignoreCase = true) &&
-      authUser?.isEmailVerified == true
+    } ?: return false
+    if (authUser.uid in verifiedOfficialUids) return true
+    return authUser.email.equals(LivoCloudSyncEngine.OFFICIAL_OWNER_EMAIL, ignoreCase = true) &&
+      authUser.isEmailVerified
   }
 
   private fun sanitizeDocId(raw: String): String {
@@ -59,6 +69,9 @@ class LivoCloudWriters(
           "bio" to user.bio.take(300),
           "gender" to user.gender.take(32),
           "countryCode" to user.countryCode.take(16),
+          "countryName" to user.countryName.take(80),
+          "countryFlag" to user.countryFlag.take(16),
+          "profileCompleted" to user.profileCompleted,
           "level" to user.level.coerceIn(1, 200),
           "experiencePoints" to user.experiencePoints.coerceAtLeast(0L),
           "wealthScore" to user.wealthScore.coerceAtLeast(0L),
@@ -67,6 +80,7 @@ class LivoCloudWriters(
           "followingCount" to user.followingCount.coerceAtLeast(0),
           "visitorsCount" to user.visitorsCount.coerceAtLeast(0),
           "equippedFrameId" to user.equippedFrameId?.take(80),
+          "equippedEntryEffectId" to user.equippedEntryEffectId?.take(80),
           "isOnline" to user.isOnline,
           "googleSubId" to user.googleSubId?.take(200),
           "updatedAt" to FieldValue.serverTimestamp()
@@ -89,6 +103,9 @@ class LivoCloudWriters(
           "avatarUrl" to user.avatarUrl.take(1000),
           "bio" to user.bio.take(300),
           "countryCode" to user.countryCode.take(16),
+          "countryName" to user.countryName.take(80),
+          "countryFlag" to user.countryFlag.take(16),
+          "profileCompleted" to user.profileCompleted,
           "level" to user.level.coerceIn(1, 200),
           "experiencePoints" to user.experiencePoints.coerceAtLeast(0L),
           "wealthScore" to user.wealthScore.coerceAtLeast(0L),
@@ -97,6 +114,7 @@ class LivoCloudWriters(
           "followingCount" to user.followingCount.coerceAtLeast(0),
           "visitorsCount" to user.visitorsCount.coerceAtLeast(0),
           "equippedFrameId" to user.equippedFrameId?.take(80),
+          "equippedEntryEffectId" to user.equippedEntryEffectId?.take(80),
           "isOnline" to user.isOnline,
           "updatedAt" to FieldValue.serverTimestamp()
         )
@@ -108,11 +126,68 @@ class LivoCloudWriters(
         @Suppress("UNCHECKED_CAST")
         publicRef.update(pubUpdates.filterValues { it != null } as Map<String, Any>).await()
       }
+
+      if (isSelf && user.livoId >= 100000L && user.email.isNotBlank() && !user.email.endsWith("@livo.user", ignoreCase = true)) {
+        syncLivoIdAuthLookup(user.livoId, targetId, user.email)
+      }
       Result.success(Unit)
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
       handleFirestoreError(e, OperationType.WRITE, privateRef.path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun syncLivoIdAuthLookup(livoId: Long, userId: String, email: String): Result<Unit> {
+    val firestore = db() ?: return Result.success(Unit)
+    val uid = authUid() ?: return Result.success(Unit)
+    if (uid != sanitizeDocId(userId) && !isOfficialAuthEmail()) return Result.success(Unit)
+    val cleanEmail = email.trim().lowercase()
+    if (livoId <= 0L || cleanEmail.isBlank() || cleanEmail.endsWith("@livo.user")) return Result.success(Unit)
+    val ref = firestore.collection("livo_id_auth_lookup").document(livoId.toString())
+    return try {
+      ref.set(
+        mapOf(
+          "livoId" to livoId,
+          "userId" to sanitizeDocId(userId),
+          "email" to cleanEmail,
+          "updatedAt" to FieldValue.serverTimestamp()
+        )
+      ).await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.WRITE, ref.path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun syncBdProfile(bd: BdProfileEntity): Result<Unit> {
+    val firestore = db() ?: return Result.success(Unit)
+    authUid() ?: return Result.success(Unit)
+    val ref = firestore.collection("bd_profiles").document(sanitizeDocId(bd.bdId))
+    return try {
+      ref.set(
+        mapOf(
+          "bdId" to bd.bdId,
+          "userId" to sanitizeDocId(bd.userId),
+          "userLivoId" to bd.userLivoId,
+          "name" to bd.name.take(80),
+          "panelId" to bd.panelId,
+          "isLeader" to bd.isLeader,
+          "assignedAdminUserId" to bd.assignedAdminUserId,
+          "departmentId" to bd.departmentId,
+          "status" to bd.status,
+          "updatedAt" to FieldValue.serverTimestamp()
+        )
+      ).await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.WRITE, ref.path)
       Result.failure(e)
     }
   }
@@ -974,6 +1049,11 @@ class LivoCloudWriters(
             "ownerId" to sanitizeDocId(agency.ownerId),
             "ownerLivoId" to agency.ownerLivoId,
             "ownerName" to agency.ownerName.take(80).ifBlank { "Owner" },
+            "bdId" to agency.bdId.orEmpty().take(60),
+            "logoUrl" to agency.logoUrl.take(1000),
+            "countryCode" to agency.countryCode.take(16),
+            "countryName" to agency.countryName.take(80),
+            "countryFlag" to agency.countryFlag.take(16),
             "description" to agency.description.take(500),
             "commissionRate" to agency.commissionRate,
             "status" to agency.status,
@@ -987,6 +1067,11 @@ class LivoCloudWriters(
         ref.update(
           mapOf(
             "name" to agency.name.take(100).ifBlank { "Agency" },
+            "bdId" to agency.bdId.orEmpty().take(60),
+            "logoUrl" to agency.logoUrl.take(1000),
+            "countryCode" to agency.countryCode.take(16),
+            "countryName" to agency.countryName.take(80),
+            "countryFlag" to agency.countryFlag.take(16),
             "description" to agency.description.take(500),
             "commissionRate" to agency.commissionRate,
             "status" to agency.status,

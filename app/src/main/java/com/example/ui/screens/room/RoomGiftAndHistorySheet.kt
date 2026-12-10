@@ -102,9 +102,13 @@ fun RoomGiftAndBackpackSheet(
   var selectedMultiplier by remember { mutableStateOf(1) }
   var isSending by remember { mutableStateOf(false) }
 
+  val themeState = LocalLivoThemeState.current
+  val primaryText = MaterialTheme.colorScheme.onSurface
+  val secondaryText = MaterialTheme.colorScheme.onSurfaceVariant
+
   ModalBottomSheet(
     onDismissRequest = onDismiss,
-    containerColor = DarkSurfaceElevated
+    containerColor = themeState.elevatedCardColor
   ) {
     Column(
       modifier = Modifier
@@ -117,7 +121,7 @@ fun RoomGiftAndBackpackSheet(
         horizontalArrangement = Arrangement.SpaceBetween,
         modifier = Modifier.fillMaxWidth()
       ) {
-        Text("Gifts, Backpack & Room History", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        Text("Gifts, Backpack & Room History", color = primaryText, fontWeight = FontWeight.Bold, fontSize = 16.sp)
         CoinPill(balance = walletBalance, onClick = onOpenWallet)
       }
 
@@ -135,7 +139,7 @@ fun RoomGiftAndBackpackSheet(
       }
 
       Spacer(modifier = Modifier.height(6.dp))
-      TabRow(selectedTabIndex = mainTab, containerColor = DarkSurfaceCard) {
+      TabRow(selectedTabIndex = mainTab, containerColor = themeState.cardColor) {
         Tab(selected = mainTab == 0, onClick = { mainTab = 0 }, text = { Text("Gifts", fontSize = 11.sp, fontWeight = FontWeight.Bold) })
         Tab(selected = mainTab == 1, onClick = { mainTab = 1 }, text = { Text("🍀 Lucky", fontSize = 11.sp, fontWeight = FontWeight.Bold) })
         Tab(selected = mainTab == 2, onClick = { mainTab = 2 }, text = { Text("🎒 Backpack", fontSize = 11.sp, fontWeight = FontWeight.Bold) })
@@ -159,7 +163,7 @@ fun RoomGiftAndBackpackSheet(
 
           if (giftsInCategory.isEmpty()) {
             Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth().height(165.dp)) {
-              Text("No gifts enabled for voice rooms right now.", color = TextTertiary, fontSize = 12.sp)
+              Text("No gifts enabled for voice rooms right now.", color = secondaryText, fontSize = 12.sp)
             }
           } else {
             LazyVerticalGrid(
@@ -172,8 +176,8 @@ fun RoomGiftAndBackpackSheet(
                 val isSelected = selectedGift?.id == gift.id
                 Surface(
                   shape = RoundedCornerShape(12.dp),
-                  color = if (isSelected) LivoViolet.copy(alpha = 0.35f) else DarkSurfaceCard,
-                  border = if (isSelected) BorderStroke(1.5.dp, LivoViolet) else null,
+                  color = if (isSelected) LivoViolet.copy(alpha = 0.25f) else themeState.cardColor,
+                  border = if (isSelected) BorderStroke(1.5.dp, LivoViolet) else BorderStroke(0.5.dp, themeState.borderColor),
                   modifier = Modifier.clickable { selectedGiftId = gift.id }
                 ) {
                   Column(
@@ -182,8 +186,8 @@ fun RoomGiftAndBackpackSheet(
                   ) {
                     Text(gift.iconEmoji, fontSize = 26.sp)
                     Spacer(modifier = Modifier.height(3.dp))
-                    Text(gift.name, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("${String.format("%,d", gift.coinPrice)} 🪙", color = LivoGoldLight, fontSize = 9.sp)
+                    Text(gift.name, color = primaryText, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("${String.format("%,d", gift.coinPrice)} 🪙", color = LivoGold, fontSize = 9.sp)
                   }
                 }
               }
@@ -193,7 +197,7 @@ fun RoomGiftAndBackpackSheet(
         1 -> {
           if (luckyGifts.isEmpty()) {
             Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth().height(195.dp)) {
-              Text("No lucky gifts available in rooms.", color = TextTertiary, fontSize = 12.sp)
+              Text("No lucky gifts available in rooms.", color = secondaryText, fontSize = 12.sp)
             }
           } else {
             LazyVerticalGrid(
@@ -207,14 +211,14 @@ fun RoomGiftAndBackpackSheet(
                 val rewardDiamonds = if (lucky.receiverDiamondReward >= 0) lucky.receiverDiamondReward else lucky.coinPrice
                 Surface(
                   shape = RoundedCornerShape(12.dp),
-                  color = if (isSelected) SpeakingGreen.copy(alpha = 0.25f) else DarkSurfaceCard,
-                  border = if (isSelected) BorderStroke(1.5.dp, SpeakingGreen) else null,
+                  color = if (isSelected) SpeakingGreen.copy(alpha = 0.25f) else themeState.cardColor,
+                  border = if (isSelected) BorderStroke(1.5.dp, SpeakingGreen) else BorderStroke(0.5.dp, themeState.borderColor),
                   modifier = Modifier.clickable { selectedLuckyGiftId = lucky.id }
                 ) {
                   Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(8.dp)) {
                     Text(lucky.iconEmoji, fontSize = 26.sp)
-                    Text(lucky.name, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                    Text("${lucky.coinPrice} 🪙", color = LivoGoldLight, fontSize = 10.sp)
+                    Text(lucky.name, color = primaryText, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    Text("${lucky.coinPrice} 🪙", color = LivoGold, fontSize = 10.sp)
                     Text("+${rewardDiamonds} 💎", color = SpeakingGreen, fontSize = 9.sp)
                   }
                 }
@@ -223,23 +227,22 @@ fun RoomGiftAndBackpackSheet(
           }
         }
         2 -> {
-          // Real Room Backpack (UserInventoryEntity)
           if (inventoryItems.isEmpty()) {
             Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth().height(190.dp)) {
-              Text("No owned frames or decorations in your backpack yet.", color = TextTertiary, fontSize = 12.sp, textAlign = TextAlign.Center)
+              Text("No owned frames or decorations in your backpack yet.", color = secondaryText, fontSize = 12.sp, textAlign = TextAlign.Center)
             }
           } else {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.height(195.dp)) {
               items(inventoryItems, key = { it.itemId }) { item ->
-                Surface(shape = RoundedCornerShape(12.dp), color = DarkSurfaceCard, modifier = Modifier.fillMaxWidth()) {
+                Surface(shape = RoundedCornerShape(12.dp), color = themeState.cardColor, modifier = Modifier.fillMaxWidth()) {
                   Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier.padding(10.dp)
                   ) {
                     Column(modifier = Modifier.weight(1f)) {
-                      Text(item.itemName, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                      Text(item.itemType.replace("_", " "), color = LivoCyanLight, fontSize = 10.sp)
+                      Text(item.itemName, color = primaryText, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                      Text(item.itemType.replace("_", " "), color = LivoCyan, fontSize = 10.sp)
                     }
                     Button(
                       onClick = {
@@ -248,7 +251,7 @@ fun RoomGiftAndBackpackSheet(
                           Toast.makeText(context, if (item.isEquipped) "Unequipped" else "Equipped ${item.itemName}", Toast.LENGTH_SHORT).show()
                         }
                       },
-                      colors = ButtonDefaults.buttonColors(containerColor = if (item.isEquipped) DarkSurfaceBorder else LivoViolet)
+                      colors = ButtonDefaults.buttonColors(containerColor = if (item.isEquipped) themeState.borderColor else LivoViolet)
                     ) {
                       Text(if (item.isEquipped) "Equipped" else "Equip", fontSize = 11.sp)
                     }
@@ -259,7 +262,6 @@ fun RoomGiftAndBackpackSheet(
           }
         }
         else -> {
-          // Real Room Gift History + Top Gifters Ranking
           val topGifters = remember(giftHistory) {
             giftHistory.groupBy { it.senderId }
               .mapValues { (_, txs) -> txs.first().senderName to txs.sumOf { it.totalCoins } }
@@ -268,7 +270,7 @@ fun RoomGiftAndBackpackSheet(
           LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.height(230.dp)) {
             if (topGifters.isNotEmpty()) {
               item {
-                Text("Room Top Gifters", color = LivoGoldLight, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                Text("Room Top Gifters", color = LivoGold, fontWeight = FontWeight.Bold, fontSize = 12.sp)
               }
               items(topGifters) { (name, total) ->
                 Surface(shape = RoundedCornerShape(10.dp), color = LivoGold.copy(alpha = 0.14f), modifier = Modifier.fillMaxWidth()) {
@@ -276,22 +278,22 @@ fun RoomGiftAndBackpackSheet(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                   ) {
-                    Text(name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                    Text("${String.format("%,d", total)} 🪙", color = LivoGoldLight, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Text(name, color = primaryText, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Text("${String.format("%,d", total)} 🪙", color = LivoGold, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                   }
                 }
               }
             }
             item {
-              Text("Recent Room Gifts (${giftHistory.size})", color = LivoCyanLight, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+              Text("Recent Room Gifts (${giftHistory.size})", color = LivoCyan, fontWeight = FontWeight.Bold, fontSize = 12.sp)
             }
             items(giftHistory, key = { it.id }) { tx ->
-              Surface(shape = RoundedCornerShape(10.dp), color = DarkSurfaceCard, modifier = Modifier.fillMaxWidth()) {
+              Surface(shape = RoundedCornerShape(10.dp), color = themeState.cardColor, modifier = Modifier.fillMaxWidth()) {
                 Row(
                   horizontalArrangement = Arrangement.SpaceBetween,
                   modifier = Modifier.padding(10.dp)
                 ) {
-                  Text("${tx.senderName} → ${tx.receiverName} (${tx.count}x ${tx.giftName})", color = Color.White, fontSize = 11.sp, modifier = Modifier.weight(1f))
+                  Text("${tx.senderName} → ${tx.receiverName} (${tx.count}x ${tx.giftName})", color = primaryText, fontSize = 11.sp, modifier = Modifier.weight(1f))
                   Text("${String.format("%,d", tx.totalCoins)} 🪙", color = LivoGold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
               }
@@ -306,14 +308,14 @@ fun RoomGiftAndBackpackSheet(
           listOf(1, 10, 66, 99, 520).forEach { qty ->
             Surface(
               shape = RoundedCornerShape(8.dp),
-              color = if (selectedMultiplier == qty) LivoRose else DarkSurfaceCard,
+              color = if (selectedMultiplier == qty) LivoRose else themeState.cardColor,
               modifier = Modifier
                 .weight(1f)
                 .clickable { selectedMultiplier = qty }
             ) {
               Text(
                 text = "${qty}x",
-                color = Color.White,
+                color = if (selectedMultiplier == qty) Color.White else primaryText,
                 fontWeight = FontWeight.Bold,
                 fontSize = 12.sp,
                 textAlign = TextAlign.Center,
@@ -335,7 +337,7 @@ fun RoomGiftAndBackpackSheet(
           modifier = Modifier.fillMaxWidth()
         ) {
           Column {
-            Text("Total Coins", color = TextSecondary, fontSize = 11.sp)
+            Text("Total Coins", color = secondaryText, fontSize = 11.sp)
             Text(String.format("%,d 🪙", totalCost), color = LivoGold, fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
           }
           Button(

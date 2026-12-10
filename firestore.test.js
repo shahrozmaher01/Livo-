@@ -1130,3 +1130,202 @@ test("Platform Upgrade Security: unauthenticated denied, manager RBAC enforced, 
   );
 });
 
+// ============================================================================
+// 7. System Overhaul Rules: Official ID 62378446, Country/Setup, Entry Effects, BD & CP Bind
+// ============================================================================
+test("System Overhaul Security: Official 62378446 lock, livo_id_auth_lookup, entry_effects, agencies, bd_profiles & CP coinSettled", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: "alice@example.com", email_verified: true }).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID, { email: "bob@example.com", email_verified: true }).firestore();
+  const officialDb = testEnv.authenticatedContext(OFFICIAL_UID, { email: OFFICIAL_EMAIL, email_verified: true }).firestore();
+  const off623Uid = "official_livo_62378446_uid";
+  const off623Db = testEnv.authenticatedContext(off623Uid, { email: "ops623@livo.app", email_verified: true }).firestore();
+  const ts = pastDate(5000);
+
+  // Regular user CANNOT claim Livo ID 62378446 on signup or in lookup
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      livoId: 62378446,
+      email: "alice@example.com",
+      nickname: "Spoof",
+      role: "USER",
+      level: 1,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertFails(
+    aliceDb.collection("official_livo_ids").doc("62378446").set({
+      livoId: 62378446,
+      userId: ALICE_UID,
+      updatedAt: ts,
+    })
+  );
+
+  // Official email allocates 62378446 -> off623Uid, then off623Uid inherits Official admin authority
+  await assertSucceeds(
+    officialDb.collection("official_livo_ids").doc("62378446").set({
+      livoId: 62378446,
+      userId: off623Uid,
+      email: "ops623@livo.app",
+      role: "OFFICIAL",
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    off623Db.collection("admins").doc(off623Uid).set({
+      userId: off623Uid,
+      role: "OFFICIAL",
+      hierarchyLevel: 1,
+      livoId: 62378446,
+      email: "ops623@livo.app",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Profile with countryName, countryFlag, profileCompleted, equippedEntryEffectId succeeds
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      livoId: 10001001,
+      email: "alice@example.com",
+      nickname: "AliceVoice",
+      countryCode: "PK",
+      countryName: "Pakistan",
+      countryFlag: "\uD83C\uDDF5\uD83C\uDDF0",
+      profileCompleted: true,
+      equippedEntryEffectId: "entry_royal_dragon",
+      role: "USER",
+      level: 1,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Livo ID auth lookup: single doc get allowed pre-login, list denied, owner write allowed
+  await assertSucceeds(
+    aliceDb.collection("livo_id_auth_lookup").doc("10001001").set({
+      livoId: 10001001,
+      userId: ALICE_UID,
+      email: "alice@example.com",
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(unauthDb.collection("livo_id_auth_lookup").doc("10001001").get());
+  await assertFails(unauthDb.collection("livo_id_auth_lookup").get());
+
+  // BD profile & Agency creation with BD + Country; owner cannot delete agency
+  await assertSucceeds(
+    off623Db.collection("bd_profiles").doc("BD-20001002").set({
+      bdId: "BD-20001002",
+      userId: BOB_UID,
+      userLivoId: 20001002,
+      name: "Bob BD",
+      panelId: "PNL-BD-1",
+      isLeader: false,
+      assignedAdminUserId: off623Uid,
+      departmentId: "GLOBAL",
+      status: "ACTIVE",
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("agencies").doc("ag_alice").set({
+      agencyCode: "AG1001",
+      name: "Starlight Voice",
+      ownerId: ALICE_UID,
+      ownerLivoId: 10001001,
+      ownerName: "AliceVoice",
+      bdId: "BD-20001002",
+      logoUrl: "https://example.com/logo.jpg",
+      countryCode: "PK",
+      countryName: "Pakistan",
+      countryFlag: "\uD83C\uDDF5\uD83C\uDDF0",
+      description: "Top agency",
+      commissionRate: 0.15,
+      status: "ACTIVE",
+      totalMembers: 1,
+      totalMonthlyDiamonds: 0,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertFails(aliceDb.collection("agencies").doc("ag_alice").delete());
+
+  // Entry effects & Avatar decorations in user_decorations
+  await assertSucceeds(
+    off623Db.collection("entry_effects").doc("entry_royal_dragon").set({
+      effectId: "entry_royal_dragon",
+      name: "Royal Dragon",
+      category: "VIP",
+      coinPrice: 25000,
+      isFree: false,
+      isVipOnly: false,
+      minVipLevel: 0,
+      durationSeconds: 5,
+      durationDays: 30,
+      isEnabled: true,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("user_decorations").doc(`${ALICE_UID}_ENTRY_EFFECT_entry_royal_dragon`).set({
+      userId: ALICE_UID,
+      assetType: "ENTRY_EFFECT",
+      assetId: "entry_royal_dragon",
+      assetName: "Royal Dragon",
+      isEquipped: true,
+      acquiredAt: Date.now() - 1000,
+      expiresAt: Date.now() + 86400000,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("user_decorations").doc(`${ALICE_UID}_AVATAR_DECORATION_dec_halo`).set({
+      userId: ALICE_UID,
+      assetType: "AVATAR_DECORATION",
+      assetId: "dec_halo",
+      assetName: "Halo Aura",
+      isEquipped: false,
+      acquiredAt: Date.now() - 1000,
+      expiresAt: Date.now() + 86400000,
+      updatedAt: ts,
+    })
+  );
+
+  // CP Bind request -> Bob accepts -> Alice (sender) marks coinSettled=true
+  await assertSucceeds(
+    aliceDb.collection("couple_requests").doc("cp_bind_50k").set({
+      requestId: "cp_bind_50k",
+      senderId: ALICE_UID,
+      senderLivoId: 10001001,
+      senderName: "AliceVoice",
+      receiverId: BOB_UID,
+      receiverLivoId: 10001002,
+      receiverName: "BobListener",
+      relationshipTitle: "CP Partner",
+      bindCostCoins: 50000,
+      coinSettled: false,
+      status: "PENDING",
+      createdAt: Date.now() - 2000,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("couple_requests").doc("cp_bind_50k").update({
+      status: "ACCEPTED",
+      respondedAt: Date.now(),
+      updatedAt: pastDate(1000),
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("couple_requests").doc("cp_bind_50k").update({
+      coinSettled: true,
+      updatedAt: pastDate(500),
+    })
+  );
+});
+
+

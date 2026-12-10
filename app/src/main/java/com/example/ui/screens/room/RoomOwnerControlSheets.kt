@@ -43,6 +43,9 @@ fun RoomOwnerControlPanelSheet(
 ) {
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
+  val themeState = LocalLivoThemeState.current
+  val primaryText = MaterialTheme.colorScheme.onSurface
+  val secondaryText = MaterialTheme.colorScheme.onSurfaceVariant
 
   var title by remember(room.id) { mutableStateOf(room.title) }
   var announcement by remember(room.id) { mutableStateOf(room.announcement) }
@@ -60,7 +63,7 @@ fun RoomOwnerControlPanelSheet(
 
   ModalBottomSheet(
     onDismissRequest = onDismiss,
-    containerColor = DarkSurfaceElevated
+    containerColor = themeState.elevatedCardColor
   ) {
     LazyColumn(
       contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
@@ -71,8 +74,8 @@ fun RoomOwnerControlPanelSheet(
         .testTag("room_owner_control_sheet")
     ) {
       item {
-        Text("Room Control Panel", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-        Text("Room ID: ${room.roomNumber} • Owner: ${room.ownerName}", color = LivoCyanLight, fontSize = 11.sp)
+        Text("Room Control Panel", color = primaryText, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+        Text("Room ID: ${room.roomNumber} • Owner: ${room.ownerName}", color = LivoCyan, fontSize = 11.sp)
       }
 
       item {
@@ -95,7 +98,7 @@ fun RoomOwnerControlPanelSheet(
       }
 
       item {
-        Text("Room Category", color = TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        Text("Room Category", color = secondaryText, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
           items(RoomCategory.entries) { cat ->
             FilterChip(
@@ -108,7 +111,7 @@ fun RoomOwnerControlPanelSheet(
       }
 
       item {
-        Text("Seat Layout (8 / 12 / 16 / 20 Seats)", color = TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        Text("Seat Layout (8 / 12 / 16 / 20 Seats)", color = secondaryText, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
           listOf(8, 12, 16, 20).forEach { count ->
             FilterChip(
@@ -122,7 +125,7 @@ fun RoomOwnerControlPanelSheet(
       }
 
       item {
-        Text("Entry Privacy & Access Mode", color = TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        Text("Entry Privacy & Access Mode", color = secondaryText, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
           items(RoomAccessType.entries) { mode ->
             FilterChip(
@@ -166,8 +169,8 @@ fun RoomOwnerControlPanelSheet(
           modifier = Modifier.fillMaxWidth()
         ) {
           Column(modifier = Modifier.weight(1f)) {
-            Text("Lock Room Entry", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-            Text("Require approval before new users enter", color = TextTertiary, fontSize = 11.sp)
+            Text("Lock Room Entry", color = primaryText, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+            Text("Require approval before new users enter", color = secondaryText, fontSize = 11.sp)
           }
           Switch(checked = isRoomLocked, onCheckedChange = { isRoomLocked = it })
         }
@@ -182,8 +185,8 @@ fun RoomOwnerControlPanelSheet(
             modifier = Modifier.fillMaxWidth()
           ) {
             Column(modifier = Modifier.weight(1f)) {
-              Text("Enable Room Games", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-              Text("Allow members to launch interactive games in this room", color = TextTertiary, fontSize = 11.sp)
+              Text("Enable Room Games", color = primaryText, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+              Text("Allow members to launch interactive games in this room", color = secondaryText, fontSize = 11.sp)
             }
             Switch(
               checked = areGamesEnabled,
@@ -301,9 +304,9 @@ fun RoomOwnerControlPanelSheet(
   if (confirmCloseDialog) {
     AlertDialog(
       onDismissRequest = { confirmCloseDialog = false },
-      containerColor = DarkSurfaceElevated,
-      title = { Text("Close Voice Room?", color = Color.White, fontWeight = FontWeight.Bold) },
-      text = { Text("Active listeners will be disconnected. You can reopen the room later from your room history.", color = TextSecondary, fontSize = 13.sp) },
+      containerColor = themeState.elevatedCardColor,
+      title = { Text("Close Voice Room?", color = primaryText, fontWeight = FontWeight.Bold) },
+      text = { Text("Active listeners will be disconnected. You can reopen the room later from your room history.", color = secondaryText, fontSize = 13.sp) },
       confirmButton = {
         Button(
           onClick = {
@@ -326,9 +329,9 @@ fun RoomOwnerControlPanelSheet(
   if (confirmDeleteDialog) {
     AlertDialog(
       onDismissRequest = { confirmDeleteDialog = false },
-      containerColor = DarkSurfaceElevated,
+      containerColor = themeState.elevatedCardColor,
       title = { Text("Permanently Delete Room?", color = LivoRose, fontWeight = FontWeight.Bold) },
-      text = { Text("This action permanently removes the room and cannot be undone.", color = TextSecondary, fontSize = 13.sp) },
+      text = { Text("This action permanently removes the room and cannot be undone.", color = secondaryText, fontSize = 13.sp) },
       confirmButton = {
         Button(
           onClick = {
@@ -340,7 +343,7 @@ fun RoomOwnerControlPanelSheet(
             }
           },
           colors = ButtonDefaults.buttonColors(containerColor = LivoRose)
-        ) { Text("Delete Permanently", fontWeight = FontWeight.Bold) }
+        ) { Text("Delete Permanently", color = Color.White, fontWeight = FontWeight.Bold) }
       },
       dismissButton = {
         TextButton(onClick = { confirmDeleteDialog = false }) { Text("Cancel") }
@@ -360,6 +363,10 @@ fun RoomAdminRolesSheet(
 ) {
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
+  val themeState = LocalLivoThemeState.current
+  val primaryText = MaterialTheme.colorScheme.onSurface
+  val secondaryText = MaterialTheme.colorScheme.onSurfaceVariant
+
   var livoIdInput by remember { mutableStateOf("") }
   var selectedRole by remember { mutableStateOf(RoomRoleType.MODERATOR) }
   var selectedPerms by remember {
@@ -373,7 +380,7 @@ fun RoomAdminRolesSheet(
     )
   }
 
-  ModalBottomSheet(onDismissRequest = onDismiss, containerColor = DarkSurfaceElevated) {
+  ModalBottomSheet(onDismissRequest = onDismiss, containerColor = themeState.elevatedCardColor) {
     LazyColumn(
       contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
       verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -383,8 +390,8 @@ fun RoomAdminRolesSheet(
         .testTag("room_admin_roles_sheet")
     ) {
       item {
-        Text("Admin & Moderator Permissions", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-        Text("Assign granular permissions to trusted room members", color = TextSecondary, fontSize = 11.sp)
+        Text("Admin & Moderator Permissions", color = primaryText, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+        Text("Assign granular permissions to trusted room members", color = secondaryText, fontSize = 11.sp)
       }
 
       if (participants.any { it.userId != room.ownerId }) {
@@ -444,7 +451,7 @@ fun RoomAdminRolesSheet(
               selectedPerms = if (checked) selectedPerms + perm else selectedPerms - perm
             }
           )
-          Text(perm.displayName, color = Color.White, fontSize = 13.sp)
+          Text(perm.displayName, color = primaryText, fontSize = 13.sp)
         }
       }
 
@@ -469,23 +476,23 @@ fun RoomAdminRolesSheet(
           colors = ButtonDefaults.buttonColors(containerColor = LivoViolet),
           modifier = Modifier.fillMaxWidth().height(46.dp)
         ) {
-          Text("Assign Role & Permissions", fontWeight = FontWeight.Bold)
+          Text("Assign Role & Permissions", color = Color.White, fontWeight = FontWeight.Bold)
         }
       }
 
       item {
-        Text("Current Room Staff (${staffMembers.size})", color = LivoGoldLight, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+        Text("Current Room Staff (${staffMembers.size})", color = LivoGold, fontWeight = FontWeight.Bold, fontSize = 13.sp)
       }
       items(staffMembers, key = { it.userId }) { staff ->
-        Surface(shape = RoundedCornerShape(12.dp), color = DarkSurfaceCard, modifier = Modifier.fillMaxWidth()) {
+        Surface(shape = RoundedCornerShape(12.dp), color = themeState.cardColor, modifier = Modifier.fillMaxWidth()) {
           Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier.padding(10.dp)
           ) {
             Column(modifier = Modifier.weight(1f)) {
-              Text("${staff.userName} (${staff.roomRole})", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-              Text("ID: ${staff.userLivoId}", color = TextTertiary, fontSize = 11.sp)
+              Text("${staff.userName} (${staff.roomRole})", color = primaryText, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+              Text("ID: ${staff.userLivoId}", color = secondaryText, fontSize = 11.sp)
             }
             TextButton(onClick = {
               scope.launch { repository.roomEngine.revokeRoomMemberRole(room.id, staff.userId) }
@@ -510,13 +517,17 @@ fun RoomAnnouncementsSheet(
 ) {
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
+  val themeState = LocalLivoThemeState.current
+  val primaryText = MaterialTheme.colorScheme.onSurface
+  val secondaryText = MaterialTheme.colorScheme.onSurfaceVariant
+
   var title by remember { mutableStateOf("") }
   var content by remember { mutableStateOf("") }
   var isPinned by remember { mutableStateOf(true) }
   var isVisibleToAll by remember { mutableStateOf(true) }
   var editingId by remember { mutableStateOf<String?>(null) }
 
-  ModalBottomSheet(onDismissRequest = onDismiss, containerColor = DarkSurfaceElevated) {
+  ModalBottomSheet(onDismissRequest = onDismiss, containerColor = themeState.elevatedCardColor) {
     LazyColumn(
       contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
       verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -525,7 +536,7 @@ fun RoomAnnouncementsSheet(
         .heightIn(max = 560.dp)
     ) {
       item {
-        Text("Room Announcements", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+        Text("Room Announcements", color = primaryText, fontWeight = FontWeight.Bold, fontSize = 17.sp)
       }
       if (canManage) {
         item {
@@ -550,11 +561,11 @@ fun RoomAnnouncementsSheet(
           Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
               Checkbox(checked = isPinned, onCheckedChange = { isPinned = it })
-              Text("Pin to Banner", color = Color.White, fontSize = 12.sp)
+              Text("Pin to Banner", color = primaryText, fontSize = 12.sp)
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
               Checkbox(checked = isVisibleToAll, onCheckedChange = { isVisibleToAll = it })
-              Text("Visible to All", color = Color.White, fontSize = 12.sp)
+              Text("Visible to All", color = primaryText, fontSize = 12.sp)
             }
           }
           Button(
@@ -579,22 +590,22 @@ fun RoomAnnouncementsSheet(
             colors = ButtonDefaults.buttonColors(containerColor = LivoViolet),
             modifier = Modifier.fillMaxWidth()
           ) {
-            Text(if (editingId != null) "Update Announcement" else "Publish Announcement")
+            Text(if (editingId != null) "Update Announcement" else "Publish Announcement", color = Color.White)
           }
         }
       }
 
       if (announcements.isEmpty()) {
         item {
-          Surface(shape = RoundedCornerShape(12.dp), color = DarkSurfaceCard, modifier = Modifier.fillMaxWidth()) {
-            Text(room.announcement, color = TextSecondary, fontSize = 13.sp, modifier = Modifier.padding(12.dp))
+          Surface(shape = RoundedCornerShape(12.dp), color = themeState.cardColor, modifier = Modifier.fillMaxWidth()) {
+            Text(room.announcement.ifBlank { "Welcome to My Room" }, color = secondaryText, fontSize = 13.sp, modifier = Modifier.padding(12.dp))
           }
         }
       } else {
         items(announcements, key = { it.id }) { ann ->
           Surface(
             shape = RoundedCornerShape(12.dp),
-            color = DarkSurfaceCard,
+            color = themeState.cardColor,
             border = if (ann.isPinned) BorderStroke(1.dp, LivoGold.copy(alpha = 0.5f)) else null,
             modifier = Modifier.fillMaxWidth()
           ) {
@@ -604,7 +615,7 @@ fun RoomAnnouncementsSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier.fillMaxWidth()
               ) {
-                Text(ann.title, color = LivoGoldLight, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Text(ann.title, color = LivoGold, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                 if (canManage) {
                   Row {
                     TextButton(onClick = {
@@ -623,8 +634,8 @@ fun RoomAnnouncementsSheet(
                   }
                 }
               }
-              Text(ann.content, color = Color.White, fontSize = 12.sp)
-              Text("By ${ann.authorName}", color = TextTertiary, fontSize = 10.sp)
+              Text(ann.content, color = primaryText, fontSize = 12.sp)
+              Text("By ${ann.authorName}", color = secondaryText, fontSize = 10.sp)
             }
           }
         }
@@ -643,11 +654,14 @@ fun RoomThemesSheet(
 ) {
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
+  val themeState = LocalLivoThemeState.current
+  val primaryText = MaterialTheme.colorScheme.onSurface
+
   var selectedTheme by remember(room.id) { mutableStateOf(room.themeId) }
   var selectedEffect by remember(room.id) { mutableStateOf(room.wallpaperEffect) }
   var selectedSeatStyle by remember(room.id) { mutableStateOf(room.seatStyle) }
 
-  ModalBottomSheet(onDismissRequest = onDismiss, containerColor = DarkSurfaceElevated) {
+  ModalBottomSheet(onDismissRequest = onDismiss, containerColor = themeState.elevatedCardColor) {
     LazyColumn(
       contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
       verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -657,10 +671,10 @@ fun RoomThemesSheet(
         .testTag("room_themes_sheet")
     ) {
       item {
-        Text("Room Wallpaper, Themes & Seat Style", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+        Text("Room Wallpaper, Themes & Seat Style", color = primaryText, fontWeight = FontWeight.Bold, fontSize = 17.sp)
       }
       item {
-        Text("Room Theme", color = LivoCyanLight, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+        Text("Room Theme", color = LivoCyan, fontWeight = FontWeight.Bold, fontSize = 12.sp)
         Spacer(modifier = Modifier.height(6.dp))
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           items(RoomThemePreset.entries) { preset ->
@@ -678,7 +692,7 @@ fun RoomThemesSheet(
         }
       }
       item {
-        Text("Background Effect", color = LivoCyanLight, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+        Text("Background Effect", color = LivoCyan, fontWeight = FontWeight.Bold, fontSize = 12.sp)
         Spacer(modifier = Modifier.height(6.dp))
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           items(RoomBackgroundEffect.entries) { fx ->
@@ -691,7 +705,7 @@ fun RoomThemesSheet(
         }
       }
       item {
-        Text("Seat Appearance & Glow", color = LivoCyanLight, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+        Text("Seat Appearance & Glow", color = LivoCyan, fontWeight = FontWeight.Bold, fontSize = 12.sp)
         Spacer(modifier = Modifier.height(6.dp))
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           items(RoomSeatStyle.entries) { style ->
@@ -720,7 +734,7 @@ fun RoomThemesSheet(
           colors = ButtonDefaults.buttonColors(containerColor = LivoViolet),
           modifier = Modifier.fillMaxWidth().height(48.dp)
         ) {
-          Text("Apply Room Appearance", fontWeight = FontWeight.Bold)
+          Text("Apply Room Appearance", color = Color.White, fontWeight = FontWeight.Bold)
         }
       }
     }

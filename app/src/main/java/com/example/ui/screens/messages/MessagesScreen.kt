@@ -54,11 +54,10 @@ fun MessagesScreen(
   var showNewMessageDialog by remember { mutableStateOf(false) }
   var filterUnreadOnly by remember { mutableStateOf(false) }
 
-  // Theme accents matching request: Black background, white text, purple & pink accents
-  val PureBlack = Color(0xFF000000)
-  val DarkSurfaceCard = Color(0xFF0F1528)
-  val DarkBorderColor = Color(0xFF1E2845)
-  val AccentPurple = Color(0xFFA855F7)
+  val themeState = LocalLivoThemeState.current
+  val primaryText = MaterialTheme.colorScheme.onSurface
+  val secondaryText = MaterialTheme.colorScheme.onSurfaceVariant
+  val AccentPurple = MaterialTheme.colorScheme.primary
   val AccentPink = Color(0xFFEC4899)
 
   // Filter conversations by search and unread toggle
@@ -90,7 +89,7 @@ fun MessagesScreen(
       Column(
         modifier = Modifier
           .fillMaxWidth()
-          .background(PureBlack)
+          .background(themeState.topBarContainerColor)
           .statusBarsPadding()
       ) {
         // TOP HEADER: Title "Chats", Heart Logo, New Message button, Filter button
@@ -105,7 +104,6 @@ fun MessagesScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
           ) {
-            // Original LIVO Heart Emblem
             Box(
               contentAlignment = Alignment.Center,
               modifier = Modifier
@@ -125,7 +123,7 @@ fun MessagesScreen(
 
             Text(
               text = "Chats",
-              color = Color.White,
+              color = primaryText,
               fontSize = 26.sp,
               fontWeight = FontWeight.Bold,
               letterSpacing = 0.5.sp
@@ -136,7 +134,6 @@ fun MessagesScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
           ) {
-            // Unread filter pill toggle
             FilterChip(
               selected = filterUnreadOnly,
               onClick = { filterUnreadOnly = !filterUnreadOnly },
@@ -144,21 +141,20 @@ fun MessagesScreen(
                 Text(
                   text = "Unread",
                   fontSize = 12.sp,
-                  color = if (filterUnreadOnly) Color.White else Color(0xFF94A3B8)
+                  color = if (filterUnreadOnly) Color.White else secondaryText
                 )
               },
               colors = FilterChipDefaults.filterChipColors(
-                selectedContainerColor = AccentPurple.copy(alpha = 0.8f),
-                containerColor = DarkSurfaceCard
+                selectedContainerColor = AccentPurple.copy(alpha = 0.85f),
+                containerColor = themeState.cardColor
               ),
               border = BorderStroke(
                 1.dp,
-                if (filterUnreadOnly) AccentPink else DarkBorderColor
+                if (filterUnreadOnly) AccentPink else themeState.borderColor
               ),
               modifier = Modifier.height(32.dp)
             )
 
-            // New Message Button
             IconButton(
               onClick = { showNewMessageDialog = true },
               modifier = Modifier
@@ -195,7 +191,7 @@ fun MessagesScreen(
             placeholder = {
               Text(
                 text = "Search LIVO",
-                color = Color(0xFF64748B),
+                color = secondaryText,
                 fontSize = 14.sp
               )
             },
@@ -203,7 +199,7 @@ fun MessagesScreen(
               Icon(
                 imageVector = Icons.Default.Search,
                 contentDescription = "Search",
-                tint = Color(0xFFA855F7),
+                tint = AccentPurple,
                 modifier = Modifier.size(20.dp)
               )
             },
@@ -213,7 +209,7 @@ fun MessagesScreen(
                   Icon(
                     imageVector = Icons.Default.Close,
                     contentDescription = "Clear Search",
-                    tint = Color(0xFF94A3B8),
+                    tint = secondaryText,
                     modifier = Modifier.size(18.dp)
                   )
                 }
@@ -222,12 +218,12 @@ fun MessagesScreen(
             singleLine = true,
             shape = RoundedCornerShape(26.dp),
             colors = OutlinedTextFieldDefaults.colors(
-              focusedContainerColor = DarkSurfaceCard,
-              unfocusedContainerColor = DarkSurfaceCard,
+              focusedContainerColor = themeState.cardColor,
+              unfocusedContainerColor = themeState.cardColor,
               focusedBorderColor = AccentPurple,
-              unfocusedBorderColor = DarkBorderColor,
-              focusedTextColor = Color.White,
-              unfocusedTextColor = Color.White
+              unfocusedBorderColor = themeState.borderColor,
+              focusedTextColor = primaryText,
+              unfocusedTextColor = primaryText
             ),
             modifier = Modifier
               .fillMaxWidth()
@@ -238,7 +234,7 @@ fun MessagesScreen(
         Spacer(modifier = Modifier.height(6.dp))
       }
     },
-    containerColor = PureBlack
+    containerColor = themeState.screenContainerColor
   ) { innerPadding ->
     LazyColumn(
       contentPadding = PaddingValues(bottom = 90.dp),
@@ -257,8 +253,8 @@ fun MessagesScreen(
                 .padding(horizontal = 16.dp, vertical = 6.dp)
             ) {
               Text(
-                text = "Reels",
-                color = Color(0xFF94A3B8),
+                text = "LIVO Moments",
+                color = secondaryText,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold
               )
@@ -286,10 +282,10 @@ fun MessagesScreen(
                       modifier = Modifier
                         .size(60.dp)
                         .clip(CircleShape)
-                        .border(1.5.dp, Color(0xFF334155), CircleShape)
+                        .border(1.5.dp, themeState.borderColor, CircleShape)
                         .padding(3.dp)
                         .clip(CircleShape)
-                        .background(Color(0xFF1E293B))
+                        .background(themeState.elevatedCardColor)
                     ) {
                       val userAvatar = currentUser?.avatarUrl
                       if (!userAvatar.isNullOrBlank()) {
@@ -303,7 +299,7 @@ fun MessagesScreen(
                         Icon(
                           imageVector = Icons.Default.Person,
                           contentDescription = "Your Story",
-                          tint = Color.White,
+                          tint = primaryText,
                           modifier = Modifier.size(30.dp)
                         )
                       }
@@ -316,7 +312,7 @@ fun MessagesScreen(
                         .size(20.dp)
                         .clip(CircleShape)
                         .background(AccentPink)
-                        .border(1.5.dp, PureBlack, CircleShape)
+                        .border(1.5.dp, themeState.screenContainerColor, CircleShape)
                     ) {
                       Icon(
                         imageVector = Icons.Default.Add,
@@ -330,7 +326,7 @@ fun MessagesScreen(
                   Spacer(modifier = Modifier.height(4.dp))
                   Text(
                     text = "Your Story",
-                    color = Color.White,
+                    color = primaryText,
                     fontSize = 11.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -349,7 +345,7 @@ fun MessagesScreen(
 
             Spacer(modifier = Modifier.height(14.dp))
             HorizontalDivider(
-              color = Color(0xFF131A30),
+              color = themeState.borderColor,
               thickness = 0.8.dp,
               modifier = Modifier.padding(horizontal = 16.dp)
             )
@@ -380,7 +376,7 @@ fun MessagesScreen(
         item {
           Spacer(modifier = Modifier.height(12.dp))
           HorizontalDivider(
-            color = Color(0xFF131A30),
+            color = themeState.borderColor,
             thickness = 0.8.dp,
             modifier = Modifier.padding(horizontal = 16.dp)
           )
@@ -406,8 +402,8 @@ fun MessagesScreen(
                 modifier = Modifier
                   .size(72.dp)
                   .clip(CircleShape)
-                  .background(Color(0xFF111827))
-                  .border(1.dp, Color(0xFF374151), CircleShape)
+                  .background(themeState.elevatedCardColor)
+                  .border(1.dp, themeState.borderColor, CircleShape)
               ) {
                 Icon(
                   imageVector = Icons.Default.ChatBubbleOutline,
@@ -419,7 +415,7 @@ fun MessagesScreen(
 
               Text(
                 text = if (searchQuery.isNotBlank()) "No conversations found" else "No messages yet",
-                color = Color.White,
+                color = primaryText,
                 fontSize = 17.sp,
                 fontWeight = FontWeight.Bold
               )
@@ -429,7 +425,7 @@ fun MessagesScreen(
                   "Try searching by name or LIVO ID"
                 else
                   "Chat with hosts and friends across Livo rooms and agencies.",
-                color = Color(0xFF94A3B8),
+                color = secondaryText,
                 fontSize = 13.sp,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
               )
@@ -445,7 +441,7 @@ fun MessagesScreen(
               ) {
                 Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Start a Conversation")
+                Text("Start a Conversation", color = Color.White)
               }
             }
           }
@@ -482,7 +478,7 @@ fun MessagesScreen(
 
     AlertDialog(
       onDismissRequest = { showNewMessageDialog = false },
-      containerColor = Color(0xFF0F1528),
+      containerColor = themeState.cardColor,
       title = {
         Row(
           verticalAlignment = Alignment.CenterVertically,
@@ -491,7 +487,7 @@ fun MessagesScreen(
         ) {
           Text(
             text = "New Message",
-            color = Color.White,
+            color = primaryText,
             fontWeight = FontWeight.Bold,
             fontSize = 18.sp
           )
@@ -499,7 +495,7 @@ fun MessagesScreen(
             onClick = { showNewMessageDialog = false },
             modifier = Modifier.size(28.dp)
           ) {
-            Icon(Icons.Default.Close, contentDescription = "Close", tint = Color.White)
+            Icon(Icons.Default.Close, contentDescription = "Close", tint = primaryText)
           }
         }
       },
@@ -512,19 +508,19 @@ fun MessagesScreen(
           OutlinedTextField(
             value = userSearchText,
             onValueChange = { userSearchText = it },
-            placeholder = { Text("Search by name or LIVO ID...", fontSize = 13.sp) },
+            placeholder = { Text("Search by name or LIVO ID...", fontSize = 13.sp, color = secondaryText) },
             leadingIcon = {
               Icon(Icons.Default.Search, contentDescription = null, tint = AccentPurple)
             },
             singleLine = true,
             shape = RoundedCornerShape(16.dp),
             colors = OutlinedTextFieldDefaults.colors(
-              focusedContainerColor = Color(0xFF17203B),
-              unfocusedContainerColor = Color(0xFF17203B),
+              focusedContainerColor = themeState.elevatedCardColor,
+              unfocusedContainerColor = themeState.elevatedCardColor,
               focusedBorderColor = AccentPurple,
-              unfocusedBorderColor = DarkBorderColor,
-              focusedTextColor = Color.White,
-              unfocusedTextColor = Color.White
+              unfocusedBorderColor = themeState.borderColor,
+              focusedTextColor = primaryText,
+              unfocusedTextColor = primaryText
             ),
             modifier = Modifier
               .fillMaxWidth()
@@ -540,7 +536,7 @@ fun MessagesScreen(
             ) {
               Text(
                 text = "No users found",
-                color = Color(0xFF94A3B8),
+                color = secondaryText,
                 fontSize = 13.sp
               )
             }
@@ -555,7 +551,7 @@ fun MessagesScreen(
                   modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .background(Color(0xFF17203B))
+                    .background(themeState.elevatedCardColor)
                     .clickable {
                       showNewMessageDialog = false
                       onOpenChat(user.id)
@@ -571,7 +567,7 @@ fun MessagesScreen(
                       modifier = Modifier
                         .size(42.dp)
                         .clip(CircleShape)
-                        .background(Color(0xFF223055))
+                        .background(themeState.cardColor)
                     ) {
                       if (!user.avatarUrl.isNullOrBlank()) {
                         AsyncImage(
@@ -584,7 +580,7 @@ fun MessagesScreen(
                         Icon(
                           imageVector = Icons.Default.Person,
                           contentDescription = null,
-                          tint = Color.White,
+                          tint = primaryText,
                           modifier = Modifier.size(24.dp)
                         )
                       }
@@ -596,7 +592,7 @@ fun MessagesScreen(
                           .size(11.dp)
                           .clip(CircleShape)
                           .background(Color(0xFF10B981))
-                          .border(1.5.dp, Color(0xFF17203B), CircleShape)
+                          .border(1.5.dp, themeState.elevatedCardColor, CircleShape)
                       )
                     }
                   }
@@ -606,13 +602,13 @@ fun MessagesScreen(
                   Column(modifier = Modifier.weight(1f)) {
                     Text(
                       text = user.nickname,
-                      color = Color.White,
+                      color = primaryText,
                       fontSize = 14.sp,
                       fontWeight = FontWeight.Bold
                     )
                     Text(
                       text = "ID: ${user.livoId} • Lv.${user.level}",
-                      color = Color(0xFF94A3B8),
+                      color = secondaryText,
                       fontSize = 11.sp
                     )
                   }
@@ -627,7 +623,7 @@ fun MessagesScreen(
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.height(32.dp)
                   ) {
-                    Text("Chat", fontSize = 12.sp)
+                    Text("Chat", fontSize = 12.sp, color = Color.White)
                   }
                 }
               }
@@ -645,13 +641,15 @@ private fun StoryAvatarItem(
   reel: ReelEntity,
   onClick: () -> Unit
 ) {
+  val themeState = LocalLivoThemeState.current
+  val primaryText = MaterialTheme.colorScheme.onSurface
+
   Column(
     horizontalAlignment = Alignment.CenterHorizontally,
     modifier = Modifier
       .width(68.dp)
       .clickable(onClick = onClick)
   ) {
-    // Unseen story pink/purple gradient ring
     Box(
       contentAlignment = Alignment.Center,
       modifier = Modifier
@@ -669,7 +667,7 @@ private fun StoryAvatarItem(
         )
         .padding(2.5.dp)
         .clip(CircleShape)
-        .background(Color(0xFF000000))
+        .background(themeState.screenContainerColor)
         .padding(2.dp)
         .clip(CircleShape)
     ) {
@@ -684,7 +682,7 @@ private fun StoryAvatarItem(
         Icon(
           imageVector = Icons.Default.Person,
           contentDescription = null,
-          tint = Color.White,
+          tint = primaryText,
           modifier = Modifier.size(28.dp)
         )
       }
@@ -693,7 +691,7 @@ private fun StoryAvatarItem(
     Spacer(modifier = Modifier.height(4.dp))
     Text(
       text = reel.creatorName,
-      color = Color.White,
+      color = primaryText,
       fontSize = 11.sp,
       fontWeight = FontWeight.Medium,
       maxLines = 1,
@@ -707,6 +705,10 @@ private fun UserSearchResultRow(
   user: UserEntity,
   onClick: () -> Unit
 ) {
+  val themeState = LocalLivoThemeState.current
+  val primaryText = MaterialTheme.colorScheme.onSurface
+  val secondaryText = MaterialTheme.colorScheme.onSurfaceVariant
+
   Row(
     verticalAlignment = Alignment.CenterVertically,
     modifier = Modifier
@@ -723,7 +725,7 @@ private fun UserSearchResultRow(
         modifier = Modifier
           .size(46.dp)
           .clip(CircleShape)
-          .background(Color(0xFF1E293B))
+          .background(themeState.elevatedCardColor)
       ) {
         if (!user.avatarUrl.isNullOrBlank()) {
           AsyncImage(
@@ -736,7 +738,7 @@ private fun UserSearchResultRow(
           Icon(
             imageVector = Icons.Default.Person,
             contentDescription = null,
-            tint = Color(0xFF94A3B8),
+            tint = secondaryText,
             modifier = Modifier.size(24.dp)
           )
         }
@@ -748,7 +750,7 @@ private fun UserSearchResultRow(
             .size(11.dp)
             .clip(CircleShape)
             .background(Color(0xFF10B981))
-            .border(1.5.dp, Color(0xFF000000), CircleShape)
+            .border(1.5.dp, themeState.screenContainerColor, CircleShape)
         )
       }
     }
@@ -758,25 +760,25 @@ private fun UserSearchResultRow(
     Column(modifier = Modifier.weight(1f)) {
       Text(
         text = user.nickname,
-        color = Color.White,
+        color = primaryText,
         fontSize = 14.sp,
         fontWeight = FontWeight.Bold
       )
       Text(
         text = "LIVO ID: ${user.livoId} • Lv.${user.level}",
-        color = Color(0xFF94A3B8),
+        color = secondaryText,
         fontSize = 12.sp
       )
     }
 
     Button(
       onClick = onClick,
-      colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFA855F7)),
+      colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
       contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
       shape = RoundedCornerShape(16.dp),
       modifier = Modifier.height(32.dp)
     ) {
-      Text("Message", fontSize = 12.sp)
+      Text("Message", fontSize = 12.sp, color = Color.White)
     }
   }
 }
@@ -787,6 +789,9 @@ private fun ConversationItemRow(
   isOnline: Boolean,
   onClick: () -> Unit
 ) {
+  val themeState = LocalLivoThemeState.current
+  val primaryText = MaterialTheme.colorScheme.onSurface
+  val secondaryText = MaterialTheme.colorScheme.onSurfaceVariant
   val timeFormat = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
 
   Row(
@@ -796,7 +801,6 @@ private fun ConversationItemRow(
       .clickable(onClick = onClick)
       .padding(horizontal = 16.dp, vertical = 10.dp)
   ) {
-    // Circular Profile Picture with Online Status Indicator
     Box(
       contentAlignment = Alignment.BottomEnd,
       modifier = Modifier.size(54.dp)
@@ -806,7 +810,7 @@ private fun ConversationItemRow(
         modifier = Modifier
           .size(54.dp)
           .clip(CircleShape)
-          .background(Color(0xFF1E2845))
+          .background(themeState.elevatedCardColor)
       ) {
         if (!conversation.peerAvatar.isNullOrBlank()) {
           AsyncImage(
@@ -819,27 +823,25 @@ private fun ConversationItemRow(
           Icon(
             imageVector = Icons.Default.Person,
             contentDescription = null,
-            tint = Color(0xFF94A3B8),
+            tint = secondaryText,
             modifier = Modifier.size(28.dp)
           )
         }
       }
 
-      // Online status indicator
       if (isOnline) {
         Box(
           modifier = Modifier
             .size(13.dp)
             .clip(CircleShape)
             .background(Color(0xFF10B981))
-            .border(2.dp, Color(0xFF000000), CircleShape)
+            .border(2.dp, themeState.screenContainerColor, CircleShape)
         )
       }
     }
 
     Spacer(modifier = Modifier.width(14.dp))
 
-    // Middle Column: Display Name, Role Badge, Message Preview
     Column(modifier = Modifier.weight(1f)) {
       Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -852,7 +854,7 @@ private fun ConversationItemRow(
         ) {
           Text(
             text = conversation.peerName,
-            color = Color.White,
+            color = primaryText,
             fontWeight = FontWeight.Bold,
             fontSize = 15.sp,
             maxLines = 1,
@@ -862,10 +864,9 @@ private fun ConversationItemRow(
           RoleBadge(role = conversation.peerRole)
         }
 
-        // Timestamp
         Text(
           text = timeFormat.format(Date(conversation.lastTimestamp)),
-          color = Color(0xFF64748B),
+          color = secondaryText,
           fontSize = 11.sp,
           fontWeight = FontWeight.Medium
         )
@@ -880,7 +881,7 @@ private fun ConversationItemRow(
       ) {
         Text(
           text = conversation.lastMessage,
-          color = if (conversation.unreadCount > 0) Color.White else Color(0xFF94A3B8),
+          color = if (conversation.unreadCount > 0) primaryText else secondaryText,
           fontSize = 13.sp,
           fontWeight = if (conversation.unreadCount > 0) FontWeight.SemiBold else FontWeight.Normal,
           maxLines = 1,
@@ -888,7 +889,6 @@ private fun ConversationItemRow(
           modifier = Modifier.weight(1f)
         )
 
-        // Unread Badge indicator
         if (conversation.unreadCount > 0) {
           Spacer(modifier = Modifier.width(8.dp))
           Box(
@@ -934,8 +934,10 @@ fun ChatDetailScreen(
   var showGiftModal by remember { mutableStateOf(false) }
   val timeFormat = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
 
-  val AccentPurple = Color(0xFFA855F7)
-  val DarkSurface = Color(0xFF0F1528)
+  val themeState = LocalLivoThemeState.current
+  val primaryText = MaterialTheme.colorScheme.onSurface
+  val secondaryText = MaterialTheme.colorScheme.onSurfaceVariant
+  val AccentPurple = MaterialTheme.colorScheme.primary
 
   LaunchedEffect(peerUserId) {
     peerUser = repository.getUserById(peerUserId)
@@ -959,7 +961,7 @@ fun ChatDetailScreen(
                 modifier = Modifier
                   .size(40.dp)
                   .clip(CircleShape)
-                  .background(Color(0xFF1E2845))
+                  .background(themeState.elevatedCardColor)
               ) {
                 if (!peerUser?.avatarUrl.isNullOrBlank()) {
                   AsyncImage(
@@ -972,7 +974,7 @@ fun ChatDetailScreen(
                   Icon(
                     imageVector = Icons.Default.Person,
                     contentDescription = null,
-                    tint = Color.White,
+                    tint = primaryText,
                     modifier = Modifier.size(22.dp)
                   )
                 }
@@ -984,7 +986,7 @@ fun ChatDetailScreen(
                     .size(10.dp)
                     .clip(CircleShape)
                     .background(Color(0xFF10B981))
-                    .border(1.5.dp, Color(0xFF000000), CircleShape)
+                    .border(1.5.dp, themeState.topBarContainerColor, CircleShape)
                 )
               }
             }
@@ -994,14 +996,14 @@ fun ChatDetailScreen(
             Column {
               Text(
                 text = peerUser?.nickname ?: "Chat",
-                color = Color.White,
+                color = primaryText,
                 fontWeight = FontWeight.Bold,
                 fontSize = 15.sp
               )
               Text(
                 text = if (peerUser?.isOnline == true) "Online • ID: ${peerUser?.livoId ?: 0}"
                 else "Offline • ID: ${peerUser?.livoId ?: 0}",
-                color = if (peerUser?.isOnline == true) Color(0xFF10B981) else Color(0xFF94A3B8),
+                color = if (peerUser?.isOnline == true) Color(0xFF10B981) else secondaryText,
                 fontSize = 11.sp
               )
             }
@@ -1009,16 +1011,16 @@ fun ChatDetailScreen(
         },
         navigationIcon = {
           IconButton(onClick = onBackClick) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = primaryText)
           }
         },
-        colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF000000))
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = themeState.topBarContainerColor)
       )
     },
     bottomBar = {
       Surface(
-        color = DarkSurface,
-        border = BorderStroke(0.6.dp, Color(0xFF1E2845)),
+        color = themeState.bottomBarColor,
+        border = BorderStroke(0.6.dp, themeState.borderColor),
         modifier = Modifier.fillMaxWidth()
       ) {
         Row(
@@ -1031,16 +1033,16 @@ fun ChatDetailScreen(
           OutlinedTextField(
             value = textInput,
             onValueChange = { textInput = it },
-            placeholder = { Text("Write a message...", color = Color(0xFF64748B), fontSize = 13.sp) },
+            placeholder = { Text("Write a message...", color = secondaryText, fontSize = 13.sp) },
             singleLine = true,
             shape = RoundedCornerShape(22.dp),
             colors = OutlinedTextFieldDefaults.colors(
-              focusedContainerColor = Color(0xFF17203B),
-              unfocusedContainerColor = Color(0xFF17203B),
+              focusedContainerColor = themeState.elevatedCardColor,
+              unfocusedContainerColor = themeState.elevatedCardColor,
               focusedBorderColor = AccentPurple,
-              unfocusedBorderColor = Color(0xFF1E2845),
-              focusedTextColor = Color.White,
-              unfocusedTextColor = Color.White
+              unfocusedBorderColor = themeState.borderColor,
+              focusedTextColor = primaryText,
+              unfocusedTextColor = primaryText
             ),
             modifier = Modifier.weight(1f)
           )
@@ -1088,7 +1090,7 @@ fun ChatDetailScreen(
         }
       }
     },
-    containerColor = Color(0xFF000000)
+    containerColor = themeState.screenContainerColor
   ) { innerPadding ->
     LazyColumn(
       contentPadding = PaddingValues(16.dp),
@@ -1110,14 +1112,14 @@ fun ChatDetailScreen(
               bottomStart = if (isMe) 16.dp else 2.dp,
               bottomEnd = if (isMe) 2.dp else 16.dp
             ),
-            color = if (isMe) Color(0xFF9333EA) else Color(0xFF141C33),
-            border = if (isMe) null else BorderStroke(0.6.dp, Color(0xFF233055)),
+            color = if (isMe) Color(0xFF9333EA) else themeState.cardColor,
+            border = if (isMe) null else BorderStroke(0.6.dp, themeState.borderColor),
             modifier = Modifier.widthIn(max = 280.dp)
           ) {
             Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)) {
               Text(
                 text = msg.content,
-                color = Color.White,
+                color = if (isMe) Color.White else primaryText,
                 fontSize = 14.sp
               )
               Spacer(modifier = Modifier.height(3.dp))
@@ -1128,7 +1130,7 @@ fun ChatDetailScreen(
               ) {
                 Text(
                   text = timeFormat.format(Date(msg.timestamp)),
-                  color = if (isMe) Color(0xFFE9D5FF) else Color(0xFF64748B),
+                  color = if (isMe) Color(0xFFE9D5FF) else secondaryText,
                   fontSize = 10.sp
                 )
                 if (isMe) {

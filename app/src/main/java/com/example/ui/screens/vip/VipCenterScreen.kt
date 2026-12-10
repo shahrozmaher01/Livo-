@@ -41,6 +41,7 @@ fun VipCenterScreen(
 ) {
   val context = LocalContext.current
   val coroutineScope = rememberCoroutineScope()
+  val themeState = LocalLivoThemeState.current
   val currentUser by repository.currentUser.collectAsState()
   val userId = currentUser?.id ?: ""
 
@@ -85,12 +86,13 @@ fun VipCenterScreen(
           .statusBarsPadding()
       ) {
         LivoTopBar(
-          title = "VIP Royalty Center",
+          title = "VIP Center",
           onBackClick = onBackClick,
           actions = {
             Surface(
               shape = RoundedCornerShape(12.dp),
-              color = DarkSurfaceCard,
+              color = themeState.cardColor,
+              border = BorderStroke(0.8.dp, themeState.borderColor),
               modifier = Modifier
                 .clickable(onClick = onNavigateToWallet)
                 .padding(end = 10.dp)
@@ -107,7 +109,7 @@ fun VipCenterScreen(
         )
       }
     },
-    containerColor = DarkBackground
+    containerColor = themeState.screenContainerColor
   ) { innerPadding ->
     LazyColumn(
       contentPadding = PaddingValues(14.dp),
@@ -120,10 +122,10 @@ fun VipCenterScreen(
       item {
         Card(
           shape = RoundedCornerShape(18.dp),
-          colors = CardDefaults.cardColors(containerColor = DarkSurfaceElevated),
+          colors = CardDefaults.cardColors(containerColor = themeState.elevatedCardColor),
           border = BorderStroke(
             1.dp,
-            if (activeVipLevel > 0) Color(VipCatalog.styleFor(activeVipLevel).glowHex) else DarkSurfaceBorder
+            if (activeVipLevel > 0) Color(VipCatalog.styleFor(activeVipLevel).glowHex) else themeState.borderColor
           ),
           modifier = Modifier.fillMaxWidth()
         ) {
@@ -140,7 +142,7 @@ fun VipCenterScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                   Text(
                     text = currentUser?.nickname ?: "Member",
-                    color = vipNameColor(activeVipLevel, TextPrimary),
+                    color = vipNameColor(activeVipLevel, MaterialTheme.colorScheme.onSurface),
                     fontWeight = FontWeight.Bold,
                     fontSize = 15.sp
                   )
@@ -159,7 +161,7 @@ fun VipCenterScreen(
                 } else {
                   Text(
                     text = "No active VIP • Choose VIP 1–7 below",
-                    color = TextSecondary,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 11.sp
                   )
                 }
@@ -168,7 +170,7 @@ fun VipCenterScreen(
 
             if (activeVipLevel > 0 && userVip != null) {
               Spacer(modifier = Modifier.height(10.dp))
-              HorizontalDivider(color = DarkSurfaceBorder)
+              HorizontalDivider(color = themeState.borderColor)
               Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -176,7 +178,7 @@ fun VipCenterScreen(
                   .fillMaxWidth()
                   .padding(top = 6.dp)
               ) {
-                Text("Room Entry Animation", color = TextSecondary, fontSize = 12.sp)
+                Text("Room Entry Animation", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                 Switch(
                   checked = userVip!!.showEntryAnimation,
                   onCheckedChange = { enabled ->
@@ -193,7 +195,7 @@ fun VipCenterScreen(
       item {
         Text(
           text = "Select VIP Tier (1–7)",
-          color = TextPrimary,
+          color = MaterialTheme.colorScheme.onBackground,
           fontWeight = FontWeight.Bold,
           fontSize = 14.sp
         )
@@ -204,7 +206,7 @@ fun VipCenterScreen(
             val isSelected = selectedLevel == lvl
             Surface(
               shape = RoundedCornerShape(14.dp),
-              border = BorderStroke(if (isSelected) 2.dp else 0.8.dp, if (isSelected) Color(st.glowHex) else DarkSurfaceBorder),
+              border = BorderStroke(if (isSelected) 2.dp else 0.8.dp, if (isSelected) Color(st.glowHex) else themeState.borderColor),
               color = Color.Transparent,
               modifier = Modifier
                 .clickable { selectedLevel = lvl }
@@ -216,7 +218,7 @@ fun VipCenterScreen(
                   .background(
                     Brush.horizontalGradient(
                       if (isSelected) listOf(Color(st.primaryHex), Color(st.secondaryHex))
-                      else listOf(DarkSurfaceCard, DarkSurfaceCard)
+                      else listOf(themeState.cardColor, themeState.cardColor)
                     )
                   )
                   .padding(horizontal = 12.dp, vertical = 8.dp)
@@ -225,7 +227,7 @@ fun VipCenterScreen(
                 Spacer(modifier = Modifier.width(5.dp))
                 Text(
                   text = "VIP $lvl",
-                  color = Color.White,
+                  color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface,
                   fontWeight = FontWeight.ExtraBold,
                   fontSize = 12.sp
                 )
@@ -327,13 +329,14 @@ fun VipCenterScreen(
       item {
         Card(
           shape = RoundedCornerShape(16.dp),
-          colors = CardDefaults.cardColors(containerColor = DarkSurfaceCard),
+          colors = CardDefaults.cardColors(containerColor = themeState.cardColor),
+          border = BorderStroke(0.8.dp, themeState.borderColor),
           modifier = Modifier.fillMaxWidth()
         ) {
           Column(modifier = Modifier.padding(14.dp)) {
             Text(
               text = "Choose Duration",
-              color = TextPrimary,
+              color = MaterialTheme.colorScheme.onSurface,
               fontWeight = FontWeight.Bold,
               fontSize = 14.sp
             )
@@ -344,8 +347,8 @@ fun VipCenterScreen(
                 val chosen = selectedDuration == days
                 Surface(
                   shape = RoundedCornerShape(12.dp),
-                  color = if (chosen) LivoViolet.copy(alpha = 0.3f) else DarkSurfaceElevated,
-                  border = BorderStroke(1.dp, if (chosen) LivoViolet else DarkSurfaceBorder),
+                  color = if (chosen) LivoViolet.copy(alpha = 0.25f) else themeState.elevatedCardColor,
+                  border = BorderStroke(1.dp, if (chosen) LivoViolet else themeState.borderColor),
                   modifier = Modifier
                     .clickable { selectedDuration = days }
                     .testTag("vip_duration_$days")
@@ -354,7 +357,7 @@ fun VipCenterScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                   ) {
-                    Text(label, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Text(label, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                     Text(
                       text = "${String.format("%,d", pkg?.coinPrice ?: tierStyle.base30dCoins)} 🪙",
                       color = LivoGold,
@@ -443,20 +446,21 @@ fun VipCenterScreen(
       // Alerts & Transactions
       if (vipAlerts.isNotEmpty()) {
         item {
-          Text("VIP Alerts", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+          Text("VIP Alerts", color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.Bold, fontSize = 14.sp)
         }
         items(vipAlerts.take(5), key = { it.id }) { alert ->
           Surface(
             shape = RoundedCornerShape(12.dp),
-            color = DarkSurfaceCard,
+            color = themeState.cardColor,
+            border = BorderStroke(0.6.dp, themeState.borderColor),
             modifier = Modifier.fillMaxWidth()
           ) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(10.dp)) {
               Icon(Icons.Default.Notifications, contentDescription = null, tint = LivoGold, modifier = Modifier.size(18.dp))
               Spacer(modifier = Modifier.width(8.dp))
               Column(modifier = Modifier.weight(1f)) {
-                Text(alert.title, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                Text(alert.message, color = TextSecondary, fontSize = 11.sp)
+                Text(alert.title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                Text(alert.message, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
               }
             }
           }
@@ -465,12 +469,13 @@ fun VipCenterScreen(
 
       if (vipTxs.isNotEmpty()) {
         item {
-          Text("VIP History", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+          Text("VIP History", color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.Bold, fontSize = 14.sp)
         }
         items(vipTxs.take(10), key = { it.id }) { tx ->
           Surface(
             shape = RoundedCornerShape(12.dp),
-            color = DarkSurfaceCard,
+            color = themeState.cardColor,
+            border = BorderStroke(0.6.dp, themeState.borderColor),
             modifier = Modifier.fillMaxWidth()
           ) {
             Row(
@@ -481,11 +486,11 @@ fun VipCenterScreen(
               Column(modifier = Modifier.weight(1f)) {
                 Text(
                   text = "VIP ${tx.vipLevel} • ${tx.actionType} (${tx.durationDays}d)",
-                  color = TextPrimary,
+                  color = MaterialTheme.colorScheme.onSurface,
                   fontWeight = FontWeight.Bold,
                   fontSize = 12.sp
                 )
-                Text(tx.notes, color = TextTertiary, fontSize = 10.sp)
+                Text(tx.notes, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
               }
               Text(
                 text = if (tx.netCoinsCharged > 0L) "-${String.format("%,d", tx.netCoinsCharged)} 🪙" else "Official",
