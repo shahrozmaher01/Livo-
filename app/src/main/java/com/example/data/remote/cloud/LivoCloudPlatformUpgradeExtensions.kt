@@ -220,21 +220,37 @@ suspend fun LivoCloudWriters.syncUserThemePrefs(p: UserThemePreferencesEntity): 
   val uid = authUidPublic() ?: return Result.success(Unit)
   val targetId = cleanIdPublic(p.userId)
   if (uid != targetId) return Result.success(Unit)
-  val ref = firestore.collection("users").document(targetId).collection("theme_prefs").document("current")
+  val settingsRef = firestore.collection("users").document(targetId).collection("settings").document("theme")
+  val legacyRef = firestore.collection("users").document(targetId).collection("theme_prefs").document("current")
+  val effectiveBgB64 = p.bgBase64.ifBlank {
+    if (p.customBackgroundUrl.startsWith("data:image/", ignoreCase = true)) p.customBackgroundUrl else ""
+  }.take(580_000)
+  val payload = mapOf(
+    "userId" to targetId,
+    "themeMode" to p.themeMode,
+    "activePresetId" to p.activePresetId,
+    "customBackgroundUrl" to p.customBackgroundUrl.take(580_000),
+    "customBgType" to p.customBgType,
+    "customBgPrimaryHex" to p.customBgPrimaryHex,
+    "customBgSecondaryHex" to p.customBgSecondaryHex,
+    "backgroundBrightness" to p.backgroundBrightness,
+    "overlayAlpha" to p.overlayAlpha,
+    "blurIntensity" to p.blurIntensity,
+    "imageFitMode" to p.imageFitMode,
+    "applyScope" to p.applyScope,
+    "bgBase64" to effectiveBgB64,
+    "bgHash" to p.bgHash.take(128),
+    "updatedAt" to FieldValue.serverTimestamp(),
+    "updatedAtMillis" to p.updatedAt
+  )
   return try {
-    ref.set(mapOf(
-      "userId" to targetId, "themeMode" to p.themeMode, "activePresetId" to p.activePresetId,
-      "customBackgroundUrl" to p.customBackgroundUrl, "customBgType" to p.customBgType,
-      "customBgPrimaryHex" to p.customBgPrimaryHex, "customBgSecondaryHex" to p.customBgSecondaryHex,
-      "backgroundBrightness" to p.backgroundBrightness, "overlayAlpha" to p.overlayAlpha,
-      "blurIntensity" to p.blurIntensity, "imageFitMode" to p.imageFitMode,
-      "applyScope" to p.applyScope, "updatedAt" to FieldValue.serverTimestamp()
-    )).await()
+    settingsRef.set(payload).await()
+    runCatching { legacyRef.set(payload).await() }
     Result.success(Unit)
   } catch (e: CancellationException) {
     throw e
   } catch (e: Exception) {
-    handleFirestoreError(e, OperationType.WRITE, ref.path)
+    handleFirestoreError(e, OperationType.WRITE, settingsRef.path)
     Result.failure(e)
   }
 }
@@ -568,6 +584,44 @@ fun LivoCloudSyncEngine.attachPlatformUpgradeListeners(uid: String) {
       }
     }
   })
+
+  // Own custom app background & theme preferences (users/{uid}/settings/theme)
+  addUpgradeRegistration(
+    firestore.collection("users").document(uid).collection("settings").document("theme")
+      .addSnapshotListener { d, err ->
+        if (err != null || d == null || !d.exists()) return@addSnapshotListener
+        upgradeSyncScope.launch {
+          val bgB64 = d.str("bgBase64").ifBlank {
+            d.str("customBackgroundUrl").takeIf { it.startsWith("data:image/", ignoreCase = true) }.orEmpty()
+          }
+          val bgHash = d.str("bgHash")
+          val customUrl = d.str("customBackgroundUrl").ifBlank { bgB64 }
+          val prefs = UserThemePreferencesEntity(
+            userId = uid,
+            themeMode = d.str("themeMode", if (bgB64.isNotBlank()) "CUSTOM" else "BLACK"),
+            activePresetId = d.str("activePresetId", "preset_livo_night"),
+            customBackgroundUrl = customUrl,
+            customBgType = d.str("customBgType", if (bgB64.isNotBlank()) "IMAGE" else "SOLID"),
+            customBgPrimaryHex = d.lng("customBgPrimaryHex", 0xFF0A0D1C),
+            customBgSecondaryHex = d.lng("customBgSecondaryHex", 0xFF1F1638),
+            backgroundBrightness = ((d.get("backgroundBrightness") as? Number)?.toFloat() ?: 0.72f),
+            overlayAlpha = ((d.get("overlayAlpha") as? Number)?.toFloat() ?: 0.40f),
+            blurIntensity = ((d.get("blurIntensity") as? Number)?.toFloat() ?: 0f),
+            imageFitMode = d.str("imageFitMode", "CROP"),
+            applyScope = d.str("applyScope", "WHOLE_APP"),
+            updatedAt = d.lng("updatedAtMillis", d.timestampMillis("updatedAt")),
+            bgBase64 = bgB64,
+            bgHash = bgHash
+          )
+          if (bgB64.isNotBlank()) {
+            com.example.data.media.LivoImageProcessor.saveThemeWallpaperCache(upgradeContext, uid, bgHash, bgB64)
+          } else {
+            com.example.data.media.LivoImageProcessor.clearThemeWallpaperCache(upgradeContext, uid)
+          }
+          dao.upsertUserThemePrefs(prefs)
+        }
+      }
+  )
 
   addUpgradeRegistration(firestore.collection("auth_system_settings").document("current").addSnapshotListener { d, err ->
     if (err != null || d == null || !d.exists()) return@addSnapshotListener

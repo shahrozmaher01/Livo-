@@ -43,13 +43,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
+import androidx.compose.foundation.pager.VerticalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import com.example.R
 import com.example.data.model.ReelCommentEntity
 import com.example.data.model.ReelEntity
 import com.example.data.model.StoryEntity
 import com.example.data.repository.LivoRepository
 import com.example.ui.components.AvatarWithFrame
+import com.example.ui.components.LivoBrandLogo
 import com.example.ui.theme.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -74,8 +76,11 @@ fun ReelsScreen(
   val stories by repository.stories.collectAsState()
   val currentUser by repository.currentUser.collectAsState()
 
-  var activeReelIndex by remember(initialReelIndex) { mutableStateOf(initialReelIndex) }
-  val activeReel = reels.getOrNull(activeReelIndex % reels.size.coerceAtLeast(1))
+  val pagerState = rememberPagerState(
+    initialPage = initialReelIndex.coerceIn(0, (reels.size - 1).coerceAtLeast(0)),
+    pageCount = { reels.size }
+  )
+  val activeReel = reels.getOrNull(pagerState.currentPage)
 
   var selectedTab by remember { mutableStateOf("Reels") } // "Reels" or "Friends"
   var isPlaying by remember { mutableStateOf(true) }
@@ -185,22 +190,19 @@ fun ReelsScreen(
           .fillMaxWidth()
           .padding(horizontal = 14.dp, vertical = 6.dp)
       ) {
-        // Crowned golden L + "L Voice" script
         Row(
           verticalAlignment = Alignment.CenterVertically,
           modifier = Modifier.clickable { onBackClick?.invoke() }
         ) {
-          Image(
-            painter = painterResource(id = R.drawable.ic_l_voice_crown),
-            contentDescription = "L Voice",
-            contentScale = ContentScale.Fit,
-            modifier = Modifier.size(36.dp)
+          LivoBrandLogo(
+            size = 36.dp,
+            showGlow = true
           )
           Spacer(modifier = Modifier.width(6.dp))
           Text(
-            text = "L Voice",
+            text = "Livo Reels",
             color = Color(0xFFF3C775),
-            fontSize = 20.sp,
+            fontSize = 19.sp,
             fontWeight = FontWeight.Bold,
             fontStyle = FontStyle.Italic
           )
@@ -405,360 +407,305 @@ fun ReelsScreen(
             }
           }
         }
-      } else if (activeReel != null) {
-        Box(
+      } else {
+        VerticalPager(
+          state = pagerState,
           modifier = Modifier
             .weight(1f)
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 4.dp)
-            .clip(RoundedCornerShape(22.dp))
-            .background(Color(0xFF101016))
-            .clickable(
-              interactionSource = remember { MutableInteractionSource() },
-              indication = null
-            ) {
-              isPlaying = !isPlaying
-            }
-        ) {
-          LivoMediaPlayerSurface(
-            mediaUrl = activeReel.videoUri,
-            thumbnailUrl = activeReel.thumbnailUrl,
-            mediaType = activeReel.mediaType,
-            mediaManager = repository.mediaManager,
-            isPlaying = isPlaying && !showCommentsSheet && !showShareSheet && !showMoreOptionsSheet && activeStoryViewer == null,
-            isMuted = isMuted,
-            fallbackDrawableName = activeReel.coverDrawableName,
-            modifier = Modifier.fillMaxSize()
-          )
-
-          // Smooth Vignette Gradient Overlays
+        ) { pageIndex ->
+          val pageReel = reels[pageIndex]
+          val isPageVisible = pagerState.currentPage == pageIndex
           Box(
             modifier = Modifier
               .fillMaxSize()
-              .background(
-                Brush.verticalGradient(
-                  colors = listOf(
-                    Color(0x66000000),
-                    Color.Transparent,
-                    Color(0xCC000000)
+              .padding(horizontal = 12.dp, vertical = 4.dp)
+              .clip(RoundedCornerShape(22.dp))
+              .background(Color(0xFF101016))
+              .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+              ) {
+                isPlaying = !isPlaying
+              }
+          ) {
+            LivoMediaPlayerSurface(
+              mediaUrl = pageReel.videoUri,
+              thumbnailUrl = pageReel.thumbnailUrl,
+              mediaType = pageReel.mediaType,
+              mediaManager = repository.mediaManager,
+              isPlaying = isPageVisible && isPlaying && !showCommentsSheet && !showShareSheet && !showMoreOptionsSheet && activeStoryViewer == null && !showUploadDialog && !showAddStoryDialog,
+              isMuted = isMuted,
+              fallbackDrawableName = pageReel.coverDrawableName,
+              modifier = Modifier.fillMaxSize()
+            )
+
+            // Smooth Vignette Gradient Overlays
+            Box(
+              modifier = Modifier
+                .fillMaxSize()
+                .background(
+                  Brush.verticalGradient(
+                    colors = listOf(
+                      Color(0x66000000),
+                      Color.Transparent,
+                      Color(0xCC000000)
+                    )
                   )
                 )
-              )
-          )
+            )
 
-          // Top Badge: `▶ Reel` Pill & Mute button
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier
-              .fillMaxWidth()
-              .padding(14.dp)
-          ) {
-            // Mute / Unmute Button
-            Surface(
-              shape = CircleShape,
-              color = Color(0x66000000),
+            // Top Badge: `▶ Reel` Pill & Mute button
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
               modifier = Modifier
-                .size(32.dp)
-                .clickable { isMuted = !isMuted }
+                .fillMaxWidth()
+                .padding(14.dp)
             ) {
-              Box(contentAlignment = Alignment.Center) {
-                Icon(
-                  imageVector = if (isMuted) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
-                  contentDescription = "Mute",
-                  tint = Color.White,
-                  modifier = Modifier.size(16.dp)
-                )
-              }
-            }
-
-            // `▶ Reel` Pill Badge (as seen in screenshot)
-            Surface(
-              shape = RoundedCornerShape(12.dp),
-              color = Color(0x77000000),
-              modifier = Modifier.height(26.dp)
-            ) {
-              Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(horizontal = 8.dp)
+              Surface(
+                shape = CircleShape,
+                color = Color(0x66000000),
+                modifier = Modifier
+                  .size(34.dp)
+                  .clickable { isMuted = !isMuted }
               ) {
-                Icon(
-                  imageVector = Icons.Default.PlayArrow,
-                  contentDescription = null,
-                  tint = Color.White,
-                  modifier = Modifier.size(12.dp)
-                )
-                Spacer(modifier = Modifier.width(3.dp))
-                Text(
-                  text = "Reel",
-                  color = Color.White,
-                  fontSize = 11.sp,
-                  fontWeight = FontWeight.Medium
-                )
-              }
-            }
-          }
-
-          // Center Pause Indicator
-          if (!isPlaying) {
-            Box(
-              contentAlignment = Alignment.Center,
-              modifier = Modifier
-                .align(Alignment.Center)
-                .size(64.dp)
-                .clip(CircleShape)
-                .background(Color(0x88000000))
-            ) {
-              Icon(
-                imageVector = Icons.Default.PlayArrow,
-                contentDescription = "Paused",
-                tint = Color.White,
-                modifier = Modifier.size(40.dp)
-              )
-            }
-          }
-
-          // RIGHT-SIDE ACTION BUTTONS: Like, Comment, Share, Save, More
-          Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-            modifier = Modifier
-              .align(Alignment.BottomEnd)
-              .padding(end = 12.dp, bottom = 26.dp)
-          ) {
-            // 1. LIKE BUTTON
-            ActionColumnItem(
-              icon = {
-                val scale by animateFloatAsState(
-                  targetValue = if (activeReel.isLiked) 1.25f else 1.0f,
-                  animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
-                  label = "like_scale"
-                )
-                Icon(
-                  imageVector = if (activeReel.isLiked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                  contentDescription = "Like",
-                  tint = if (activeReel.isLiked) Color(0xFFF43F5E) else Color.White,
-                  modifier = Modifier
-                    .size(28.dp)
-                    .scale(scale)
-                )
-              },
-              count = formatCount(activeReel.likesCount),
-              onClick = {
-                coroutineScope.launch { repository.toggleLikeReel(activeReel.id) }
-              }
-            )
-
-            // 2. COMMENT BUTTON
-            ActionColumnItem(
-              icon = {
-                Icon(
-                  imageVector = Icons.Default.ChatBubbleOutline,
-                  contentDescription = "Comment",
-                  tint = Color.White,
-                  modifier = Modifier.size(26.dp)
-                )
-              },
-              count = formatCount(activeReel.commentsCount),
-              onClick = { showCommentsSheet = true }
-            )
-
-            // 3. SHARE BUTTON
-            ActionColumnItem(
-              icon = {
-                Icon(
-                  imageVector = Icons.AutoMirrored.Filled.Send,
-                  contentDescription = "Share",
-                  tint = Color.White,
-                  modifier = Modifier.size(25.dp)
-                )
-              },
-              count = formatCount(activeReel.sharesCount),
-              onClick = { showShareSheet = true }
-            )
-
-            // 4. SAVE / BOOKMARK BUTTON
-            ActionColumnItem(
-              icon = {
-                Icon(
-                  imageVector = if (activeReel.isSaved) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
-                  contentDescription = "Save",
-                  tint = if (activeReel.isSaved) GoldColor else Color.White,
-                  modifier = Modifier.size(26.dp)
-                )
-              },
-              count = null,
-              onClick = {
-                coroutineScope.launch {
-                  repository.toggleBookmarkReel(activeReel.id)
-                  val msg = if (!activeReel.isSaved) "Saved to your bookmarks" else "Removed from bookmarks"
-                  Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                Box(contentAlignment = Alignment.Center) {
+                  Icon(
+                    imageVector = if (isMuted) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
+                    contentDescription = "Mute",
+                    tint = Color.White,
+                    modifier = Modifier.size(16.dp)
+                  )
                 }
               }
-            )
 
-            // 5. MORE OPTIONS BUTTON (•••)
-            ActionColumnItem(
-              icon = {
-                Icon(
-                  imageVector = Icons.Default.MoreHoriz,
-                  contentDescription = "More Options",
-                  tint = Color.White,
-                  modifier = Modifier.size(26.dp)
-                )
-              },
-              count = null,
-              onClick = { showMoreOptionsSheet = true }
-            )
-          }
+              Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = Color(0x77000000),
+                modifier = Modifier.height(26.dp)
+              ) {
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  modifier = Modifier.padding(horizontal = 8.dp)
+                ) {
+                  Icon(
+                    imageVector = Icons.Default.PlayArrow,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(12.dp)
+                  )
+                  Spacer(modifier = Modifier.width(3.dp))
+                  Text(
+                    text = "Reel ${pageIndex + 1}/${reels.size}",
+                    color = Color.White,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium
+                  )
+                }
+              }
+            }
 
-          // BOTTOM VIDEO INFORMATION OVERLAY
-          Column(
-            modifier = Modifier
-              .align(Alignment.BottomStart)
-              .padding(start = 14.dp, bottom = 22.dp, end = 85.dp)
-          ) {
-            // Creator info & Follow button
-            Row(
-              verticalAlignment = Alignment.CenterVertically
-            ) {
-              // Creator Avatar with story ring
+            // Center Pause Indicator
+            if (isPageVisible && !isPlaying) {
               Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                  .size(38.dp)
+                  .align(Alignment.Center)
+                  .size(64.dp)
                   .clip(CircleShape)
-                  .background(
-                    Brush.sweepGradient(
-                      listOf(Color(0xFFF5BA42), Color(0xFFF43F5E), Color(0xFF7C3AED), Color(0xFFF5BA42))
-                    )
+                  .background(Color(0x88000000))
+              ) {
+                Icon(
+                  imageVector = Icons.Default.PlayArrow,
+                  contentDescription = "Paused",
+                  tint = Color.White,
+                  modifier = Modifier.size(40.dp)
+                )
+              }
+            }
+
+            // RIGHT-SIDE ACTION BUTTONS: Like, Comment, Share, Save, More
+            Column(
+              horizontalAlignment = Alignment.CenterHorizontally,
+              verticalArrangement = Arrangement.spacedBy(16.dp),
+              modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 12.dp, bottom = 26.dp)
+            ) {
+              ActionColumnItem(
+                icon = {
+                  val scale by animateFloatAsState(
+                    targetValue = if (pageReel.isLiked) 1.25f else 1.0f,
+                    animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+                    label = "like_scale"
                   )
-                  .padding(2.dp)
-              ) {
-                AvatarWithFrame(
-                  avatarUrl = activeReel.creatorAvatar,
-                  size = 34.dp
-                )
-              }
-
-              Spacer(modifier = Modifier.width(8.dp))
-
-              Text(
-                text = activeReel.creatorName,
-                color = Color.White,
-                fontWeight = FontWeight.Bold,
-                fontSize = 14.sp
+                  Icon(
+                    imageVector = if (pageReel.isLiked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                    contentDescription = "Like",
+                    tint = if (pageReel.isLiked) Color(0xFFF43F5E) else Color.White,
+                    modifier = Modifier
+                      .size(28.dp)
+                      .scale(scale)
+                  )
+                },
+                count = formatCount(pageReel.likesCount),
+                onClick = {
+                  coroutineScope.launch { repository.toggleLikeReel(pageReel.id) }
+                }
               )
 
-              Spacer(modifier = Modifier.width(8.dp))
+              ActionColumnItem(
+                icon = {
+                  Icon(
+                    imageVector = Icons.Default.ChatBubbleOutline,
+                    contentDescription = "Comment",
+                    tint = Color.White,
+                    modifier = Modifier.size(26.dp)
+                  )
+                },
+                count = formatCount(pageReel.commentsCount),
+                onClick = { showCommentsSheet = true }
+              )
 
-              // Follow / Following button (matches screenshot)
-              Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = if (activeReel.isFollowing) Color(0x33FFFFFF) else Color.Transparent,
-                border = BorderStroke(1.dp, Color.White),
-                modifier = Modifier
-                  .clickable {
-                    coroutineScope.launch { repository.toggleFollowCreator(activeReel.creatorName) }
+              ActionColumnItem(
+                icon = {
+                  Icon(
+                    imageVector = Icons.AutoMirrored.Filled.Send,
+                    contentDescription = "Share",
+                    tint = Color.White,
+                    modifier = Modifier.size(25.dp)
+                  )
+                },
+                count = formatCount(pageReel.sharesCount),
+                onClick = { showShareSheet = true }
+              )
+
+              ActionColumnItem(
+                icon = {
+                  Icon(
+                    imageVector = if (pageReel.isSaved) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
+                    contentDescription = "Save",
+                    tint = if (pageReel.isSaved) GoldColor else Color.White,
+                    modifier = Modifier.size(26.dp)
+                  )
+                },
+                count = null,
+                onClick = {
+                  coroutineScope.launch {
+                    repository.toggleBookmarkReel(pageReel.id)
+                    val msg = if (!pageReel.isSaved) "Saved to your bookmarks" else "Removed from bookmarks"
+                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                   }
-              ) {
+                }
+              )
+
+              ActionColumnItem(
+                icon = {
+                  Icon(
+                    imageVector = Icons.Default.MoreHoriz,
+                    contentDescription = "More Options",
+                    tint = Color.White,
+                    modifier = Modifier.size(26.dp)
+                  )
+                },
+                count = null,
+                onClick = { showMoreOptionsSheet = true }
+              )
+            }
+
+            // BOTTOM VIDEO INFORMATION OVERLAY
+            Column(
+              modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(start = 14.dp, bottom = 22.dp, end = 85.dp)
+            ) {
+              Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                  contentAlignment = Alignment.Center,
+                  modifier = Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(
+                      Brush.sweepGradient(
+                        listOf(Color(0xFFF5BA42), Color(0xFFF43F5E), Color(0xFF7C3AED), Color(0xFFF5BA42))
+                      )
+                    )
+                    .padding(2.dp)
+                ) {
+                  AvatarWithFrame(
+                    avatarUrl = pageReel.creatorAvatar,
+                    size = 34.dp
+                  )
+                }
+
+                Spacer(modifier = Modifier.width(8.dp))
+
                 Text(
-                  text = if (activeReel.isFollowing) "Following" else "Follow",
+                  text = pageReel.creatorName,
                   color = Color.White,
-                  fontWeight = FontWeight.SemiBold,
+                  fontWeight = FontWeight.Bold,
+                  fontSize = 14.sp
+                )
+
+                Spacer(modifier = Modifier.width(8.dp))
+
+                Surface(
+                  shape = RoundedCornerShape(12.dp),
+                  color = if (pageReel.isFollowing) Color(0x33FFFFFF) else Color.Transparent,
+                  border = BorderStroke(1.dp, Color.White),
+                  modifier = Modifier.clickable {
+                    coroutineScope.launch { repository.toggleFollowCreator(pageReel.creatorName) }
+                  }
+                ) {
+                  Text(
+                    text = if (pageReel.isFollowing) "Following" else "Follow",
+                    color = Color.White,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                  )
+                }
+              }
+
+              Spacer(modifier = Modifier.height(8.dp))
+
+              Text(
+                text = "${pageReel.caption} ${pageReel.hashtags}",
+                color = Color.White,
+                fontSize = 13.sp,
+                lineHeight = 17.sp,
+                fontWeight = FontWeight.Normal,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+              )
+
+              Spacer(modifier = Modifier.height(8.dp))
+
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                  .clip(RoundedCornerShape(12.dp))
+                  .background(Color(0x44000000))
+                  .clickable {
+                    Toast.makeText(context, "Sound: ${pageReel.musicTitle}", Toast.LENGTH_SHORT).show()
+                  }
+                  .padding(horizontal = 8.dp, vertical = 4.dp)
+              ) {
+                Icon(
+                  imageVector = Icons.Default.MusicNote,
+                  contentDescription = "Audio",
+                  tint = Color.White,
+                  modifier = Modifier.size(14.dp)
+                )
+                Spacer(modifier = Modifier.width(5.dp))
+                Text(
+                  text = pageReel.musicTitle,
+                  color = Color.White,
                   fontSize = 12.sp,
-                  modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                  fontWeight = FontWeight.Normal
                 )
               }
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // Caption
-            Text(
-              text = "${activeReel.caption} ${activeReel.hashtags}",
-              color = Color.White,
-              fontSize = 13.sp,
-              lineHeight = 17.sp,
-              fontWeight = FontWeight.Normal,
-              maxLines = 2,
-              overflow = TextOverflow.Ellipsis
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // Original audio / sound track
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              modifier = Modifier
-                .clip(RoundedCornerShape(12.dp))
-                .background(Color(0x44000000))
-                .clickable {
-                  Toast.makeText(context, "Sound: ${activeReel.musicTitle}", Toast.LENGTH_SHORT).show()
-                }
-                .padding(horizontal = 8.dp, vertical = 4.dp)
-            ) {
-              Icon(
-                imageVector = Icons.Default.MusicNote,
-                contentDescription = "Audio",
-                tint = Color.White,
-                modifier = Modifier.size(14.dp)
-              )
-              Spacer(modifier = Modifier.width(5.dp))
-              Text(
-                text = activeReel.musicTitle,
-                color = Color.White,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Normal
-              )
-            }
-          }
-
-          // Next / Previous Video Quick Switcher Floating Arrows
-          Column(
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier
-              .align(Alignment.CenterEnd)
-              .padding(end = 8.dp)
-          ) {
-            IconButton(
-              onClick = {
-                if (reels.isNotEmpty()) {
-                  activeReelIndex = if (activeReelIndex > 0) activeReelIndex - 1 else reels.size - 1
-                  isPlaying = true
-                }
-              },
-              modifier = Modifier
-                .size(32.dp)
-                .clip(CircleShape)
-                .background(Color(0x44000000))
-            ) {
-              Icon(
-                imageVector = Icons.Default.KeyboardArrowUp,
-                contentDescription = "Previous Reel",
-                tint = Color.White.copy(alpha = 0.8f),
-                modifier = Modifier.size(20.dp)
-              )
-            }
-
-            IconButton(
-              onClick = {
-                if (reels.isNotEmpty()) {
-                  activeReelIndex = (activeReelIndex + 1) % reels.size
-                  isPlaying = true
-                }
-              },
-              modifier = Modifier
-                .size(32.dp)
-                .clip(CircleShape)
-                .background(Color(0x44000000))
-            ) {
-              Icon(
-                imageVector = Icons.Default.KeyboardArrowDown,
-                contentDescription = "Next Reel",
-                tint = Color.White.copy(alpha = 0.8f),
-                modifier = Modifier.size(20.dp)
-              )
             }
           }
         }
@@ -807,7 +754,7 @@ fun ReelsScreen(
         onUploadSuccess = {
           showUploadDialog = false
           selectedReelUri = null
-          activeReelIndex = 0
+          coroutineScope.launch { pagerState.scrollToPage(0) }
           Toast.makeText(context, "Moment published to cloud feed!", Toast.LENGTH_SHORT).show()
         }
       )

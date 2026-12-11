@@ -25,9 +25,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import com.example.data.model.*
 import com.example.ui.components.LivoBrandLogo
+import com.example.ui.components.LivoMediaImage
 import com.example.ui.theme.*
 import kotlinx.coroutines.delay
 
@@ -39,7 +39,7 @@ fun RoomTopHeader(
   onOpenMoreOptions: () -> Unit
 ) {
   val themeAccent = Color(RoomThemePreset.fromId(room?.themeId).accentArgb)
-  val avatarSrc = room?.coverUrl?.ifBlank { room.ownerAvatar }.orEmpty()
+  val avatarSrc = room?.dpBase64?.ifBlank { room.coverUrl }?.ifBlank { room.ownerAvatar }.orEmpty()
 
   Row(
     verticalAlignment = Alignment.CenterVertically,
@@ -61,7 +61,7 @@ fun RoomTopHeader(
         .testTag("room_dp_button")
     ) {
       if (avatarSrc.isNotBlank()) {
-        AsyncImage(
+        LivoMediaImage(
           model = avatarSrc,
           contentDescription = "Room Picture",
           contentScale = ContentScale.Crop,
@@ -108,6 +108,66 @@ fun RoomTopHeader(
           contentDescription = "Exit Room",
           tint = LivoRose,
           modifier = Modifier.size(22.dp)
+        )
+      }
+    }
+  }
+}
+
+@Composable
+fun RoomCoverBanner(
+  room: RoomEntity?,
+  modifier: Modifier = Modifier
+) {
+  val coverSrc = room?.coverBase64?.ifBlank { room.backgroundUrl }.orEmpty()
+  if (room == null || coverSrc.isBlank()) return
+  Box(
+    modifier = modifier
+      .fillMaxWidth()
+      .padding(horizontal = 14.dp, vertical = 4.dp)
+      .heightIn(max = 122.dp)
+      .aspectRatio(16f / 9f)
+      .clip(RoundedCornerShape(16.dp))
+      .border(BorderStroke(1.dp, LivoCyan.copy(alpha = 0.35f)), RoundedCornerShape(16.dp))
+  ) {
+    LivoMediaImage(
+      model = coverSrc,
+      contentDescription = "${room.title} Cover",
+      contentScale = ContentScale.Crop,
+      modifier = Modifier.fillMaxSize()
+    )
+    Box(
+      modifier = Modifier
+        .fillMaxSize()
+        .background(
+          Brush.verticalGradient(
+            listOf(Color.Transparent, Color(0xBB070A16))
+          )
+        )
+    )
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.SpaceBetween,
+      modifier = Modifier
+        .align(Alignment.BottomStart)
+        .fillMaxWidth()
+        .padding(horizontal = 12.dp, vertical = 8.dp)
+    ) {
+      Column(modifier = Modifier.weight(1f)) {
+        Text(
+          text = room.title,
+          color = Color.White,
+          fontWeight = FontWeight.Bold,
+          fontSize = 13.5.sp,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis
+        )
+        Text(
+          text = "ID: ${room.roomNumber} • Host: ${room.ownerName} ${room.ownerCountryFlag}",
+          color = LivoCyanLight,
+          fontSize = 10.sp,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis
         )
       }
     }
@@ -384,7 +444,7 @@ fun RoomEntryEffectOverlay(
             .background(Color(0x44000000))
         ) {
           if (avatarUrl.isNotBlank()) {
-            AsyncImage(
+            LivoMediaImage(
               model = avatarUrl,
               contentDescription = userName,
               contentScale = ContentScale.Crop,
@@ -417,7 +477,7 @@ fun RoomEntryEffectOverlay(
         }
 
         if (effect.mediaUrl.isNotBlank()) {
-          AsyncImage(
+          LivoMediaImage(
             model = effect.mediaUrl,
             contentDescription = effect.name,
             contentScale = ContentScale.Fit,

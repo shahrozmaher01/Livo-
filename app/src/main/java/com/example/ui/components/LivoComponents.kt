@@ -34,12 +34,108 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.graphics.Bitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.data.media.LivoImageProcessor
 import com.example.data.model.*
+import com.example.data.remote.cloud.LivoCloudMediaManager
 import com.example.data.repository.LivoRepository
 import com.example.ui.theme.*
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@Composable
+fun LivoMediaImage(
+  model: String?,
+  contentDescription: String?,
+  modifier: Modifier = Modifier,
+  contentScale: ContentScale = ContentScale.Crop,
+  alpha: Float = 1f,
+  placeholderIcon: ImageVector? = null
+) {
+  val context = LocalContext.current
+  val source = model?.trim().orEmpty()
+  val isBase64 = remember(source) { LivoImageProcessor.isBase64ImageSource(source) }
+
+  if (source.isBlank()) {
+    Box(
+      contentAlignment = Alignment.Center,
+      modifier = modifier.background(DarkSurfaceElevated)
+    ) {
+      if (placeholderIcon != null) {
+        Icon(
+          imageVector = placeholderIcon,
+          contentDescription = contentDescription,
+          tint = Color.White.copy(alpha = 0.7f),
+          modifier = Modifier.fillMaxSize(0.5f)
+        )
+      }
+    }
+    return
+  }
+
+  if (isBase64) {
+    val cached = remember(source) { LivoImageProcessor.peekCachedBase64Bitmap(source) }
+    val bitmap by produceState<Bitmap?>(initialValue = cached, key1 = source) {
+      if (value == null) {
+        value = withContext(Dispatchers.Default) {
+          LivoImageProcessor.decodeBase64Bitmap(source)
+        }
+      }
+    }
+    val imgBitmap = bitmap
+    if (imgBitmap != null) {
+      Image(
+        bitmap = imgBitmap.asImageBitmap(),
+        contentDescription = contentDescription,
+        contentScale = contentScale,
+        alpha = alpha,
+        modifier = modifier
+      )
+    } else {
+      Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier.background(DarkSurfaceElevated)
+      ) {
+        if (placeholderIcon != null) {
+          Icon(
+            imageVector = placeholderIcon,
+            contentDescription = contentDescription,
+            tint = Color.White.copy(alpha = 0.6f),
+            modifier = Modifier.fillMaxSize(0.5f)
+          )
+        }
+      }
+    }
+  } else {
+    val resolvedModel: Any = remember(source, context) {
+      if (source.startsWith("livo-media://", ignoreCase = true)) {
+        val assetId = source.removePrefix("livo-media://").trim()
+        val mediaCacheDir = java.io.File(context.cacheDir, "livo_media")
+        val jpg = java.io.File(mediaCacheDir, "$assetId.jpg")
+        val mp4 = java.io.File(mediaCacheDir, "$assetId.mp4")
+        when {
+          jpg.exists() && jpg.length() > 0L -> jpg
+          mp4.exists() && mp4.length() > 0L -> mp4
+          else -> source
+        }
+      } else {
+        source
+      }
+    }
+    AsyncImage(
+      model = resolvedModel,
+      contentDescription = contentDescription,
+      contentScale = contentScale,
+      alpha = alpha,
+      modifier = modifier
+    )
+  }
+}
 
 @Composable
 fun LivoBrandLogo(
@@ -175,10 +271,11 @@ fun AvatarWithFrame(
     // Avatar image (circular, center always transparent/open for avatar)
     val avatarSize = if (frameBorderColor != null) size - (if (isVipFrame) 8.dp else 6.dp) else size
     if (avatarUrl.isNotBlank()) {
-      AsyncImage(
+      LivoMediaImage(
         model = avatarUrl,
         contentDescription = "User Avatar",
         contentScale = ContentScale.Crop,
+        placeholderIcon = Icons.Default.Person,
         modifier = Modifier
           .size(avatarSize)
           .clip(CircleShape)
@@ -567,8 +664,8 @@ fun RoomCard(
           .size(60.dp)
           .clip(RoundedCornerShape(14.dp))
       ) {
-        AsyncImage(
-          model = room.coverUrl.ifBlank { room.ownerAvatar },
+        LivoMediaImage(
+          model = room.coverBase64.ifBlank { room.dpBase64 }.ifBlank { room.coverUrl }.ifBlank { room.ownerAvatar },
           contentDescription = room.title,
           contentScale = ContentScale.Crop,
           modifier = Modifier.fillMaxSize()
@@ -664,10 +761,11 @@ fun RoomCard(
         Spacer(modifier = Modifier.height(5.dp))
 
         Row(verticalAlignment = Alignment.CenterVertically) {
-          AsyncImage(
+          LivoMediaImage(
             model = room.ownerAvatar,
             contentDescription = room.ownerName,
             contentScale = ContentScale.Crop,
+            placeholderIcon = Icons.Default.Person,
             modifier = Modifier
               .size(18.dp)
               .clip(CircleShape)

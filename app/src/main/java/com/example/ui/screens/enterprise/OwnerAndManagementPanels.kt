@@ -36,6 +36,7 @@ fun OwnerMasterDashboardView(
   resellers: List<ResellerProfileEntity>,
   departments: List<DepartmentEntity>,
   onOpenSettingsSubTab: (Int) -> Unit = {},
+  onOpenModule: (OfficialControlModule) -> Unit = {},
   onRefreshMetrics: () -> Unit
 ) {
   val context = LocalContext.current
@@ -56,10 +57,58 @@ fun OwnerMasterDashboardView(
     item {
       EnterpriseSectionBanner(
         title = "Level 1 — Official Panel Master Control",
-        subtitle = "Full authority over all 12 management tiers, VIP, Charm Power, Home Banners, Coin Resellers, and financial governance.",
-        badgeText = "LEVEL 1 • OFFICIAL",
+        subtitle = "SUPER OFFICIAL ADMIN ID: $SUPER_OFFICIAL_ADMIN_LIVO_ID • Complete authority over all 20 control modules, 12 admin tiers, wallets, VIP 1–7, rooms, and global configuration.",
+        badgeText = "ID $SUPER_OFFICIAL_ADMIN_LIVO_ID",
         icon = Icons.Default.VerifiedUser
       )
+    }
+
+    // 20-Module Super Official Control Center Grid
+    item {
+      Text(
+        text = "Super Official Control Center (20 Modules)",
+        color = EnterpriseColors.GoldBright,
+        fontWeight = FontWeight.Bold,
+        fontSize = 14.sp
+      )
+      Spacer(modifier = Modifier.height(6.dp))
+      Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        OfficialControlModule.values().toList().chunked(2).forEach { pair ->
+          Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            pair.forEach { mod ->
+              Card(
+                shape = RoundedCornerShape(10.dp),
+                colors = CardDefaults.cardColors(containerColor = EnterpriseColors.SurfaceCard),
+                border = BorderStroke(0.8.dp, EnterpriseColors.GoldBorder),
+                modifier = Modifier
+                  .weight(1f)
+                  .heightIn(min = 56.dp)
+                  .clickable { onOpenModule(mod) }
+                  .testTag("official_module_${mod.number}")
+              ) {
+                Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                  Text(
+                    text = "${mod.number}. ${mod.title}",
+                    color = EnterpriseColors.GoldBright,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.5.sp,
+                    maxLines = 1
+                  )
+                  Text(
+                    text = mod.subtitle,
+                    color = EnterpriseColors.TextMuted,
+                    fontSize = 9.5.sp,
+                    maxLines = 1
+                  )
+                }
+              }
+            }
+            if (pair.size == 1) {
+              Spacer(modifier = Modifier.weight(1f))
+            }
+          }
+        }
+      }
     }
 
     // Quick Action Row
@@ -76,7 +125,7 @@ fun OwnerMasterDashboardView(
           colors = ButtonDefaults.buttonColors(containerColor = EnterpriseColors.GoldPrimary, contentColor = Color.Black),
           modifier = Modifier
             .weight(1f)
-            .height(46.dp)
+            .height(48.dp)
             .testTag("owner_create_panel_button")
         ) {
           Icon(Icons.Default.AddModerator, contentDescription = "Create Panel", modifier = Modifier.size(17.dp))
@@ -88,7 +137,7 @@ fun OwnerMasterDashboardView(
           border = BorderStroke(1.dp, EnterpriseColors.GoldBorder),
           modifier = Modifier
             .weight(1f)
-            .height(46.dp)
+            .height(48.dp)
             .testTag("owner_create_department_button")
         ) {
           Icon(Icons.Default.Apartment, contentDescription = "Add Department", tint = EnterpriseColors.GoldBright, modifier = Modifier.size(17.dp))

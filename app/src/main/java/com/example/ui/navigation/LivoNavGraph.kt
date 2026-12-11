@@ -17,7 +17,6 @@ import androidx.compose.material3.*
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
-import coil.compose.AsyncImage
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,9 +35,11 @@ import androidx.navigation.navArgument
 import com.example.R
 import com.example.data.model.RoomPermission
 import com.example.data.model.UserEntity
+import com.example.data.model.isSuperOfficialAdmin
 import com.example.data.remote.cloud.AccountSyncState
 import com.example.data.remote.cloud.FirestoreAuthManager
 import com.example.data.repository.LivoRepository
+import com.example.ui.components.LivoMediaImage
 import com.example.ui.components.UserProfileSheet
 import com.example.ui.screens.admin.AdminPanelScreen
 import com.example.ui.screens.agency.AgencyScreen
@@ -270,6 +271,44 @@ fun LivoNavGraph(
     ProfileSetupScreen(
       user = signedInUser,
       repository = repository
+    )
+    return
+  }
+
+  val sysSettings by repository.superAdmin.observeSystemSettings()
+    .collectAsState(initial = com.example.data.model.SystemSettingsEntity())
+
+  if (signedInUser != null && sysSettings.maintenanceMode && !signedInUser.isSuperOfficialAdmin()) {
+    SystemGateScreen(
+      icon = Icons.Default.Build,
+      title = "${sysSettings.appName} Maintenance Mode",
+      message = sysSettings.maintenanceMessage.ifBlank {
+        "Livo is currently undergoing scheduled maintenance. Please check back shortly."
+      },
+      badge = "MAINTENANCE",
+      onSignOut = {
+        coroutineScope.launch { repository.logoutWithFirebaseAuth(context) }
+      }
+    )
+    return
+  }
+
+  if (
+    signedInUser != null &&
+    sysSettings.forceUpdateEnabled &&
+    com.example.BuildConfig.VERSION_CODE < sysSettings.minSupportedVersionCode &&
+    !signedInUser.isSuperOfficialAdmin()
+  ) {
+    SystemGateScreen(
+      icon = Icons.Default.SystemUpdate,
+      title = "Update Required (v${sysSettings.minSupportedVersionCode}+)",
+      message = sysSettings.forceUpdateMessage.ifBlank {
+        "A newer version of ${sysSettings.appName} is required to continue."
+      },
+      badge = "UPDATE REQUIRED",
+      onSignOut = {
+        coroutineScope.launch { repository.logoutWithFirebaseAuth(context) }
+      }
     )
     return
   }
@@ -529,9 +568,10 @@ fun LivoNavGraph(
             .clickable { navController.navigate(Screen.VoiceRoom.createRoute(activeMiniRoom.id)) }
             .padding(horizontal = 10.dp, vertical = 6.dp)
         ) {
-          if (activeMiniRoom.coverUrl.isNotBlank()) {
-            AsyncImage(
-              model = activeMiniRoom.coverUrl,
+          val miniCoverSrc = activeMiniRoom.dpBase64.ifBlank { activeMiniRoom.coverBase64 }.ifBlank { activeMiniRoom.coverUrl }
+          if (miniCoverSrc.isNotBlank()) {
+            LivoMediaImage(
+              model = miniCoverSrc,
               contentDescription = activeMiniRoom.title,
               contentScale = ContentScale.Crop,
               modifier = Modifier
@@ -681,6 +721,9 @@ fun MainTabContainer(
   val tabSelectedTint = if (themeState.isLightMode) Color(0xFF6D28D9) else Color.White
   val tabInactiveTint = if (themeState.isLightMode) Color(0xFF64748B) else Color(0xFF718096)
 
+  val sysSettings by repository.superAdmin.observeSystemSettings()
+    .collectAsState(initial = com.example.data.model.SystemSettingsEntity())
+
   Scaffold(
     bottomBar = {
       Surface(
@@ -786,11 +829,34 @@ fun MainTabContainer(
     },
     containerColor = themeState.screenContainerColor
   ) { innerPadding ->
-    Box(
+    Column(
       modifier = Modifier
         .fillMaxSize()
         .padding(innerPadding)
     ) {
+      if (sysSettings.promotionalNotice.isNotBlank()) {
+        Surface(
+          color = Color(0xFF4C1D95),
+          modifier = Modifier.fillMaxWidth().testTag("system_promotional_notice")
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+          ) {
+            Icon(Icons.Default.Campaign, contentDescription = null, tint = Color(0xFFFDE047), modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+              text = sysSettings.promotionalNotice,
+              color = Color.White,
+              fontSize = 11.5.sp,
+              fontWeight = FontWeight.SemiBold,
+              maxLines = 2,
+              overflow = TextOverflow.Ellipsis
+            )
+          }
+        }
+      }
+      Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
       when (selectedTab) {
         BottomTab.HOME -> {
           HomeScreen(
@@ -838,6 +904,7 @@ fun MainTabContainer(
             onLogout = onLogout
           )
         }
+      }
       }
     }
   }
@@ -899,6 +966,53 @@ private fun BottomTabItem(
       )
     } else {
       Spacer(modifier = Modifier.height(2.dp))
+    }
+  }
+}
+
+@Composable
+private fun SystemGateScreen(
+  icon: androidx.compose.ui.graphics.vector.ImageVector,
+  title: String,
+  message: String,
+  badge: String,
+  onSignOut: () -> Unit
+) {
+  Box(
+    contentAlignment = Alignment.Center,
+    modifier = Modifier
+      .fillMaxSize()
+      .background(MaterialTheme.colorScheme.background)
+      .systemBarsPadding()
+      .padding(24.dp)
+  ) {
+    Card(
+      shape = RoundedCornerShape(22.dp),
+      colors = CardDefaults.cardColors(containerColor = Color(0xFF141625)),
+      border = BorderStroke(1.dp, LivoGold.copy(alpha = 0.45f)),
+      modifier = Modifier.fillMaxWidth().widthIn(max = 460.dp)
+    ) {
+      Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.padding(24.dp)
+      ) {
+        Icon(imageVector = icon, contentDescription = title, tint = LivoGold, modifier = Modifier.size(48.dp))
+        Surface(color = LivoGold.copy(alpha = 0.16f), shape = RoundedCornerShape(8.dp)) {
+          Text(badge, color = LivoGold, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+        }
+        Text(title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 19.sp)
+        Text(message, color = Color(0xFFCBD5E1), fontSize = 13.sp, lineHeight = 19.sp)
+        Spacer(modifier = Modifier.height(4.dp))
+        OutlinedButton(
+          onClick = onSignOut,
+          border = BorderStroke(1.dp, Color(0xFF475569)),
+          shape = RoundedCornerShape(12.dp),
+          modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+        ) {
+          Text("Sign Out", color = Color.White)
+        }
+      }
     }
   }
 }

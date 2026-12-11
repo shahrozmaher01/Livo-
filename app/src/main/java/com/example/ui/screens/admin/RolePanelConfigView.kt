@@ -22,9 +22,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import com.example.data.model.*
 import com.example.data.repository.LivoRepository
+import com.example.ui.components.LivoMediaImage
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import java.text.SimpleDateFormat
@@ -203,7 +203,7 @@ fun RolePanelConfigView(
             modifier = Modifier.padding(12.dp).fillMaxWidth()
           ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-              AsyncImage(
+              LivoMediaImage(
                 model = a.userAvatar,
                 contentDescription = null,
                 modifier = Modifier

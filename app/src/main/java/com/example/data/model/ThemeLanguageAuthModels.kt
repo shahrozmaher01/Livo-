@@ -47,7 +47,9 @@ data class UserThemePreferencesEntity(
   val roomOverridePresetId: String = "",
   val profileOverridePresetId: String = "",
   val chatOverridePresetId: String = "",
-  val updatedAt: Long = System.currentTimeMillis()
+  val updatedAt: Long = System.currentTimeMillis(),
+  val bgBase64: String = "",
+  val bgHash: String = ""
 )
 
 @Entity(tableName = "app_languages")

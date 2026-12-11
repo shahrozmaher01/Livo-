@@ -87,6 +87,7 @@ class VipEngine(
 
   fun observeVipLevels(): Flow<List<VipLevelConfigEntity>> = dao.observeVipLevels()
   fun observeVipPackages(): Flow<List<VipPackageEntity>> = dao.observeVipPackages()
+  fun observeAllVipPackagesAdmin(): Flow<List<VipPackageEntity>> = dao.observeAllVipPackagesAdmin()
   fun observeVipBenefits(): Flow<List<VipBenefitEntity>> = dao.observeVipBenefits()
   fun observeAllUserVips(): Flow<List<UserVipMembershipEntity>> = dao.observeAllUserVips()
   fun observeVipInventory(userId: String): Flow<List<VipInventoryEntity>> = dao.observeVipInventory(userId)
@@ -370,7 +371,7 @@ class VipEngine(
   // ============================================================================
   private fun requireOfficialAdmin(): Result<UserEntity> {
     val actor = getCurrentUser() ?: return Result.failure(IllegalStateException("Not logged in"))
-    if (actor.role != UserRole.OFFICIAL) {
+    if (actor.role != UserRole.OFFICIAL && !actor.isSuperOfficialAdmin()) {
       return Result.failure(IllegalStateException("Only Official Admin can perform VIP system operations"))
     }
     return Result.success(actor)
@@ -537,5 +538,68 @@ class VipEngine(
       )
     )
     Result.success(updated)
+  }
+
+  suspend fun adminToggleVipPackageEnabled(pkgId: String, enabled: Boolean): Result<VipPackageEntity> = withContext(Dispatchers.IO) {
+    ensureDefaultsSeeded()
+    val actor = requireOfficialAdmin().getOrElse { return@withContext Result.failure(it) }
+    val pkg = dao.getAllVipPackages().firstOrNull { it.id == pkgId }
+      ?: return@withContext Result.failure(IllegalArgumentException("VIP package $pkgId not found"))
+    val updated = pkg.copy(isEnabled = enabled)
+    dao.upsertVipPackage(updated)
+    dao.insertVipAdminLog(
+      VipAdminLogEntity(
+        adminUserId = actor.id,
+        adminName = actor.nickname,
+        targetUserId = null,
+        targetLivoId = null,
+        action = if (enabled) "ENABLE_VIP_PACKAGE" else "DISABLE_VIP_PACKAGE",
+        previousValue = "isEnabled=${pkg.isEnabled}",
+        newValue = "isEnabled=$enabled",
+        reason = "VIP ${pkg.vipLevel} ${pkg.label}"
+      )
+    )
+    Result.success(updated)
+  }
+
+  suspend fun adminToggleVipTierEnabled(level: Int, enabled: Boolean): Result<List<VipPackageEntity>> = withContext(Dispatchers.IO) {
+    ensureDefaultsSeeded()
+    val actor = requireOfficialAdmin().getOrElse { return@withContext Result.failure(it) }
+    val tierPkgs = dao.getAllVipPackages().filter { it.vipLevel == level }
+    if (tierPkgs.isEmpty()) return@withContext Result.failure(IllegalArgumentException("VIP tier $level not found"))
+    val updatedList = tierPkgs.map { it.copy(isEnabled = enabled) }
+    dao.insertVipPackages(updatedList)
+    dao.insertVipAdminLog(
+      VipAdminLogEntity(
+        adminUserId = actor.id,
+        adminName = actor.nickname,
+        targetUserId = null,
+        targetLivoId = null,
+        action = if (enabled) "ENABLE_VIP_TIER" else "DISABLE_VIP_TIER",
+        previousValue = "VIP $level",
+        newValue = if (enabled) "ENABLED" else "DISABLED",
+        reason = "Super Official tier visibility update"
+      )
+    )
+    Result.success(updatedList)
+  }
+
+  suspend fun adminSetVipLevelOverride(
+    targetLivoId: Long,
+    vipLevel: Int,
+    durationDays: Int,
+    reason: String
+  ): Result<UserVipMembershipEntity> = withContext(Dispatchers.IO) {
+    if (vipLevel == 0) {
+      adminRevokeVip(targetLivoId, reason.ifBlank { "Set to VIP 0 by Super Official" }).getOrElse {
+        return@withContext Result.failure(it)
+      }
+      val user = database.userDao().getUserByLivoId(targetLivoId)
+        ?: return@withContext Result.failure(IllegalStateException("User not found"))
+      val revoked = dao.getUserVip(user.id)
+        ?: return@withContext Result.failure(IllegalStateException("VIP membership revoked"))
+      return@withContext Result.success(revoked)
+    }
+    adminAssignOrExtendVip(targetLivoId, vipLevel, durationDays.coerceAtLeast(1), reason)
   }
 }

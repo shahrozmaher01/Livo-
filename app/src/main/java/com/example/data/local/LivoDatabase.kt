@@ -135,9 +135,10 @@ class Converters {
     UserAuthMethodEntity::class,
     UserAuthSessionEntity::class,
     LoginAuditLogEntity::class,
-    EntryEffectEntity::class
+    EntryEffectEntity::class,
+    SystemSettingsEntity::class
   ],
-  version = 11,
+  version = 13,
   exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -1387,6 +1388,54 @@ abstract class LivoDatabase : RoomDatabase() {
       }
     }
 
+    val MIGRATION_11_12 = object : Migration(11, 12) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE users ADD COLUMN isVerified INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE users ADD COLUMN suspendedUntilMillis INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE reports ADD COLUMN resolvedAt INTEGER NOT NULL DEFAULT 0")
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `system_settings` (
+            `id` TEXT NOT NULL,
+            `appName` TEXT NOT NULL,
+            `maintenanceMode` INTEGER NOT NULL,
+            `maintenanceMessage` TEXT NOT NULL,
+            `minSupportedVersionCode` INTEGER NOT NULL,
+            `forceUpdateEnabled` INTEGER NOT NULL,
+            `forceUpdateMessage` TEXT NOT NULL,
+            `registrationEnabled` INTEGER NOT NULL,
+            `roomCreationEnabled` INTEGER NOT NULL,
+            `minLevelForRoomCreation` INTEGER NOT NULL,
+            `globalChatEnabled` INTEGER NOT NULL,
+            `giftSendingEnabled` INTEGER NOT NULL,
+            `vipStoreEnabled` INTEGER NOT NULL,
+            `vipPurchaseEnabled` INTEGER NOT NULL,
+            `promotionalNotice` TEXT NOT NULL,
+            `announcementBannerText` TEXT NOT NULL,
+            `updatedBy` TEXT NOT NULL,
+            `updatedAt` INTEGER NOT NULL,
+            PRIMARY KEY(`id`)
+          )
+          """.trimIndent()
+        )
+      }
+    }
+
+    val MIGRATION_12_13 = object : Migration(12, 13) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE users ADD COLUMN photoBase64 TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE rooms ADD COLUMN dpBase64 TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE rooms ADD COLUMN coverBase64 TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE rooms ADD COLUMN ownerCountryFlag TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE private_messages ADD COLUMN mediaType TEXT NOT NULL DEFAULT 'TEXT'")
+        db.execSQL("ALTER TABLE private_messages ADD COLUMN mediaData TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE private_messages ADD COLUMN durationSec INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE agencies ADD COLUMN logoBase64 TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE user_theme_preferences ADD COLUMN bgBase64 TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE user_theme_preferences ADD COLUMN bgHash TEXT NOT NULL DEFAULT ''")
+      }
+    }
+
     fun getDatabase(context: Context): LivoDatabase {
       return INSTANCE ?: synchronized(this) {
         val instance = Room.databaseBuilder(
@@ -1401,7 +1450,9 @@ abstract class LivoDatabase : RoomDatabase() {
             MIGRATION_7_8,
             MIGRATION_8_9,
             MIGRATION_9_10,
-            MIGRATION_10_11
+            MIGRATION_10_11,
+            MIGRATION_11_12,
+            MIGRATION_12_13
           )
           .fallbackToDestructiveMigration()
           .build()

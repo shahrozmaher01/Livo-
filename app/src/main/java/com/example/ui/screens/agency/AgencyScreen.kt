@@ -34,7 +34,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import com.example.data.model.*
 import com.example.data.repository.LivoRepository
 import com.example.ui.components.*
@@ -203,9 +202,10 @@ fun AgencyScreen(
                     .background(themeState.cardColor)
                     .border(1.dp, LivoGold.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
                 ) {
-                  if (myAgency.logoUrl.isNotBlank()) {
-                    AsyncImage(
-                      model = myAgency.logoUrl,
+                  val agencyLogoSrc = myAgency.logoBase64.ifBlank { myAgency.logoUrl }
+                  if (agencyLogoSrc.isNotBlank()) {
+                    LivoMediaImage(
+                      model = agencyLogoSrc,
                       contentDescription = myAgency.name,
                       contentScale = ContentScale.Crop,
                       modifier = Modifier.fillMaxSize()
@@ -597,8 +597,8 @@ private fun CreateUserAgencyModal(
               .background(themeState.elevatedCardColor)
           ) {
             if (croppedDpUri != null) {
-              AsyncImage(
-                model = croppedDpUri,
+              LivoMediaImage(
+                model = croppedDpUri.toString(),
                 contentDescription = "Agency DP Preview",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
@@ -845,9 +845,10 @@ fun AgencyCard(agency: AgencyEntity) {
             .clip(RoundedCornerShape(12.dp))
             .background(themeState.elevatedCardColor)
         ) {
-          if (agency.logoUrl.isNotBlank()) {
-            AsyncImage(
-              model = agency.logoUrl,
+          val cardLogoSrc = agency.logoBase64.ifBlank { agency.logoUrl }
+          if (cardLogoSrc.isNotBlank()) {
+            LivoMediaImage(
+              model = cardLogoSrc,
               contentDescription = agency.name,
               contentScale = ContentScale.Crop,
               modifier = Modifier.fillMaxSize()

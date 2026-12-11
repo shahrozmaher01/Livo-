@@ -28,13 +28,19 @@ internal inline fun <reified T : Enum<T>> safeEnum(raw: String?, default: T): T 
 
 object FirestoreMappers {
 
+  private const val MAX_MEDIA_STR_LEN = 580_000
+
   fun userToPrivateCreateMap(user: UserEntity): Map<String, Any> {
+    val effectivePhotoB64 = user.photoBase64.ifBlank {
+      if (user.avatarUrl.startsWith("data:image/", ignoreCase = true)) user.avatarUrl else ""
+    }
     val map = mutableMapOf<String, Any?>(
       "userId" to user.id,
       "livoId" to user.livoId,
       "email" to user.email,
       "nickname" to user.nickname.take(80).ifBlank { "LivoUser" },
-      "avatarUrl" to user.avatarUrl.take(1000),
+      "avatarUrl" to user.avatarUrl.take(MAX_MEDIA_STR_LEN),
+      "photoBase64" to effectivePhotoB64.take(MAX_MEDIA_STR_LEN),
       "bio" to user.bio.take(300),
       "gender" to user.gender.take(32),
       "countryCode" to user.countryCode.take(16),
@@ -53,6 +59,8 @@ object FirestoreMappers {
       "equippedEntryEffectId" to user.equippedEntryEffectId?.take(80),
       "isOnline" to user.isOnline,
       "isBanned" to user.isBanned,
+      "isVerified" to user.isVerified,
+      "suspendedUntilMillis" to user.suspendedUntilMillis.coerceAtLeast(0L),
       "banReason" to user.banReason?.take(300),
       "googleSubId" to user.googleSubId?.take(200),
       "createdAt" to FieldValue.serverTimestamp(),
@@ -63,11 +71,15 @@ object FirestoreMappers {
   }
 
   fun userToPublicCreateMap(user: UserEntity): Map<String, Any> {
+    val effectivePhotoB64 = user.photoBase64.ifBlank {
+      if (user.avatarUrl.startsWith("data:image/", ignoreCase = true)) user.avatarUrl else ""
+    }
     val map = mutableMapOf<String, Any?>(
       "userId" to user.id,
       "livoId" to user.livoId,
       "nickname" to user.nickname.take(80).ifBlank { "LivoUser" },
-      "avatarUrl" to user.avatarUrl.take(1000),
+      "avatarUrl" to user.avatarUrl.take(MAX_MEDIA_STR_LEN),
+      "photoBase64" to effectivePhotoB64.take(MAX_MEDIA_STR_LEN),
       "bio" to user.bio.take(300),
       "countryCode" to user.countryCode.take(16),
       "countryName" to user.countryName.take(80),
@@ -85,6 +97,8 @@ object FirestoreMappers {
       "equippedEntryEffectId" to user.equippedEntryEffectId?.take(80),
       "isOnline" to user.isOnline,
       "isBanned" to user.isBanned,
+      "isVerified" to user.isVerified,
+      "suspendedUntilMillis" to user.suspendedUntilMillis.coerceAtLeast(0L),
       "status" to if (user.isBanned) "BANNED" else "ACTIVE",
       "createdAt" to FieldValue.serverTimestamp(),
       "updatedAt" to FieldValue.serverTimestamp()
@@ -105,12 +119,14 @@ object FirestoreMappers {
     val hasExplicitCompleted = d.containsKey("profileCompleted")
     val nickname = d["nickname"].asStr("LivoUser")
     val inferredCompleted = if (hasExplicitCompleted) d["profileCompleted"].asBool(true) else nickname.isNotBlank()
+    val photoBase64 = d["photoBase64"].asStr("")
+    val avatarUrl = d["avatarUrl"].asStr("").ifBlank { photoBase64 }
     return UserEntity(
       id = userId,
       livoId = livoId,
       email = d["email"].asStr(fallbackEmail),
       nickname = nickname,
-      avatarUrl = d["avatarUrl"].asStr(""),
+      avatarUrl = avatarUrl,
       bio = d["bio"].asStr(""),
       gender = d["gender"].asStr("unspecified"),
       countryCode = rawCountryCode,
@@ -129,9 +145,12 @@ object FirestoreMappers {
       equippedEntryEffectId = d["equippedEntryEffectId"].asNullableStr(),
       isOnline = d["isOnline"].asBool(false),
       isBanned = d["isBanned"].asBool(false),
+      isVerified = d["isVerified"].asBool(false),
+      suspendedUntilMillis = d["suspendedUntilMillis"].asLong(0L),
       banReason = d["banReason"].asNullableStr(),
       googleSubId = d["googleSubId"].asNullableStr(),
-      createdAt = doc.timestampMillis("createdAt")
+      createdAt = doc.timestampMillis("createdAt"),
+      photoBase64 = photoBase64
     )
   }
 
@@ -170,15 +189,24 @@ object FirestoreMappers {
   fun roomToCreateMap(room: RoomEntity): Map<String, Any> {
     val seatCount = if (room.seatCount in listOf(8, 9, 10, 12, 16, 20)) room.seatCount else 8
     val status = if (room.status in listOf("ACTIVE", "CLOSED", "INACTIVE")) room.status else "ACTIVE"
+    val effectiveDpB64 = room.dpBase64.ifBlank {
+      if (room.coverUrl.startsWith("data:image/", ignoreCase = true)) room.coverUrl else ""
+    }
+    val effectiveCoverB64 = room.coverBase64.ifBlank {
+      if (room.backgroundUrl.startsWith("data:image/", ignoreCase = true)) room.backgroundUrl else ""
+    }
     return mapOf(
       "roomNumber" to room.roomNumber.coerceIn(100000L, 9999999L),
       "title" to room.title.take(100).ifBlank { "Voice Room" },
       "ownerId" to room.ownerId,
       "ownerLivoId" to room.ownerLivoId.coerceAtLeast(1000000L),
       "ownerName" to room.ownerName.take(80).ifBlank { "Host" },
-      "ownerAvatar" to room.ownerAvatar.take(1000),
-      "coverUrl" to room.coverUrl.take(1000),
-      "backgroundUrl" to room.backgroundUrl.take(1000),
+      "ownerAvatar" to room.ownerAvatar.take(MAX_MEDIA_STR_LEN),
+      "coverUrl" to room.coverUrl.take(MAX_MEDIA_STR_LEN),
+      "backgroundUrl" to room.backgroundUrl.take(MAX_MEDIA_STR_LEN),
+      "dpBase64" to effectiveDpB64.take(MAX_MEDIA_STR_LEN),
+      "coverBase64" to effectiveCoverB64.take(MAX_MEDIA_STR_LEN),
+      "ownerCountryFlag" to room.ownerCountryFlag.take(16),
       "announcement" to room.announcement.take(500),
       "category" to room.category.name,
       "seatCount" to seatCount,
@@ -207,6 +235,10 @@ object FirestoreMappers {
     val d = doc.data ?: return null
     val ownerId = d["ownerId"].asStr()
     if (ownerId.isBlank()) return null
+    val dpB64 = d["dpBase64"].asStr("")
+    val coverB64 = d["coverBase64"].asStr("")
+    val coverUrl = d["coverUrl"].asStr("").ifBlank { dpB64 }
+    val backgroundUrl = d["backgroundUrl"].asStr("").ifBlank { coverB64 }
     return RoomEntity(
       id = doc.id,
       roomNumber = d["roomNumber"].asLong(100000L),
@@ -215,8 +247,8 @@ object FirestoreMappers {
       ownerLivoId = d["ownerLivoId"].asLong(10000000L),
       ownerName = d["ownerName"].asStr("Host"),
       ownerAvatar = d["ownerAvatar"].asStr(""),
-      coverUrl = d["coverUrl"].asStr(""),
-      backgroundUrl = d["backgroundUrl"].asStr(""),
+      coverUrl = coverUrl,
+      backgroundUrl = backgroundUrl,
       announcement = d["announcement"].asStr(""),
       category = safeEnum(d["category"].asNullableStr(), RoomCategory.CHAT),
       seatCount = d["seatCount"].asInt(8),
@@ -236,7 +268,10 @@ object FirestoreMappers {
       isChatEnabled = d["isChatEnabled"].asBool(true),
       slowModeSeconds = d["slowModeSeconds"].asInt(0),
       chatRestriction = d["chatRestriction"].asStr("ALL"),
-      areGamesEnabled = d["areGamesEnabled"].asBool(true)
+      areGamesEnabled = d["areGamesEnabled"].asBool(true),
+      dpBase64 = dpB64,
+      coverBase64 = coverB64,
+      ownerCountryFlag = d["ownerCountryFlag"].asStr("")
     )
   }
 
@@ -245,7 +280,7 @@ object FirestoreMappers {
     "userId" to p.userId,
     "userLivoId" to p.userLivoId.coerceAtLeast(1000000L),
     "userName" to p.userName.take(80).ifBlank { "Guest" },
-    "userAvatar" to p.userAvatar.take(1000),
+    "userAvatar" to p.userAvatar.take(MAX_MEDIA_STR_LEN),
     "isConnected" to p.isConnected,
     "lastHeartbeatAt" to p.lastHeartbeatAt,
     "createdAt" to FieldValue.serverTimestamp(),
@@ -276,7 +311,7 @@ object FirestoreMappers {
       "userId" to seat.userId,
       "userLivoId" to seat.userLivoId,
       "userName" to seat.userName?.take(80),
-      "userAvatar" to seat.userAvatar?.take(1000),
+      "userAvatar" to seat.userAvatar?.take(MAX_MEDIA_STR_LEN),
       "userRole" to seat.userRole?.name,
       "equippedFrameId" to seat.equippedFrameId?.take(80),
       "isLocked" to seat.isLocked,
@@ -295,7 +330,7 @@ object FirestoreMappers {
     "userId" to seat.userId,
     "userLivoId" to seat.userLivoId,
     "userName" to seat.userName?.take(80),
-    "userAvatar" to seat.userAvatar?.take(1000),
+    "userAvatar" to seat.userAvatar?.take(MAX_MEDIA_STR_LEN),
     "userRole" to seat.userRole?.name,
     "equippedFrameId" to seat.equippedFrameId?.take(80),
     "isLocked" to seat.isLocked,
@@ -332,7 +367,7 @@ object FirestoreMappers {
       "roomId" to msg.roomId,
       "senderId" to (msg.senderId ?: fallbackSenderId),
       "senderName" to msg.senderName.take(80).ifBlank { "System" },
-      "senderAvatar" to msg.senderAvatar.take(1000),
+      "senderAvatar" to msg.senderAvatar.take(MAX_MEDIA_STR_LEN),
       "senderLivoId" to msg.senderLivoId,
       "messageType" to msg.messageType.take(32),
       "content" to msg.content.take(1000).ifBlank { " " },
@@ -493,7 +528,7 @@ object FirestoreMappers {
     "userId" to cp.userId,
     "userLivoId" to cp.userLivoId,
     "userName" to cp.userName.take(80),
-    "userAvatar" to cp.userAvatar.take(1000),
+    "userAvatar" to cp.userAvatar.take(MAX_MEDIA_STR_LEN),
     "totalCpPoints" to cp.totalCpPoints.coerceAtLeast(0L),
     "cpLevel" to cp.cpLevel.coerceIn(1, 10),
     "giftCpPoints" to cp.giftCpPoints.coerceAtLeast(0L),
@@ -525,7 +560,7 @@ object FirestoreMappers {
     "title" to banner.title.take(120).ifBlank { "Featured" },
     "subtitle" to banner.subtitle.take(240),
     "badgeText" to banner.badgeText.take(40).ifBlank { "FEATURED" },
-    "imageUrl" to banner.imageUrl.take(1000),
+    "imageUrl" to banner.imageUrl.take(MAX_MEDIA_STR_LEN),
     "primaryColorHex" to banner.primaryColorHex,
     "secondaryColorHex" to banner.secondaryColorHex,
     "actionType" to banner.actionType.take(40).ifBlank { "DETAILS" },
@@ -572,7 +607,7 @@ object FirestoreMappers {
   fun reelToCreateMap(reel: ReelEntity): Map<String, Any> = mapOf(
     "creatorId" to reel.creatorId,
     "creatorName" to reel.creatorName.take(80).ifBlank { "Creator" },
-    "creatorAvatar" to reel.creatorAvatar.take(1000),
+    "creatorAvatar" to reel.creatorAvatar.take(MAX_MEDIA_STR_LEN),
     "coverDrawableName" to reel.coverDrawableName.take(120),
     "videoUri" to reel.videoUri.take(1000),
     "mediaAssetId" to reel.mediaAssetId.take(128),
@@ -624,6 +659,8 @@ object FirestoreMappers {
     val d = doc.data ?: return null
     val ownerId = d["ownerId"].asStr()
     if (ownerId.isBlank()) return null
+    val logoB64 = d["logoBase64"].asStr("")
+    val logoUrl = d["logoUrl"].asStr("").ifBlank { logoB64 }
     return AgencyEntity(
       id = doc.id,
       agencyCode = d["agencyCode"].asStr(""),
@@ -632,7 +669,7 @@ object FirestoreMappers {
       ownerLivoId = d["ownerLivoId"].asLong(0L),
       ownerName = d["ownerName"].asStr(""),
       bdId = d["bdId"].asNullableStr(),
-      logoUrl = d["logoUrl"].asStr(""),
+      logoUrl = logoUrl,
       countryCode = d["countryCode"].asStr(""),
       countryName = d["countryName"].asStr(""),
       countryFlag = d["countryFlag"].asStr(""),
@@ -641,7 +678,8 @@ object FirestoreMappers {
       status = d["status"].asStr("ACTIVE"),
       totalMembers = d["totalMembers"].asInt(0),
       totalMonthlyDiamonds = d["totalMonthlyDiamonds"].asLong(0L),
-      createdAt = doc.timestampMillis("createdAt")
+      createdAt = doc.timestampMillis("createdAt"),
+      logoBase64 = logoB64
     )
   }
 
@@ -737,8 +775,8 @@ object FirestoreMappers {
   fun storyToCreateMap(story: StoryEntity): Map<String, Any> = mapOf(
     "userId" to story.userId,
     "userName" to story.userName.take(80).ifBlank { "User" },
-    "userAvatar" to story.userAvatar.take(1000),
-    "mediaUrl" to story.mediaUrl.take(1000).ifBlank { story.mediaDrawableName },
+    "userAvatar" to story.userAvatar.take(MAX_MEDIA_STR_LEN),
+    "mediaUrl" to story.mediaUrl.take(MAX_MEDIA_STR_LEN).ifBlank { story.mediaDrawableName },
     "mediaAssetId" to story.mediaAssetId.take(128),
     "thumbnailUrl" to story.thumbnailUrl.take(280000),
     "mediaType" to if (story.mediaType == "VIDEO") "VIDEO" else "IMAGE",

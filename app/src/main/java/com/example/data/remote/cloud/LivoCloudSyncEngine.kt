@@ -34,8 +34,9 @@ class LivoCloudSyncEngine(
   internal val onOutgoingCoupleRequestAccepted: suspend (CoupleRequestEntity) -> Unit = {}
 ) {
   companion object {
-    const val OFFICIAL_OWNER_EMAIL = "shahrozmaher01@gmail.com"
-    const val OFFICIAL_OWNER_LIVO_ID = 62378446L
+    const val OFFICIAL_OWNER_EMAIL = SUPER_OFFICIAL_ADMIN_EMAIL
+    const val OFFICIAL_OWNER_LIVO_ID = SUPER_OFFICIAL_ADMIN_LIVO_ID
+    const val LEGACY_OWNER_LIVO_ID = LEGACY_OFFICIAL_OWNER_LIVO_ID
     private const val TAG = "LivoCloudSync"
     const val ACCOUNT_SYNC_TIMEOUT_MS = 15_000L
   }
@@ -101,9 +102,10 @@ class LivoCloudSyncEngine(
     parsedLivoId: Long?
   ): Boolean {
     if (isOfficialVerified(email, isEmailVerified)) return true
-    if (parsedLivoId == OFFICIAL_OWNER_LIVO_ID) {
+    if (parsedLivoId == OFFICIAL_OWNER_LIVO_ID || parsedLivoId == LEGACY_OWNER_LIVO_ID) {
+      val docId = parsedLivoId.toString()
       val officialIdSnap = runCatching {
-        firestore.collection("official_livo_ids").document(OFFICIAL_OWNER_LIVO_ID.toString()).get().await()
+        firestore.collection("official_livo_ids").document(docId).get().await()
       }.getOrNull()
       if (officialIdSnap != null && officialIdSnap.exists() && officialIdSnap.getString("userId") == uid) {
         return true
@@ -197,13 +199,14 @@ class LivoCloudSyncEngine(
               )
             ).await()
           }
-          if (emailOfficial || parsedExisting?.livoId == OFFICIAL_OWNER_LIVO_ID) {
+          if (emailOfficial || parsedExisting?.livoId == OFFICIAL_OWNER_LIVO_ID || parsedExisting?.livoId == LEGACY_OWNER_LIVO_ID) {
+            val officialDocId = (parsedExisting?.livoId ?: OFFICIAL_OWNER_LIVO_ID).toString()
             runCatching {
               firestore.collection("official_livo_ids")
-                .document(OFFICIAL_OWNER_LIVO_ID.toString())
+                .document(officialDocId)
                 .set(
                   mapOf(
-                    "livoId" to OFFICIAL_OWNER_LIVO_ID,
+                    "livoId" to (parsedExisting?.livoId ?: OFFICIAL_OWNER_LIVO_ID),
                     "userId" to uid,
                     "email" to email,
                     "role" to "OFFICIAL",
@@ -211,6 +214,36 @@ class LivoCloudSyncEngine(
                   )
                 ).await()
             }
+          }
+          runCatching {
+            val allPerms = EnterprisePermission.entries.toSet()
+            writers.syncAdminRole(PanelType.OFFICIAL, allPerms, uid)
+            writers.syncAdminPermission(
+              targetId = uid,
+              userId = uid,
+              role = PanelType.OFFICIAL.name,
+              perms = allPerms,
+              actorId = uid
+            )
+            firestore.collection("admin_accounts").document(uid).set(
+              mapOf(
+                "userId" to uid,
+                "livoId" to (parsedExisting?.livoId ?: OFFICIAL_OWNER_LIVO_ID),
+                "accountId" to "SUPER-OFFICIAL-${parsedExisting?.livoId ?: OFFICIAL_OWNER_LIVO_ID}",
+                "panelId" to "panel_super_official_${parsedExisting?.livoId ?: OFFICIAL_OWNER_LIVO_ID}",
+                "userName" to (parsedExisting?.nickname ?: "Super Official"),
+                "email" to email,
+                "role" to PanelType.OFFICIAL.name,
+                "hierarchyLevel" to 1,
+                "permissionsCsv" to allPerms.joinToString(",") { it.name },
+                "status" to "ACTIVE",
+                "isPrimarySuperOfficial" to true,
+                "coinInventoryLimit" to 999999999L,
+                "expiresAtMillis" to -1L,
+                "createdBy" to "SYSTEM",
+                "updatedAt" to FieldValue.serverTimestamp()
+              )
+            ).await()
           }
         }
 
@@ -230,6 +263,7 @@ class LivoCloudSyncEngine(
             nickname = resolvedName,
             avatarUrl = parsed.avatarUrl.ifBlank { firebaseUser.photoUrl?.toString().orEmpty() },
             role = effectiveRole,
+            isVerified = parsed.isVerified || isOfficial,
             profileCompleted = parsed.profileCompleted || isOfficial,
             isOnline = true,
             googleSubId = uid
@@ -355,8 +389,18 @@ class LivoCloudSyncEngine(
     isBrandNewCloudUser: Boolean
   ): UserEntity {
     val rawDerived = 10000000L + (abs(uid.hashCode().toLong()) % 89999999L)
-    val safeRandomLivoId = if (rawDerived == OFFICIAL_OWNER_LIVO_ID) rawDerived + 1L else rawDerived
-    val derivedLivoId = legacyLocal?.livoId?.takeIf { it >= 1000000L } ?: safeRandomLivoId
+    val safeRandomLivoId = if (rawDerived == OFFICIAL_OWNER_LIVO_ID || rawDerived == LEGACY_OWNER_LIVO_ID) {
+      rawDerived + 2L
+    } else {
+      rawDerived
+    }
+    val derivedLivoId = if (isOfficial) {
+      legacyLocal?.livoId?.takeIf { it == OFFICIAL_OWNER_LIVO_ID || it == LEGACY_OWNER_LIVO_ID }
+        ?: OFFICIAL_OWNER_LIVO_ID
+    } else {
+      legacyLocal?.livoId?.takeIf { it >= 1000000L && it != OFFICIAL_OWNER_LIVO_ID && it != LEGACY_OWNER_LIVO_ID }
+        ?: safeRandomLivoId
+    }
     val displayName = resolveRealDisplayName(
       firebaseUser = firebaseUser,
       existingNickname = legacyLocal?.nickname,
@@ -396,6 +440,8 @@ class LivoCloudSyncEngine(
       equippedEntryEffectId = legacyLocal?.equippedEntryEffectId,
       isOnline = true,
       isBanned = legacyLocal?.isBanned ?: false,
+      isVerified = isOfficial || (legacyLocal?.isVerified ?: false),
+      suspendedUntilMillis = legacyLocal?.suspendedUntilMillis ?: 0L,
       banReason = legacyLocal?.banReason,
       googleSubId = uid,
       createdAt = legacyLocal?.createdAt ?: System.currentTimeMillis()
@@ -408,41 +454,28 @@ class LivoCloudSyncEngine(
     val initial = migratedWallet?.copy(userId = uid, updatedAt = System.currentTimeMillis())
       ?: CoinWalletEntity(
         userId = uid,
-        balance = 800000L,
+        balance = 0L,
         diamondBalance = 0L,
-        totalRecharged = 800000L,
+        totalRecharged = 0L,
         totalSpent = 0L
       )
     database.walletDao().insertOrUpdateWallet(initial)
-    if (migratedWallet == null) {
-      database.walletDao().insertTransaction(
-        CoinTransactionEntity(
-          transactionId = "TX-INIT-${UUID.randomUUID().toString().take(12)}",
-          userId = uid,
-          amount = 800000L,
-          balanceBefore = 0L,
-          balanceAfter = 800000L,
-          type = "RECHARGE",
-          paymentProvider = "System Welcome Credit",
-          purchaseAmountUsd = 2.00,
-          status = "COMPLETED",
-          description = "Welcome Account Credit (800,000 Coins • $2.00 Value)"
-        )
-      )
-    }
     return initial
   }
 
   fun startCloudSync(uid: String, email: String?) {
     val firestore = firestoreOrNull() ?: return
-    val isOfficial = isOfficialSession() || email.equals(OFFICIAL_OWNER_EMAIL, ignoreCase = true) &&
-      (FirestoreAuthManager.currentFirebaseUserOrNull(context)?.isEmailVerified == true)
+    val isOfficial = writers.isOfficialAuthEmail() ||
+      isOfficialSession() ||
+      (email.equals(OFFICIAL_OWNER_EMAIL, ignoreCase = true) &&
+        (FirestoreAuthManager.currentFirebaseUserOrNull(context)?.isEmailVerified == true))
 
     synchronized(listenerLock) {
       if (activeSyncUid == uid && activeRegistrations.isNotEmpty()) return
       detachGlobalListenersLocked()
       activeSyncUid = uid
       attachPlatformUpgradeListeners(uid)
+      attachSuperAdminListeners(uid, isOfficial)
 
       // 1. Own private user profile
       activeRegistrations += firestore.collection("users").document(uid)
@@ -493,7 +526,8 @@ class LivoCloudSyncEngine(
                   equippedFrameId = pub.equippedFrameId,
                   equippedEntryEffectId = pub.equippedEntryEffectId,
                   isOnline = pub.isOnline,
-                  isBanned = pub.isBanned
+                  isBanned = pub.isBanned,
+                  photoBase64 = pub.photoBase64.ifBlank { existing.photoBase64 }
                 )
               } else {
                 pub
@@ -517,6 +551,57 @@ class LivoCloudSyncEngine(
               )
               if (merged.id == uid) {
                 onCurrentUserSynced(merged)
+              }
+            }
+          }
+        }
+
+      // 2b. Real-time Follows synchronization (both following and followers for mutual-friend chat)
+      activeRegistrations += firestore.collection("follows")
+        .whereEqualTo("followerId", uid)
+        .addSnapshotListener { snaps, err ->
+          if (err != null) {
+            handleFirestoreError(err, OperationType.LIST, "follows(following)")
+            return@addSnapshotListener
+          }
+          if (activeSyncUid != uid || snaps == null) return@addSnapshotListener
+          syncScope.launch {
+            val cloudTargets = snaps.documents.mapNotNull { doc ->
+              val fId = doc.getString("followerId") ?: return@mapNotNull null
+              val tId = doc.getString("followingId") ?: return@mapNotNull null
+              val createdAt = doc.timestampMillis("createdAt")
+              FollowEntity(followerId = fId, followingId = tId, createdAt = createdAt)
+            }
+            val cloudKeys = cloudTargets.map { it.followerId to it.followingId }.toSet()
+            cloudTargets.forEach { database.userDao().insertFollow(it) }
+            database.userDao().getFollowingRows(uid).forEach { local ->
+              if ((local.followerId to local.followingId) !in cloudKeys) {
+                database.userDao().deleteFollow(local.followerId, local.followingId)
+              }
+            }
+          }
+        }
+
+      activeRegistrations += firestore.collection("follows")
+        .whereEqualTo("followingId", uid)
+        .addSnapshotListener { snaps, err ->
+          if (err != null) {
+            handleFirestoreError(err, OperationType.LIST, "follows(followers)")
+            return@addSnapshotListener
+          }
+          if (activeSyncUid != uid || snaps == null) return@addSnapshotListener
+          syncScope.launch {
+            val cloudFollowers = snaps.documents.mapNotNull { doc ->
+              val fId = doc.getString("followerId") ?: return@mapNotNull null
+              val tId = doc.getString("followingId") ?: return@mapNotNull null
+              val createdAt = doc.timestampMillis("createdAt")
+              FollowEntity(followerId = fId, followingId = tId, createdAt = createdAt)
+            }
+            val cloudKeys = cloudFollowers.map { it.followerId to it.followingId }.toSet()
+            cloudFollowers.forEach { database.userDao().insertFollow(it) }
+            database.userDao().getFollowerRows(uid).forEach { local ->
+              if ((local.followerId to local.followingId) !in cloudKeys) {
+                database.userDao().deleteFollow(local.followerId, local.followingId)
               }
             }
           }
@@ -1485,7 +1570,10 @@ class LivoCloudSyncEngine(
                   receiverId = d["receiverId"].asStr(),
                   content = d["content"].asStr(""),
                   isRead = d["isRead"].asBool(false),
-                  timestamp = doc.timestampMillis("createdAt")
+                  timestamp = doc.timestampMillis("createdAt"),
+                  mediaType = d["mediaType"].asStr("TEXT"),
+                  mediaData = d["mediaData"].asStr(""),
+                  durationSec = d["durationSec"].asInt(0)
                 )
               )
             }
@@ -1759,6 +1847,7 @@ class LivoCloudSyncEngine(
     }
   }
 
+  internal val upgradeContext: Context get() = context
   internal val upgradeDatabase: LivoDatabase get() = database
   internal val upgradeSyncScope: CoroutineScope get() = syncScope
   internal fun addUpgradeRegistration(reg: ListenerRegistration) {

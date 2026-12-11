@@ -285,6 +285,12 @@ class ThemeAndLanguageEngine(
       }
     }
 
+    val effectiveBgB64 = customBackgroundUrl?.takeIf { it.startsWith("data:image/", ignoreCase = true) }
+      ?: current.bgBase64
+    val effectiveHash = if (!effectiveBgB64.isNullOrBlank()) {
+      com.example.data.media.LivoImageProcessor.sha256Hex(effectiveBgB64)
+    } else current.bgHash
+
     val updated = current.copy(
       themeMode = mode,
       activePresetId = presetId ?: current.activePresetId,
@@ -301,15 +307,85 @@ class ThemeAndLanguageEngine(
       roomOverridePresetId = if (screenSlot == "ROOM") (presetId ?: "") else current.roomOverridePresetId,
       profileOverridePresetId = if (screenSlot == "PROFILE") (presetId ?: "") else current.profileOverridePresetId,
       chatOverridePresetId = if (screenSlot == "CHAT") (presetId ?: "") else current.chatOverridePresetId,
-      updatedAt = System.currentTimeMillis()
+      updatedAt = System.currentTimeMillis(),
+      bgBase64 = effectiveBgB64,
+      bgHash = effectiveHash
     )
+    if (updated.bgBase64.isNotBlank()) {
+      com.example.data.media.LivoImageProcessor.saveThemeWallpaperCache(context, user.id, updated.bgHash, updated.bgBase64)
+    }
     dao.upsertUserThemePrefs(updated)
     cloudWriters().syncUserThemePrefs(updated)
     Result.success("Theme updated")
   }
 
+  suspend fun applyCustomWallpaperBase64(
+    bgBase64DataUri: String,
+    bgHash: String = "",
+    brightness: Float = 0.72f,
+    overlayAlpha: Float = 0.40f,
+    blurIntensity: Float = 0f,
+    imageFitMode: String = "CROP",
+    applyScope: String = "WHOLE_APP"
+  ): Result<String> = withContext(Dispatchers.IO) {
+    val user = getCurrentUser() ?: return@withContext Result.failure(IllegalStateException("Not logged in"))
+    if (bgBase64DataUri.isBlank()) {
+      return@withContext Result.failure(IllegalArgumentException("No wallpaper image selected."))
+    }
+    val current = dao.getUserThemePrefs(user.id) ?: UserThemePreferencesEntity(userId = user.id)
+    val resolvedHash = bgHash.ifBlank { com.example.data.media.LivoImageProcessor.sha256Hex(bgBase64DataUri) }
+    com.example.data.media.LivoImageProcessor.saveThemeWallpaperCache(context, user.id, resolvedHash, bgBase64DataUri)
+    val updated = current.copy(
+      themeMode = "CUSTOM",
+      customBackgroundUrl = bgBase64DataUri,
+      customBgType = "IMAGE",
+      backgroundBrightness = brightness.coerceIn(0.2f, 1.0f),
+      overlayAlpha = overlayAlpha.coerceIn(0.25f, 0.96f),
+      blurIntensity = blurIntensity.coerceIn(0f, 24f),
+      imageFitMode = imageFitMode,
+      applyScope = applyScope,
+      updatedAt = System.currentTimeMillis(),
+      bgBase64 = bgBase64DataUri,
+      bgHash = resolvedHash
+    )
+    dao.upsertUserThemePrefs(updated)
+    val syncRes = cloudWriters().syncUserThemePrefs(updated)
+    if (syncRes.isFailure) {
+      return@withContext Result.failure(syncRes.exceptionOrNull() ?: IllegalStateException("Failed to sync wallpaper to cloud."))
+    }
+    Result.success("Custom background applied")
+  }
+
+  suspend fun resetThemeToDefault(): Result<String> = withContext(Dispatchers.IO) {
+    val user = getCurrentUser() ?: return@withContext Result.failure(IllegalStateException("Not logged in"))
+    com.example.data.media.LivoImageProcessor.clearThemeWallpaperCache(context, user.id)
+    val reset = UserThemePreferencesEntity(
+      userId = user.id,
+      themeMode = "BLACK",
+      activePresetId = "preset_livo_night",
+      customBackgroundUrl = "",
+      customBgType = "SOLID",
+      backgroundBrightness = 0.72f,
+      overlayAlpha = 0.85f,
+      blurIntensity = 0f,
+      imageFitMode = "CROP",
+      applyScope = "WHOLE_APP",
+      updatedAt = System.currentTimeMillis(),
+      bgBase64 = "",
+      bgHash = ""
+    )
+    dao.upsertUserThemePrefs(reset)
+    cloudWriters().syncUserThemePrefs(reset)
+    Result.success("Theme reset to default")
+  }
+
   suspend fun saveUserThemePrefs(prefs: UserThemePreferencesEntity): Result<String> = withContext(Dispatchers.IO) {
     val clean = prefs.copy(updatedAt = System.currentTimeMillis())
+    if (clean.bgBase64.isNotBlank()) {
+      com.example.data.media.LivoImageProcessor.saveThemeWallpaperCache(context, clean.userId, clean.bgHash, clean.bgBase64)
+    } else if (clean.customBgType != "IMAGE") {
+      com.example.data.media.LivoImageProcessor.clearThemeWallpaperCache(context, clean.userId)
+    }
     dao.upsertUserThemePrefs(clean)
     cloudWriters().syncUserThemePrefs(clean)
     Result.success("Theme updated")
@@ -320,7 +396,9 @@ class ThemeAndLanguageEngine(
       ?: return Result.failure(IllegalArgumentException("Theme preset not found"))
     return applyThemeMode(
       mode = preset.baseMode,
-      presetId = preset.themeId
+      presetId = preset.themeId,
+      customBackgroundUrl = "",
+      customBgType = "SOLID"
     )
   }
 

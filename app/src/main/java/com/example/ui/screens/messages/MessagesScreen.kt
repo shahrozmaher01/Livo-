@@ -1,14 +1,22 @@
 package com.example.ui.screens.messages
 
-import androidx.compose.animation.*
+import android.Manifest
+import android.content.pm.PackageManager
+import android.media.MediaPlayer
+import android.media.MediaRecorder
+import android.os.Build
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -23,19 +31,27 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
+import androidx.compose.ui.window.Dialog
+import androidx.core.content.ContextCompat
+import com.example.data.media.LivoImageProcessor
 import com.example.data.model.ConversationEntity
 import com.example.data.model.PrivateMessageEntity
-import com.example.data.model.ReelEntity
 import com.example.data.model.UserEntity
 import com.example.data.repository.LivoRepository
 import com.example.ui.components.*
 import com.example.ui.theme.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -47,8 +63,7 @@ fun MessagesScreen(
 ) {
   val currentUser by repository.currentUser.collectAsState()
   val conversations by repository.observeConversations().collectAsState(initial = emptyList())
-  val allUsers by repository.observeAllUsers().collectAsState(initial = emptyList())
-  val activeReels by repository.reels.collectAsState()
+  val mutualFriends by repository.observeMutualFriends().collectAsState(initial = emptyList())
 
   var searchQuery by remember { mutableStateOf("") }
   var showNewMessageDialog by remember { mutableStateOf(false) }
@@ -60,23 +75,27 @@ fun MessagesScreen(
   val AccentPurple = MaterialTheme.colorScheme.primary
   val AccentPink = Color(0xFFEC4899)
 
-  // Filter conversations by search and unread toggle
-  val filteredConversations = remember(conversations, searchQuery, filterUnreadOnly) {
+  val mutualFriendIds = remember(mutualFriends) { mutualFriends.map { it.id }.toSet() }
+  val mutualFriendMap = remember(mutualFriends) { mutualFriends.associateBy { it.id } }
+
+  // Only show conversations with mutual friends
+  val filteredConversations = remember(conversations, mutualFriendIds, searchQuery, filterUnreadOnly) {
     conversations.filter { conv ->
+      val isMutual = conv.peerUserId in mutualFriendIds
       val matchesSearch = searchQuery.isBlank() ||
         conv.peerName.contains(searchQuery, ignoreCase = true) ||
         conv.lastMessage.contains(searchQuery, ignoreCase = true) ||
         conv.peerLivoId.toString().contains(searchQuery)
       val matchesUnread = !filterUnreadOnly || conv.unreadCount > 0
-      matchesSearch && matchesUnread
+      isMutual && matchesSearch && matchesUnread
     }
   }
 
-  // Filter users for direct search
-  val matchingUsers = remember(allUsers, searchQuery, currentUser) {
+  // Search only matches mutual friends
+  val matchingFriends = remember(mutualFriends, searchQuery, currentUser) {
     if (searchQuery.isBlank()) emptyList()
     else {
-      allUsers.filter { user ->
+      mutualFriends.filter { user ->
         user.id != currentUser?.id &&
           (user.nickname.contains(searchQuery, ignoreCase = true) ||
             user.livoId.toString().contains(searchQuery))
@@ -92,7 +111,6 @@ fun MessagesScreen(
           .background(themeState.topBarContainerColor)
           .statusBarsPadding()
       ) {
-        // TOP HEADER: Title "Chats", Heart Logo, New Message button, Filter button
         Row(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.SpaceBetween,
@@ -102,32 +120,24 @@ fun MessagesScreen(
         ) {
           Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
           ) {
-            Box(
-              contentAlignment = Alignment.Center,
-              modifier = Modifier
-                .size(36.dp)
-                .clip(CircleShape)
-                .background(
-                  Brush.linearGradient(
-                    listOf(
-                      Color(0xFF8B5CF6),
-                      Color(0xFFEC4899)
-                    )
-                  )
-                )
-            ) {
-              Text(text = "💜", fontSize = 18.sp)
-            }
+            LivoBrandLogo(size = 34.dp, showGlow = false)
 
-            Text(
-              text = "Chats",
-              color = primaryText,
-              fontSize = 26.sp,
-              fontWeight = FontWeight.Bold,
-              letterSpacing = 0.5.sp
-            )
+            Column {
+              Text(
+                text = "Chats",
+                color = primaryText,
+                fontSize = 24.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.4.sp
+              )
+              Text(
+                text = "Mutual Friends (${mutualFriends.size})",
+                color = secondaryText,
+                fontSize = 11.sp
+              )
+            }
           }
 
           Row(
@@ -152,13 +162,13 @@ fun MessagesScreen(
                 1.dp,
                 if (filterUnreadOnly) AccentPink else themeState.borderColor
               ),
-              modifier = Modifier.height(32.dp)
+              modifier = Modifier.height(34.dp)
             )
 
             IconButton(
               onClick = { showNewMessageDialog = true },
               modifier = Modifier
-                .size(38.dp)
+                .size(48.dp)
                 .clip(CircleShape)
                 .background(
                   Brush.linearGradient(
@@ -168,10 +178,11 @@ fun MessagesScreen(
                     )
                   )
                 )
+                .testTag("messages_new_chat_button")
             ) {
               Icon(
                 imageVector = Icons.Default.Edit,
-                contentDescription = "New Message",
+                contentDescription = "New Friend Chat",
                 tint = Color.White,
                 modifier = Modifier.size(20.dp)
               )
@@ -179,7 +190,6 @@ fun MessagesScreen(
           }
         }
 
-        // SEARCH BAR: Placeholder "Search LIVO"
         Box(
           modifier = Modifier
             .fillMaxWidth()
@@ -190,9 +200,11 @@ fun MessagesScreen(
             onValueChange = { searchQuery = it },
             placeholder = {
               Text(
-                text = "Search LIVO",
+                text = "Search mutual friends by name or LIVO ID",
                 color = secondaryText,
-                fontSize = 14.sp
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
               )
             },
             leadingIcon = {
@@ -237,128 +249,15 @@ fun MessagesScreen(
     containerColor = themeState.screenContainerColor
   ) { innerPadding ->
     LazyColumn(
-      contentPadding = PaddingValues(bottom = 90.dp),
+      contentPadding = PaddingValues(top = 6.dp, bottom = 90.dp),
       modifier = Modifier
         .fillMaxSize()
         .padding(innerPadding)
     ) {
-      // 1. STORY / MOMENT ROW
-      if (searchQuery.isBlank()) {
-        item {
-          Column(modifier = Modifier.fillMaxWidth()) {
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 6.dp)
-            ) {
-              Text(
-                text = "LIVO Moments",
-                color = secondaryText,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold
-              )
-            }
-
-            LazyRow(
-              contentPadding = PaddingValues(horizontal = 16.dp),
-              horizontalArrangement = Arrangement.spacedBy(14.dp),
-              modifier = Modifier.fillMaxWidth()
-            ) {
-              // "Your Story" item with (+) button
-              item {
-                Column(
-                  horizontalAlignment = Alignment.CenterHorizontally,
-                  modifier = Modifier
-                    .width(68.dp)
-                    .clickable { showNewMessageDialog = true }
-                ) {
-                  Box(
-                    contentAlignment = Alignment.BottomEnd,
-                    modifier = Modifier.size(60.dp)
-                  ) {
-                    Box(
-                      contentAlignment = Alignment.Center,
-                      modifier = Modifier
-                        .size(60.dp)
-                        .clip(CircleShape)
-                        .border(1.5.dp, themeState.borderColor, CircleShape)
-                        .padding(3.dp)
-                        .clip(CircleShape)
-                        .background(themeState.elevatedCardColor)
-                    ) {
-                      val userAvatar = currentUser?.avatarUrl
-                      if (!userAvatar.isNullOrBlank()) {
-                        AsyncImage(
-                          model = userAvatar,
-                          contentDescription = "Your Story Avatar",
-                          contentScale = ContentScale.Crop,
-                          modifier = Modifier.fillMaxSize()
-                        )
-                      } else {
-                        Icon(
-                          imageVector = Icons.Default.Person,
-                          contentDescription = "Your Story",
-                          tint = primaryText,
-                          modifier = Modifier.size(30.dp)
-                        )
-                      }
-                    }
-
-                    // Plus badge
-                    Box(
-                      contentAlignment = Alignment.Center,
-                      modifier = Modifier
-                        .size(20.dp)
-                        .clip(CircleShape)
-                        .background(AccentPink)
-                        .border(1.5.dp, themeState.screenContainerColor, CircleShape)
-                    ) {
-                      Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = "Add Story",
-                        tint = Color.White,
-                        modifier = Modifier.size(14.dp)
-                      )
-                    }
-                  }
-
-                  Spacer(modifier = Modifier.height(4.dp))
-                  Text(
-                    text = "Your Story",
-                    color = primaryText,
-                    fontSize = 11.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                  )
-                }
-              }
-
-              // Real Active Moments / Stories
-              items(activeReels.take(8)) { reel ->
-                StoryAvatarItem(
-                  reel = reel,
-                  onClick = { onOpenChat(reel.creatorId) }
-                )
-              }
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-            HorizontalDivider(
-              color = themeState.borderColor,
-              thickness = 0.8.dp,
-              modifier = Modifier.padding(horizontal = 16.dp)
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-          }
-        }
-      }
-
-      // If search query is present, show matching registered users header
-      if (searchQuery.isNotBlank() && matchingUsers.isNotEmpty()) {
+      if (searchQuery.isNotBlank() && matchingFriends.isNotEmpty()) {
         item {
           Text(
-            text = "People on LIVO",
+            text = "Mutual Friends",
             color = AccentPurple,
             fontSize = 13.sp,
             fontWeight = FontWeight.Bold,
@@ -366,15 +265,15 @@ fun MessagesScreen(
           )
         }
 
-        items(matchingUsers) { user ->
-          UserSearchResultRow(
+        items(matchingFriends, key = { it.id }) { user ->
+          FriendSearchResultRow(
             user = user,
             onClick = { onOpenChat(user.id) }
           )
         }
 
         item {
-          Spacer(modifier = Modifier.height(12.dp))
+          Spacer(modifier = Modifier.height(10.dp))
           HorizontalDivider(
             color = themeState.borderColor,
             thickness = 0.8.dp,
@@ -384,14 +283,13 @@ fun MessagesScreen(
         }
       }
 
-      // 2. MESSAGES SECTION (Actual Conversations)
-      if (filteredConversations.isEmpty() && matchingUsers.isEmpty()) {
+      if (filteredConversations.isEmpty() && matchingFriends.isEmpty()) {
         item {
           Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
               .fillMaxWidth()
-              .padding(top = 50.dp, bottom = 40.dp, start = 24.dp, end = 24.dp)
+              .padding(top = 56.dp, bottom = 40.dp, start = 24.dp, end = 24.dp)
           ) {
             Column(
               horizontalAlignment = Alignment.CenterHorizontally,
@@ -407,53 +305,59 @@ fun MessagesScreen(
               ) {
                 Icon(
                   imageVector = Icons.Default.ChatBubbleOutline,
-                  contentDescription = "Empty Messages",
+                  contentDescription = "No Friend Chats",
                   tint = AccentPurple,
                   modifier = Modifier.size(34.dp)
                 )
               }
 
               Text(
-                text = if (searchQuery.isNotBlank()) "No conversations found" else "No messages yet",
+                text = when {
+                  searchQuery.isNotBlank() -> "No matching friends found"
+                  mutualFriends.isEmpty() -> "No mutual friends yet"
+                  else -> "No messages yet"
+                },
                 color = primaryText,
                 fontSize = 17.sp,
                 fontWeight = FontWeight.Bold
               )
 
               Text(
-                text = if (searchQuery.isNotBlank())
-                  "Try searching by name or LIVO ID"
-                else
-                  "Chat with hosts and friends across Livo rooms and agencies.",
+                text = when {
+                  searchQuery.isNotBlank() -> "You can only search and chat with users who follow you back."
+                  mutualFriends.isEmpty() -> "Follow users back (mutual follow) in Livo rooms or profiles to unlock private text, image, and voice chats."
+                  else -> "Pick one of your mutual friends to send a text, photo, or voice note."
+                },
                 color = secondaryText,
                 fontSize = 13.sp,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                textAlign = TextAlign.Center
               )
 
               Spacer(modifier = Modifier.height(6.dp))
 
-              Button(
-                onClick = { showNewMessageDialog = true },
-                colors = ButtonDefaults.buttonColors(
-                  containerColor = AccentPurple
-                ),
-                shape = RoundedCornerShape(20.dp)
-              ) {
-                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Start a Conversation", color = Color.White)
+              if (mutualFriends.isNotEmpty()) {
+                Button(
+                  onClick = { showNewMessageDialog = true },
+                  colors = ButtonDefaults.buttonColors(containerColor = AccentPurple),
+                  shape = RoundedCornerShape(20.dp),
+                  modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                  Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                  Spacer(modifier = Modifier.width(6.dp))
+                  Text("Message a Friend", color = Color.White)
+                }
               }
             }
           }
         }
       } else {
-        items(filteredConversations) { conv ->
-          // Find if user is online
-          val peer = allUsers.find { it.id == conv.peerUserId }
+        items(filteredConversations, key = { it.id }) { conv ->
+          val peer = mutualFriendMap[conv.peerUserId]
           val isOnline = peer?.isOnline ?: false
+          val resolvedAvatar = peer?.photoBase64?.ifBlank { peer.avatarUrl } ?: conv.peerAvatar
 
           ConversationItemRow(
-            conversation = conv,
+            conversation = conv.copy(peerAvatar = resolvedAvatar),
             isOnline = isOnline,
             onClick = { onOpenChat(conv.peerUserId) }
           )
@@ -462,13 +366,10 @@ fun MessagesScreen(
     }
   }
 
-  // ==========================================================================
-  // New Message User Selection Dialog
-  // ==========================================================================
   if (showNewMessageDialog) {
     var userSearchText by remember { mutableStateOf("") }
-    val selectableUsers = remember(allUsers, userSearchText, currentUser) {
-      allUsers.filter { user ->
+    val selectableFriends = remember(mutualFriends, userSearchText, currentUser) {
+      mutualFriends.filter { user ->
         user.id != currentUser?.id &&
           (userSearchText.isBlank() ||
             user.nickname.contains(userSearchText, ignoreCase = true) ||
@@ -486,14 +387,14 @@ fun MessagesScreen(
           modifier = Modifier.fillMaxWidth()
         ) {
           Text(
-            text = "New Message",
+            text = "Mutual Friends",
             color = primaryText,
             fontWeight = FontWeight.Bold,
             fontSize = 18.sp
           )
           IconButton(
             onClick = { showNewMessageDialog = false },
-            modifier = Modifier.size(28.dp)
+            modifier = Modifier.size(36.dp)
           ) {
             Icon(Icons.Default.Close, contentDescription = "Close", tint = primaryText)
           }
@@ -508,7 +409,7 @@ fun MessagesScreen(
           OutlinedTextField(
             value = userSearchText,
             onValueChange = { userSearchText = it },
-            placeholder = { Text("Search by name or LIVO ID...", fontSize = 13.sp, color = secondaryText) },
+            placeholder = { Text("Search friends by name or LIVO ID...", fontSize = 13.sp, color = secondaryText) },
             leadingIcon = {
               Icon(Icons.Default.Search, contentDescription = null, tint = AccentPurple)
             },
@@ -527,17 +428,20 @@ fun MessagesScreen(
               .padding(bottom = 12.dp)
           )
 
-          if (selectableUsers.isEmpty()) {
+          if (selectableFriends.isEmpty()) {
             Box(
               contentAlignment = Alignment.Center,
               modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 30.dp)
+                .padding(vertical = 28.dp)
             ) {
               Text(
-                text = "No users found",
+                text = if (mutualFriends.isEmpty())
+                  "No mutual friends yet. Follow someone who follows you back to start chatting."
+                else "No matching friends found",
                 color = secondaryText,
-                fontSize = 13.sp
+                fontSize = 13.sp,
+                textAlign = TextAlign.Center
               )
             }
           } else {
@@ -545,7 +449,8 @@ fun MessagesScreen(
               verticalArrangement = Arrangement.spacedBy(8.dp),
               modifier = Modifier.fillMaxWidth()
             ) {
-              items(selectableUsers) { user ->
+              items(selectableFriends, key = { it.id }) { user ->
+                val avatarSrc = user.photoBase64.ifBlank { user.avatarUrl }
                 Row(
                   verticalAlignment = Alignment.CenterVertically,
                   modifier = Modifier
@@ -569,9 +474,9 @@ fun MessagesScreen(
                         .clip(CircleShape)
                         .background(themeState.cardColor)
                     ) {
-                      if (!user.avatarUrl.isNullOrBlank()) {
-                        AsyncImage(
-                          model = user.avatarUrl,
+                      if (!avatarSrc.isNullOrBlank()) {
+                        LivoMediaImage(
+                          model = avatarSrc,
                           contentDescription = user.nickname,
                           contentScale = ContentScale.Crop,
                           modifier = Modifier.fillMaxSize()
@@ -621,7 +526,7 @@ fun MessagesScreen(
                     colors = ButtonDefaults.buttonColors(containerColor = AccentPurple),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                     shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.height(32.dp)
+                    modifier = Modifier.heightIn(min = 36.dp)
                   ) {
                     Text("Chat", fontSize = 12.sp, color = Color.White)
                   }
@@ -637,77 +542,14 @@ fun MessagesScreen(
 }
 
 @Composable
-private fun StoryAvatarItem(
-  reel: ReelEntity,
-  onClick: () -> Unit
-) {
-  val themeState = LocalLivoThemeState.current
-  val primaryText = MaterialTheme.colorScheme.onSurface
-
-  Column(
-    horizontalAlignment = Alignment.CenterHorizontally,
-    modifier = Modifier
-      .width(68.dp)
-      .clickable(onClick = onClick)
-  ) {
-    Box(
-      contentAlignment = Alignment.Center,
-      modifier = Modifier
-        .size(60.dp)
-        .clip(CircleShape)
-        .background(
-          Brush.sweepGradient(
-            listOf(
-              Color(0xFFEC4899),
-              Color(0xFFA855F7),
-              Color(0xFF6366F1),
-              Color(0xFFEC4899)
-            )
-          )
-        )
-        .padding(2.5.dp)
-        .clip(CircleShape)
-        .background(themeState.screenContainerColor)
-        .padding(2.dp)
-        .clip(CircleShape)
-    ) {
-      if (!reel.creatorAvatar.isNullOrBlank()) {
-        AsyncImage(
-          model = reel.creatorAvatar,
-          contentDescription = reel.creatorName,
-          contentScale = ContentScale.Crop,
-          modifier = Modifier.fillMaxSize()
-        )
-      } else {
-        Icon(
-          imageVector = Icons.Default.Person,
-          contentDescription = null,
-          tint = primaryText,
-          modifier = Modifier.size(28.dp)
-        )
-      }
-    }
-
-    Spacer(modifier = Modifier.height(4.dp))
-    Text(
-      text = reel.creatorName,
-      color = primaryText,
-      fontSize = 11.sp,
-      fontWeight = FontWeight.Medium,
-      maxLines = 1,
-      overflow = TextOverflow.Ellipsis
-    )
-  }
-}
-
-@Composable
-private fun UserSearchResultRow(
+private fun FriendSearchResultRow(
   user: UserEntity,
   onClick: () -> Unit
 ) {
   val themeState = LocalLivoThemeState.current
   val primaryText = MaterialTheme.colorScheme.onSurface
   val secondaryText = MaterialTheme.colorScheme.onSurfaceVariant
+  val avatarSrc = user.photoBase64.ifBlank { user.avatarUrl }
 
   Row(
     verticalAlignment = Alignment.CenterVertically,
@@ -727,9 +569,9 @@ private fun UserSearchResultRow(
           .clip(CircleShape)
           .background(themeState.elevatedCardColor)
       ) {
-        if (!user.avatarUrl.isNullOrBlank()) {
-          AsyncImage(
-            model = user.avatarUrl,
+        if (!avatarSrc.isNullOrBlank()) {
+          LivoMediaImage(
+            model = avatarSrc,
             contentDescription = user.nickname,
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize()
@@ -776,7 +618,7 @@ private fun UserSearchResultRow(
       colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
       contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
       shape = RoundedCornerShape(16.dp),
-      modifier = Modifier.height(32.dp)
+      modifier = Modifier.heightIn(min = 36.dp)
     ) {
       Text("Message", fontSize = 12.sp, color = Color.White)
     }
@@ -813,7 +655,7 @@ private fun ConversationItemRow(
           .background(themeState.elevatedCardColor)
       ) {
         if (!conversation.peerAvatar.isNullOrBlank()) {
-          AsyncImage(
+          LivoMediaImage(
             model = conversation.peerAvatar,
             contentDescription = conversation.peerName,
             contentScale = ContentScale.Crop,
@@ -926,12 +768,30 @@ fun ChatDetailScreen(
   repository: LivoRepository,
   onBackClick: () -> Unit
 ) {
+  val context = LocalContext.current
   val coroutineScope = rememberCoroutineScope()
   var peerUser by remember { mutableStateOf<UserEntity?>(null) }
   val messages by repository.observePrivateMessages(peerUserId).collectAsState(initial = emptyList())
   val currentUser by repository.currentUser.collectAsState()
+  val mutualFriends by repository.observeMutualFriends().collectAsState(initial = null)
+  var initialMutualCheck by remember(peerUserId) { mutableStateOf<Boolean?>(null) }
+
   var textInput by remember { mutableStateOf("") }
   var showGiftModal by remember { mutableStateOf(false) }
+  var isSendingMedia by remember { mutableStateOf(false) }
+  var fullscreenImageSource by remember { mutableStateOf<String?>(null) }
+
+  // Voice recording state
+  var isRecording by remember { mutableStateOf(false) }
+  var recordingSeconds by remember { mutableStateOf(0) }
+  var activeRecorder by remember { mutableStateOf<MediaRecorder?>(null) }
+  var activeRecordingFile by remember { mutableStateOf<File?>(null) }
+
+  // Voice playback state
+  var playingMessageId by remember { mutableStateOf<String?>(null) }
+  var activePlayer by remember { mutableStateOf<MediaPlayer?>(null) }
+
+  val listState = rememberLazyListState()
   val timeFormat = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
 
   val themeState = LocalLivoThemeState.current
@@ -941,8 +801,143 @@ fun ChatDetailScreen(
 
   LaunchedEffect(peerUserId) {
     peerUser = repository.getUserById(peerUserId)
+    initialMutualCheck = repository.isMutualFriend(peerUserId)
     repository.markConversationRead(peerUserId)
   }
+
+  LaunchedEffect(messages.size) {
+    if (messages.isNotEmpty()) {
+      listState.animateScrollToItem(messages.lastIndex)
+    }
+  }
+
+  val isMutualFriend = remember(mutualFriends, initialMutualCheck, peerUserId) {
+    mutualFriends?.any { it.id == peerUserId } ?: (initialMutualCheck ?: false)
+  }
+  val isCheckingMutual = mutualFriends == null && initialMutualCheck == null
+
+  fun releaseRecorder(deleteFile: Boolean) {
+    runCatching { activeRecorder?.stop() }
+    runCatching { activeRecorder?.reset() }
+    runCatching { activeRecorder?.release() }
+    activeRecorder = null
+    if (deleteFile) {
+      runCatching { activeRecordingFile?.delete() }
+      activeRecordingFile = null
+    }
+    isRecording = false
+    recordingSeconds = 0
+  }
+
+  fun stopPlayback() {
+    runCatching { activePlayer?.stop() }
+    runCatching { activePlayer?.release() }
+    activePlayer = null
+    playingMessageId = null
+  }
+
+  fun finishAndSendVoice() {
+    val file = activeRecordingFile
+    val duration = recordingSeconds.coerceAtLeast(1)
+    runCatching { activeRecorder?.stop() }
+    runCatching { activeRecorder?.reset() }
+    runCatching { activeRecorder?.release() }
+    activeRecorder = null
+    activeRecordingFile = null
+    isRecording = false
+    recordingSeconds = 0
+
+    if (file != null && file.exists() && file.length() > 0L && isMutualFriend) {
+      coroutineScope.launch {
+        isSendingMedia = true
+        val res = repository.sendPrivateVoiceMessage(peerUserId, file, duration)
+        isSendingMedia = false
+        runCatching { file.delete() }
+        res.onFailure { err ->
+          Toast.makeText(context, err.message ?: "Failed to send voice note", Toast.LENGTH_LONG).show()
+        }
+      }
+    } else {
+      runCatching { file?.delete() }
+    }
+  }
+
+  fun startVoiceRecording() {
+    if (!isMutualFriend || isSendingMedia) return
+    stopPlayback()
+    val outFile = File(context.cacheDir, "livo_voice_${System.currentTimeMillis()}.m4a")
+    try {
+      val recorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        MediaRecorder(context)
+      } else {
+        @Suppress("DEPRECATION")
+        MediaRecorder()
+      }
+      recorder.apply {
+        setAudioSource(MediaRecorder.AudioSource.MIC)
+        setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+        setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+        setAudioEncodingBitRate(32_000)
+        setAudioSamplingRate(22_050)
+        setOutputFile(outFile.absolutePath)
+        prepare()
+        start()
+      }
+      activeRecordingFile = outFile
+      activeRecorder = recorder
+      recordingSeconds = 0
+      isRecording = true
+    } catch (t: Throwable) {
+      runCatching { outFile.delete() }
+      Toast.makeText(context, "Unable to start microphone: ${t.message ?: "Error"}", Toast.LENGTH_SHORT).show()
+    }
+  }
+
+  LaunchedEffect(isRecording) {
+    if (isRecording) {
+      while (isRecording && recordingSeconds < 20) {
+        delay(1000L)
+        recordingSeconds += 1
+      }
+      if (isRecording && recordingSeconds >= 20) {
+        finishAndSendVoice()
+      }
+    }
+  }
+
+  DisposableEffect(Unit) {
+    onDispose {
+      releaseRecorder(deleteFile = true)
+      stopPlayback()
+    }
+  }
+
+  val photoPickerLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.PickVisualMedia()
+  ) { uri ->
+    if (uri != null && isMutualFriend) {
+      coroutineScope.launch {
+        isSendingMedia = true
+        val res = repository.sendPrivateImageMessage(peerUserId, uri)
+        isSendingMedia = false
+        res.onFailure { err ->
+          Toast.makeText(context, err.message ?: "Failed to send photo", Toast.LENGTH_LONG).show()
+        }
+      }
+    }
+  }
+
+  val audioPermissionLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.RequestPermission()
+  ) { granted ->
+    if (granted) {
+      startVoiceRecording()
+    } else {
+      Toast.makeText(context, "Microphone permission is required for voice notes", Toast.LENGTH_SHORT).show()
+    }
+  }
+
+  val peerAvatarSrc = peerUser?.photoBase64?.ifBlank { peerUser?.avatarUrl }
 
   Scaffold(
     topBar = {
@@ -963,9 +958,9 @@ fun ChatDetailScreen(
                   .clip(CircleShape)
                   .background(themeState.elevatedCardColor)
               ) {
-                if (!peerUser?.avatarUrl.isNullOrBlank()) {
-                  AsyncImage(
-                    model = peerUser?.avatarUrl,
+                if (!peerAvatarSrc.isNullOrBlank()) {
+                  LivoMediaImage(
+                    model = peerAvatarSrc,
                     contentDescription = peerUser?.nickname,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
@@ -998,7 +993,9 @@ fun ChatDetailScreen(
                 text = peerUser?.nickname ?: "Chat",
                 color = primaryText,
                 fontWeight = FontWeight.Bold,
-                fontSize = 15.sp
+                fontSize = 15.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
               )
               Text(
                 text = if (peerUser?.isOnline == true) "Online • ID: ${peerUser?.livoId ?: 0}"
@@ -1023,69 +1020,198 @@ fun ChatDetailScreen(
         border = BorderStroke(0.6.dp, themeState.borderColor),
         modifier = Modifier.fillMaxWidth()
       ) {
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          modifier = Modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(horizontal = 12.dp, vertical = 8.dp)
-        ) {
-          OutlinedTextField(
-            value = textInput,
-            onValueChange = { textInput = it },
-            placeholder = { Text("Write a message...", color = secondaryText, fontSize = 13.sp) },
-            singleLine = true,
-            shape = RoundedCornerShape(22.dp),
-            colors = OutlinedTextFieldDefaults.colors(
-              focusedContainerColor = themeState.elevatedCardColor,
-              unfocusedContainerColor = themeState.elevatedCardColor,
-              focusedBorderColor = AccentPurple,
-              unfocusedBorderColor = themeState.borderColor,
-              focusedTextColor = primaryText,
-              unfocusedTextColor = primaryText
-            ),
-            modifier = Modifier.weight(1f)
-          )
-
-          Spacer(modifier = Modifier.width(6.dp))
-
-          IconButton(
-            onClick = { showGiftModal = true },
-            modifier = Modifier.size(42.dp)
-          ) {
-            Text("🎁", fontSize = 20.sp)
-          }
-
-          Spacer(modifier = Modifier.width(4.dp))
-
-          IconButton(
-            onClick = {
-              if (textInput.isNotBlank()) {
-                val textToSend = textInput
-                textInput = ""
-                coroutineScope.launch {
-                  repository.sendPrivateMessage(peerUserId, textToSend)
-                }
-              }
-            },
+        if (!isCheckingMutual && !isMutualFriend) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
             modifier = Modifier
-              .size(46.dp)
-              .clip(CircleShape)
-              .background(
-                Brush.linearGradient(
-                  listOf(
-                    Color(0xFF9333EA),
-                    Color(0xFFEC4899)
-                  )
-                )
-              )
+              .fillMaxWidth()
+              .navigationBarsPadding()
+              .padding(horizontal = 16.dp, vertical = 14.dp)
+              .testTag("chat_mutual_follow_blocked_banner")
           ) {
             Icon(
-              imageVector = Icons.AutoMirrored.Filled.Send,
-              contentDescription = "Send",
-              tint = Color.White,
-              modifier = Modifier.size(20.dp)
+              imageVector = Icons.Default.Lock,
+              contentDescription = null,
+              tint = LivoRose,
+              modifier = Modifier.size(18.dp)
             )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+              text = "Messaging is only available while you follow each other.",
+              color = LivoRose,
+              fontSize = 13.sp,
+              fontWeight = FontWeight.SemiBold,
+              textAlign = TextAlign.Center
+            )
+          }
+        } else if (isRecording) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier
+              .fillMaxWidth()
+              .navigationBarsPadding()
+              .padding(horizontal = 12.dp, vertical = 10.dp)
+          ) {
+            IconButton(
+              onClick = { releaseRecorder(deleteFile = true) },
+              modifier = Modifier.size(48.dp)
+            ) {
+              Icon(Icons.Default.Delete, contentDescription = "Cancel Voice Note", tint = LivoRose)
+            }
+
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+              Box(
+                modifier = Modifier
+                  .size(10.dp)
+                  .clip(CircleShape)
+                  .background(Color(0xFFEF4444))
+              )
+              Text(
+                text = "Recording voice... ${recordingSeconds}s / 20s",
+                color = primaryText,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 13.sp
+              )
+            }
+
+            Button(
+              onClick = { finishAndSendVoice() },
+              shape = RoundedCornerShape(22.dp),
+              colors = ButtonDefaults.buttonColors(containerColor = AccentPurple),
+              modifier = Modifier.heightIn(min = 48.dp)
+            ) {
+              Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send Voice Note", tint = Color.White, modifier = Modifier.size(18.dp))
+              Spacer(modifier = Modifier.width(4.dp))
+              Text("Send", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            }
+          }
+        } else {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+              .fillMaxWidth()
+              .navigationBarsPadding()
+              .padding(horizontal = 8.dp, vertical = 8.dp)
+          ) {
+            IconButton(
+              enabled = isMutualFriend && !isSendingMedia,
+              onClick = {
+                photoPickerLauncher.launch(
+                  PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                )
+              },
+              modifier = Modifier
+                .size(48.dp)
+                .testTag("chat_pick_image_button")
+            ) {
+              Icon(
+                imageVector = Icons.Default.Image,
+                contentDescription = "Send Photo",
+                tint = AccentPurple,
+                modifier = Modifier.size(22.dp)
+              )
+            }
+
+            IconButton(
+              enabled = isMutualFriend && !isSendingMedia,
+              onClick = {
+                val hasMic = ContextCompat.checkSelfPermission(
+                  context,
+                  Manifest.permission.RECORD_AUDIO
+                ) == PackageManager.PERMISSION_GRANTED
+                if (hasMic) {
+                  startVoiceRecording()
+                } else {
+                  audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                }
+              },
+              modifier = Modifier
+                .size(48.dp)
+                .testTag("chat_record_voice_button")
+            ) {
+              Icon(
+                imageVector = Icons.Default.Mic,
+                contentDescription = "Record Voice Note",
+                tint = Color(0xFFEC4899),
+                modifier = Modifier.size(22.dp)
+              )
+            }
+
+            OutlinedTextField(
+              value = textInput,
+              onValueChange = { textInput = it },
+              enabled = isMutualFriend,
+              placeholder = { Text("Message friend...", color = secondaryText, fontSize = 13.sp) },
+              singleLine = true,
+              shape = RoundedCornerShape(22.dp),
+              colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = themeState.elevatedCardColor,
+                unfocusedContainerColor = themeState.elevatedCardColor,
+                focusedBorderColor = AccentPurple,
+                unfocusedBorderColor = themeState.borderColor,
+                focusedTextColor = primaryText,
+                unfocusedTextColor = primaryText
+              ),
+              modifier = Modifier.weight(1f)
+            )
+
+            Spacer(modifier = Modifier.width(4.dp))
+
+            IconButton(
+              enabled = isMutualFriend && !isSendingMedia,
+              onClick = { showGiftModal = true },
+              modifier = Modifier.size(48.dp)
+            ) {
+              Text("🎁", fontSize = 20.sp)
+            }
+
+            IconButton(
+              enabled = isMutualFriend && !isSendingMedia,
+              onClick = {
+                if (textInput.isNotBlank()) {
+                  val textToSend = textInput
+                  textInput = ""
+                  coroutineScope.launch {
+                    val res = repository.sendPrivateMessage(peerUserId, textToSend)
+                    res.onFailure { err ->
+                      Toast.makeText(context, err.message ?: "Unable to send message", Toast.LENGTH_SHORT).show()
+                    }
+                  }
+                }
+              },
+              modifier = Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .background(
+                  Brush.linearGradient(
+                    listOf(
+                      Color(0xFF9333EA),
+                      Color(0xFFEC4899)
+                    )
+                  )
+                )
+                .testTag("chat_send_text_button")
+            ) {
+              if (isSendingMedia) {
+                CircularProgressIndicator(
+                  color = Color.White,
+                  strokeWidth = 2.dp,
+                  modifier = Modifier.size(18.dp)
+                )
+              } else {
+                Icon(
+                  imageVector = Icons.AutoMirrored.Filled.Send,
+                  contentDescription = "Send",
+                  tint = Color.White,
+                  modifier = Modifier.size(20.dp)
+                )
+              }
+            }
           }
         }
       }
@@ -1093,65 +1219,90 @@ fun ChatDetailScreen(
     containerColor = themeState.screenContainerColor
   ) { innerPadding ->
     LazyColumn(
+      state = listState,
       contentPadding = PaddingValues(16.dp),
       verticalArrangement = Arrangement.spacedBy(10.dp),
       modifier = Modifier
         .fillMaxSize()
         .padding(innerPadding)
     ) {
-      items(messages) { msg ->
+      items(messages, key = { it.id }) { msg ->
         val isMe = msg.senderId == currentUser?.id
-        Row(
-          horizontalArrangement = if (isMe) Arrangement.End else Arrangement.Start,
-          modifier = Modifier.fillMaxWidth()
-        ) {
-          Surface(
-            shape = RoundedCornerShape(
-              topStart = 16.dp,
-              topEnd = 16.dp,
-              bottomStart = if (isMe) 16.dp else 2.dp,
-              bottomEnd = if (isMe) 2.dp else 16.dp
-            ),
-            color = if (isMe) Color(0xFF9333EA) else themeState.cardColor,
-            border = if (isMe) null else BorderStroke(0.6.dp, themeState.borderColor),
-            modifier = Modifier.widthIn(max = 280.dp)
-          ) {
-            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)) {
-              Text(
-                text = msg.content,
-                color = if (isMe) Color.White else primaryText,
-                fontSize = 14.sp
-              )
-              Spacer(modifier = Modifier.height(3.dp))
-              Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.End,
-                modifier = Modifier.align(Alignment.End)
-              ) {
-                Text(
-                  text = timeFormat.format(Date(msg.timestamp)),
-                  color = if (isMe) Color(0xFFE9D5FF) else secondaryText,
-                  fontSize = 10.sp
-                )
-                if (isMe) {
-                  Spacer(modifier = Modifier.width(4.dp))
-                  Icon(
-                    imageVector = Icons.Default.DoneAll,
-                    contentDescription = "Delivered",
-                    tint = if (msg.isRead) Color(0xFF67E8F9) else Color(0xFFE9D5FF),
-                    modifier = Modifier.size(13.dp)
-                  )
+        val isPlayingThis = playingMessageId == msg.id
+        PrivateMessageBubble(
+          msg = msg,
+          isMe = isMe,
+          isPlayingVoice = isPlayingThis,
+          timeText = timeFormat.format(Date(msg.timestamp)),
+          onImageClick = { imgSrc -> fullscreenImageSource = imgSrc },
+          onVoiceToggle = {
+            if (isPlayingThis) {
+              stopPlayback()
+            } else {
+              stopPlayback()
+              coroutineScope.launch {
+                val audioFile = withContext(Dispatchers.IO) {
+                  LivoImageProcessor.decodeBase64AudioToFile(context, msg.mediaData, msg.id)
+                }
+                if (audioFile == null || !audioFile.exists()) {
+                  Toast.makeText(context, "Unable to play voice note", Toast.LENGTH_SHORT).show()
+                } else {
+                  try {
+                    val player = MediaPlayer().apply {
+                      setDataSource(audioFile.absolutePath)
+                      prepare()
+                      setOnCompletionListener {
+                        stopPlayback()
+                      }
+                      start()
+                    }
+                    activePlayer = player
+                    playingMessageId = msg.id
+                  } catch (t: Throwable) {
+                    stopPlayback()
+                    Toast.makeText(context, "Audio playback error: ${t.message}", Toast.LENGTH_SHORT).show()
+                  }
                 }
               }
             }
           }
+        )
+      }
+    }
+  }
+
+  if (fullscreenImageSource != null) {
+    Dialog(onDismissRequest = { fullscreenImageSource = null }) {
+      Box(
+        modifier = Modifier
+          .fillMaxWidth()
+          .clip(RoundedCornerShape(16.dp))
+          .background(Color.Black)
+      ) {
+        LivoMediaImage(
+          model = fullscreenImageSource,
+          contentDescription = "Full image preview",
+          contentScale = ContentScale.Fit,
+          modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 240.dp, max = 520.dp)
+        )
+        IconButton(
+          onClick = { fullscreenImageSource = null },
+          modifier = Modifier
+            .align(Alignment.TopEnd)
+            .padding(8.dp)
+            .size(48.dp)
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.6f))
+        ) {
+          Icon(Icons.Default.Close, contentDescription = "Close Preview", tint = Color.White)
         }
       }
     }
   }
 
-  // Virtual Gift Sheet inside Chat
-  if (showGiftModal && peerUser != null) {
+  if (showGiftModal && peerUser != null && isMutualFriend) {
     GiftSendingModalSheet(
       targetUser = peerUser!!,
       repository = repository,
@@ -1162,5 +1313,136 @@ fun ChatDetailScreen(
         }
       }
     )
+  }
+}
+
+@Composable
+private fun PrivateMessageBubble(
+  msg: PrivateMessageEntity,
+  isMe: Boolean,
+  isPlayingVoice: Boolean,
+  timeText: String,
+  onImageClick: (String) -> Unit,
+  onVoiceToggle: () -> Unit
+) {
+  val themeState = LocalLivoThemeState.current
+  val primaryText = MaterialTheme.colorScheme.onSurface
+  val secondaryText = MaterialTheme.colorScheme.onSurfaceVariant
+
+  Row(
+    horizontalArrangement = if (isMe) Arrangement.End else Arrangement.Start,
+    modifier = Modifier.fillMaxWidth()
+  ) {
+    Surface(
+      shape = RoundedCornerShape(
+        topStart = 16.dp,
+        topEnd = 16.dp,
+        bottomStart = if (isMe) 16.dp else 2.dp,
+        bottomEnd = if (isMe) 2.dp else 16.dp
+      ),
+      color = if (isMe) Color(0xFF9333EA) else themeState.cardColor,
+      border = if (isMe) null else BorderStroke(0.6.dp, themeState.borderColor),
+      modifier = Modifier.widthIn(max = 280.dp)
+    ) {
+      Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)) {
+        when (msg.mediaType.uppercase(Locale.US)) {
+          "IMAGE" -> {
+            val imgSrc = msg.mediaData.ifBlank { msg.content }
+            Box(
+              modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 140.dp, max = 230.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color.Black.copy(alpha = 0.25f))
+                .clickable { onImageClick(imgSrc) }
+            ) {
+              LivoMediaImage(
+                model = imgSrc,
+                contentDescription = "Photo message",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+              )
+            }
+            if (msg.content.isNotBlank() && !msg.content.startsWith("data:") && msg.content != "📷 Photo") {
+              Spacer(modifier = Modifier.height(6.dp))
+              Text(
+                text = msg.content,
+                color = if (isMe) Color.White else primaryText,
+                fontSize = 13.sp
+              )
+            }
+          }
+
+          "VOICE" -> {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              modifier = Modifier
+                .clip(RoundedCornerShape(12.dp))
+                .clickable(onClick = onVoiceToggle)
+                .padding(vertical = 2.dp)
+            ) {
+              Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                  .size(40.dp)
+                  .clip(CircleShape)
+                  .background(if (isMe) Color.White.copy(alpha = 0.2f) else LivoViolet.copy(alpha = 0.2f))
+              ) {
+                Icon(
+                  imageVector = if (isPlayingVoice) Icons.Default.Pause else Icons.Default.PlayArrow,
+                  contentDescription = if (isPlayingVoice) "Pause Voice Note" else "Play Voice Note",
+                  tint = if (isMe) Color.White else LivoViolet,
+                  modifier = Modifier.size(22.dp)
+                )
+              }
+              Column(modifier = Modifier.weight(1f, fill = false)) {
+                Text(
+                  text = if (isPlayingVoice) "Playing voice note..." else "Voice message",
+                  color = if (isMe) Color.White else primaryText,
+                  fontSize = 13.sp,
+                  fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                  text = "${msg.durationSec.coerceAtLeast(1)}s • AAC Audio",
+                  color = if (isMe) Color(0xFFE9D5FF) else secondaryText,
+                  fontSize = 11.sp
+                )
+              }
+            }
+          }
+
+          else -> {
+            Text(
+              text = msg.content,
+              color = if (isMe) Color.White else primaryText,
+              fontSize = 14.sp
+            )
+          }
+        }
+
+        Spacer(modifier = Modifier.height(4.dp))
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.End,
+          modifier = Modifier.align(Alignment.End)
+        ) {
+          Text(
+            text = timeText,
+            color = if (isMe) Color(0xFFE9D5FF) else secondaryText,
+            fontSize = 10.sp
+          )
+          if (isMe) {
+            Spacer(modifier = Modifier.width(4.dp))
+            Icon(
+              imageVector = Icons.Default.DoneAll,
+              contentDescription = "Delivered",
+              tint = if (msg.isRead) Color(0xFF67E8F9) else Color(0xFFE9D5FF),
+              modifier = Modifier.size(13.dp)
+            )
+          }
+        }
+      }
+    }
   }
 }

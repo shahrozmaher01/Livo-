@@ -5,18 +5,22 @@ import androidx.room.PrimaryKey
 import java.util.UUID
 
 // ============================================================================
-// Enterprise RBAC Permission Categories (15 Categories)
+// Enterprise RBAC Permission Categories (19 Granular Permissions)
 // ============================================================================
 enum class EnterprisePermission(val displayName: String, val description: String) {
   VIEW("View", "View records, dashboards, and profiles"),
   CREATE("Create", "Create subordinate panels, agencies, or records"),
   EDIT("Edit", "Modify settings, metadata, or active profiles"),
+  DELETE("Delete", "Remove non-protected records or revoke access"),
   APPROVE("Approve", "Approve pending workflow requests"),
   REJECT("Reject", "Reject pending workflow requests"),
+  ASSIGN("Assign", "Assign roles, moderators, owners, and VIP levels"),
+  TRANSFER("Transfer", "Transfer hosts, agencies, or balances"),
+  MANAGE("Manage", "Manage rooms, gifts, settings, and system modules"),
+  EXPORT("Export", "Export PDF & CSV/Excel operational reports"),
+  VIEW_HISTORY("View History", "Inspect audit, financial, and login history"),
   SUSPEND("Suspend", "Temporarily suspend panels, users, or agencies"),
   RESTORE("Restore", "Reactivate suspended panels or accounts"),
-  DELETE("Delete", "Remove non-protected records or revoke access"),
-  EXPORT("Export", "Export PDF & CSV/Excel operational reports"),
   FINANCIAL_ACCESS("Financial Access", "View financial ledgers and payouts"),
   USER_MANAGEMENT("User Management", "Ban, unban, warn, and verify users"),
   AGENCY_MANAGEMENT("Agency Management", "Create, review, and oversee agencies"),
@@ -40,37 +44,40 @@ enum class EnterprisePermission(val displayName: String, val description: String
     fun defaultCeilingFor(panelType: PanelType): Set<EnterprisePermission> = when (panelType) {
       PanelType.OFFICIAL -> ALL
       PanelType.MANAGER -> setOf(
-        VIEW, CREATE, EDIT, APPROVE, REJECT, SUSPEND, RESTORE, EXPORT,
-        FINANCIAL_ACCESS, USER_MANAGEMENT, AGENCY_MANAGEMENT, HOST_MANAGEMENT,
-        COIN_MANAGEMENT, REPORTS_ACCESS
+        VIEW, CREATE, EDIT, APPROVE, REJECT, ASSIGN, TRANSFER, MANAGE, SUSPEND, RESTORE,
+        EXPORT, VIEW_HISTORY, FINANCIAL_ACCESS, USER_MANAGEMENT, AGENCY_MANAGEMENT,
+        HOST_MANAGEMENT, COIN_MANAGEMENT, REPORTS_ACCESS
       )
       PanelType.SUPER_ADMIN -> setOf(
-        VIEW, CREATE, EDIT, APPROVE, REJECT, SUSPEND, RESTORE, EXPORT,
-        USER_MANAGEMENT, AGENCY_MANAGEMENT, HOST_MANAGEMENT, REPORTS_ACCESS
+        VIEW, CREATE, EDIT, APPROVE, REJECT, ASSIGN, TRANSFER, MANAGE, SUSPEND, RESTORE,
+        EXPORT, VIEW_HISTORY, USER_MANAGEMENT, AGENCY_MANAGEMENT, HOST_MANAGEMENT, REPORTS_ACCESS
       )
       PanelType.ADMIN -> setOf(
-        VIEW, EDIT, SUSPEND, RESTORE, USER_MANAGEMENT, REPORTS_ACCESS
+        VIEW, EDIT, SUSPEND, RESTORE, VIEW_HISTORY, USER_MANAGEMENT, REPORTS_ACCESS
       )
       PanelType.ADMIN_LEADER -> setOf(
-        VIEW, CREATE, EDIT, APPROVE, REJECT, SUSPEND, RESTORE, EXPORT,
-        USER_MANAGEMENT, REPORTS_ACCESS
+        VIEW, CREATE, EDIT, APPROVE, REJECT, ASSIGN, SUSPEND, RESTORE, EXPORT,
+        VIEW_HISTORY, USER_MANAGEMENT, REPORTS_ACCESS
       )
       PanelType.BD -> setOf(
         VIEW, CREATE, EDIT, AGENCY_MANAGEMENT, HOST_MANAGEMENT, REPORTS_ACCESS
       )
       PanelType.BD_LEADER -> setOf(
-        VIEW, CREATE, EDIT, APPROVE, REJECT, EXPORT,
-        AGENCY_MANAGEMENT, HOST_MANAGEMENT, REPORTS_ACCESS
+        VIEW, CREATE, EDIT, APPROVE, REJECT, ASSIGN, TRANSFER, EXPORT,
+        VIEW_HISTORY, AGENCY_MANAGEMENT, HOST_MANAGEMENT, REPORTS_ACCESS
       )
       PanelType.AGENCY -> setOf(
         VIEW, CREATE, EDIT, HOST_MANAGEMENT, REPORTS_ACCESS
       )
       PanelType.AGENCY_LEADER -> setOf(
-        VIEW, CREATE, EDIT, APPROVE, REJECT, HOST_MANAGEMENT, REPORTS_ACCESS
+        VIEW, CREATE, EDIT, APPROVE, REJECT, ASSIGN, TRANSFER, HOST_MANAGEMENT, REPORTS_ACCESS
       )
       PanelType.HOSTING -> setOf(VIEW, REPORTS_ACCESS)
-      PanelType.COIN_RESELLER -> setOf(VIEW, CREATE, COIN_MANAGEMENT, FINANCIAL_ACCESS, REPORTS_ACCESS)
-      PanelType.SUPER_COIN_RESELLER -> setOf(VIEW, CREATE, EDIT, APPROVE, COIN_MANAGEMENT, FINANCIAL_ACCESS, EXPORT, REPORTS_ACCESS)
+      PanelType.COIN_RESELLER -> setOf(VIEW, CREATE, TRANSFER, COIN_MANAGEMENT, FINANCIAL_ACCESS, REPORTS_ACCESS)
+      PanelType.SUPER_COIN_RESELLER -> setOf(
+        VIEW, CREATE, EDIT, APPROVE, TRANSFER, COIN_MANAGEMENT, FINANCIAL_ACCESS,
+        EXPORT, VIEW_HISTORY, REPORTS_ACCESS
+      )
     }
   }
 }
@@ -88,6 +95,29 @@ enum class EnterpriseNavSection(val title: String) {
   REPORTS("Reports"),
   NOTIFICATIONS("Notifications"),
   SETTINGS("Settings")
+}
+
+enum class OfficialControlModule(val number: Int, val title: String, val subtitle: String) {
+  SUPER_DASHBOARD(1, "Super Dashboard", "Master KPIs & quick launch"),
+  USER_MANAGEMENT(2, "User Management", "Search, edit, verify, ban, suspend, social"),
+  ROOM_MANAGEMENT(3, "Room Management", "Create, edit, lock, close, seats, chat"),
+  WALLET_MANAGEMENT(4, "Wallet Management", "Adjust coins, diamonds, inspect wallets"),
+  COIN_MANAGEMENT(5, "Coin Management", "Rates, packages, coin ledger & allocations"),
+  DIAMOND_MANAGEMENT(6, "Diamond Management", "Balances, exchanges, diamond payouts"),
+  VIP_MANAGEMENT(7, "VIP Management", "VIP 1–7 tiers, prices, assign & revoke"),
+  GIFT_MANAGEMENT(8, "Gift Management", "Gifts, lucky gifts, frames, effects"),
+  AGENCY_MANAGEMENT(9, "Agency Management", "Approve, transfer hosts, commissions"),
+  BD_MANAGEMENT(10, "BD Management", "BD teams, leaders & performance"),
+  RESELLER_MANAGEMENT(11, "Reseller Management", "Resellers, Super Resellers, stock"),
+  ADMIN_MANAGEMENT(12, "Admin Management", "12-tier admin hierarchy & accounts"),
+  PERMISSION_MANAGEMENT(13, "Permission Management", "Granular 19-permission RBAC matrix"),
+  REPORTS_MANAGEMENT(14, "Reports Management", "User/room reports & moderation"),
+  NOTIFICATIONS(15, "Notifications", "Global, role & targeted broadcasts"),
+  APP_CONFIGURATION(16, "App Configuration", "Maintenance, force update, feature flags"),
+  SECURITY_CENTER(17, "Security Center", "Active sessions, revoke, auth settings"),
+  AUDIT_LOGS(18, "Audit Logs", "Immutable Super Official audit trail"),
+  FINANCIAL_ANALYTICS(19, "Financial Analytics", "Real revenue, coin & diamond metrics"),
+  SYSTEM_MONITORING(20, "System Monitoring", "Live health, rooms, sync & backups")
 }
 
 // ============================================================================

@@ -26,7 +26,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import com.example.data.model.RoomEntity
 import com.example.data.model.UserEntity
 import com.example.data.model.UserLevelProgressEntity
@@ -72,8 +71,12 @@ fun UserProfileSheet(
   var showTargetStoryViewer by remember { mutableStateOf(false) }
   val cpPartner = remember(targetUser.id) { repository.getCpPartner(targetUser.id) }
 
-  LaunchedEffect(user.id) {
+  val mutualFriends by repository.observeMutualFriends().collectAsState(initial = emptyList())
+  var isMutualFriend by remember(user.id) { mutableStateOf(false) }
+
+  LaunchedEffect(user.id, mutualFriends, isFollowing) {
     isFollowing = repository.isFollowing(user.id)
+    isMutualFriend = mutualFriends.any { it.id == user.id } || repository.isMutualFriend(user.id)
     if (currentUser?.id != user.id) {
       repository.recordProfileVisit(user.id)
     }
@@ -191,7 +194,7 @@ fun UserProfileSheet(
                   modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                 ) {
                   if (b.imageUrl.isNotBlank()) {
-                    AsyncImage(model = b.imageUrl, contentDescription = b.name, modifier = Modifier.size(14.dp).clip(CircleShape))
+                    LivoMediaImage(model = b.imageUrl, contentDescription = b.name, modifier = Modifier.size(14.dp).clip(CircleShape))
                   } else {
                     Text(b.iconEmoji, fontSize = 12.sp)
                   }
@@ -343,16 +346,39 @@ fun UserProfileSheet(
 
           Button(
             onClick = {
-              onDismiss()
-              onOpenChat(user.id)
+              if (isMutualFriend) {
+                onDismiss()
+                onOpenChat(user.id)
+              } else {
+                Toast.makeText(
+                  context,
+                  "Mutual follow required to send private messages.",
+                  Toast.LENGTH_SHORT
+                ).show()
+              }
             },
             shape = RoundedCornerShape(12.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = LivoCyan),
-            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+            colors = ButtonDefaults.buttonColors(
+              containerColor = if (isMutualFriend) LivoCyan else DarkSurfaceBorder
+            ),
+            modifier = Modifier
+              .weight(1f)
+              .heightIn(min = 48.dp)
+              .testTag("profile_message_button")
           ) {
-            Icon(Icons.Default.Chat, contentDescription = null, tint = Color.Black, modifier = Modifier.size(16.dp))
+            Icon(
+              Icons.Default.Chat,
+              contentDescription = "Message",
+              tint = if (isMutualFriend) Color.Black else Color.White.copy(alpha = 0.7f),
+              modifier = Modifier.size(16.dp)
+            )
             Spacer(modifier = Modifier.width(4.dp))
-            Text("Message", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            Text(
+              text = if (isMutualFriend) "Message" else "Friends Only",
+              color = if (isMutualFriend) Color.Black else Color.White.copy(alpha = 0.7f),
+              fontWeight = FontWeight.Bold,
+              fontSize = 11.sp
+            )
           }
 
           Button(

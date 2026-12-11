@@ -26,9 +26,9 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.model.*
+import com.example.ui.components.LivoMediaImage
 import com.example.ui.theme.*
 
 @Composable
@@ -51,7 +51,7 @@ fun RoomThemeBackground(
     // 1. Custom wallpaper or Space default artwork
     val customBg = room?.backgroundUrl.orEmpty()
     if (theme == RoomThemePreset.CUSTOM && customBg.isNotBlank()) {
-      AsyncImage(
+      LivoMediaImage(
         model = customBg,
         contentDescription = "Custom Room Wallpaper",
         contentScale = ContentScale.Crop,

@@ -44,10 +44,12 @@ class MultiAuthEngine(
 ) {
   private val dao = database.platformUpgradeDao()
   private val prefs = context.getSharedPreferences("livo_multi_auth_prefs", Context.MODE_PRIVATE)
-  private val httpClient = OkHttpClient.Builder()
-    .connectTimeout(15, TimeUnit.SECONDS)
-    .readTimeout(20, TimeUnit.SECONDS)
-    .build()
+  private val httpClient: OkHttpClient by lazy {
+    OkHttpClient.Builder()
+      .connectTimeout(15, TimeUnit.SECONDS)
+      .readTimeout(20, TimeUnit.SECONDS)
+      .build()
+  }
 
   private val _activeLocalSessionUserId = MutableStateFlow<String?>(
     prefs.getString("active_local_user_id", null)
@@ -118,6 +120,10 @@ class MultiAuthEngine(
   }
 
   suspend fun registerWithEmailPassword(email: String, password: String): Result<String> = withContext(Dispatchers.IO) {
+    val sysSettings = database.panelDao().getSystemSettings()
+    if (sysSettings != null && !sysSettings.registrationEnabled) {
+      return@withContext Result.failure(IllegalStateException("New user registrations are currently paused by Super Official Admin."))
+    }
     val cleanEmail = email.trim().lowercase()
     if (!android.util.Patterns.EMAIL_ADDRESS.matcher(cleanEmail).matches()) {
       return@withContext Result.failure(IllegalArgumentException("Enter a valid email address."))

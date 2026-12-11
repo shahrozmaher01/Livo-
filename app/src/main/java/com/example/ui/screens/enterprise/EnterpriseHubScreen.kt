@@ -1,6 +1,7 @@
 package com.example.ui.screens.enterprise
 
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -152,7 +153,7 @@ fun EnterpriseHubScreen(
     val user = currentUser ?: return@remember emptyList()
     val now = System.currentTimeMillis()
     val active = allPanels.filter { it.userId == user.id && it.status == "ACTIVE" && (it.expiresAt <= 0L || it.expiresAt > now) }
-    if (user.role == UserRole.OFFICIAL && active.none { it.panelType == PanelType.OFFICIAL.name }) {
+    if ((user.role == UserRole.OFFICIAL || user.isSuperOfficialAdmin()) && active.none { it.panelType == PanelType.OFFICIAL.name }) {
       listOf(
         EnterprisePanelEntity(
           panelId = "PNL-L1-OWNER",
@@ -213,6 +214,12 @@ fun EnterpriseHubScreen(
   }
 
   var ownerToolTab by remember { mutableStateOf(0) } // Used inside Owner/Manager Settings subtabs
+  var activeOfficialModule by remember(activePanel.panelId) { mutableStateOf<OfficialControlModule?>(null) }
+  var selectedWalletUser by remember { mutableStateOf<UserEntity?>(null) }
+
+  BackHandler(enabled = activeOfficialModule != null && activeOfficialModule != OfficialControlModule.SUPER_DASHBOARD) {
+    activeOfficialModule = null
+  }
 
   BoxWithConstraints(
     modifier = Modifier
@@ -234,8 +241,11 @@ fun EnterpriseHubScreen(
           Spacer(modifier = Modifier.height(6.dp))
           authorizedSections.forEach { sec ->
             NavigationRailItem(
-              selected = currentSection == sec,
-              onClick = { currentSection = sec },
+              selected = currentSection == sec && activeOfficialModule == null,
+              onClick = {
+                currentSection = sec
+                activeOfficialModule = null
+              },
               icon = { Icon(navIconFor(sec), contentDescription = sec.title) },
               label = { Text(sec.title, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
               colors = NavigationRailItemDefaults.colors(
@@ -281,7 +291,11 @@ fun EnterpriseHubScreen(
                       overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                      text = "Panel: ${activePanel.panelId} • Acct: ${activePanel.accountId} • Exp: ${formatEnterpriseDate(activePanel.expiresAt)}",
+                      text = if (activePanel.panelType == PanelType.OFFICIAL.name) {
+                        "SUPER OFFICIAL ADMIN ID: $SUPER_OFFICIAL_ADMIN_LIVO_ID"
+                      } else {
+                        "Panel: ${activePanel.panelId} • Acct: ${activePanel.accountId} • Exp: ${formatEnterpriseDate(activePanel.expiresAt)}"
+                      },
                       color = EnterpriseColors.TextMuted,
                       fontSize = 10.sp,
                       maxLines = 1,
@@ -289,7 +303,10 @@ fun EnterpriseHubScreen(
                     )
                   }
                 }
-                EnterpriseStatusPill("L${activePanel.hierarchyLevel}", EnterpriseColors.GoldPrimary)
+                EnterpriseStatusPill(
+                  text = if (activePanel.panelType == PanelType.OFFICIAL.name) "ID $SUPER_OFFICIAL_ADMIN_LIVO_ID" else "L${activePanel.hierarchyLevel}",
+                  color = EnterpriseColors.GoldPrimary
+                )
               }
 
               // Multi-panel switcher if user holds more than one authorized role panel
@@ -318,8 +335,11 @@ fun EnterpriseHubScreen(
                 ) {
                   authorizedSections.forEach { sec ->
                     Tab(
-                      selected = currentSection == sec,
-                      onClick = { currentSection = sec },
+                      selected = currentSection == sec && activeOfficialModule == null,
+                      onClick = {
+                        currentSection = sec
+                        activeOfficialModule = null
+                      },
                       text = {
                         Text(
                           text = sec.title,
@@ -337,7 +357,69 @@ fun EnterpriseHubScreen(
         }
       ) { paddingVals ->
         Box(modifier = Modifier.fillMaxSize().padding(paddingVals)) {
-          when (currentSection) {
+          val openedModule = activeOfficialModule
+          if (activePanel.panelType == PanelType.OFFICIAL.name &&
+            openedModule != null &&
+            openedModule != OfficialControlModule.SUPER_DASHBOARD
+          ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+              Surface(
+                color = EnterpriseColors.SurfaceSidebar,
+                border = BorderStroke(0.6.dp, EnterpriseColors.BorderSubtle),
+                modifier = Modifier.fillMaxWidth()
+              ) {
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                  IconButton(
+                    onClick = { activeOfficialModule = null },
+                    modifier = Modifier.testTag("official_module_back_btn")
+                  ) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to Master Control", tint = EnterpriseColors.GoldBright)
+                  }
+                  Text(
+                    text = "Module ${openedModule.number}: ${openedModule.title}",
+                    color = EnterpriseColors.GoldBright,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                  )
+                }
+              }
+              Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                when (openedModule) {
+                  OfficialControlModule.SUPER_DASHBOARD -> Unit
+                  OfficialControlModule.USER_MANAGEMENT -> SuperAdminUserManagementView(
+                    repository = repository,
+                    onOpenWalletForUser = { u ->
+                      selectedWalletUser = u
+                      activeOfficialModule = OfficialControlModule.WALLET_MANAGEMENT
+                    }
+                  )
+                  OfficialControlModule.ROOM_MANAGEMENT -> SuperAdminRoomManagementView(repository)
+                  OfficialControlModule.WALLET_MANAGEMENT -> SuperAdminWalletManagementView(repository, selectedWalletUser)
+                  OfficialControlModule.COIN_MANAGEMENT -> SuperAdminCoinManagementView(repository)
+                  OfficialControlModule.DIAMOND_MANAGEMENT -> SuperAdminDiamondManagementView(repository)
+                  OfficialControlModule.VIP_MANAGEMENT -> SuperAdminVipControlView(repository)
+                  OfficialControlModule.GIFT_MANAGEMENT -> OfficialGiftAdminView(repository)
+                  OfficialControlModule.AGENCY_MANAGEMENT -> AgencyOperationsView(activePanel, repository, allAgencies, hostProfiles)
+                  OfficialControlModule.BD_MANAGEMENT -> BdOperationsView(activePanel, repository, bdProfiles, allAgencies)
+                  OfficialControlModule.RESELLER_MANAGEMENT -> CoinResellerOperationsView(activePanel, repository, resellerProfiles, ledger)
+                  OfficialControlModule.ADMIN_MANAGEMENT -> ManagementTierView(activePanel, repository, allPanels, allUsers, allRooms, allReports, departments)
+                  OfficialControlModule.PERMISSION_MANAGEMENT -> DynamicPanelBuilderView(repository, panelConfigs, panelTemplates)
+                  OfficialControlModule.REPORTS_MANAGEMENT -> SuperAdminReportsView(repository)
+                  OfficialControlModule.NOTIFICATIONS -> SuperAdminNotificationsView(repository)
+                  OfficialControlModule.APP_CONFIGURATION -> SuperAdminAppConfigView(repository)
+                  OfficialControlModule.SECURITY_CENTER -> SuperAdminSecurityCenterView(repository)
+                  OfficialControlModule.AUDIT_LOGS -> SuperAdminAuditLogsView(repository)
+                  OfficialControlModule.FINANCIAL_ANALYTICS -> SuperAdminFinancialAnalyticsView(repository)
+                  OfficialControlModule.SYSTEM_MONITORING -> SuperAdminSystemMonitoringView(repository)
+                }
+              }
+            }
+          } else when (currentSection) {
             EnterpriseNavSection.DASHBOARD -> {
               when (activePanel.panelType) {
                 PanelType.OFFICIAL.name -> OwnerMasterDashboardView(
@@ -349,6 +431,14 @@ fun EnterpriseHubScreen(
                   onOpenSettingsSubTab = { idx ->
                     ownerToolTab = idx
                     currentSection = EnterpriseNavSection.SETTINGS
+                  },
+                  onOpenModule = { mod ->
+                    if (mod == OfficialControlModule.SUPER_DASHBOARD) {
+                      activeOfficialModule = null
+                    } else {
+                      selectedWalletUser = null
+                      activeOfficialModule = mod
+                    }
                   },
                   onRefreshMetrics = { refreshTrigger++ }
                 )

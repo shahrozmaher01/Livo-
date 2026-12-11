@@ -21,10 +21,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import com.example.data.model.GameModuleEntity
 import com.example.data.model.RoomEntity
 import com.example.data.repository.LivoRepository
+import com.example.ui.components.LivoMediaImage
 import com.example.ui.theme.*
 import kotlinx.coroutines.launch
 
@@ -219,7 +219,7 @@ fun RoomGamesSheet(
                     modifier = Modifier.padding(12.dp)
                   ) {
                     if (mod.iconUrl.isNotBlank()) {
-                      AsyncImage(model = mod.iconUrl, contentDescription = mod.name, modifier = Modifier.size(34.dp))
+                      LivoMediaImage(model = mod.iconUrl, contentDescription = mod.name, modifier = Modifier.size(34.dp))
                     } else {
                       Text(mod.iconEmoji, fontSize = 26.sp)
                     }

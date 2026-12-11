@@ -96,7 +96,7 @@ test("Users & Public Profiles: PII isolation, role escalation prevention & email
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).set({
       userId: ALICE_UID,
-      livoId: 10001001,
+      livoId: 10002001,
       email: "alice@example.com",
       nickname: "AliceVoice",
       avatarUrl: "https://example.com/a.jpg",
@@ -118,7 +118,7 @@ test("Users & Public Profiles: PII isolation, role escalation prevention & email
   await assertSucceeds(
     aliceDb.collection("public_profiles").doc(ALICE_UID).set({
       userId: ALICE_UID,
-      livoId: 10001001,
+      livoId: 10002001,
       nickname: "AliceVoice",
       avatarUrl: "https://example.com/a.jpg",
       role: "USER",
@@ -261,7 +261,7 @@ test("Voice Rooms: create, seat management, participant presence, messages, and 
       roomNumber: 842504,
       title: "Sherry Lounge",
       ownerId: ALICE_UID,
-      ownerLivoId: 10001001,
+      ownerLivoId: 10002001,
       ownerName: "AliceVoice",
       ownerAvatar: "https://example.com/a.jpg",
       coverUrl: "https://example.com/cover.jpg",
@@ -296,7 +296,7 @@ test("Voice Rooms: create, seat management, participant presence, messages, and 
       roomNumber: 842505,
       title: "Ghost Room",
       ownerId: ALICE_UID,
-      ownerLivoId: 10001001,
+      ownerLivoId: 10002001,
       ownerName: "AliceVoice",
       category: "CHAT",
       seatCount: 8,
@@ -320,7 +320,7 @@ test("Voice Rooms: create, seat management, participant presence, messages, and 
       roomId,
       seatIndex: 0,
       userId: ALICE_UID,
-      userLivoId: 10001001,
+      userLivoId: 10002001,
       userName: "AliceVoice",
       userAvatar: "https://example.com/a.jpg",
       userRole: "USER",
@@ -466,7 +466,7 @@ test("Gifts, VIP, CP, Home Banners, Conversations, Follows, Panels & Payouts", a
   await assertSucceeds(
     aliceDb.collection("vip_memberships").doc(ALICE_UID).set({
       userId: ALICE_UID,
-      userLivoId: 10001001,
+      userLivoId: 10002001,
       vipLevel: 3,
       status: "ACTIVE",
       startedAtMillis: Date.now() - 10000,
@@ -532,8 +532,40 @@ test("Gifts, VIP, CP, Home Banners, Conversations, Follows, Panels & Payouts", a
   );
   await assertSucceeds(bobDb.collection("home_banners").where("isEnabled", "==", true).get());
 
-  // Conversations & Direct Messages
+  // Conversations & Direct Messages: blocked before mutual follow, allowed after BOTH follow edges exist
   const convId = `${ALICE_UID}__${BOB_UID}`;
+  // One-way follow (Alice -> Bob only) MUST still fail conversation creation
+  await assertSucceeds(
+    aliceDb.collection("follows").doc(`${ALICE_UID}__${BOB_UID}`).set({
+      followerId: ALICE_UID,
+      followingId: BOB_UID,
+      createdAt: ts,
+    })
+  );
+  await assertFails(
+    aliceDb.collection("conversations").doc(convId).set({
+      participantIds: [ALICE_UID, BOB_UID],
+      senderId: ALICE_UID,
+      senderName: "AliceVoice",
+      senderAvatar: "",
+      receiverId: BOB_UID,
+      receiverName: "BobListener",
+      receiverAvatar: "",
+      lastMessage: "Blocked one-way!",
+      lastTimestampMillis: Date.now(),
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Bob follows Alice back -> mutual friends -> conversation + TEXT/IMAGE/VOICE messages succeed
+  await assertSucceeds(
+    bobDb.collection("follows").doc(`${BOB_UID}__${ALICE_UID}`).set({
+      followerId: BOB_UID,
+      followingId: ALICE_UID,
+      createdAt: ts,
+    })
+  );
   await assertSucceeds(
     aliceDb.collection("conversations").doc(convId).set({
       participantIds: [ALICE_UID, BOB_UID],
@@ -556,6 +588,7 @@ test("Gifts, VIP, CP, Home Banners, Conversations, Follows, Panels & Payouts", a
       senderId: ALICE_UID,
       receiverId: BOB_UID,
       content: "Hey Bob!",
+      mediaType: "TEXT",
       isRead: false,
       createdAt: ts,
     })
@@ -601,9 +634,9 @@ test("Gifts, VIP, CP, Home Banners, Conversations, Follows, Panels & Payouts", a
   await assertFails(
     bobDb.collection("enterprise_panels").doc("PNL-L2-TEST").set({
       panelId: "PNL-L2-TEST",
-      accountId: "ACC-10001001",
+      accountId: "ACC-10002001",
       userId: ALICE_UID,
-      userLivoId: 10001001,
+      userLivoId: 10002001,
       userName: "AliceVoice",
       panelType: "MANAGER",
       hierarchyLevel: 2,
@@ -616,9 +649,9 @@ test("Gifts, VIP, CP, Home Banners, Conversations, Follows, Panels & Payouts", a
   await assertSucceeds(
     officialDb.collection("enterprise_panels").doc("PNL-L2-TEST").set({
       panelId: "PNL-L2-TEST",
-      accountId: "ACC-10001001",
+      accountId: "ACC-10002001",
       userId: ALICE_UID,
-      userLivoId: 10001001,
+      userLivoId: 10002001,
       userName: "AliceVoice",
       parentUserId: OFFICIAL_UID,
       departmentId: "GLOBAL",
@@ -760,7 +793,7 @@ test("Media Assets, Stories, Dynamic Gifts, Room Game Sessions & CP Configuratio
       roomNumber: 889900,
       title: "Games Party",
       ownerId: ALICE_UID,
-      ownerLivoId: 10001001,
+      ownerLivoId: 10002001,
       ownerName: "AliceVoice",
       category: "GAMING",
       seatCount: 8,
@@ -869,7 +902,7 @@ test("Platform Upgrade Security: unauthenticated denied, manager RBAC enforced, 
   await assertSucceeds(
     officialDb.collection("manager_role_permissions").doc(ALICE_UID).set({
       userId: ALICE_UID,
-      userLivoId: 10001001,
+      userLivoId: 10002001,
       userName: "AliceManager",
       managerRole: "STUDIO_MANAGER",
       canManageFrames: true,
@@ -1012,9 +1045,9 @@ test("Platform Upgrade Security: unauthenticated denied, manager RBAC enforced, 
     aliceDb.collection("users").doc(ALICE_UID).collection("auth_methods").doc("m_pass").set({
       methodId: "m_pass",
       userId: ALICE_UID,
-      livoId: 10001001,
+      livoId: 10002001,
       methodType: "LIVO_ID_PASSWORD",
-      identifier: "10001001",
+      identifier: "10002001",
       passwordSalt: "c2FsdA==",
       passwordHash: "aGFzaA==",
       isVerified: true,
@@ -1059,7 +1092,7 @@ test("Platform Upgrade Security: unauthenticated denied, manager RBAC enforced, 
     aliceDb.collection("couple_requests").doc("cp_req_1").set({
       requestId: "cp_req_1",
       senderId: ALICE_UID,
-      senderLivoId: 10001001,
+      senderLivoId: 10002001,
       senderName: "AliceVoice",
       receiverId: BOB_UID,
       receiverLivoId: 10001002,
@@ -1111,7 +1144,7 @@ test("Platform Upgrade Security: unauthenticated denied, manager RBAC enforced, 
   await assertFails(
     aliceDb.collection("level_progress").doc(ALICE_UID).set({
       userId: ALICE_UID,
-      userLivoId: 10001001,
+      userLivoId: 10002001,
       userName: "AliceVoice",
       charmPoints: 100,
       charmLevel: 105,
@@ -1189,7 +1222,7 @@ test("System Overhaul Security: Official 62378446 lock, livo_id_auth_lookup, ent
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).set({
       userId: ALICE_UID,
-      livoId: 10001001,
+      livoId: 10002001,
       email: "alice@example.com",
       nickname: "AliceVoice",
       countryCode: "PK",
@@ -1206,14 +1239,14 @@ test("System Overhaul Security: Official 62378446 lock, livo_id_auth_lookup, ent
 
   // Livo ID auth lookup: single doc get allowed pre-login, list denied, owner write allowed
   await assertSucceeds(
-    aliceDb.collection("livo_id_auth_lookup").doc("10001001").set({
-      livoId: 10001001,
+    aliceDb.collection("livo_id_auth_lookup").doc("10002001").set({
+      livoId: 10002001,
       userId: ALICE_UID,
       email: "alice@example.com",
       updatedAt: ts,
     })
   );
-  await assertSucceeds(unauthDb.collection("livo_id_auth_lookup").doc("10001001").get());
+  await assertSucceeds(unauthDb.collection("livo_id_auth_lookup").doc("10002001").get());
   await assertFails(unauthDb.collection("livo_id_auth_lookup").get());
 
   // BD profile & Agency creation with BD + Country; owner cannot delete agency
@@ -1236,7 +1269,7 @@ test("System Overhaul Security: Official 62378446 lock, livo_id_auth_lookup, ent
       agencyCode: "AG1001",
       name: "Starlight Voice",
       ownerId: ALICE_UID,
-      ownerLivoId: 10001001,
+      ownerLivoId: 10002001,
       ownerName: "AliceVoice",
       bdId: "BD-20001002",
       logoUrl: "https://example.com/logo.jpg",
@@ -1300,7 +1333,7 @@ test("System Overhaul Security: Official 62378446 lock, livo_id_auth_lookup, ent
     aliceDb.collection("couple_requests").doc("cp_bind_50k").set({
       requestId: "cp_bind_50k",
       senderId: ALICE_UID,
-      senderLivoId: 10001001,
+      senderLivoId: 10002001,
       senderName: "AliceVoice",
       receiverId: BOB_UID,
       receiverLivoId: 10001002,
@@ -1327,5 +1360,502 @@ test("System Overhaul Security: Official 62378446 lock, livo_id_auth_lookup, ent
     })
   );
 });
+
+// ============================================================================
+// 8. Super Official Admin ID 10001001: System Control, Anti-Escalation, Audit Logs & Finance
+// ============================================================================
+test("Super Official Admin 10001001: isolation, anti-escalation, system settings, immutable audit logs & wallet transactions", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: "alice@example.com", email_verified: true }).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID, { email: "bob@example.com", email_verified: true }).firestore();
+  const officialDb = testEnv.authenticatedContext(OFFICIAL_UID, { email: OFFICIAL_EMAIL, email_verified: true }).firestore();
+  const off10001Uid = "super_official_10001001_uid";
+  const off10001Db = testEnv.authenticatedContext(off10001Uid, { email: "root10001001@livo.app", email_verified: true }).firestore();
+  const subAdminUid = "sub_admin_uid";
+  const subAdminDb = testEnv.authenticatedContext(subAdminUid, { email: "subadmin@livo.app", email_verified: true }).firestore();
+  const ts = pastDate(4000);
+
+  // 1. Unauthenticated denied across all new collections
+  await assertFails(unauthDb.collection("system_settings").doc("current").get());
+  await assertFails(unauthDb.collection("admin_accounts").get());
+  await assertFails(unauthDb.collection("admin_audit_logs").get());
+  await assertFails(unauthDb.collection("financial_transactions").get());
+  await assertFails(unauthDb.collection("user_wallets").get());
+  await assertFails(unauthDb.collection("reports").get());
+
+  // 2. Non-official CANNOT claim reserved Super Official ID 10001001
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      livoId: 10001001,
+      email: "alice@example.com",
+      nickname: "Spoof10001001",
+      role: "USER",
+      level: 1,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertFails(
+    aliceDb.collection("official_livo_ids").doc("10001001").set({
+      livoId: 10001001,
+      userId: ALICE_UID,
+      updatedAt: ts,
+    })
+  );
+
+  // Regular user CANNOT self-verify or self-set suspendedUntilMillis
+  await assertFails(
+    bobDb.collection("users").doc(BOB_UID).set({
+      userId: BOB_UID,
+      livoId: 10002002,
+      email: "bob@example.com",
+      nickname: "BobVerifiedSpoof",
+      role: "USER",
+      level: 1,
+      isVerified: true,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("users").doc(BOB_UID).set({
+      userId: BOB_UID,
+      livoId: 10002002,
+      email: "bob@example.com",
+      nickname: "BobNormal",
+      role: "USER",
+      level: 1,
+      isVerified: false,
+      suspendedUntilMillis: 0,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // 3. Official email provisions Super Official ID 10001001 -> off10001Uid inherits full Super Official Root authority
+  await assertSucceeds(
+    officialDb.collection("official_livo_ids").doc("10001001").set({
+      livoId: 10001001,
+      userId: off10001Uid,
+      email: "root10001001@livo.app",
+      role: "OFFICIAL",
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    off10001Db.collection("users").doc(off10001Uid).set({
+      userId: off10001Uid,
+      livoId: 10001001,
+      email: "root10001001@livo.app",
+      nickname: "Super Official",
+      role: "OFFICIAL",
+      level: 100,
+      isVerified: true,
+      suspendedUntilMillis: 0,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    off10001Db.collection("admin_accounts").doc(off10001Uid).set({
+      userId: off10001Uid,
+      livoId: 10001001,
+      accountId: "SUPER-OFFICIAL-10001001",
+      panelId: "panel_super_official_10001001",
+      userName: "Super Official",
+      email: "root10001001@livo.app",
+      role: "OFFICIAL",
+      hierarchyLevel: 1,
+      permissionsCsv: "VIEW,CREATE,EDIT,DELETE,APPROVE,REJECT,ASSIGN,TRANSFER,MANAGE,EXPORT,VIEW_HISTORY",
+      status: "ACTIVE",
+      isPrimarySuperOfficial: true,
+      coinInventoryLimit: 999999999,
+      updatedAt: ts,
+    })
+  );
+
+  // 4. Super Official 10001001 delegates Level 4 Sub-Admin; sub-admin CANNOT modify 10001001, edit permissions, or edit system_settings
+  await assertSucceeds(
+    off10001Db.collection("admins").doc(subAdminUid).set({
+      userId: subAdminUid,
+      role: "ADMIN",
+      hierarchyLevel: 4,
+      livoId: 20003003,
+      email: "subadmin@livo.app",
+      grantedBy: off10001Uid,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertFails(
+    subAdminDb.collection("users").doc(off10001Uid).update({
+      isBanned: true,
+      role: "USER",
+      updatedAt: pastDate(500),
+    })
+  );
+  await assertFails(
+    subAdminDb.collection("admin_accounts").doc(off10001Uid).update({
+      status: "SUSPENDED",
+      updatedAt: pastDate(500),
+    })
+  );
+  await assertFails(
+    subAdminDb.collection("admin_permissions").doc(subAdminUid).set({
+      targetId: subAdminUid,
+      userId: subAdminUid,
+      role: "OFFICIAL",
+      permissionsCsv: "VIEW,CREATE,EDIT,DELETE,MANAGE",
+      updatedAt: pastDate(500),
+    })
+  );
+  await assertFails(
+    subAdminDb.collection("system_settings").doc("current").set({
+      id: "current",
+      appName: "Hacked",
+      maintenanceMode: true,
+      maintenanceMessage: "Down",
+      minSupportedVersionCode: 1,
+      forceUpdateEnabled: false,
+      forceUpdateMessage: "",
+      registrationEnabled: false,
+      roomCreationEnabled: false,
+      minLevelForRoomCreation: 1,
+      globalChatEnabled: false,
+      giftSendingEnabled: false,
+      vipStoreEnabled: false,
+      vipPurchaseEnabled: false,
+      updatedAt: pastDate(500),
+    })
+  );
+
+  // 5. Super Official 10001001 writes System Settings, Admin Roles, Permissions, Atomic Wallet & Financial Ledger, Reports, and Append-Only Audit Logs
+  await assertSucceeds(
+    off10001Db.collection("system_settings").doc("current").set({
+      id: "current",
+      appName: "Livo",
+      maintenanceMode: false,
+      maintenanceMessage: "Scheduled maintenance",
+      minSupportedVersionCode: 1,
+      forceUpdateEnabled: false,
+      forceUpdateMessage: "Please update Livo",
+      registrationEnabled: true,
+      roomCreationEnabled: true,
+      minLevelForRoomCreation: 1,
+      globalChatEnabled: true,
+      giftSendingEnabled: true,
+      vipStoreEnabled: true,
+      vipPurchaseEnabled: true,
+      promotionalNotice: "Welcome to Livo",
+      updatedBy: "Super Official (10001001)",
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(bobDb.collection("system_settings").doc("current").get());
+
+  await assertSucceeds(
+    off10001Db.collection("admin_roles").doc("MANAGER").set({
+      roleKey: "MANAGER",
+      displayName: "Manager",
+      hierarchyLevel: 2,
+      defaultPermissionsCsv: "VIEW,CREATE,EDIT,APPROVE,VIEW_HISTORY",
+      isImmutableMaster: false,
+      updatedBy: off10001Uid,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    off10001Db.collection("admin_permissions").doc(subAdminUid).set({
+      targetId: subAdminUid,
+      userId: subAdminUid,
+      role: "ADMIN",
+      permissionsCsv: "VIEW,EDIT",
+      viewEnabled: true,
+      editEnabled: true,
+      updatedBy: off10001Uid,
+      updatedAt: ts,
+    })
+  );
+
+  // Append-only Audit Logs: create succeeds, update & delete fail even for Super Official
+  await assertSucceeds(
+    off10001Db.collection("admin_audit_logs").doc("audit_1").set({
+      id: "audit_1",
+      actorId: off10001Uid,
+      actorName: "Super Official",
+      actorRole: "Super Official (10001001)",
+      action: "VERIFY_USER",
+      targetType: "USER",
+      targetId: BOB_UID,
+      reason: "Trusted host",
+      details: "Verified Bob",
+      timestampMillis: Date.now(),
+      createdAt: ts,
+    })
+  );
+  await assertFails(
+    off10001Db.collection("admin_audit_logs").doc("audit_1").update({
+      action: "TAMPERED",
+    })
+  );
+  await assertFails(off10001Db.collection("admin_audit_logs").doc("audit_1").delete());
+
+  // Wallet mirror + Financial Transaction + Report resolution + Room owner reassignment
+  await assertSucceeds(
+    off10001Db.collection("user_wallets").doc(BOB_UID).set({
+      userId: BOB_UID,
+      balance: 50000,
+      diamondBalance: 1000,
+      totalRecharged: 50000,
+      totalSpent: 0,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    off10001Db.collection("financial_transactions").doc("TX-SA-001").set({
+      transactionId: "TX-SA-001",
+      userId: BOB_UID,
+      currency: "COINS",
+      amount: 50000,
+      balanceBefore: 0,
+      balanceAfter: 50000,
+      type: "ADMIN_CREDIT",
+      actorId: off10001Uid,
+      reason: "Welcome bonus",
+      status: "COMPLETED",
+      createdAt: ts,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("reports").doc("rep_1").set({
+      id: "rep_1",
+      reporterId: ALICE_UID,
+      targetId: BOB_UID,
+      targetType: "USER",
+      reason: "Spam",
+      status: "PENDING",
+      createdAtMillis: Date.now() - 1000,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    off10001Db.collection("reports").doc("rep_1").update({
+      status: "RESOLVED",
+      resolvedAtMillis: Date.now(),
+      updatedAt: pastDate(200),
+    })
+  );
+
+  // Admin creates a room on behalf of Bob and reassigns owner to Alice
+  await assertSucceeds(
+    off10001Db.collection("rooms").doc("room_admin_created").set({
+      roomNumber: 556677,
+      title: "Official Featured Room",
+      ownerId: BOB_UID,
+      ownerLivoId: 10002002,
+      ownerName: "BobNormal",
+      category: "PARTY",
+      seatCount: 8,
+      isActive: true,
+      status: "ACTIVE",
+      listenersCount: 0,
+      occupiedSeatsCount: 0,
+      lastHeartbeatAt: Date.now(),
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    off10001Db.collection("rooms").doc("room_admin_created").update({
+      ownerId: ALICE_UID,
+      ownerLivoId: 10002001,
+      ownerName: "AliceVoice",
+      updatedAt: pastDate(100),
+    })
+  );
+});
+
+// ============================================================================
+// 9. Base64 Media Fields, Theme Settings Isolation & Mutual-Follow Chat Media
+// ============================================================================
+test("Base64 Media, Theme Settings & Mutual-Follow Voice/Image Chat Enforcement", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: "alice@example.com", email_verified: true }).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID, { email: "bob@example.com", email_verified: true }).firestore();
+  const ts = pastDate(5000);
+  const sampleBase64Img = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/";
+
+  // 1. User photoBase64 & Room dpBase64/coverBase64/ownerCountryFlag succeed within size limits
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      livoId: 10002001,
+      email: "alice@example.com",
+      nickname: "AliceBase64",
+      avatarUrl: sampleBase64Img,
+      photoBase64: sampleBase64Img,
+      role: "USER",
+      level: 1,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("public_profiles").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      livoId: 10002001,
+      nickname: "AliceBase64",
+      avatarUrl: sampleBase64Img,
+      photoBase64: sampleBase64Img,
+      role: "USER",
+      level: 1,
+      status: "ACTIVE",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("rooms").doc("room_base64").set({
+      roomNumber: 901234,
+      title: "Cover & DP Lounge",
+      ownerId: ALICE_UID,
+      ownerLivoId: 10002001,
+      ownerName: "AliceBase64",
+      ownerAvatar: sampleBase64Img,
+      ownerCountryFlag: "\uD83C\uDDF5\uD83C\uDDF0",
+      dpBase64: sampleBase64Img,
+      coverUrl: sampleBase64Img,
+      coverBase64: sampleBase64Img,
+      category: "MUSIC",
+      seatCount: 8,
+      isActive: true,
+      status: "ACTIVE",
+      listenersCount: 1,
+      occupiedSeatsCount: 0,
+      lastHeartbeatAt: Date.now(),
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Non-owner Bob cannot overwrite Alice's room DP or Cover
+  await assertFails(
+    bobDb.collection("rooms").doc("room_base64").update({
+      coverBase64: sampleBase64Img,
+      updatedAt: pastDate(1000),
+    })
+  );
+
+  // 2. /users/{uid}/settings/theme owner-isolated and supports bgBase64/bgHash
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("settings").doc("theme").set({
+      userId: ALICE_UID,
+      themeMode: "CUSTOM",
+      activePresetId: "preset_custom_bg",
+      customBackgroundUrl: sampleBase64Img,
+      bgBase64: sampleBase64Img,
+      bgHash: "sha256_abc123",
+      overlayAlpha: 0.45,
+      updatedAt: ts,
+    })
+  );
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("settings").doc("theme").get()
+  );
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("settings").doc("theme").set({
+      userId: BOB_UID,
+      themeMode: "BLACK",
+      updatedAt: ts,
+    })
+  );
+
+  // 3. Canonical follows ID check: mismatched doc ID rejected
+  await assertFails(
+    aliceDb.collection("follows").doc("arbitrary_id").set({
+      followerId: ALICE_UID,
+      followingId: BOB_UID,
+      createdAt: ts,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("follows").doc(`${ALICE_UID}__${BOB_UID}`).set({
+      followerId: ALICE_UID,
+      followingId: BOB_UID,
+      createdAt: ts,
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("follows").doc(`${BOB_UID}__${ALICE_UID}`).set({
+      followerId: BOB_UID,
+      followingId: ALICE_UID,
+      createdAt: ts,
+    })
+  );
+
+  // 4. IMAGE & VOICE messages allowed for mutual friends; blocked immediately after unfollow
+  const convId = `${ALICE_UID}__${BOB_UID}`;
+  await assertSucceeds(
+    aliceDb.collection("conversations").doc(convId).set({
+      participantIds: [ALICE_UID, BOB_UID],
+      senderId: ALICE_UID,
+      senderName: "AliceBase64",
+      senderAvatar: sampleBase64Img,
+      receiverId: BOB_UID,
+      receiverName: "Bob",
+      receiverAvatar: "",
+      lastMessage: "[Voice]",
+      lastTimestampMillis: Date.now(),
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("conversations").doc(convId).collection("messages").doc("pm_img").set({
+      conversationId: convId,
+      participantIds: [ALICE_UID, BOB_UID],
+      senderId: ALICE_UID,
+      receiverId: BOB_UID,
+      content: "[Photo]",
+      mediaType: "IMAGE",
+      mediaData: sampleBase64Img,
+      durationSec: 0,
+      isRead: false,
+      createdAt: ts,
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("conversations").doc(convId).collection("messages").doc("pm_voice").set({
+      conversationId: convId,
+      participantIds: [ALICE_UID, BOB_UID],
+      senderId: BOB_UID,
+      receiverId: ALICE_UID,
+      content: "[Voice 6s]",
+      mediaType: "VOICE",
+      mediaData: "AAAAIGZ0eXBNNEEg",
+      durationSec: 6,
+      isRead: false,
+      createdAt: ts,
+    })
+  );
+
+  // Alice unfollows Bob -> subsequent message from Bob is denied
+  await assertSucceeds(
+    aliceDb.collection("follows").doc(`${ALICE_UID}__${BOB_UID}`).delete()
+  );
+  await assertFails(
+    bobDb.collection("conversations").doc(convId).collection("messages").doc("pm_after_unfollow").set({
+      conversationId: convId,
+      participantIds: [ALICE_UID, BOB_UID],
+      senderId: BOB_UID,
+      receiverId: ALICE_UID,
+      content: "Should fail",
+      mediaType: "TEXT",
+      isRead: false,
+      createdAt: pastDate(500),
+    })
+  );
+});
+
 
 

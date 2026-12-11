@@ -28,9 +28,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import com.example.data.model.*
 import com.example.ui.components.CpLevelBadge
+import com.example.ui.components.LivoMediaImage
 import com.example.ui.components.VipBadgePill
 import com.example.ui.components.vipNameColor
 import com.example.ui.theme.*
@@ -229,7 +229,7 @@ fun RoomChatStream(
                 msg.senderId?.let { usersById[it]?.avatarUrl }.orEmpty()
               }
               if (avatarSrc.isNotBlank()) {
-                AsyncImage(
+                LivoMediaImage(
                   model = avatarSrc,
                   contentDescription = msg.senderName,
                   contentScale = ContentScale.Crop,
@@ -474,7 +474,7 @@ fun RoomBottomControlBar(
                   modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                 ) {
                   if (em.mediaUrl.isNotBlank()) {
-                    AsyncImage(
+                    LivoMediaImage(
                       model = em.mediaUrl,
                       contentDescription = em.name,
                       modifier = Modifier.size(26.dp)

@@ -12,14 +12,14 @@ import android.provider.OpenableColumns
 import android.util.Base64
 import android.util.Log
 import androidx.exifinterface.media.ExifInterface
+import com.example.data.media.EncodedImageResult
+import com.example.data.media.LivoImagePreset
+import com.example.data.media.LivoImageProcessor
 import com.example.data.model.MediaUploadProgress
 import com.example.data.model.StorySystemConfigEntity
 import com.example.data.model.UploadedMediaResult
-import com.google.firebase.Firebase
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.storage.StorageMetadata
-import com.google.firebase.storage.storage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -417,15 +417,14 @@ class LivoCloudMediaManager(
   }
 
   /**
-   * Uploads a cropped/selected image to Firebase Cloud Storage and returns its verified HTTPS download URL.
-   * Never falls back to local file/content/Base64 URIs so cross-device images always load consistently.
+   * Processes and compresses a selected/cropped image via EXIF rotation, downscaling, and iterative
+   * JPEG compression into a Firestore-safe Base64 data URI strictly under each preset's byte limit.
    */
-  suspend fun uploadImageToCloudStorage(
+  suspend fun encodeImageWithPreset(
     uri: Uri,
-    folder: String,
-    prefix: String = "img"
-  ): Result<String> = withContext(Dispatchers.IO) {
-    val uid = authUidProvider()
+    preset: LivoImagePreset
+  ): Result<EncodedImageResult> = withContext(Dispatchers.IO) {
+    authUidProvider()
       ?: return@withContext Result.failure(IllegalStateException("Authentication required before uploading media."))
 
     val inspection = inspectUri(uri, preferredTypeHint = "IMAGE").getOrElse { err ->
@@ -435,42 +434,25 @@ class LivoCloudMediaManager(
       return@withContext Result.failure(IllegalArgumentException("Please select an image file."))
     }
 
-    val (payloadBytes, finalMime, _) = prepareImagePayload(uri, inspection.mimeType)
-    if (payloadBytes.isEmpty()) {
-      return@withContext Result.failure(IllegalStateException("Unable to read selected image bytes."))
-    }
-    if (payloadBytes.size > 10 * 1024 * 1024) {
-      return@withContext Result.failure(IllegalArgumentException("Image exceeds 10 MB upload limit."))
-    }
+    LivoImageProcessor.processUriToBase64(context, uri, preset)
+  }
 
-    val safeFolder = folder.replace(Regex("[^a-zA-Z0-9_-]"), "_").ifBlank { "media" }
-    val safePrefix = prefix.replace(Regex("[^a-zA-Z0-9_-]"), "_").ifBlank { "img" }
-    val ext = when (finalMime) {
-      "image/png" -> "png"
-      "image/webp" -> "webp"
-      "image/gif" -> "gif"
-      else -> "jpg"
+  suspend fun uploadImageToCloudStorage(
+    uri: Uri,
+    folder: String,
+    prefix: String = "img"
+  ): Result<String> = withContext(Dispatchers.IO) {
+    val f = folder.lowercase()
+    val p = prefix.lowercase()
+    val preset = when {
+      f.contains("avatar") || f.contains("profile") || p == "dp" && !f.contains("room") -> LivoImagePreset.PROFILE_PHOTO
+      f.contains("room") && (p.contains("cover") || p.contains("bg") || p.contains("banner") || p.contains("wallpaper")) -> LivoImagePreset.ROOM_COVER
+      f.contains("room") -> LivoImagePreset.ROOM_DP
+      f.contains("theme") || f.contains("background") || p.contains("bg") -> LivoImagePreset.APP_BACKGROUND
+      f.contains("agenc") || p.contains("logo") -> LivoImagePreset.AGENCY_LOGO
+      else -> LivoImagePreset.CHAT_IMAGE
     }
-    val objectPath = "$safeFolder/$uid/${safePrefix}_${UUID.randomUUID().toString().replace("-", "").take(16)}.$ext"
-
-    return@withContext try {
-      val storageRef = Firebase.storage.reference.child(objectPath)
-      val metadata = StorageMetadata.Builder()
-        .setContentType(finalMime)
-        .setCustomMetadata("ownerUid", uid)
-        .build()
-      storageRef.putBytes(payloadBytes, metadata).await()
-      val downloadUrl = storageRef.downloadUrl.await().toString()
-      if (!downloadUrl.startsWith("https://", ignoreCase = true)) {
-        return@withContext Result.failure(IllegalStateException("Storage did not return a valid HTTPS URL."))
-      }
-      Result.success(downloadUrl)
-    } catch (e: CancellationException) {
-      throw e
-    } catch (e: Exception) {
-      Log.e(TAG, "Cloud Storage upload failed at $objectPath: ${e.message}", e)
-      Result.failure(IllegalStateException("Cloud upload failed: ${e.message ?: e::class.java.simpleName}", e))
-    }
+    encodeImageWithPreset(uri, preset).map { it.dataUri }
   }
 
   private fun prepareImagePayload(uri: Uri, originalMime: String): Triple<ByteArray, String, String> {

@@ -27,9 +27,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import com.example.data.model.*
 import com.example.data.repository.LivoRepository
+import com.example.ui.components.LivoMediaImage
 import com.example.ui.theme.*
 import kotlinx.coroutines.launch
 
@@ -122,7 +122,7 @@ fun BannerManagementSection(
                 .background(Brush.horizontalGradient(listOf(Color(banner.primaryColorHex), Color(banner.secondaryColorHex))))
             ) {
               if (banner.imageUrl.isNotBlank()) {
-                AsyncImage(
+                LivoMediaImage(
                   model = banner.imageUrl,
                   contentDescription = banner.title,
                   contentScale = ContentScale.Crop,

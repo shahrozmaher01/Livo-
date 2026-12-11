@@ -50,6 +50,8 @@ fun LoginScreen(
   val coroutineScope = rememberCoroutineScope()
   val credentialManager = remember(context) { CredentialManager.create(context) }
   val authSettings by repository.multiAuth.observeAuthSettings().collectAsState(initial = AuthSystemSettingsEntity())
+  val sysSettings by repository.superAdmin.observeSystemSettings()
+    .collectAsState(initial = com.example.data.model.SystemSettingsEntity())
   val themeState = LocalLivoThemeState.current
 
   var isLoading by remember { mutableStateOf(false) }
@@ -345,6 +347,15 @@ fun LoginScreen(
                       fontSize = 12.sp
                     )
                   }
+                }
+
+                if (isRegisterMode && !sysSettings.registrationEnabled) {
+                  Text(
+                    text = "New registrations are currently paused by administration.",
+                    color = Color(0xFFFCA5A5),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium
+                  )
                 }
 
                 OutlinedTextField(

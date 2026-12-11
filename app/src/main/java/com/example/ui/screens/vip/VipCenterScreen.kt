@@ -26,6 +26,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.VipCatalog
+import com.example.data.model.isSuperOfficialAdmin
 import com.example.data.repository.LivoRepository
 import com.example.ui.components.*
 import com.example.ui.theme.*
@@ -52,6 +53,9 @@ fun VipCenterScreen(
   val vipBenefits by repository.vip.observeVipBenefits().collectAsState(initial = emptyList())
   val vipTxs by repository.vip.observeVipTransactions(userId).collectAsState(initial = emptyList())
   val vipAlerts by repository.vip.observeVipNotifications(userId).collectAsState(initial = emptyList())
+  val sysSettings by repository.superAdmin.observeSystemSettings()
+    .collectAsState(initial = com.example.data.model.SystemSettingsEntity())
+  val isOfficial = currentUser?.isSuperOfficialAdmin() == true
 
   val now = System.currentTimeMillis()
   val activeVipLevel = if (userVip != null && userVip!!.status == "ACTIVE" && userVip!!.expiresAt > now) {
@@ -111,6 +115,43 @@ fun VipCenterScreen(
     },
     containerColor = themeState.screenContainerColor
   ) { innerPadding ->
+    if (!sysSettings.vipStoreEnabled && !isOfficial) {
+      Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+          .fillMaxSize()
+          .padding(innerPadding)
+          .padding(24.dp)
+      ) {
+        Card(
+          shape = RoundedCornerShape(20.dp),
+          colors = CardDefaults.cardColors(containerColor = themeState.elevatedCardColor),
+          border = BorderStroke(1.dp, themeState.borderColor),
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.padding(24.dp)
+          ) {
+            Icon(
+              imageVector = Icons.Default.WorkspacePremium,
+              contentDescription = "VIP Store Closed",
+              tint = LivoGold,
+              modifier = Modifier.size(44.dp)
+            )
+            Text("VIP Store Unavailable", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Text(
+              "The VIP Store is temporarily paused by administration. Your active VIP perks remain unaffected.",
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              fontSize = 13.sp
+            )
+          }
+        }
+      }
+      return@Scaffold
+    }
+
     LazyColumn(
       contentPadding = PaddingValues(14.dp),
       verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -391,12 +432,17 @@ fun VipCenterScreen(
 
             Spacer(modifier = Modifier.height(12.dp))
             val actionLabel = when {
+              !sysSettings.vipPurchaseEnabled && !isOfficial -> "VIP Purchases Paused"
+              selectedPkg == null -> "Tier Package Unavailable"
               activeVipLevel == 0 -> "Activate VIP $selectedLevel"
               selectedLevel == activeVipLevel -> "Renew VIP $selectedLevel (+${selectedDuration}d)"
               selectedLevel > activeVipLevel -> "Upgrade to VIP $selectedLevel"
               else -> "Active VIP $activeVipLevel Higher"
             }
-            val canPurchase = !isProcessing && (activeVipLevel == 0 || selectedLevel >= activeVipLevel)
+            val canPurchase = !isProcessing &&
+              (sysSettings.vipPurchaseEnabled || isOfficial) &&
+              selectedPkg != null &&
+              (activeVipLevel == 0 || selectedLevel >= activeVipLevel)
 
             Button(
               onClick = {

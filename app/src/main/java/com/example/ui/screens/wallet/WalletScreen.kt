@@ -310,7 +310,7 @@ fun WalletScreen(
                   }
                   Spacer(modifier = Modifier.height(6.dp))
                   Text(
-                    text = "Convert your earned Diamonds into Coins for gifting or store items. Platform conversion fee is $feePercent%, crediting ${100 - feePercent}% as usable Coins.",
+                    text = "Convert your earned Diamonds into Coins for gifting or store items.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 12.sp,
                     lineHeight = 16.sp
@@ -393,16 +393,7 @@ fun WalletScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier.fillMaxWidth()
                   ) {
-                    Text("Platform Fee ($feePercent%)", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-                    Text("-$feeEquivalent 💎", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-                  }
-
-                  Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxWidth()
-                  ) {
-                    Text("Coins You Will Receive (${100 - feePercent}%)", color = LivoGold, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Text("Coins You Will Receive", color = LivoGold, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                     Text("+${String.format("%,d", coinsOutput)} 🪙", color = LivoGold, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
                   }
 
@@ -489,7 +480,7 @@ fun WalletScreen(
                           fontSize = 13.sp
                         )
                         Text(
-                          text = "Fee: ${ex.feePercentage}% (${ex.feeDiamondsEquivalent} 💎) • Ref: ${ex.transactionId.take(12)}",
+                          text = "Ref: ${ex.transactionId.take(12)}",
                           color = MaterialTheme.colorScheme.onSurfaceVariant,
                           fontSize = 10.sp
                         )

@@ -35,7 +35,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import com.example.data.model.CpCatalog
 import com.example.data.model.CpLevelUpEvent
 import com.example.data.model.VipCatalog
@@ -292,7 +291,7 @@ fun VipEntryBannerOverlay(
           .padding(horizontal = 12.dp, vertical = 8.dp)
       ) {
         if (avatarUrl.isNotBlank()) {
-          AsyncImage(
+          LivoMediaImage(
             model = avatarUrl,
             contentDescription = "VIP Entry Avatar",
             contentScale = ContentScale.Crop,

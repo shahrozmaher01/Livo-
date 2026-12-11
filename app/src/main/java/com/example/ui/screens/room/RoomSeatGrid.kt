@@ -29,9 +29,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import com.example.data.model.*
 import com.example.ui.components.CpLevelBadge
+import com.example.ui.components.LivoMediaImage
 import com.example.ui.components.VipBadgePill
 import com.example.ui.components.VipFrameAvatar
 import com.example.ui.components.vipNameColor
@@ -193,7 +193,7 @@ private fun VoiceSeatCard(
               .border(1.2.dp, waveSecondary.copy(alpha = 0.7f), ringShape)
           )
           if (soundWave != null && soundWave.mediaUrl.isNotBlank()) {
-            AsyncImage(
+            LivoMediaImage(
               model = soundWave.mediaUrl,
               contentDescription = soundWave.name,
               modifier = Modifier.size(60.dp).scale(pulseScale)
@@ -208,7 +208,7 @@ private fun VoiceSeatCard(
           isSpeaking = isSpeaking
         )
         if (customFrame != null && customFrame.mediaUrl.isNotBlank()) {
-          AsyncImage(
+          LivoMediaImage(
             model = customFrame.mediaUrl,
             contentDescription = customFrame.name,
             modifier = Modifier.size(56.dp)
@@ -334,7 +334,7 @@ private fun VoiceSeatCard(
           }
           userBadges.take(2).forEach { badge ->
             if (badge.imageUrl.isNotBlank()) {
-              AsyncImage(
+              LivoMediaImage(
                 model = badge.imageUrl,
                 contentDescription = badge.name,
                 modifier = Modifier.size(12.dp).clip(CircleShape)

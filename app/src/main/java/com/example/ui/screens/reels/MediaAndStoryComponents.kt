@@ -43,13 +43,13 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
-import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.model.StoryEntity
 import com.example.data.model.UserRole
 import com.example.data.remote.cloud.LivoCloudMediaManager
 import com.example.data.repository.LivoRepository
 import com.example.ui.components.AvatarWithFrame
+import com.example.ui.components.LivoMediaImage
 import com.example.ui.theme.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -108,8 +108,8 @@ fun LivoMediaThumbnailImage(
         modifier = modifier
       )
     }
-    thumbnailUrl.startsWith("http") || thumbnailUrl.startsWith("content://") || thumbnailUrl.startsWith("file://") -> {
-      AsyncImage(
+    thumbnailUrl.startsWith("http") || thumbnailUrl.startsWith("content://") || thumbnailUrl.startsWith("file://") || thumbnailUrl.startsWith("livo-media://") -> {
+      LivoMediaImage(
         model = thumbnailUrl,
         contentDescription = contentDescription,
         contentScale = contentScale,
@@ -228,9 +228,9 @@ fun LivoMediaPlayerSurface(
         },
         modifier = Modifier.fillMaxSize()
       )
-    } else if (resolvedUri != null) {
-      AsyncImage(
-        model = resolvedUri,
+    } else if (resolvedUri != null || mediaUrl.startsWith("data:image/")) {
+      LivoMediaImage(
+        model = resolvedUri?.toString() ?: mediaUrl,
         contentDescription = null,
         contentScale = ContentScale.Crop,
         modifier = Modifier.fillMaxSize()

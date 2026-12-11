@@ -37,18 +37,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.model.HomeBannerEntity
-import com.example.data.model.ReelEntity
 import com.example.data.model.RoomCategory
 import com.example.data.model.RoomEntity
 import com.example.data.model.UserEntity
 import com.example.data.repository.LivoRepository
 import com.example.ui.components.*
 import com.example.ui.localization.livoStr
-import com.example.ui.screens.reels.LivoMediaThumbnailImage
-import com.example.ui.screens.reels.ReelsScreen
 import com.example.ui.theme.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -84,37 +80,42 @@ fun HomeScreen(
   }.collectAsState(initial = emptyList())
   val visibleBanners by repository.banners.observeVisibleBanners().collectAsState(initial = emptyList())
   val allUsers by repository.observeAllUsers().collectAsState(initial = emptyList())
-  val reelsList by repository.reels.collectAsState()
   val ownerCountryById = remember(allUsers) {
     allUsers.associate { it.id to it.countryCode }
+  }
+  val ownerFlagById = remember(allUsers) {
+    allUsers.associate { it.id to it.countryFlag }
+  }
+  val ownerById = remember(allUsers) {
+    allUsers.associateBy { it.id }
   }
 
   var selectedCategory by remember { mutableStateOf("All") }
   var showCreateRoomDialog by remember { mutableStateOf(false) }
   var showAllRoomsDialog by remember { mutableStateOf(false) }
-  var selectedReelIndex by remember { mutableStateOf<Int?>(null) }
   var selectedBannerDetails by remember { mutableStateOf<HomeBannerEntity?>(null) }
 
   val filteredRooms = remember(activeRooms, selectedCategory, ownerCountryById) {
+    val liveOnly = activeRooms.filter { it.isActive && it.status.equals("ACTIVE", ignoreCase = true) }
     when (selectedCategory) {
-      "All" -> activeRooms
-      "Pakistan" -> activeRooms.filter {
+      "All" -> liveOnly
+      "Pakistan" -> liveOnly.filter {
         ownerCountryById[it.ownerId].equals("PK", ignoreCase = true) ||
           it.title.contains("Pakistan", ignoreCase = true)
       }
-      "India" -> activeRooms.filter {
+      "India" -> liveOnly.filter {
         ownerCountryById[it.ownerId].equals("IN", ignoreCase = true) ||
           it.title.contains("India", ignoreCase = true)
       }
-      "Bangladesh" -> activeRooms.filter {
+      "Bangladesh" -> liveOnly.filter {
         ownerCountryById[it.ownerId].equals("BD", ignoreCase = true) ||
           it.title.contains("Bangladesh", ignoreCase = true)
       }
-      "Nepal" -> activeRooms.filter {
+      "Nepal" -> liveOnly.filter {
         ownerCountryById[it.ownerId].equals("NP", ignoreCase = true) ||
           it.title.contains("Nepal", ignoreCase = true)
       }
-      else -> activeRooms.filter { it.category.displayName == selectedCategory }
+      else -> liveOnly.filter { it.category.displayName == selectedCategory }
     }
   }
 
@@ -181,7 +182,7 @@ fun HomeScreen(
         }
       }
 
-      // 2. Clean Brand Header (Crowned 'L' + "L Voice" only, unwanted video/shortcut icons removed)
+      // 2. Clean Brand Header (Official Livo Brand Logo)
       item {
         Row(
           verticalAlignment = Alignment.CenterVertically,
@@ -194,15 +195,13 @@ fun HomeScreen(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.clickable { onOpenVipCenter() }
           ) {
-            Image(
-              painter = painterResource(id = R.drawable.ic_l_voice_crown),
-              contentDescription = "L Voice Emblem",
-              contentScale = ContentScale.Fit,
-              modifier = Modifier.size(38.dp)
+            LivoBrandLogo(
+              size = 38.dp,
+              showGlow = true
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
-              text = "L Voice",
+              text = "Livo",
               color = Color(0xFFF3C775),
               fontSize = 22.sp,
               fontWeight = FontWeight.Bold,
@@ -434,82 +433,7 @@ fun HomeScreen(
         }
       }
 
-      // 7. User-Uploaded LIVO Media Section (Hidden when no real reels exist)
-      if (reelsList.isNotEmpty()) {
-        item {
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-              .fillMaxWidth()
-              .padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 10.dp)
-          ) {
-            Icon(
-              painter = painterResource(id = R.drawable.ic_reel),
-              contentDescription = "LIVO",
-              tint = MaterialTheme.colorScheme.onBackground,
-              modifier = Modifier.size(20.dp)
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-              text = "LIVO",
-              color = MaterialTheme.colorScheme.onBackground,
-              fontWeight = FontWeight.Bold,
-              fontSize = 18.sp
-            )
-          }
-        }
 
-        item {
-          Column(
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier
-              .fillMaxWidth()
-              .padding(horizontal = 16.dp)
-          ) {
-            Row(
-              horizontalArrangement = Arrangement.spacedBy(10.dp),
-              modifier = Modifier.fillMaxWidth()
-            ) {
-              ReelCardItem(
-                reel = reelsList[0],
-                modifier = Modifier.weight(1f),
-                onClick = { selectedReelIndex = 0 }
-              )
-              if (reelsList.size > 1) {
-                ReelCardItem(
-                  reel = reelsList[1],
-                  modifier = Modifier.weight(1f),
-                  onClick = { selectedReelIndex = 1 }
-                )
-              } else {
-                Spacer(modifier = Modifier.weight(1f))
-              }
-            }
-
-            if (reelsList.size > 2) {
-              Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.fillMaxWidth()
-              ) {
-                ReelCardItem(
-                  reel = reelsList[2],
-                  modifier = Modifier.weight(1f),
-                  onClick = { selectedReelIndex = 2 }
-                )
-                if (reelsList.size > 3) {
-                  ReelCardItem(
-                    reel = reelsList[3],
-                    modifier = Modifier.weight(1f),
-                    onClick = { selectedReelIndex = 3 }
-                  )
-                } else {
-                  Spacer(modifier = Modifier.weight(1f))
-                }
-              }
-            }
-          }
-        }
-      }
 
       // 8. Active Voice Rooms List (Strictly real rooms created by authenticated users)
       item {
@@ -670,23 +594,41 @@ fun HomeScreen(
         }
       } else {
         val uniqueRooms = filteredRooms.distinctBy { it.id }
-        val roomRows = uniqueRooms.chunked(4)
-        items(roomRows, key = { row -> row.joinToString("_") { it.id } }) { rowRooms ->
-          Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        item {
+          BoxWithConstraints(
             modifier = Modifier
               .fillMaxWidth()
-              .padding(horizontal = 14.dp, vertical = 5.dp)
+              .padding(horizontal = 14.dp, vertical = 4.dp)
           ) {
-            rowRooms.forEach { room ->
-              HomeRoomGridTile(
-                room = room,
-                onClick = { onOpenRoom(room.id) },
-                modifier = Modifier.weight(1f)
-              )
+            val columns = when {
+              maxWidth >= 840.dp -> 3
+              maxWidth >= 520.dp -> 2
+              else -> 1
             }
-            repeat(4 - rowRooms.size) {
-              Spacer(modifier = Modifier.weight(1f))
+            val rows = uniqueRooms.chunked(columns)
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+              rows.forEach { rowRooms ->
+                Row(
+                  horizontalArrangement = Arrangement.spacedBy(10.dp),
+                  modifier = Modifier.fillMaxWidth()
+                ) {
+                  rowRooms.forEach { room ->
+                    val owner = ownerById[room.ownerId]
+                    val flag = room.ownerCountryFlag.ifBlank { ownerFlagById[room.ownerId].orEmpty() }.ifBlank { "🌍" }
+                    val ownerDp = owner?.photoBase64?.ifBlank { owner.avatarUrl }.orEmpty().ifBlank { room.ownerAvatar }
+                    LiveVoiceRoomCard(
+                      room = room,
+                      ownerAvatar = ownerDp,
+                      countryFlag = flag,
+                      onClick = { onOpenRoom(room.id) },
+                      modifier = Modifier.weight(1f)
+                    )
+                  }
+                  repeat(columns - rowRooms.size) {
+                    Spacer(modifier = Modifier.weight(1f))
+                  }
+                }
+              }
             }
           }
         }
@@ -714,17 +656,6 @@ fun HomeScreen(
           }
         }
       }
-      }
-    }
-
-    // Full-screen Reel Viewer Dialog when tapped
-    if (selectedReelIndex != null) {
-      Box(modifier = Modifier.fillMaxSize()) {
-        ReelsScreen(
-          repository = repository,
-          initialReelIndex = selectedReelIndex ?: 0,
-          onBackClick = { selectedReelIndex = null }
-        )
       }
     }
 
@@ -830,51 +761,216 @@ fun HomeScreen(
 }
 
 @Composable
-private fun HomeRoomGridTile(
+private fun LiveVoiceRoomCard(
   room: RoomEntity,
+  ownerAvatar: String,
+  countryFlag: String,
   onClick: () -> Unit,
   modifier: Modifier = Modifier
 ) {
-  val dpUrl = room.coverUrl.ifBlank { room.ownerAvatar }
-  Column(
-    horizontalAlignment = Alignment.CenterHorizontally,
+  val coverSrc = room.coverBase64.ifBlank { room.coverUrl }.ifBlank { room.dpBase64 }.ifBlank { ownerAvatar }
+  Card(
+    shape = RoundedCornerShape(18.dp),
+    colors = CardDefaults.cardColors(containerColor = Color(0xFF0E1428)),
+    border = BorderStroke(1.dp, LivoViolet.copy(alpha = 0.35f)),
     modifier = modifier
-      .clip(RoundedCornerShape(12.dp))
+      .fillMaxWidth()
       .clickable(onClick = onClick)
-      .padding(vertical = 2.dp)
       .testTag("home_room_grid_tile_${room.id}")
   ) {
-    Box(
-      contentAlignment = Alignment.Center,
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(12.dp),
       modifier = Modifier
         .fillMaxWidth()
-        .aspectRatio(1f)
-        .clip(RoundedCornerShape(14.dp))
-        .background(MaterialTheme.colorScheme.surface)
-        .border(BorderStroke(1.dp, Color(0xFFF5BA42).copy(alpha = 0.32f)), RoundedCornerShape(14.dp))
-    ) {
-      if (dpUrl.isNotBlank()) {
-        AsyncImage(
-          model = dpUrl,
-          contentDescription = room.title,
-          contentScale = ContentScale.Crop,
-          modifier = Modifier.fillMaxSize()
+        .background(
+          Brush.horizontalGradient(
+            listOf(Color(0xFF0B1022), Color(0xFF151936))
+          )
         )
-      } else {
-        LivoBrandLogo(size = 44.dp, showGlow = false)
+        .padding(10.dp)
+    ) {
+      // Room Cover Artwork + LIVE indicator
+      Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+          .size(width = 104.dp, height = 84.dp)
+          .clip(RoundedCornerShape(14.dp))
+          .background(Color(0xFF141B35))
+          .border(BorderStroke(1.dp, LivoCyan.copy(alpha = 0.35f)), RoundedCornerShape(14.dp))
+      ) {
+        if (coverSrc.isNotBlank()) {
+          LivoMediaImage(
+            model = coverSrc,
+            contentDescription = room.title,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize()
+          )
+        } else {
+          LivoBrandLogo(size = 42.dp, showGlow = false)
+        }
+
+        // LIVE pill badge
+        Surface(
+          shape = RoundedCornerShape(8.dp),
+          color = Color(0xCC064E3B),
+          border = BorderStroke(0.6.dp, SpeakingGreen.copy(alpha = 0.7f)),
+          modifier = Modifier
+            .align(Alignment.TopStart)
+            .padding(6.dp)
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+          ) {
+            Box(
+              modifier = Modifier
+                .size(5.dp)
+                .clip(CircleShape)
+                .background(SpeakingGreen)
+            )
+            Spacer(modifier = Modifier.width(3.dp))
+            Text(
+              text = "LIVE",
+              color = SpeakingGreen,
+              fontSize = 8.5.sp,
+              fontWeight = FontWeight.ExtraBold
+            )
+          }
+        }
+
+        // Voice mic badge bottom-right of cover
+        Surface(
+          shape = CircleShape,
+          color = Color(0xBB090D1F),
+          modifier = Modifier
+            .align(Alignment.BottomEnd)
+            .padding(6.dp)
+            .size(22.dp)
+        ) {
+          Box(contentAlignment = Alignment.Center) {
+            Icon(
+              imageVector = Icons.Default.Mic,
+              contentDescription = "Voice Room",
+              tint = LivoCyanLight,
+              modifier = Modifier.size(13.dp)
+            )
+          }
+        }
+      }
+
+      // Room Details (Title, ID, Owner DP & Name, Country Flag, Participants)
+      Column(
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+        modifier = Modifier.weight(1f)
+      ) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Text(
+            text = room.title,
+            color = Color.White,
+            fontSize = 14.5.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+          )
+          Spacer(modifier = Modifier.width(6.dp))
+          Text(
+            text = countryFlag,
+            fontSize = 14.sp
+          )
+        }
+
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+          Surface(
+            shape = RoundedCornerShape(6.dp),
+            color = LivoViolet.copy(alpha = 0.24f)
+          ) {
+            Text(
+              text = "ID: ${room.roomNumber}",
+              color = LivoCyanLight,
+              fontSize = 10.sp,
+              fontWeight = FontWeight.SemiBold,
+              modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+            )
+          }
+          Surface(
+            shape = RoundedCornerShape(6.dp),
+            color = Color(0xFF1C2340)
+          ) {
+            Text(
+              text = room.category.displayName,
+              color = Color(0xFFCBD5E1),
+              fontSize = 10.sp,
+              modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+            )
+          }
+        }
+
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.weight(1f)
+          ) {
+            LivoMediaImage(
+              model = ownerAvatar,
+              contentDescription = room.ownerName,
+              contentScale = ContentScale.Crop,
+              placeholderIcon = Icons.Default.Person,
+              modifier = Modifier
+                .size(20.dp)
+                .clip(CircleShape)
+                .border(0.8.dp, LivoCyan.copy(alpha = 0.7f), CircleShape)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+              text = room.ownerName,
+              color = Color(0xFFE2E8F0),
+              fontSize = 11.5.sp,
+              fontWeight = FontWeight.Medium,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis
+            )
+          }
+
+          Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = LivoViolet.copy(alpha = 0.22f),
+            border = BorderStroke(0.6.dp, LivoCyan.copy(alpha = 0.4f))
+          ) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+            ) {
+              Icon(
+                imageVector = Icons.Default.GraphicEq,
+                contentDescription = "Participants",
+                tint = LivoCyanLight,
+                modifier = Modifier.size(12.dp)
+              )
+              Spacer(modifier = Modifier.width(3.dp))
+              Text(
+                text = "${room.listenersCount}",
+                color = Color.White,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold
+              )
+            }
+          }
+        }
       }
     }
-    Spacer(modifier = Modifier.height(5.dp))
-    Text(
-      text = room.title,
-      color = MaterialTheme.colorScheme.onBackground,
-      fontSize = 11.sp,
-      fontWeight = FontWeight.SemiBold,
-      maxLines = 1,
-      overflow = TextOverflow.Ellipsis,
-      textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-      modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp)
-    )
   }
 }
 
@@ -898,7 +994,7 @@ private fun RankUserPodiumItem(
       modifier = Modifier.size(32.dp)
     ) {
       if (!avatarUrl.isNullOrBlank()) {
-        AsyncImage(
+        LivoMediaImage(
           model = avatarUrl,
           contentDescription = "$username Rank $rankNumber Avatar",
           contentScale = ContentScale.Crop,
@@ -1021,115 +1117,7 @@ private fun CategoryChip(
   }
 }
 
-@Composable
-private fun ReelCardItem(
-  reel: ReelEntity,
-  modifier: Modifier = Modifier,
-  onClick: () -> Unit
-) {
-  val themeState = LocalLivoThemeState.current
-  Card(
-    shape = RoundedCornerShape(14.dp),
-    colors = CardDefaults.cardColors(containerColor = themeState.cardColor),
-    border = BorderStroke(0.8.dp, themeState.borderColor),
-    modifier = modifier
-      .fillMaxWidth()
-      .clickable(onClick = onClick)
-  ) {
-    Column {
-      // Reel Video Cover Box
-      Box(
-        modifier = Modifier
-          .fillMaxWidth()
-          .aspectRatio(1.15f)
-          .clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
-      ) {
-        LivoMediaThumbnailImage(
-          thumbnailUrl = reel.thumbnailUrl,
-          fallbackDrawableName = reel.coverDrawableName,
-          contentDescription = reel.caption,
-          modifier = Modifier.fillMaxSize()
-        )
 
-        // Bottom gradient for view count readability
-        Box(
-          modifier = Modifier
-            .fillMaxSize()
-            .background(
-              Brush.verticalGradient(
-                colors = listOf(
-                  Color.Transparent,
-                  Color(0xAA000000)
-                ),
-                startY = 60f
-              )
-            )
-        )
-
-        // "Reel" Pill Badge at Top Right
-        Surface(
-          shape = RoundedCornerShape(6.dp),
-          color = Color(0x99000000),
-          modifier = Modifier
-            .align(Alignment.TopEnd)
-            .padding(6.dp)
-        ) {
-          Text(
-            text = "Reel",
-            color = Color.White,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-          )
-        }
-
-        // Bottom Stats Row (Play icon + Views on left, Duration on right)
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.SpaceBetween,
-          modifier = Modifier
-            .fillMaxWidth()
-            .align(Alignment.BottomCenter)
-            .padding(horizontal = 8.dp, vertical = 6.dp)
-        ) {
-          Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-              imageVector = Icons.Default.PlayArrow,
-              contentDescription = null,
-              tint = Color.White,
-              modifier = Modifier.size(12.dp)
-            )
-            Spacer(modifier = Modifier.width(3.dp))
-            Text(
-              text = formatReelCount(reel.viewsCount),
-              color = Color.White,
-              fontSize = 10.sp,
-              fontWeight = FontWeight.SemiBold
-            )
-          }
-
-          Text(
-            text = "00:${reel.durationSec.toString().padStart(2, '0')}",
-            color = Color.White,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Normal
-          )
-        }
-      }
-
-      // LIVO Caption Below Image
-      Text(
-        text = reel.caption,
-        color = MaterialTheme.colorScheme.onSurface,
-        fontSize = 11.sp,
-        lineHeight = 14.sp,
-        maxLines = 2,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp)
-      )
-    }
-  }
-}
 
 private fun formatReelCount(count: Long): String {
   return when {
@@ -1205,8 +1193,8 @@ fun CreateRoomDialog(
               .border(1.dp, themeState.borderColor, RoundedCornerShape(12.dp))
           ) {
             if (croppedCoverUri != null) {
-              AsyncImage(
-                model = croppedCoverUri,
+              LivoMediaImage(
+                model = croppedCoverUri.toString(),
                 contentDescription = "Room DP Preview",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
@@ -1384,7 +1372,7 @@ private fun HomeBannerCarousel(
       ) {
         Box(modifier = Modifier.fillMaxSize().background(bgBrush)) {
           if (banner.imageUrl.isNotBlank()) {
-            AsyncImage(
+            LivoMediaImage(
               model = banner.imageUrl,
               contentDescription = banner.title,
               contentScale = ContentScale.Crop,

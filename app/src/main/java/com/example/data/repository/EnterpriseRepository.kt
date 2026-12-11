@@ -5,6 +5,10 @@ import android.os.Build
 import com.example.data.local.LivoDatabase
 import com.example.data.model.*
 import com.example.data.remote.cloud.LivoCloudWriters
+import com.example.data.remote.cloud.deleteAdminAccount
+import com.example.data.remote.cloud.syncAdminAccount
+import com.example.data.remote.cloud.syncAdminAuditLog
+import com.example.data.remote.cloud.syncAdminPermission
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.firstOrNull
@@ -275,9 +279,12 @@ class EnterpriseManagementEngine(
     val targetUser = userDao.getUserByLivoId(targetLivoId)
       ?: return@withContext Result.failure(IllegalArgumentException("Registered user with LIVO ID $targetLivoId not found."))
 
-    // Owner protection
-    if (targetUser.role == UserRole.OFFICIAL && actor.role != UserRole.OFFICIAL) {
-      return@withContext Result.failure(IllegalStateException("Protected Root Owner account cannot be modified."))
+    // Super Official Admin 10001001 protection
+    if ((targetUser.isPrimarySuperOfficialId() || targetUser.role == UserRole.OFFICIAL) && !actor.isSuperOfficialAdmin()) {
+      return@withContext Result.failure(IllegalStateException("Protected Super Official Admin (ID: $SUPER_OFFICIAL_ADMIN_LIVO_ID) cannot be modified or downgraded."))
+    }
+    if (targetUser.livoId == SUPER_OFFICIAL_ADMIN_LIVO_ID && panelType != PanelType.OFFICIAL) {
+      return@withContext Result.failure(IllegalStateException("Super Official Admin (ID: $SUPER_OFFICIAL_ADMIN_LIVO_ID) cannot be downgraded below Official."))
     }
 
     // Parent permission ceiling enforcement
@@ -420,6 +427,8 @@ class EnterpriseManagementEngine(
     )
     socialDao.insertNotification(notif)
     cloudWriters()?.syncEnterprisePanel(newPanel)
+    cloudWriters()?.syncAdminAccount(newPanel, targetUser, validPerms)
+    cloudWriters()?.syncAdminPermission(targetUser.id, targetUser.id, panelType.name, validPerms, actor.id)
     cloudWriters()?.syncNotification(notif)
 
     recordAudit(
@@ -445,8 +454,11 @@ class EnterpriseManagementEngine(
     val panel = enterpriseDao.getPanelById(panelId)
       ?: return@withContext Result.failure(IllegalArgumentException("Panel not found"))
 
-    if (panel.panelType == PanelType.OFFICIAL.name && actor.role != UserRole.OFFICIAL) {
-      return@withContext Result.failure(IllegalStateException("Protected Owner panel cannot be suspended or altered."))
+    if ((panel.panelType == PanelType.OFFICIAL.name || panel.userLivoId == SUPER_OFFICIAL_ADMIN_LIVO_ID || panel.userLivoId == LEGACY_OFFICIAL_OWNER_LIVO_ID) && !actor.isSuperOfficialAdmin()) {
+      return@withContext Result.failure(IllegalStateException("Protected Super Official Admin panel cannot be suspended or altered."))
+    }
+    if (panel.userLivoId == SUPER_OFFICIAL_ADMIN_LIVO_ID && newStatus != "ACTIVE") {
+      return@withContext Result.failure(IllegalStateException("Super Official Admin (ID: $SUPER_OFFICIAL_ADMIN_LIVO_ID) cannot be suspended."))
     }
     if (actor.role != UserRole.OFFICIAL && panel.hierarchyLevel <= actorPanel.hierarchyLevel) {
       return@withContext Result.failure(IllegalStateException("Cannot modify equal or higher authority panel."))
@@ -466,6 +478,9 @@ class EnterpriseManagementEngine(
     )
     socialDao.insertNotification(notif)
     cloudWriters()?.syncEnterprisePanel(updatedPanel)
+    userDao.getUserById(panel.userId)?.let { u ->
+      cloudWriters()?.syncAdminAccount(updatedPanel, u, EnterprisePermission.fromCsv(updatedPanel.permissionsCsv))
+    }
     cloudWriters()?.syncNotification(notif)
 
     recordAudit(
@@ -536,8 +551,8 @@ class EnterpriseManagementEngine(
     }
     val panel = enterpriseDao.getPanelById(panelId)
       ?: return@withContext Result.failure(IllegalArgumentException("Panel not found"))
-    if (panel.panelType == PanelType.OFFICIAL.name && actor.role != UserRole.OFFICIAL) {
-      return@withContext Result.failure(IllegalStateException("Protected Owner panel permissions cannot be modified."))
+    if ((panel.panelType == PanelType.OFFICIAL.name || panel.userLivoId == SUPER_OFFICIAL_ADMIN_LIVO_ID || panel.userLivoId == LEGACY_OFFICIAL_OWNER_LIVO_ID) && !actor.isSuperOfficialAdmin()) {
+      return@withContext Result.failure(IllegalStateException("Protected Super Official panel permissions cannot be modified."))
     }
 
     val parentPerms = if (actor.role == UserRole.OFFICIAL) EnterprisePermission.ALL else EnterprisePermission.fromCsv(actorPanel.permissionsCsv)
@@ -553,6 +568,10 @@ class EnterpriseManagementEngine(
     )
     enterpriseDao.upsertPanel(updatedPanel)
     cloudWriters()?.syncEnterprisePanel(updatedPanel)
+    userDao.getUserById(panel.userId)?.let { u ->
+      cloudWriters()?.syncAdminAccount(updatedPanel, u, validated)
+    }
+    cloudWriters()?.syncAdminPermission(panel.userId, panel.userId, panel.panelType, validated, actor.id)
 
     enterpriseDao.getResellerByUserId(panel.userId)?.let { reseller ->
       enterpriseDao.upsertResellerProfile(reseller.copy(assignedCoinLimit = coinInventoryLimit))
@@ -580,8 +599,8 @@ class EnterpriseManagementEngine(
     }
     val panel = enterpriseDao.getPanelById(panelId)
       ?: return@withContext Result.failure(IllegalArgumentException("Panel not found"))
-    if (panel.panelType == PanelType.OFFICIAL.name) {
-      return@withContext Result.failure(IllegalStateException("Official Owner panel cannot be deleted."))
+    if (panel.panelType == PanelType.OFFICIAL.name || panel.userLivoId == SUPER_OFFICIAL_ADMIN_LIVO_ID || panel.userLivoId == LEGACY_OFFICIAL_OWNER_LIVO_ID) {
+      return@withContext Result.failure(IllegalStateException("Super Official Admin panel cannot be deleted."))
     }
     if (actor.role != UserRole.OFFICIAL && panel.hierarchyLevel <= actorPanel.hierarchyLevel) {
       return@withContext Result.failure(IllegalStateException("Cannot delete equal or higher panel."))
@@ -589,6 +608,7 @@ class EnterpriseManagementEngine(
 
     enterpriseDao.deletePanel(panelId)
     cloudWriters()?.deleteEnterprisePanel(panelId)
+    cloudWriters()?.deleteAdminAccount(panel.userId)
     recordAudit(
       actorId = actor.id,
       actorName = actor.nickname,
@@ -803,7 +823,10 @@ class EnterpriseManagementEngine(
     if (cleanName.length < 2) {
       return@withContext Result.failure(IllegalArgumentException("Agency name must be at least 2 characters."))
     }
-    if (!logoUrl.startsWith("https://", ignoreCase = true)) {
+    val validLogo = logoUrl.startsWith("https://", ignoreCase = true) ||
+      logoUrl.startsWith("data:image/", ignoreCase = true) ||
+      logoUrl.startsWith("livo-media://", ignoreCase = true)
+    if (!validLogo) {
       return@withContext Result.failure(IllegalArgumentException("Please upload a valid Agency Profile Picture (DP)."))
     }
     if (bdIdInput.isBlank()) {
@@ -864,7 +887,8 @@ class EnterpriseManagementEngine(
       expiresAt = -1L,
       totalMembers = 1,
       totalMonthlyDiamonds = 0L,
-      createdAt = now
+      createdAt = now,
+      logoBase64 = if (logoUrl.startsWith("data:image/", ignoreCase = true)) logoUrl else ""
     )
 
     socialDao.insertAgency(agency)
@@ -2491,20 +2515,20 @@ class EnterpriseManagementEngine(
     reason: String = "",
     details: String
   ) {
-    socialDao.insertAuditLog(
-      AuditLogEntity(
-        actorId = actorId,
-        actorName = actorName,
-        actorRole = actorRole,
-        action = action,
-        targetType = targetType,
-        targetId = targetId,
-        relatedAccountId = relatedAccountId,
-        previousValue = previousValue,
-        newValue = newValue,
-        reason = reason,
-        details = details
-      )
+    val log = AuditLogEntity(
+      actorId = actorId,
+      actorName = actorName,
+      actorRole = actorRole,
+      action = action,
+      targetType = targetType,
+      targetId = targetId,
+      relatedAccountId = relatedAccountId,
+      previousValue = previousValue,
+      newValue = newValue,
+      reason = reason,
+      details = details
     )
+    socialDao.insertAuditLog(log)
+    cloudWriters()?.syncAdminAuditLog(log)
   }
 }

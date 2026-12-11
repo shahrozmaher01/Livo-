@@ -25,6 +25,7 @@
         "email": { "type": "string" },
         "nickname": { "type": "string" },
         "avatarUrl": { "type": "string" },
+        "photoBase64": { "type": "string" },
         "bio": { "type": "string" },
         "gender": { "type": "string" },
         "countryCode": { "type": "string" },
@@ -43,6 +44,8 @@
         "equippedEntryEffectId": { "type": "string" },
         "isOnline": { "type": "boolean" },
         "isBanned": { "type": "boolean" },
+        "isVerified": { "type": "boolean" },
+        "suspendedUntilMillis": { "type": "integer" },
         "banReason": { "type": "string" },
         "googleSubId": { "type": "string" },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" },
@@ -59,6 +62,7 @@
         "livoId": { "type": "integer" },
         "nickname": { "type": "string" },
         "avatarUrl": { "type": "string" },
+        "photoBase64": { "type": "string" },
         "bio": { "type": "string" },
         "countryCode": { "type": "string" },
         "countryName": { "type": "string" },
@@ -76,6 +80,8 @@
         "equippedEntryEffectId": { "type": "string" },
         "isOnline": { "type": "boolean" },
         "isBanned": { "type": "boolean" },
+        "isVerified": { "type": "boolean" },
+        "suspendedUntilMillis": { "type": "integer" },
         "status": { "type": "string", "enum": ["ACTIVE", "BANNED"] },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" }
@@ -157,7 +163,10 @@
         "ownerLivoId": { "type": "integer" },
         "ownerName": { "type": "string" },
         "ownerAvatar": { "type": "string" },
+        "ownerCountryFlag": { "type": "string" },
+        "dpBase64": { "type": "string" },
         "coverUrl": { "type": "string" },
+        "coverBase64": { "type": "string" },
         "backgroundUrl": { "type": "string" },
         "announcement": { "type": "string" },
         "category": { "type": "string" },
@@ -405,6 +414,9 @@
         "senderId": { "type": "string" },
         "receiverId": { "type": "string" },
         "content": { "type": "string" },
+        "mediaType": { "type": "string", "enum": ["TEXT", "IMAGE", "VOICE"] },
+        "mediaData": { "type": "string" },
+        "durationSec": { "type": "integer" },
         "isRead": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" }
       },
@@ -433,6 +445,7 @@
         "ownerName": { "type": "string" },
         "bdId": { "type": "string" },
         "logoUrl": { "type": "string" },
+        "logoBase64": { "type": "string" },
         "countryCode": { "type": "string" },
         "countryName": { "type": "string" },
         "countryFlag": { "type": "string" },
@@ -763,6 +776,9 @@
         "userId": { "type": "string" },
         "themeMode": { "type": "string" },
         "activePresetId": { "type": "string" },
+        "customBackgroundUrl": { "type": "string" },
+        "bgBase64": { "type": "string" },
+        "bgHash": { "type": "string" },
         "applyScope": { "type": "string" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -841,6 +857,172 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["bdId", "userId", "userLivoId", "name", "status", "updatedAt"]
+    },
+    "SystemSettings": {
+      "title": "SystemSettings",
+      "description": "Global application feature flags, maintenance mode, and minimum version configuration.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "appName": { "type": "string" },
+        "maintenanceMode": { "type": "boolean" },
+        "maintenanceMessage": { "type": "string" },
+        "minSupportedVersionCode": { "type": "integer" },
+        "forceUpdateEnabled": { "type": "boolean" },
+        "forceUpdateMessage": { "type": "string" },
+        "registrationEnabled": { "type": "boolean" },
+        "roomCreationEnabled": { "type": "boolean" },
+        "minLevelForRoomCreation": { "type": "integer" },
+        "globalChatEnabled": { "type": "boolean" },
+        "giftSendingEnabled": { "type": "boolean" },
+        "vipStoreEnabled": { "type": "boolean" },
+        "vipPurchaseEnabled": { "type": "boolean" },
+        "promotionalNotice": { "type": "string" },
+        "announcementBannerText": { "type": "string" },
+        "updatedBy": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "appName", "maintenanceMode", "registrationEnabled", "updatedAt"]
+    },
+    "AdminAccount": {
+      "title": "AdminAccount",
+      "description": "12-tier enterprise administrator account synchronized with Super Official Admin control.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "livoId": { "type": "integer" },
+        "accountId": { "type": "string" },
+        "panelId": { "type": "string" },
+        "userName": { "type": "string" },
+        "email": { "type": "string" },
+        "role": { "type": "string" },
+        "hierarchyLevel": { "type": "integer" },
+        "permissionsCsv": { "type": "string" },
+        "status": { "type": "string" },
+        "isPrimarySuperOfficial": { "type": "boolean" },
+        "coinInventoryLimit": { "type": "integer" },
+        "expiresAtMillis": { "type": "integer" },
+        "createdBy": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "livoId", "accountId", "panelId", "role", "hierarchyLevel", "status", "updatedAt"]
+    },
+    "AdminRole": {
+      "title": "AdminRole",
+      "description": "Default permission templates for each of the 12 administrative hierarchy roles.",
+      "type": "object",
+      "properties": {
+        "roleKey": { "type": "string" },
+        "displayName": { "type": "string" },
+        "hierarchyLevel": { "type": "integer" },
+        "defaultPermissionsCsv": { "type": "string" },
+        "isImmutableMaster": { "type": "boolean" },
+        "updatedBy": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["roleKey", "displayName", "hierarchyLevel", "defaultPermissionsCsv", "updatedAt"]
+    },
+    "AdminPermission": {
+      "title": "AdminPermission",
+      "description": "Granular per-administrator permission matrix managed by Super Official Admin 10001001.",
+      "type": "object",
+      "properties": {
+        "targetId": { "type": "string" },
+        "userId": { "type": "string" },
+        "role": { "type": "string" },
+        "permissionsCsv": { "type": "string" },
+        "updatedBy": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["targetId", "userId", "role", "permissionsCsv", "updatedAt"]
+    },
+    "AdminAuditLog": {
+      "title": "AdminAuditLog",
+      "description": "Append-only immutable audit log of every administrative action.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "actorId": { "type": "string" },
+        "actorName": { "type": "string" },
+        "actorRole": { "type": "string" },
+        "action": { "type": "string" },
+        "targetType": { "type": "string" },
+        "targetId": { "type": "string" },
+        "previousValue": { "type": "string" },
+        "newValue": { "type": "string" },
+        "reason": { "type": "string" },
+        "details": { "type": "string" },
+        "timestampMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "actorId", "action", "targetType", "targetId", "timestampMillis", "createdAt"]
+    },
+    "AdminSession": {
+      "title": "AdminSession",
+      "description": "Active device session mirror for security center inspection and remote revocation.",
+      "type": "object",
+      "properties": {
+        "sessionId": { "type": "string" },
+        "userId": { "type": "string" },
+        "deviceLabel": { "type": "string" },
+        "authMethod": { "type": "string" },
+        "isActive": { "type": "boolean" },
+        "createdAtMillis": { "type": "integer" },
+        "lastSeenAtMillis": { "type": "integer" },
+        "revokedAtMillis": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sessionId", "userId", "deviceLabel", "authMethod", "isActive", "updatedAt"]
+    },
+    "FinancialTransaction": {
+      "title": "FinancialTransaction",
+      "description": "Global atomic coin and diamond financial ledger entry.",
+      "type": "object",
+      "properties": {
+        "transactionId": { "type": "string" },
+        "userId": { "type": "string" },
+        "currency": { "type": "string" },
+        "amount": { "type": "integer" },
+        "balanceBefore": { "type": "integer" },
+        "balanceAfter": { "type": "integer" },
+        "type": { "type": "string" },
+        "actorId": { "type": "string" },
+        "reason": { "type": "string" },
+        "status": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["transactionId", "userId", "currency", "amount", "type", "actorId", "status", "createdAt"]
+    },
+    "UserWalletMirror": {
+      "title": "UserWalletMirror",
+      "description": "Super Official top-level wallet mirror for cross-user financial analytics.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "balance": { "type": "integer" },
+        "diamondBalance": { "type": "integer" },
+        "totalRecharged": { "type": "integer" },
+        "totalSpent": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "balance", "diamondBalance", "totalRecharged", "totalSpent", "updatedAt"]
+    },
+    "ModerationReport": {
+      "title": "ModerationReport",
+      "description": "User and voice room abuse reports reviewed by Super Official Admin.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "reporterId": { "type": "string" },
+        "targetId": { "type": "string" },
+        "targetType": { "type": "string" },
+        "reason": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "RESOLVED", "DISMISSED"] },
+        "resolvedAtMillis": { "type": "integer" },
+        "createdAtMillis": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "reporterId", "targetId", "targetType", "reason", "status", "updatedAt"]
     }
   },
   "firestore": {
@@ -850,7 +1032,7 @@
     },
     "/official_livo_ids/{livoId}": {
       "schema": "AdminGrant",
-      "description": "Server-protected Official Livo IDs (62378446) mapped to verified UIDs."
+      "description": "Server-protected Super Official Livo IDs (10001001 & legacy 62378446) mapped to verified UIDs."
     },
     "/livo_id_auth_lookup/{livoId}": {
       "schema": "AdminGrant",
@@ -899,6 +1081,10 @@
     "/users/{userId}/theme_prefs/{docId}": {
       "schema": "UserThemePreferences",
       "description": "Owner-isolated user theme and custom background preferences."
+    },
+    "/users/{userId}/settings/{docId}": {
+      "schema": "UserThemePreferences",
+      "description": "Owner-isolated user app settings including custom background theme."
     },
     "/users/{userId}/auth_methods/{methodId}": {
       "schema": "UserAuthMethod",
@@ -1063,6 +1249,42 @@
     "/login_audit_logs/{logId}": {
       "schema": "UserLedgerTransaction",
       "description": "Security audit logs for sign-in attempts."
+    },
+    "/system_settings/{settingId}": {
+      "schema": "SystemSettings",
+      "description": "Global application settings enforced across login, rooms, chat, gifts, and VIP store."
+    },
+    "/admin_accounts/{userId}": {
+      "schema": "AdminAccount",
+      "description": "12-tier administrator accounts managed by Super Official Admin 10001001."
+    },
+    "/admin_roles/{roleId}": {
+      "schema": "AdminRole",
+      "description": "Default permission definitions for the 12 hierarchy roles."
+    },
+    "/admin_permissions/{permId}": {
+      "schema": "AdminPermission",
+      "description": "Individual administrator permission matrices."
+    },
+    "/admin_audit_logs/{logId}": {
+      "schema": "AdminAuditLog",
+      "description": "Append-only immutable audit log of Super Official & subordinate admin actions."
+    },
+    "/admin_sessions/{sessionId}": {
+      "schema": "AdminSession",
+      "description": "Active device session records for security revocation."
+    },
+    "/financial_transactions/{txId}": {
+      "schema": "FinancialTransaction",
+      "description": "Global financial ledger for atomic coin & diamond adjustments."
+    },
+    "/user_wallets/{userId}": {
+      "schema": "UserWalletMirror",
+      "description": "Wallet summary mirror for cross-user analytics."
+    },
+    "/reports/{reportId}": {
+      "schema": "ModerationReport",
+      "description": "User and room safety reports queue."
     }
   }
 }

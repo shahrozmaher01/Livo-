@@ -39,7 +39,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.model.*
 import com.example.data.repository.LivoRepository
@@ -82,9 +81,8 @@ fun ProfileScreen(
   val canAccessEnterprisePanel = remember(currentUser, activeAssignedPanels) {
     val u = currentUser
     u != null && (
-      u.role == UserRole.OFFICIAL ||
-        u.livoId == 62378446L ||
-        u.email.equals("shahrozmaher01@gmail.com", ignoreCase = true) ||
+      u.isSuperOfficialAdmin() ||
+        u.role == UserRole.OFFICIAL ||
         activeAssignedPanels.isNotEmpty() ||
         u.role.levelPriority >= UserRole.SUPER_COIN_RESELLER.levelPriority
       )
@@ -578,7 +576,7 @@ fun ProfileScreen(
                       modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                     ) {
                       if (b.imageUrl.isNotBlank()) {
-                        AsyncImage(model = b.imageUrl, contentDescription = b.name, modifier = Modifier.size(18.dp).clip(CircleShape))
+                        LivoMediaImage(model = b.imageUrl, contentDescription = b.name, modifier = Modifier.size(18.dp).clip(CircleShape))
                       } else {
                         Text(b.iconEmoji, fontSize = 14.sp)
                       }
@@ -1262,7 +1260,7 @@ fun ProfileScreen(
                       )
                   ) {
                     if (item.mediaUrl.isNotBlank()) {
-                      AsyncImage(
+                      LivoMediaImage(
                         model = item.mediaUrl,
                         contentDescription = item.name,
                         contentScale = ContentScale.Crop,

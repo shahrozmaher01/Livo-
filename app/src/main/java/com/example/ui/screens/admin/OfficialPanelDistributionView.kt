@@ -25,9 +25,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import com.example.data.model.*
 import com.example.data.repository.LivoRepository
+import com.example.ui.components.LivoMediaImage
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.*
@@ -135,7 +135,7 @@ fun OfficialPanelDistributionView(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
                   ) {
-                    AsyncImage(
+                    LivoMediaImage(
                       model = u.avatarUrl,
                       contentDescription = null,
                       modifier = Modifier
@@ -210,7 +210,7 @@ fun OfficialPanelDistributionView(
               modifier = Modifier.fillMaxWidth()
             ) {
               Row(verticalAlignment = Alignment.CenterVertically) {
-                AsyncImage(
+                LivoMediaImage(
                   model = assignment.userAvatar,
                   contentDescription = null,
                   modifier = Modifier

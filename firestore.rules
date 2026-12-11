@@ -29,7 +29,7 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
-    // Bootstrapped Official Owner (verified email OR server-verified Official Livo ID 62378446)
+    // Bootstrapped Official Owner (verified email OR server-verified Super Official Livo ID 10001001 / legacy 62378446)
     function isOfficialEmail() {
       return isSignedIn() &&
         ('email' in request.auth.token) &&
@@ -38,16 +38,40 @@ service cloud.firestore {
         request.auth.token.email_verified == true;
     }
 
+    function isReservedOfficialLivoId(livoId) {
+      return livoId == 10001001 || livoId == 62378446;
+    }
+
+    function isProtectedOfficialData(data) {
+      return (('livoId' in data) && isReservedOfficialLivoId(data.livoId)) ||
+        (('userLivoId' in data) && isReservedOfficialLivoId(data.userLivoId)) ||
+        (('email' in data) && data.email == 'shahrozmaher01@gmail.com') ||
+        (('isPrimarySuperOfficial' in data) && data.isPrimarySuperOfficial == true);
+    }
+
     function isVerifiedOfficialLivoIdOwner() {
-      return isSignedIn() &&
-        exists(/databases/$(database)/documents/official_livo_ids/62378446) &&
-        get(/databases/$(database)/documents/official_livo_ids/62378446).data.userId == request.auth.uid;
+      return isSignedIn() && (
+        (
+          exists(/databases/$(database)/documents/official_livo_ids/10001001) &&
+          get(/databases/$(database)/documents/official_livo_ids/10001001).data.userId == request.auth.uid
+        ) ||
+        (
+          exists(/databases/$(database)/documents/official_livo_ids/62378446) &&
+          get(/databases/$(database)/documents/official_livo_ids/62378446).data.userId == request.auth.uid
+        )
+      );
+    }
+
+    function isSuperOfficialRoot() {
+      return isSignedIn() && (
+        isOfficialEmail() ||
+        isVerifiedOfficialLivoIdOwner()
+      );
     }
 
     function isAdmin() {
       return isSignedIn() && (
-        isOfficialEmail() ||
-        isVerifiedOfficialLivoIdOwner() ||
+        isSuperOfficialRoot() ||
         exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
     }
@@ -80,6 +104,12 @@ service cloud.firestore {
         get(/databases/$(database)/documents/rooms/$(roomId)).data.status == 'ACTIVE';
     }
 
+    function isMutualFollow(uidA, uidB) {
+      return isValidId(uidA) && isValidId(uidB) && uidA != uidB &&
+        exists(/databases/$(database)/documents/follows/$(uidA + '__' + uidB)) &&
+        exists(/databases/$(database)/documents/follows/$(uidB + '__' + uidA));
+    }
+
     // =========================================================================
     // Validation Helpers (isValid[Entity])
     // =========================================================================
@@ -99,7 +129,8 @@ service cloud.firestore {
         data.nickname is string && data.nickname.size() >= 1 && data.nickname.size() <= 80 &&
         data.role is string && data.role.size() >= 2 && data.role.size() <= 40 &&
         data.level is int && data.level >= 1 && data.level <= 200 &&
-        (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 1000)) &&
+        (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 240000)) &&
+        (!('photoBase64' in data) || (data.photoBase64 is string && data.photoBase64.size() <= 240000)) &&
         (!('bio' in data) || (data.bio is string && data.bio.size() <= 300)) &&
         (!('gender' in data) || (data.gender is string && data.gender.size() <= 32)) &&
         (!('countryCode' in data) || (data.countryCode is string && data.countryCode.size() <= 16)) &&
@@ -116,6 +147,8 @@ service cloud.firestore {
         (!('equippedEntryEffectId' in data) || (data.equippedEntryEffectId is string && data.equippedEntryEffectId.size() <= 80)) &&
         (!('isOnline' in data) || data.isOnline is bool) &&
         (!('isBanned' in data) || data.isBanned is bool) &&
+        (!('isVerified' in data) || data.isVerified is bool) &&
+        (!('suspendedUntilMillis' in data) || (data.suspendedUntilMillis is int && data.suspendedUntilMillis >= 0)) &&
         (!('banReason' in data) || (data.banReason is string && data.banReason.size() <= 300)) &&
         (!('googleSubId' in data) || (data.googleSubId is string && data.googleSubId.size() <= 200));
     }
@@ -127,7 +160,8 @@ service cloud.firestore {
         data.role is string && data.role.size() >= 2 && data.role.size() <= 40 &&
         data.level is int && data.level >= 1 && data.level <= 200 &&
         data.status in ['ACTIVE', 'BANNED'] &&
-        (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 1000)) &&
+        (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 240000)) &&
+        (!('photoBase64' in data) || (data.photoBase64 is string && data.photoBase64.size() <= 240000)) &&
         (!('bio' in data) || (data.bio is string && data.bio.size() <= 300)) &&
         (!('countryCode' in data) || (data.countryCode is string && data.countryCode.size() <= 16)) &&
         (!('countryName' in data) || (data.countryName is string && data.countryName.size() <= 80)) &&
@@ -142,7 +176,9 @@ service cloud.firestore {
         (!('equippedFrameId' in data) || (data.equippedFrameId is string && data.equippedFrameId.size() <= 80)) &&
         (!('equippedEntryEffectId' in data) || (data.equippedEntryEffectId is string && data.equippedEntryEffectId.size() <= 80)) &&
         (!('isOnline' in data) || data.isOnline is bool) &&
-        (!('isBanned' in data) || data.isBanned is bool);
+        (!('isBanned' in data) || data.isBanned is bool) &&
+        (!('isVerified' in data) || data.isVerified is bool) &&
+        (!('suspendedUntilMillis' in data) || (data.suspendedUntilMillis is int && data.suspendedUntilMillis >= 0));
     }
 
     function isValidWallet(data) {
@@ -196,9 +232,12 @@ service cloud.firestore {
         data.listenersCount is int && data.listenersCount >= 0 &&
         data.occupiedSeatsCount is int && data.occupiedSeatsCount >= 0 &&
         data.lastHeartbeatAt is int &&
-        (!('ownerAvatar' in data) || (data.ownerAvatar is string && data.ownerAvatar.size() <= 1000)) &&
-        (!('coverUrl' in data) || (data.coverUrl is string && data.coverUrl.size() <= 1000)) &&
-        (!('backgroundUrl' in data) || (data.backgroundUrl is string && data.backgroundUrl.size() <= 1000)) &&
+        (!('ownerAvatar' in data) || (data.ownerAvatar is string && data.ownerAvatar.size() <= 240000)) &&
+        (!('coverUrl' in data) || (data.coverUrl is string && data.coverUrl.size() <= 380000)) &&
+        (!('backgroundUrl' in data) || (data.backgroundUrl is string && data.backgroundUrl.size() <= 380000)) &&
+        (!('dpBase64' in data) || (data.dpBase64 is string && data.dpBase64.size() <= 240000)) &&
+        (!('coverBase64' in data) || (data.coverBase64 is string && data.coverBase64.size() <= 380000)) &&
+        (!('ownerCountryFlag' in data) || (data.ownerCountryFlag is string && data.ownerCountryFlag.size() <= 16)) &&
         (!('announcement' in data) || (data.announcement is string && data.announcement.size() <= 500)) &&
         (!('isLocked' in data) || data.isLocked is bool) &&
         (!('popularityScore' in data) || data.popularityScore is int) &&
@@ -220,7 +259,7 @@ service cloud.firestore {
         data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 80 &&
         data.isConnected is bool &&
         data.lastHeartbeatAt is int &&
-        (!('userAvatar' in data) || (data.userAvatar is string && data.userAvatar.size() <= 1000));
+        (!('userAvatar' in data) || (data.userAvatar is string && data.userAvatar.size() <= 240000));
     }
 
     function isValidRoomSeat(data) {
@@ -233,7 +272,7 @@ service cloud.firestore {
         (!('userId' in data) || data.userId == null || (data.userId is string && isValidId(data.userId))) &&
         (!('userLivoId' in data) || data.userLivoId == null || data.userLivoId is int) &&
         (!('userName' in data) || data.userName == null || (data.userName is string && data.userName.size() <= 80)) &&
-        (!('userAvatar' in data) || data.userAvatar == null || (data.userAvatar is string && data.userAvatar.size() <= 1000)) &&
+        (!('userAvatar' in data) || data.userAvatar == null || (data.userAvatar is string && data.userAvatar.size() <= 240000)) &&
         (!('userRole' in data) || data.userRole == null || (data.userRole is string && data.userRole.size() <= 40)) &&
         (!('equippedFrameId' in data) || data.equippedFrameId == null || (data.equippedFrameId is string && data.equippedFrameId.size() <= 80)) &&
         (!('lastSpokeAt' in data) || data.lastSpokeAt is int);
@@ -247,7 +286,7 @@ service cloud.firestore {
         data.content is string && data.content.size() >= 1 && data.content.size() <= 1000 &&
         data.isPinned is bool &&
         data.isDeleted is bool &&
-        (!('senderAvatar' in data) || (data.senderAvatar is string && data.senderAvatar.size() <= 1000)) &&
+        (!('senderAvatar' in data) || (data.senderAvatar is string && data.senderAvatar.size() <= 240000)) &&
         (!('senderLivoId' in data) || data.senderLivoId is int) &&
         (!('giftIcon' in data) || data.giftIcon == null || (data.giftIcon is string && data.giftIcon.size() <= 32)) &&
         (!('giftQuantity' in data) || (data.giftQuantity is int && data.giftQuantity >= 0));
@@ -423,7 +462,10 @@ service cloud.firestore {
         (data.participantIds[0] is string && data.participantIds[1] is string) &&
         data.senderId is string && isValidId(data.senderId) &&
         data.receiverId is string && isValidId(data.receiverId) &&
-        data.content is string && data.content.size() >= 1 && data.content.size() <= 1000 &&
+        data.content is string && data.content.size() >= 1 && data.content.size() <= 2000 &&
+        (!('mediaType' in data) || data.mediaType in ['TEXT', 'IMAGE', 'VOICE']) &&
+        (!('mediaData' in data) || (data.mediaData is string && data.mediaData.size() <= 580000)) &&
+        (!('durationSec' in data) || (data.durationSec is int && data.durationSec >= 0 && data.durationSec <= 120)) &&
         data.isRead is bool;
     }
 
@@ -442,7 +484,8 @@ service cloud.firestore {
         data.totalMembers is int && data.totalMembers >= 0 &&
         (!('description' in data) || (data.description is string && data.description.size() <= 500)) &&
         (!('bdId' in data) || (data.bdId is string && data.bdId.size() <= 60)) &&
-        (!('logoUrl' in data) || (data.logoUrl is string && data.logoUrl.size() <= 1000)) &&
+        (!('logoUrl' in data) || (data.logoUrl is string && data.logoUrl.size() <= 240000)) &&
+        (!('logoBase64' in data) || (data.logoBase64 is string && data.logoBase64.size() <= 240000)) &&
         (!('countryCode' in data) || (data.countryCode is string && data.countryCode.size() <= 16)) &&
         (!('countryName' in data) || (data.countryName is string && data.countryName.size() <= 80)) &&
         (!('countryFlag' in data) || (data.countryFlag is string && data.countryFlag.size() <= 16)) &&
@@ -690,7 +733,9 @@ service cloud.firestore {
         data.blurIntensity is number && data.blurIntensity >= 0.0 && data.blurIntensity <= 40.0 &&
         data.imageFitMode in ['FILL', 'FIT', 'TILE'] &&
         data.applyScope in ['WHOLE_APP', 'ROOMS_ONLY', 'PROFILE_ONLY'] &&
-        (!('customBackgroundUrl' in data) || (data.customBackgroundUrl is string && data.customBackgroundUrl.size() <= 2000));
+        (!('customBackgroundUrl' in data) || (data.customBackgroundUrl is string && data.customBackgroundUrl.size() <= 600000)) &&
+        (!('bgBase64' in data) || (data.bgBase64 is string && data.bgBase64.size() <= 600000)) &&
+        (!('bgHash' in data) || (data.bgHash is string && data.bgHash.size() <= 128));
     }
 
     function isValidAuthSettings(data) {
@@ -745,30 +790,40 @@ service cloud.firestore {
     // =========================================================================
     match /admins/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
-      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isOfficialEmail());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
       allow create: if isSignedIn() && isValidId(userId) && isValidAdminGrant(incoming()) &&
         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
-        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
-        (isOfficialEmail() || isVerifiedOfficialLivoIdOwner() || isAdmin());
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time && (
+          isSuperOfficialRoot() ||
+          (isAdmin() && incoming().role != 'OFFICIAL' && incoming().hierarchyLevel > 1 && !isProtectedOfficialData(incoming()))
+        );
       allow update: if isSignedIn() && isValidId(userId) && isValidAdminGrant(incoming()) &&
         incoming().userId == existing().userId &&
         incoming().createdAt == existing().createdAt &&
-        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
-        (isOfficialEmail() || isVerifiedOfficialLivoIdOwner() || isAdmin());
-      allow delete: if isOfficialEmail() && isValidId(userId);
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time && (
+          isSuperOfficialRoot() ||
+          (
+            isAdmin() &&
+            !isProtectedOfficialData(existing()) &&
+            existing().role != 'OFFICIAL' &&
+            incoming().role != 'OFFICIAL' &&
+            incoming().hierarchyLevel > 1
+          )
+        );
+      allow delete: if isSuperOfficialRoot() && isValidId(userId) && !isProtectedOfficialData(existing());
     }
 
     match /official_livo_ids/{livoIdDoc} {
       allow get: if isSignedIn() && isValidId(livoIdDoc) && (
-        isOfficialEmail() ||
+        isSuperOfficialRoot() ||
         (resource != null && resource.data.userId == request.auth.uid)
       );
-      allow list: if isOfficialEmail();
-      allow create, update: if isOfficialEmail() && isValidId(livoIdDoc) &&
+      allow list: if isSuperOfficialRoot();
+      allow create, update: if isSuperOfficialRoot() && isValidId(livoIdDoc) &&
         incoming().livoId is int &&
         incoming().userId is string && isValidId(incoming().userId) &&
         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
-      allow delete: if isOfficialEmail() && isValidId(livoIdDoc);
+      allow delete: if isOfficialEmail() && isValidId(livoIdDoc) && livoIdDoc != '10001001';
     }
 
     match /livo_id_auth_lookup/{livoIdDoc} {
@@ -777,7 +832,7 @@ service cloud.firestore {
       allow create, update: if isSignedIn() && isValidId(livoIdDoc) &&
         incoming().userId == request.auth.uid &&
         incoming().livoId is int && incoming().livoId >= 100000 &&
-        (incoming().livoId != 62378446 || isAdmin()) &&
+        (!isReservedOfficialLivoId(incoming().livoId) || isAdmin()) &&
         incoming().email is string && incoming().email.size() >= 3 && incoming().email.size() <= 200 &&
         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
       allow delete: if isAdmin() && isValidId(livoIdDoc);
@@ -801,36 +856,44 @@ service cloud.firestore {
     // =========================================================================
     match /users/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
-      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isOfficialEmail());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
 
       allow create: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin()) &&
         incoming().userId == userId &&
         incoming().keys().hasAll(['userId', 'livoId', 'email', 'nickname', 'role', 'level', 'createdAt', 'updatedAt']) &&
         incoming().keys().hasOnly([
-          'userId', 'livoId', 'email', 'nickname', 'avatarUrl', 'bio', 'gender',
+          'userId', 'livoId', 'email', 'nickname', 'avatarUrl', 'photoBase64', 'bio', 'gender',
           'countryCode', 'countryName', 'countryFlag', 'profileCompleted',
           'role', 'level', 'experiencePoints', 'wealthScore', 'charmScore',
           'followersCount', 'followingCount', 'visitorsCount',
           'equippedFrameId', 'equippedEntryEffectId',
-          'isOnline', 'isBanned', 'banReason', 'googleSubId', 'createdAt', 'updatedAt'
+          'isOnline', 'isBanned', 'isVerified', 'suspendedUntilMillis', 'banReason', 'googleSubId', 'createdAt', 'updatedAt'
         ]) &&
         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
         isValidPrivateUser(incoming()) &&
-        (incoming().livoId != 62378446 || isAdmin()) &&
-        (isAdmin() || (incoming().role == 'USER' && (!('isBanned' in incoming()) || incoming().isBanned == false)));
+        (!isReservedOfficialLivoId(incoming().livoId) || isAdmin()) &&
+        (isAdmin() || (
+          incoming().role == 'USER' &&
+          (!('isBanned' in incoming()) || incoming().isBanned == false) &&
+          (!('isVerified' in incoming()) || incoming().isVerified == false) &&
+          (!('suspendedUntilMillis' in incoming()) || incoming().suspendedUntilMillis == 0)
+        ));
 
       allow update: if isSignedIn() && isValidId(userId) && isValidPrivateUser(incoming()) &&
         incoming().userId == existing().userId &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time && (
-          isAdmin() || (
+          isSuperOfficialRoot() ||
+          (isAdmin() && !isProtectedOfficialData(existing()) && !isReservedOfficialLivoId(incoming().livoId)) || (
             isOwner(userId) &&
             incoming().livoId == existing().livoId &&
             incoming().role == existing().role &&
             (!('isBanned' in incoming()) || incoming().isBanned == existing().isBanned) &&
+            (!('isVerified' in incoming()) || !('isVerified' in existing()) || incoming().isVerified == existing().isVerified) &&
+            (!('suspendedUntilMillis' in incoming()) || !('suspendedUntilMillis' in existing()) || incoming().suspendedUntilMillis == existing().suspendedUntilMillis) &&
             incoming().diff(existing()).affectedKeys().hasOnly([
-              'nickname', 'avatarUrl', 'bio', 'gender',
+              'nickname', 'avatarUrl', 'photoBase64', 'bio', 'gender',
               'countryCode', 'countryName', 'countryFlag', 'profileCompleted',
               'level', 'experiencePoints', 'wealthScore', 'charmScore',
               'followersCount', 'followingCount', 'visitorsCount',
@@ -840,7 +903,7 @@ service cloud.firestore {
           )
         );
 
-      allow delete: if isAdmin() && isValidId(userId);
+      allow delete: if isSuperOfficialRoot() && isValidId(userId) && !isProtectedOfficialData(existing());
 
       // User Wallet Subcollection
       match /wallet/{walletId} {
@@ -983,6 +1046,17 @@ service cloud.firestore {
         allow delete: if isValidId(userId) && isValidId(docId) && (isOwner(userId) || isAdmin());
       }
 
+      match /settings/{docId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(docId) && (isOwner(userId) || isAdmin());
+        allow list: if isSignedIn() && (request.auth.uid == userId || isOfficialEmail());
+        allow create, update: if isSignedIn() && isValidId(userId) && isValidId(docId) &&
+          (isOwner(userId) || isAdmin()) &&
+          incoming().userId == userId &&
+          isValidUserThemePrefs(incoming()) &&
+          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+        allow delete: if isValidId(userId) && isValidId(docId) && (isOwner(userId) || isAdmin());
+      }
+
       match /auth_methods/{methodId} {
         allow get: if isSignedIn() && isValidId(userId) && isValidId(methodId) && (isOwner(userId) || isAdmin());
         allow list: if isSignedIn() && (request.auth.uid == userId || isAdmin());
@@ -1013,32 +1087,37 @@ service cloud.firestore {
     // =========================================================================
     match /public_profiles/{userId} {
       allow get: if isSignedIn() && isValidId(userId);
-      allow list: if isSignedIn() && (resource.data.status == 'ACTIVE' || resource.data.userId == request.auth.uid || isOfficialEmail());
+      allow list: if isSignedIn() && (resource.data.status == 'ACTIVE' || resource.data.userId == request.auth.uid || isAdmin());
 
       allow create: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin()) &&
         incoming().userId == userId &&
         incoming().keys().hasAll(['userId', 'livoId', 'nickname', 'role', 'level', 'status', 'createdAt', 'updatedAt']) &&
         incoming().keys().hasOnly([
-          'userId', 'livoId', 'nickname', 'avatarUrl', 'bio',
+          'userId', 'livoId', 'nickname', 'avatarUrl', 'photoBase64', 'bio',
           'countryCode', 'countryName', 'countryFlag', 'profileCompleted',
           'role', 'level', 'experiencePoints', 'wealthScore', 'charmScore',
           'followersCount', 'followingCount', 'visitorsCount',
           'equippedFrameId', 'equippedEntryEffectId',
-          'isOnline', 'isBanned', 'status', 'createdAt', 'updatedAt'
+          'isOnline', 'isBanned', 'isVerified', 'suspendedUntilMillis', 'status', 'createdAt', 'updatedAt'
         ]) &&
         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
         isValidPublicProfile(incoming()) &&
-        (incoming().livoId != 62378446 || isAdmin()) &&
-        (isAdmin() || incoming().role == 'USER');
+        (!isReservedOfficialLivoId(incoming().livoId) || isAdmin()) &&
+        (isAdmin() || (
+          incoming().role == 'USER' &&
+          (!('isVerified' in incoming()) || incoming().isVerified == false) &&
+          (!('suspendedUntilMillis' in incoming()) || incoming().suspendedUntilMillis == 0)
+        ));
 
       allow update: if isSignedIn() && isValidId(userId) && isValidPublicProfile(incoming()) &&
         incoming().userId == existing().userId &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time && (
-          isAdmin() ||
+          isSuperOfficialRoot() ||
+          (isAdmin() && !isProtectedOfficialData(existing()) && !isReservedOfficialLivoId(incoming().livoId)) ||
           (isOwner(userId) && incoming().livoId == existing().livoId && incoming().role == existing().role && incoming().diff(existing()).affectedKeys().hasOnly([
-            'nickname', 'avatarUrl', 'bio',
+            'nickname', 'avatarUrl', 'photoBase64', 'bio',
             'countryCode', 'countryName', 'countryFlag', 'profileCompleted',
             'level', 'experiencePoints', 'wealthScore', 'charmScore',
             'followersCount', 'followingCount', 'visitorsCount',
@@ -1048,7 +1127,7 @@ service cloud.firestore {
           (incoming().diff(existing()).affectedKeys().hasOnly(['followersCount', 'visitorsCount', 'charmScore', 'updatedAt']))
         );
 
-      allow delete: if isAdmin() && isValidId(userId);
+      allow delete: if isSuperOfficialRoot() && isValidId(userId) && !isProtectedOfficialData(existing());
     }
 
     // =========================================================================
@@ -1059,11 +1138,11 @@ service cloud.firestore {
       allow list: if isSignedIn() && (
         resource.data.status == 'ACTIVE' ||
         resource.data.ownerId == request.auth.uid ||
-        isOfficialEmail()
+        isAdmin()
       );
 
       allow create: if isSignedIn() && isValidId(roomId) &&
-        incoming().ownerId == request.auth.uid &&
+        (incoming().ownerId == request.auth.uid || isAdmin()) &&
         incoming().keys().hasAll([
           'roomNumber', 'title', 'ownerId', 'ownerLivoId', 'ownerName',
           'category', 'seatCount', 'isActive', 'status', 'listenersCount',
@@ -1071,7 +1150,8 @@ service cloud.firestore {
         ]) &&
         incoming().keys().hasOnly([
           'roomNumber', 'title', 'ownerId', 'ownerLivoId', 'ownerName', 'ownerAvatar',
-          'coverUrl', 'backgroundUrl', 'announcement', 'category', 'seatCount',
+          'coverUrl', 'backgroundUrl', 'dpBase64', 'coverBase64', 'ownerCountryFlag',
+          'announcement', 'category', 'seatCount',
           'isLocked', 'isActive', 'status', 'listenersCount', 'occupiedSeatsCount',
           'popularityScore', 'roomLevel', 'themeId', 'wallpaperEffect', 'seatStyle',
           'accessType', 'isChatEnabled', 'slowModeSeconds', 'chatRestriction',
@@ -1083,13 +1163,14 @@ service cloud.firestore {
 
       allow update: if isSignedIn() && isValidId(roomId) &&
         isValidRoom(incoming()) &&
-        incoming().ownerId == existing().ownerId &&
+        (incoming().ownerId == existing().ownerId || isAdmin()) &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time && (
           isAdmin() ||
           // Room owner management & lifecycle (including closing or updating settings)
           (existing().ownerId == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly([
             'title', 'ownerName', 'ownerAvatar', 'coverUrl', 'backgroundUrl',
+            'dpBase64', 'coverBase64', 'ownerCountryFlag',
             'announcement', 'category', 'seatCount', 'isLocked', 'isActive', 'status',
             'listenersCount', 'occupiedSeatsCount', 'popularityScore', 'roomLevel',
             'themeId', 'wallpaperEffect', 'seatStyle', 'accessType', 'isChatEnabled',
@@ -1384,7 +1465,10 @@ service cloud.firestore {
       allow list: if isSignedIn() && (request.auth.uid in resource.data.participantIds || isOfficialEmail());
 
       allow create: if isSignedIn() && isValidId(convId) &&
+        incoming().senderId == request.auth.uid &&
         request.auth.uid in incoming().participantIds &&
+        incoming().receiverId in incoming().participantIds &&
+        isMutualFollow(incoming().senderId, incoming().receiverId) &&
         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
         isValidConversation(incoming());
@@ -1392,6 +1476,9 @@ service cloud.firestore {
       allow update: if isSignedIn() && isValidId(convId) &&
         isValidConversation(incoming()) &&
         request.auth.uid in existing().participantIds &&
+        incoming().senderId == request.auth.uid &&
+        incoming().receiverId in existing().participantIds &&
+        isMutualFollow(incoming().senderId, incoming().receiverId) &&
         incoming().participantIds == existing().participantIds &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
@@ -1407,6 +1494,8 @@ service cloud.firestore {
           incoming().conversationId == convId &&
           incoming().senderId == request.auth.uid &&
           request.auth.uid in incoming().participantIds &&
+          incoming().receiverId in incoming().participantIds &&
+          isMutualFollow(incoming().senderId, incoming().receiverId) &&
           incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
           isValidPrivateMessage(incoming());
 
@@ -1429,6 +1518,7 @@ service cloud.firestore {
 
       allow create: if isSignedIn() && isValidId(followId) &&
         incoming().followerId == request.auth.uid &&
+        followId == incoming().followerId + '__' + incoming().followingId &&
         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
         isValidFollow(incoming());
 
@@ -1469,23 +1559,38 @@ service cloud.firestore {
       allow list: if isSignedIn() && (
         resource.data.userId == request.auth.uid ||
         resource.data.parentUserId == request.auth.uid ||
-        isOfficialEmail()
+        isAdmin()
       );
 
       allow create: if isSignedIn() && isValidId(panelId) &&
         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
-        isValidEnterprisePanel(incoming()) &&
-        (isAdmin() || incoming().parentUserId == request.auth.uid);
+        isValidEnterprisePanel(incoming()) && (
+          isSuperOfficialRoot() || (
+            (isAdmin() || incoming().parentUserId == request.auth.uid) &&
+            !isProtectedOfficialData(incoming()) &&
+            incoming().panelType != 'OFFICIAL' &&
+            incoming().hierarchyLevel > 1
+          )
+        );
 
       allow update: if isSignedIn() && isValidId(panelId) &&
         isValidEnterprisePanel(incoming()) &&
         incoming().userId == existing().userId &&
         incoming().createdAt == existing().createdAt &&
-        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
-        (isAdmin() || existing().parentUserId == request.auth.uid);
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time && (
+          isSuperOfficialRoot() || (
+            (isAdmin() || existing().parentUserId == request.auth.uid) &&
+            !isProtectedOfficialData(existing()) &&
+            existing().panelType != 'OFFICIAL' &&
+            incoming().panelType != 'OFFICIAL' &&
+            incoming().hierarchyLevel > 1
+          )
+        );
 
-      allow delete: if isAdmin() && isValidId(panelId);
+      allow delete: if isSuperOfficialRoot() && isValidId(panelId) &&
+        !isProtectedOfficialData(existing()) &&
+        existing().panelType != 'OFFICIAL';
     }
 
     match /payout_requests/{reqId} {
@@ -1931,6 +2036,222 @@ service cloud.firestore {
         (incoming().userId == request.auth.uid || incoming().userId == '' || isAdmin()) &&
         incoming().createdAt is timestamp && incoming().createdAt <= request.time;
       allow update, delete: if isAdmin() && isValidId(logId);
+    }
+
+    // =========================================================================
+    // 11. Super Official Admin (ID: 10001001) System Control, Audit & Finance
+    // =========================================================================
+    function isValidSystemSettings(data) {
+      return data.id == 'current' &&
+        data.appName is string && data.appName.size() >= 1 && data.appName.size() <= 64 &&
+        data.maintenanceMode is bool &&
+        data.maintenanceMessage is string && data.maintenanceMessage.size() <= 300 &&
+        data.minSupportedVersionCode is int && data.minSupportedVersionCode >= 1 &&
+        data.forceUpdateEnabled is bool &&
+        data.forceUpdateMessage is string && data.forceUpdateMessage.size() <= 300 &&
+        data.registrationEnabled is bool &&
+        data.roomCreationEnabled is bool &&
+        data.minLevelForRoomCreation is int && data.minLevelForRoomCreation >= 1 && data.minLevelForRoomCreation <= 200 &&
+        data.globalChatEnabled is bool &&
+        data.giftSendingEnabled is bool &&
+        data.vipStoreEnabled is bool &&
+        data.vipPurchaseEnabled is bool &&
+        (!('promotionalNotice' in data) || (data.promotionalNotice is string && data.promotionalNotice.size() <= 300)) &&
+        (!('announcementBannerText' in data) || (data.announcementBannerText is string && data.announcementBannerText.size() <= 300)) &&
+        (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 128));
+    }
+
+    function isValidAdminAccount(data) {
+      return data.userId is string && isValidId(data.userId) &&
+        data.livoId is int && data.livoId >= 100000 &&
+        data.accountId is string && data.accountId.size() >= 3 && data.accountId.size() <= 80 &&
+        data.panelId is string && data.panelId.size() >= 3 && data.panelId.size() <= 80 &&
+        data.role is string && data.role.size() >= 2 && data.role.size() <= 40 &&
+        data.hierarchyLevel is int && data.hierarchyLevel >= 1 && data.hierarchyLevel <= 12 &&
+        data.permissionsCsv is string && data.permissionsCsv.size() <= 1000 &&
+        data.status in ['ACTIVE', 'SUSPENDED', 'EXPIRED', 'REVOKED'] &&
+        (!('isPrimarySuperOfficial' in data) || data.isPrimarySuperOfficial is bool) &&
+        (!('coinInventoryLimit' in data) || (data.coinInventoryLimit is int && data.coinInventoryLimit >= 0));
+    }
+
+    function isValidAdminRole(data) {
+      return data.roleKey is string && data.roleKey.size() >= 2 && data.roleKey.size() <= 40 &&
+        data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 60 &&
+        data.hierarchyLevel is int && data.hierarchyLevel >= 1 && data.hierarchyLevel <= 12 &&
+        data.defaultPermissionsCsv is string && data.defaultPermissionsCsv.size() <= 1000 &&
+        (!('isImmutableMaster' in data) || data.isImmutableMaster is bool);
+    }
+
+    function isValidAdminPermission(data) {
+      return data.targetId is string && isValidId(data.targetId) &&
+        data.userId is string && isValidId(data.userId) &&
+        data.role is string && data.role.size() >= 2 && data.role.size() <= 40 &&
+        data.permissionsCsv is string && data.permissionsCsv.size() <= 1000 &&
+        (!('viewEnabled' in data) || data.viewEnabled is bool) &&
+        (!('createEnabled' in data) || data.createEnabled is bool) &&
+        (!('editEnabled' in data) || data.editEnabled is bool) &&
+        (!('deleteEnabled' in data) || data.deleteEnabled is bool) &&
+        (!('approveEnabled' in data) || data.approveEnabled is bool) &&
+        (!('rejectEnabled' in data) || data.rejectEnabled is bool) &&
+        (!('assignEnabled' in data) || data.assignEnabled is bool) &&
+        (!('transferEnabled' in data) || data.transferEnabled is bool) &&
+        (!('manageEnabled' in data) || data.manageEnabled is bool) &&
+        (!('exportEnabled' in data) || data.exportEnabled is bool) &&
+        (!('viewHistoryEnabled' in data) || data.viewHistoryEnabled is bool);
+    }
+
+    function isValidAdminAuditLog(data) {
+      return data.id is string && isValidId(data.id) &&
+        data.actorId is string && data.actorId.size() >= 1 && data.actorId.size() <= 128 &&
+        data.action is string && data.action.size() >= 2 && data.action.size() <= 64 &&
+        data.targetType is string && data.targetType.size() >= 2 && data.targetType.size() <= 48 &&
+        data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 128 &&
+        data.timestampMillis is int &&
+        (!('actorName' in data) || (data.actorName is string && data.actorName.size() <= 80)) &&
+        (!('actorRole' in data) || (data.actorRole is string && data.actorRole.size() <= 40)) &&
+        (!('reason' in data) || (data.reason is string && data.reason.size() <= 300)) &&
+        (!('details' in data) || (data.details is string && data.details.size() <= 500));
+    }
+
+    function isValidAdminSession(data) {
+      return data.sessionId is string && isValidId(data.sessionId) &&
+        data.userId is string && isValidId(data.userId) &&
+        data.deviceLabel is string && data.deviceLabel.size() >= 1 && data.deviceLabel.size() <= 120 &&
+        data.authMethod is string && data.authMethod.size() >= 2 && data.authMethod.size() <= 40 &&
+        data.isActive is bool;
+    }
+
+    function isValidFinancialTransaction(data) {
+      return data.transactionId is string && isValidId(data.transactionId) &&
+        data.userId is string && isValidId(data.userId) &&
+        data.currency is string && data.currency.size() >= 2 && data.currency.size() <= 24 &&
+        data.amount is int &&
+        data.balanceBefore is int &&
+        data.balanceAfter is int && data.balanceAfter >= 0 &&
+        data.type is string && data.type.size() >= 2 && data.type.size() <= 48 &&
+        data.actorId is string && data.actorId.size() >= 1 && data.actorId.size() <= 128 &&
+        data.status is string && data.status.size() >= 2 && data.status.size() <= 32 &&
+        (!('reason' in data) || (data.reason is string && data.reason.size() <= 300));
+    }
+
+    function isValidReport(data) {
+      return data.id is string && isValidId(data.id) &&
+        data.reporterId is string && isValidId(data.reporterId) &&
+        data.targetId is string && isValidId(data.targetId) &&
+        data.targetType is string && data.targetType.size() >= 2 && data.targetType.size() <= 32 &&
+        data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 500 &&
+        data.status in ['PENDING', 'RESOLVED', 'DISMISSED'];
+    }
+
+    match /system_settings/{settingId} {
+      allow get, list: if isSignedIn() && isValidId(settingId);
+      allow create, update: if isSuperOfficialRoot() && isValidId(settingId) &&
+        isValidSystemSettings(incoming()) &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow delete: if false;
+    }
+
+    match /admin_accounts/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(userId) &&
+        incoming().userId == userId &&
+        isValidAdminAccount(incoming()) &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time && (
+          isSuperOfficialRoot() || (
+            !isProtectedOfficialData(incoming()) &&
+            incoming().role != 'OFFICIAL' &&
+            incoming().hierarchyLevel > 1
+          )
+        );
+      allow update: if isAdmin() && isValidId(userId) &&
+        incoming().userId == existing().userId &&
+        isValidAdminAccount(incoming()) &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time && (
+          isSuperOfficialRoot() || (
+            !isProtectedOfficialData(existing()) &&
+            !isProtectedOfficialData(incoming()) &&
+            existing().role != 'OFFICIAL' &&
+            incoming().role != 'OFFICIAL' &&
+            incoming().hierarchyLevel > 1
+          )
+        );
+      allow delete: if isSuperOfficialRoot() && isValidId(userId) && !isProtectedOfficialData(existing());
+    }
+
+    match /admin_roles/{roleId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if isSuperOfficialRoot() && isValidId(roleId) &&
+        incoming().roleKey == roleId &&
+        isValidAdminRole(incoming()) &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow delete: if false;
+    }
+
+    match /admin_permissions/{permId} {
+      allow get: if isSignedIn() && isValidId(permId) && (isOwner(permId) || (resource != null && resource.data.userId == request.auth.uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isSuperOfficialRoot() && isValidId(permId) &&
+        incoming().targetId == permId &&
+        isValidAdminPermission(incoming()) &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow delete: if isSuperOfficialRoot() && isValidId(permId) && existing().role != 'OFFICIAL';
+    }
+
+    match /admin_audit_logs/{logId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin() && isValidId(logId) &&
+        incoming().id == logId &&
+        isValidAdminAuditLog(incoming()) &&
+        incoming().createdAt is timestamp && incoming().createdAt <= request.time;
+      allow update, delete: if false;
+    }
+
+    match /admin_sessions/{sessionId} {
+      allow get: if isSignedIn() && isValidId(sessionId) && (resource == null || existing().userId == request.auth.uid || isAdmin());
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create, update: if isSignedIn() && isValidId(sessionId) &&
+        incoming().sessionId == sessionId &&
+        isValidAdminSession(incoming()) &&
+        (incoming().userId == request.auth.uid || isAdmin()) &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow delete: if isSuperOfficialRoot() && isValidId(sessionId);
+    }
+
+    match /financial_transactions/{txId} {
+      allow get: if isSignedIn() && isValidId(txId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isAdmin() && isValidId(txId) &&
+        incoming().transactionId == txId &&
+        isValidFinancialTransaction(incoming()) &&
+        incoming().createdAt is timestamp && incoming().createdAt <= request.time;
+      allow update: if isSuperOfficialRoot() && isValidId(txId);
+      allow delete: if false;
+    }
+
+    match /user_wallets/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin()) &&
+        incoming().userId == userId &&
+        isValidWallet(incoming()) &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow delete: if isSuperOfficialRoot() && isValidId(userId);
+    }
+
+    match /reports/{reportId} {
+      allow get: if isSignedIn() && isValidId(reportId) && (existing().reporterId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.reporterId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() && isValidId(reportId) &&
+        incoming().id == reportId &&
+        (incoming().reporterId == request.auth.uid || isAdmin()) &&
+        isValidReport(incoming()) &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow update: if isAdmin() && isValidId(reportId) &&
+        incoming().id == existing().id &&
+        isValidReport(incoming()) &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow delete: if isSuperOfficialRoot() && isValidId(reportId);
     }
   }
 }

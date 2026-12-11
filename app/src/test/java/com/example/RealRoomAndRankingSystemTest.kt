@@ -198,8 +198,9 @@ class RealRoomAndRankingSystemTest {
       hostLog.copy(durationSeconds = 120L, endedAt = now)
     )
 
-    // Sender joins room & sends real 2000-coin gift to receiver
+    // Sender recharges coins, joins room & sends real 2000-coin gift to receiver
     repository.switchAccount(sender.id)
+    assertTrue(repository.rechargeCoins(RechargePackage("pkg_test", 2.00, 800000)).isSuccess)
     assertTrue(repository.joinRoom(room.id))
     val giftRes = repository.sendGift(receiver.id, "gift_car", 1, idempotencyKey = "TX-TEST-UNIQUE-1")
     assertTrue(giftRes.isSuccess)

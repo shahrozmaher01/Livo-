@@ -54,11 +54,53 @@ interface UserDao {
   @Query("SELECT COUNT(*) FROM follows WHERE followingId = :userId")
   suspend fun getFollowersCount(userId: String): Int
 
+  @Query("SELECT * FROM users ORDER BY role DESC, level DESC")
+  fun observeAllUsersFull(): Flow<List<UserEntity>>
+
+  @Query("SELECT * FROM users WHERE CAST(livoId AS TEXT) LIKE '%' || :query || '%' OR LOWER(nickname) LIKE '%' || LOWER(:query) || '%' OR LOWER(email) LIKE '%' || LOWER(:query) || '%' ORDER BY level DESC LIMIT 50")
+  suspend fun searchUsersComprehensive(query: String): List<UserEntity>
+
+  @Query("SELECT u.* FROM users u INNER JOIN follows f ON u.id = f.followerId WHERE f.followingId = :userId ORDER BY f.createdAt DESC")
+  suspend fun getFollowersList(userId: String): List<UserEntity>
+
+  @Query("SELECT u.* FROM users u INNER JOIN follows f ON u.id = f.followingId WHERE f.followerId = :userId ORDER BY f.createdAt DESC")
+  suspend fun getFollowingList(userId: String): List<UserEntity>
+
+  @Query("UPDATE users SET followersCount = :followersCount, followingCount = :followingCount WHERE id = :userId")
+  suspend fun updateSocialCounts(userId: String, followersCount: Int, followingCount: Int)
+
   @Query("SELECT COUNT(*) FROM follows WHERE followerId = :userId")
   fun observeFollowingCount(userId: String): Flow<Int>
 
   @Query("SELECT COUNT(*) FROM follows WHERE followingId = :userId")
   fun observeFollowersCount(userId: String): Flow<Int>
+
+  @Query(
+    """
+    SELECT u.* FROM users u
+    WHERE u.id != :userId
+      AND EXISTS (SELECT 1 FROM follows f1 WHERE f1.followerId = :userId AND f1.followingId = u.id)
+      AND EXISTS (SELECT 1 FROM follows f2 WHERE f2.followerId = u.id AND f2.followingId = :userId)
+    ORDER BY u.isOnline DESC, u.nickname ASC
+    """
+  )
+  fun observeMutualFriends(userId: String): Flow<List<UserEntity>>
+
+  @Query(
+    """
+    SELECT CASE WHEN (
+      EXISTS (SELECT 1 FROM follows f1 WHERE f1.followerId = :uidA AND f1.followingId = :uidB)
+      AND EXISTS (SELECT 1 FROM follows f2 WHERE f2.followerId = :uidB AND f2.followingId = :uidA)
+    ) THEN 1 ELSE 0 END
+    """
+  )
+  suspend fun isMutualFriend(uidA: String, uidB: String): Int
+
+  @Query("SELECT * FROM follows WHERE followerId = :userId")
+  suspend fun getFollowingRows(userId: String): List<FollowEntity>
+
+  @Query("SELECT * FROM follows WHERE followingId = :userId")
+  suspend fun getFollowerRows(userId: String): List<FollowEntity>
 }
 
 @Dao
@@ -110,6 +152,15 @@ interface RoomDao {
 
   @Query("DELETE FROM rooms WHERE roomNumber = :roomNumber")
   suspend fun deleteRoomByNumber(roomNumber: Long)
+
+  @Query("SELECT * FROM rooms ORDER BY isActive DESC, createdAt DESC")
+  fun observeAllRooms(): Flow<List<RoomEntity>>
+
+  @Query("UPDATE rooms SET isActive = 1, status = 'ACTIVE', reopenedAt = :reopenedAt WHERE id = :roomId")
+  suspend fun reopenRoom(roomId: String, reopenedAt: Long)
+
+  @Query("UPDATE rooms SET ownerId = :newOwnerId, ownerLivoId = :newOwnerLivoId, ownerName = :newOwnerName, ownerAvatar = :newOwnerAvatar WHERE id = :roomId")
+  suspend fun reassignRoomOwner(roomId: String, newOwnerId: String, newOwnerLivoId: Long, newOwnerName: String, newOwnerAvatar: String)
 
   @Query("DELETE FROM room_seats WHERE roomId = :roomId")
   suspend fun deleteSeatsForRoom(roomId: String)
@@ -189,6 +240,12 @@ interface RoomDao {
 
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun insertRoomMessage(message: RoomMessageEntity)
+
+  @Query("UPDATE room_messages SET isDeleted = 1 WHERE id = :messageId")
+  suspend fun softDeleteRoomMessage(messageId: String)
+
+  @Query("UPDATE room_messages SET isPinned = :isPinned WHERE id = :messageId")
+  suspend fun setRoomMessagePinned(messageId: String, isPinned: Boolean)
 }
 
 @Dao
@@ -299,6 +356,18 @@ interface WalletDao {
   @Query("SELECT * FROM recharge_packages WHERE isEnabled = 1 ORDER BY sortOrder ASC, usdPrice ASC")
   fun observeRechargePackages(): Flow<List<RechargePackageEntity>>
 
+  @Query("SELECT * FROM coin_wallets")
+  fun observeAllWallets(): Flow<List<CoinWalletEntity>>
+
+  @Query("SELECT * FROM coin_transactions ORDER BY timestamp DESC LIMIT 300")
+  fun observeAllCoinTransactions(): Flow<List<CoinTransactionEntity>>
+
+  @Query("SELECT * FROM diamond_transactions ORDER BY timestamp DESC LIMIT 300")
+  fun observeAllDiamondTransactions(): Flow<List<DiamondTransactionEntity>>
+
+  @Query("SELECT * FROM recharge_packages ORDER BY sortOrder ASC, usdPrice ASC")
+  fun observeAllRechargePackagesAdmin(): Flow<List<RechargePackageEntity>>
+
   @Query("DELETE FROM recharge_packages WHERE id = :id")
   suspend fun deleteRechargePackage(id: String)
 }
@@ -362,6 +431,12 @@ interface SocialDao {
   // Reports & Blocks
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun insertReport(report: ReportEntity)
+
+  @Update
+  suspend fun updateReport(report: ReportEntity)
+
+  @Query("SELECT * FROM reports WHERE id = :reportId LIMIT 1")
+  suspend fun getReportById(reportId: String): ReportEntity?
 
   @Query("SELECT * FROM reports ORDER BY timestamp DESC")
   fun observeReports(): Flow<List<ReportEntity>>
@@ -449,5 +524,15 @@ interface PanelDao {
 
   @Query("SELECT * FROM system_currency_settings WHERE id = 'global_currency_settings' LIMIT 1")
   suspend fun getCurrencySettings(): SystemCurrencySettingsEntity?
+
+  // System App Configuration
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun upsertSystemSettings(settings: SystemSettingsEntity)
+
+  @Query("SELECT * FROM system_settings WHERE id = 'current' LIMIT 1")
+  fun observeSystemSettings(): Flow<SystemSettingsEntity?>
+
+  @Query("SELECT * FROM system_settings WHERE id = 'current' LIMIT 1")
+  suspend fun getSystemSettings(): SystemSettingsEntity?
 }
 

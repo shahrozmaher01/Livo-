@@ -22,9 +22,19 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
-import coil.compose.AsyncImage
+import android.graphics.Bitmap
+import androidx.compose.foundation.Image
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import com.example.data.media.LivoImageProcessor
 import com.example.data.model.AppThemePresetEntity
 import com.example.data.model.UserThemePreferencesEntity
+import com.example.ui.components.LivoMediaImage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 data class LivoThemeRuntimeState(
   val themeMode: String = "BLACK", // WHITE, BLACK, CUSTOM
@@ -39,10 +49,12 @@ data class LivoThemeRuntimeState(
   val brightness: Float = 0.72f,
   val overlayAlpha: Float = 0.85f,
   val blurDp: Float = 0f,
-  val imageFitMode: String = "CROP"
+  val imageFitMode: String = "CROP",
+  val userId: String = "",
+  val bgHash: String = ""
 ) {
   val hasCustomWallpaper: Boolean
-    get() = customBackgroundUrl.isNotBlank()
+    get() = customBackgroundUrl.isNotBlank() || bgHash.isNotBlank()
 
   val screenContainerColor: Color
     get() = when {
@@ -152,7 +164,7 @@ fun resolveLivoThemeState(
   preset: AppThemePresetEntity?
 ): LivoThemeRuntimeState {
   val mode = prefs?.themeMode ?: preset?.baseMode ?: "BLACK"
-  val isWhite = mode == "WHITE" || (mode == "CUSTOM" && prefs?.activePresetId == "theme_light_mode")
+  val isWhite = mode == "WHITE" || (mode == "CUSTOM" && prefs?.customBgType != "IMAGE" && prefs?.activePresetId == "theme_light_mode")
   val bgStart = when {
     mode == "WHITE" && preset?.baseMode == "WHITE" -> Color(preset.backgroundStartHex)
     mode == "WHITE" -> Color(0xFFF8FAFC)
@@ -172,6 +184,11 @@ fun resolveLivoThemeState(
     preset != null -> Color(preset.cardSurfaceHex)
     else -> DarkSurfaceCard
   }
+  val resolvedBgSource = if (mode == "CUSTOM") {
+    prefs?.bgBase64?.ifBlank { prefs.customBackgroundUrl }.orEmpty()
+  } else {
+    preset?.backgroundImageUrl.orEmpty()
+  }
   return LivoThemeRuntimeState(
     themeMode = mode,
     isLightMode = isWhite,
@@ -180,12 +197,14 @@ fun resolveLivoThemeState(
     cardSurface = card,
     textPrimary = if (isWhite) Color(0xFF0F172A) else TextPrimary,
     textSecondary = if (isWhite) Color(0xFF475569) else TextSecondary,
-    customBackgroundUrl = if (mode == "CUSTOM") prefs?.customBackgroundUrl.orEmpty() else preset?.backgroundImageUrl.orEmpty(),
+    customBackgroundUrl = resolvedBgSource,
     customBgType = if (mode == "CUSTOM") prefs?.customBgType ?: "SOLID" else "GRADIENT",
     brightness = prefs?.backgroundBrightness ?: 0.72f,
     overlayAlpha = prefs?.overlayAlpha ?: 0.85f,
     blurDp = prefs?.blurIntensity ?: 0f,
-    imageFitMode = prefs?.imageFitMode ?: "CROP"
+    imageFitMode = prefs?.imageFitMode ?: "CROP",
+    userId = prefs?.userId.orEmpty(),
+    bgHash = if (mode == "CUSTOM") prefs?.bgHash.orEmpty() else ""
   )
 }
 
@@ -246,6 +265,7 @@ fun LivoThemedBackgroundContainer(
   modifier: Modifier = Modifier,
   content: @Composable BoxScope.() -> Unit
 ) {
+  val context = LocalContext.current
   val state = LocalLivoThemeState.current
   val scale = when (state.imageFitMode) {
     "FIT" -> ContentScale.Fit
@@ -253,27 +273,57 @@ fun LivoThemedBackgroundContainer(
     else -> ContentScale.Crop
   }
 
+  val diskCachedBitmap by produceState<Bitmap?>(initialValue = null, key1 = state.userId, key2 = state.bgHash, key3 = state.customBackgroundUrl) {
+    value = if (state.themeMode == "CUSTOM" && state.userId.isNotBlank() && state.bgHash.isNotBlank()) {
+      withContext(Dispatchers.IO) {
+        LivoImageProcessor.loadThemeWallpaperCache(context, state.userId, state.bgHash)
+      }
+    } else null
+  }
+
+  val scrimAlpha = remember(state.customBgType, state.overlayAlpha, state.isLightMode) {
+    if (state.customBgType == "IMAGE") {
+      // Ensure at least 40% dark scrim over custom photo backgrounds so UI stays readable
+      state.overlayAlpha.coerceIn(0.40f, 0.80f)
+    } else if (state.isLightMode) {
+      (1f - state.overlayAlpha * 0.55f).coerceIn(0.15f, 0.75f)
+    } else {
+      (1f - state.overlayAlpha * 0.65f).coerceIn(0.40f, 0.85f)
+    }
+  }
+
   Box(
     modifier = modifier
       .fillMaxSize()
       .background(Brush.verticalGradient(listOf(state.backgroundStart, state.backgroundEnd)))
   ) {
-    if (state.customBackgroundUrl.isNotBlank()) {
-      AsyncImage(
-        model = state.customBackgroundUrl,
-        contentDescription = null,
-        contentScale = scale,
-        modifier = Modifier
-          .fillMaxSize()
-          .alpha(state.brightness.coerceIn(0.2f, 1f))
-          .then(if (state.blurDp > 0.5f) Modifier.blur(state.blurDp.dp) else Modifier)
-      )
+    val activeBgModel = state.customBackgroundUrl
+    if (activeBgModel.isNotBlank() || diskCachedBitmap != null) {
+      val bgMod = Modifier
+        .fillMaxSize()
+        .alpha(state.brightness.coerceIn(0.2f, 1f))
+        .then(if (state.blurDp > 0.5f) Modifier.blur(state.blurDp.dp) else Modifier)
+      if (diskCachedBitmap != null) {
+        Image(
+          bitmap = diskCachedBitmap!!.asImageBitmap(),
+          contentDescription = null,
+          contentScale = scale,
+          modifier = bgMod
+        )
+      } else {
+        LivoMediaImage(
+          model = activeBgModel,
+          contentDescription = null,
+          contentScale = scale,
+          modifier = bgMod
+        )
+      }
       Box(
         modifier = Modifier
           .fillMaxSize()
           .background(
-            if (state.isLightMode) Color.White.copy(alpha = (1f - state.overlayAlpha * 0.55f).coerceIn(0.15f, 0.75f))
-            else Color.Black.copy(alpha = (1f - state.overlayAlpha * 0.65f).coerceIn(0.2f, 0.85f))
+            if (state.isLightMode && state.customBgType != "IMAGE") Color.White.copy(alpha = scrimAlpha)
+            else Color.Black.copy(alpha = scrimAlpha)
           )
       )
     }

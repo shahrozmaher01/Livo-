@@ -845,6 +845,10 @@ class RoomRepositoryEngine(
   ): Result<RoomMessageEntity> = withContext(Dispatchers.IO) {
     val user = getCurrentUser() ?: return@withContext Result.failure(IllegalStateException("Not logged in"))
     val room = roomDao.getRoomById(roomId) ?: return@withContext Result.failure(IllegalArgumentException("Room not found"))
+    val sysSettings = database.panelDao().getSystemSettings()
+    if (sysSettings != null && !sysSettings.globalChatEnabled && !user.isSuperOfficialAdmin()) {
+      return@withContext Result.failure(IllegalStateException("Global chat is currently disabled by Super Official Admin."))
+    }
 
     val isStaff = hasPermission(roomId, user.id, RoomPermission.RESTRICT_CHAT)
     val restriction = getActiveRestriction(roomId, user.id)
@@ -981,6 +985,8 @@ class RoomRepositoryEngine(
     category: RoomCategory? = null,
     coverUrl: String? = null,
     backgroundUrl: String? = null,
+    dpBase64: String? = null,
+    coverBase64: String? = null,
     themeId: String? = null,
     wallpaperEffect: String? = null,
     seatStyle: String? = null,
@@ -1002,12 +1008,18 @@ class RoomRepositoryEngine(
       !rawPassword.isNullOrBlank() -> hashPassword(rawPassword.trim())
       else -> room.passwordHash
     }
+    val nextCoverUrl = coverUrl ?: room.coverUrl
+    val nextBgUrl = backgroundUrl ?: room.backgroundUrl
+    val nextDpB64 = dpBase64 ?: if (coverUrl != null && coverUrl.startsWith("data:image/", ignoreCase = true)) coverUrl else room.dpBase64
+    val nextCoverB64 = coverBase64 ?: if (backgroundUrl != null && backgroundUrl.startsWith("data:image/", ignoreCase = true)) backgroundUrl else room.coverBase64
     val updated = room.copy(
       title = title?.trim()?.ifBlank { room.title } ?: room.title,
       announcement = announcement?.trim() ?: room.announcement,
       category = category ?: room.category,
-      coverUrl = coverUrl ?: room.coverUrl,
-      backgroundUrl = backgroundUrl ?: room.backgroundUrl,
+      coverUrl = nextCoverUrl,
+      backgroundUrl = nextBgUrl,
+      dpBase64 = nextDpB64,
+      coverBase64 = nextCoverB64,
       themeId = themeId ?: room.themeId,
       wallpaperEffect = wallpaperEffect ?: room.wallpaperEffect,
       seatStyle = seatStyle ?: room.seatStyle,
@@ -1024,8 +1036,10 @@ class RoomRepositoryEngine(
           "title" to updated.title,
           "announcement" to updated.announcement,
           "category" to updated.category.name,
-          "coverUrl" to updated.coverUrl,
-          "backgroundUrl" to updated.backgroundUrl,
+          "coverUrl" to updated.coverUrl.take(580_000),
+          "backgroundUrl" to updated.backgroundUrl.take(580_000),
+          "dpBase64" to updated.dpBase64.take(580_000),
+          "coverBase64" to updated.coverBase64.take(580_000),
           "themeId" to updated.themeId,
           "wallpaperEffect" to updated.wallpaperEffect,
           "seatStyle" to updated.seatStyle,

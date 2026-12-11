@@ -31,8 +31,14 @@ interface GrowthAndBannerDao {
   @Query("SELECT * FROM vip_packages ORDER BY vipLevel ASC, durationDays ASC")
   suspend fun getAllVipPackages(): List<VipPackageEntity>
 
+  @Query("SELECT * FROM vip_packages ORDER BY vipLevel ASC, durationDays ASC")
+  fun observeAllVipPackagesAdmin(): Flow<List<VipPackageEntity>>
+
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun insertVipPackages(packages: List<VipPackageEntity>)
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun upsertVipPackage(pkg: VipPackageEntity)
 
   @Query("SELECT * FROM vip_benefits ORDER BY vipLevel ASC, sortOrder ASC")
   fun observeVipBenefits(): Flow<List<VipBenefitEntity>>

@@ -382,7 +382,8 @@ class AdvancedVoiceRoomSystemTest {
     repository.switchAccount(trouble.id)
     assertTrue(repository.roomEngine.checkRoomEntryAccess(room.id).allowed)
 
-    // Send a gift & verify RoomStatistics + Filtered Room Rankings
+    // Recharge coins, send a gift & verify RoomStatistics + Filtered Room Rankings
+    assertTrue(repository.rechargeCoins(RechargePackage("pkg_test", 2.00, 800000)).isSuccess)
     assertTrue(repository.sendGift(owner.id, "gift_rose", 2).isSuccess)
     val stats = repository.roomEngine.calculateRoomStatistics(room.id)
     assertTrue(stats.totalVisitors >= 2)

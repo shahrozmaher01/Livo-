@@ -25,6 +25,10 @@ enum class UserRole(val displayName: String, val levelPriority: Int) {
   USER("User", 0)
 }
 
+const val SUPER_OFFICIAL_ADMIN_LIVO_ID = 10001001L
+const val LEGACY_OFFICIAL_OWNER_LIVO_ID = 62378446L
+const val SUPER_OFFICIAL_ADMIN_EMAIL = "shahrozmaher01@gmail.com"
+
 // ============================================================================
 // 2. User & Session
 // ============================================================================
@@ -54,9 +58,27 @@ data class UserEntity(
   val isOnline: Boolean = true,
   val isBanned: Boolean = false,
   val banReason: String? = null,
+  val isVerified: Boolean = false,
+  val suspendedUntilMillis: Long = 0L,
   val googleSubId: String? = null, // Permanent verified Google Account subject identifier
-  val createdAt: Long = System.currentTimeMillis()
+  val createdAt: Long = System.currentTimeMillis(),
+  val photoBase64: String = ""
 )
+
+fun UserEntity.isSuperOfficialAdmin(): Boolean =
+  role == UserRole.OFFICIAL && (
+    livoId == SUPER_OFFICIAL_ADMIN_LIVO_ID ||
+      livoId == LEGACY_OFFICIAL_OWNER_LIVO_ID ||
+      email.equals(SUPER_OFFICIAL_ADMIN_EMAIL, ignoreCase = true)
+    )
+
+fun UserEntity.isPrimarySuperOfficialId(): Boolean =
+  livoId == SUPER_OFFICIAL_ADMIN_LIVO_ID ||
+    livoId == LEGACY_OFFICIAL_OWNER_LIVO_ID ||
+    email.equals(SUPER_OFFICIAL_ADMIN_EMAIL, ignoreCase = true)
+
+fun UserEntity.isCurrentlySuspended(nowMillis: Long = System.currentTimeMillis()): Boolean =
+  suspendedUntilMillis > nowMillis
 
 
 data class UserSession(
@@ -121,7 +143,10 @@ data class RoomEntity(
   val slowModeSeconds: Int = 0,
   val chatRestriction: String = "ALL", // ALL, SEATED_ONLY
   val reopenedAt: Long = 0L,
-  val areGamesEnabled: Boolean = true
+  val areGamesEnabled: Boolean = true,
+  val dpBase64: String = "",
+  val coverBase64: String = "",
+  val ownerCountryFlag: String = ""
 )
 
 @Entity(tableName = "room_participants", primaryKeys = ["roomId", "userId"])
@@ -215,7 +240,10 @@ data class PrivateMessageEntity(
   val receiverId: String,
   val content: String,
   val isRead: Boolean = false,
-  val timestamp: Long = System.currentTimeMillis()
+  val timestamp: Long = System.currentTimeMillis(),
+  val mediaType: String = "TEXT", // TEXT, IMAGE, VOICE
+  val mediaData: String = "",
+  val durationSec: Int = 0
 )
 
 // ============================================================================
@@ -351,7 +379,8 @@ data class AgencyEntity(
   val expiresAt: Long = -1L,
   val totalMembers: Int = 0,
   val totalMonthlyDiamonds: Long = 0,
-  val createdAt: Long = System.currentTimeMillis()
+  val createdAt: Long = System.currentTimeMillis(),
+  val logoBase64: String = ""
 )
 
 @Entity(tableName = "agency_members", primaryKeys = ["agencyId", "userId"])
@@ -438,7 +467,8 @@ data class ReportEntity(
   val appealText: String? = null,
   val appealStatus: String = "NONE", // NONE, SUBMITTED, APPROVED, REJECTED
   val reviewedById: String? = null,
-  val resolutionNote: String? = null
+  val resolutionNote: String? = null,
+  val resolvedAt: Long = 0L
 )
 
 @Entity(tableName = "blocks", primaryKeys = ["userId", "blockedUserId"])
@@ -720,6 +750,29 @@ data class PromotionalRewardPoolEntity(
   val isActive: Boolean = true,
   val updatedAt: Long = System.currentTimeMillis()
 )
+
+@Entity(tableName = "system_settings")
+data class SystemSettingsEntity(
+  @PrimaryKey val id: String = "current",
+  val appName: String = "Livo",
+  val maintenanceMode: Boolean = false,
+  val maintenanceMessage: String = "Livo is currently undergoing scheduled maintenance. Please check back shortly.",
+  val minSupportedVersionCode: Int = 1,
+  val forceUpdateEnabled: Boolean = false,
+  val forceUpdateMessage: String = "A newer version of Livo is required to continue.",
+  val registrationEnabled: Boolean = true,
+  val roomCreationEnabled: Boolean = true,
+  val minLevelForRoomCreation: Int = 1,
+  val globalChatEnabled: Boolean = true,
+  val giftSendingEnabled: Boolean = true,
+  val vipStoreEnabled: Boolean = true,
+  val vipPurchaseEnabled: Boolean = true,
+  val promotionalNotice: String = "",
+  val announcementBannerText: String = "",
+  val updatedBy: String = SUPER_OFFICIAL_ADMIN_LIVO_ID.toString(),
+  val updatedAt: Long = System.currentTimeMillis()
+)
+
 
 
 

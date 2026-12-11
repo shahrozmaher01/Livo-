@@ -31,7 +31,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import com.example.data.model.LivoCountries
 import com.example.data.model.LivoCountry
 import com.example.data.model.UserEntity
@@ -39,6 +38,7 @@ import com.example.data.repository.LivoRepository
 import com.example.ui.components.CountryPickerDialog
 import com.example.ui.components.ImageCropDialog
 import com.example.ui.components.LivoButton
+import com.example.ui.components.LivoMediaImage
 import com.example.ui.theme.*
 import kotlinx.coroutines.launch
 
@@ -119,7 +119,7 @@ fun ProfileSetupScreen(
         .testTag("setup_avatar_picker")
     ) {
       if (uploadedAvatarUrl.isNotBlank()) {
-        AsyncImage(
+        LivoMediaImage(
           model = uploadedAvatarUrl,
           contentDescription = "Profile picture",
           contentScale = ContentScale.Crop,

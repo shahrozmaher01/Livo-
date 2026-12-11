@@ -63,9 +63,13 @@ class LivoCloudWriters(
       if (!privSnap.exists()) {
         privateRef.set(FirestoreMappers.userToPrivateCreateMap(user)).await()
       } else {
+        val effectivePhotoB64 = user.photoBase64.ifBlank {
+          if (user.avatarUrl.startsWith("data:image/", ignoreCase = true)) user.avatarUrl else ""
+        }
         val privUpdates = mutableMapOf<String, Any?>(
           "nickname" to user.nickname.take(80).ifBlank { "LivoUser" },
-          "avatarUrl" to user.avatarUrl.take(1000),
+          "avatarUrl" to user.avatarUrl.take(580_000),
+          "photoBase64" to effectivePhotoB64.take(580_000),
           "bio" to user.bio.take(300),
           "gender" to user.gender.take(32),
           "countryCode" to user.countryCode.take(16),
@@ -88,6 +92,8 @@ class LivoCloudWriters(
         if (isAdminActor) {
           privUpdates["role"] = user.role.name
           privUpdates["isBanned"] = user.isBanned
+          privUpdates["isVerified"] = user.isVerified
+          privUpdates["suspendedUntilMillis"] = user.suspendedUntilMillis.coerceAtLeast(0L)
           privUpdates["banReason"] = user.banReason?.take(300)
         }
         @Suppress("UNCHECKED_CAST")
@@ -98,9 +104,13 @@ class LivoCloudWriters(
       if (!pubSnap.exists()) {
         publicRef.set(FirestoreMappers.userToPublicCreateMap(user)).await()
       } else {
+        val effectivePhotoB64 = user.photoBase64.ifBlank {
+          if (user.avatarUrl.startsWith("data:image/", ignoreCase = true)) user.avatarUrl else ""
+        }
         val pubUpdates = mutableMapOf<String, Any?>(
           "nickname" to user.nickname.take(80).ifBlank { "LivoUser" },
-          "avatarUrl" to user.avatarUrl.take(1000),
+          "avatarUrl" to user.avatarUrl.take(580_000),
+          "photoBase64" to effectivePhotoB64.take(580_000),
           "bio" to user.bio.take(300),
           "countryCode" to user.countryCode.take(16),
           "countryName" to user.countryName.take(80),
@@ -121,6 +131,8 @@ class LivoCloudWriters(
         if (isAdminActor) {
           pubUpdates["role"] = user.role.name
           pubUpdates["isBanned"] = user.isBanned
+          pubUpdates["isVerified"] = user.isVerified
+          pubUpdates["suspendedUntilMillis"] = user.suspendedUntilMillis.coerceAtLeast(0L)
           pubUpdates["status"] = if (user.isBanned) "BANNED" else "ACTIVE"
         }
         @Suppress("UNCHECKED_CAST")
@@ -439,7 +451,7 @@ class LivoCloudWriters(
   suspend fun publishRoom(room: RoomEntity, seats: List<RoomSeatEntity>): Result<Unit> {
     val firestore = db() ?: return Result.success(Unit)
     val uid = authUid() ?: return Result.success(Unit)
-    if (room.ownerId != uid) return Result.success(Unit)
+    if (room.ownerId != uid && !isOfficialAuthEmail()) return Result.success(Unit)
 
     val roomId = sanitizeDocId(room.id)
     val roomRef = firestore.collection("rooms").document(roomId)
@@ -529,7 +541,7 @@ class LivoCloudWriters(
             "isConnected" to participant.isConnected,
             "lastHeartbeatAt" to participant.lastHeartbeatAt,
             "userName" to participant.userName.take(80).ifBlank { "Guest" },
-            "userAvatar" to participant.userAvatar.take(1000),
+            "userAvatar" to participant.userAvatar.take(580_000),
             "updatedAt" to FieldValue.serverTimestamp()
           )
         ).await()
@@ -578,7 +590,7 @@ class LivoCloudWriters(
             "userId" to seat.userId,
             "userLivoId" to seat.userLivoId,
             "userName" to seat.userName?.take(80),
-            "userAvatar" to seat.userAvatar?.take(1000),
+            "userAvatar" to seat.userAvatar?.take(580_000),
             "userRole" to seat.userRole?.name,
             "equippedFrameId" to seat.equippedFrameId?.take(80),
             "isMuted" to seat.isMuted,
@@ -806,7 +818,7 @@ class LivoCloudWriters(
             "title" to banner.title.take(120).ifBlank { "Featured" },
             "subtitle" to banner.subtitle.take(240),
             "badgeText" to banner.badgeText.take(40).ifBlank { "FEATURED" },
-            "imageUrl" to banner.imageUrl.take(1000),
+            "imageUrl" to banner.imageUrl.take(580_000),
             "primaryColorHex" to banner.primaryColorHex,
             "secondaryColorHex" to banner.secondaryColorHex,
             "actionType" to banner.actionType.take(40).ifBlank { "DETAILS" },
@@ -953,6 +965,12 @@ class LivoCloudWriters(
     val msgRef = convRef.collection("messages").document(sanitizeDocId(msg.id))
     val now = System.currentTimeMillis()
 
+    val previewText = when (msg.mediaType) {
+      "IMAGE" -> msg.content.take(120).ifBlank { "📷 Photo" }
+      "VOICE" -> "🎤 Voice (${msg.durationSec.coerceAtLeast(1)}s)"
+      else -> msg.content.take(1000)
+    }
+
     return try {
       val convSnap = convRef.get().await()
       if (!convSnap.exists()) {
@@ -961,11 +979,11 @@ class LivoCloudWriters(
             "participantIds" to participants,
             "senderId" to sanitizeDocId(sender.id),
             "senderName" to sender.nickname.take(80).ifBlank { "User" },
-            "senderAvatar" to sender.avatarUrl.take(1000),
+            "senderAvatar" to sender.avatarUrl.take(580_000),
             "receiverId" to sanitizeDocId(receiver.id),
             "receiverName" to receiver.nickname.take(80).ifBlank { "User" },
-            "receiverAvatar" to receiver.avatarUrl.take(1000),
-            "lastMessage" to msg.content.take(1000),
+            "receiverAvatar" to receiver.avatarUrl.take(580_000),
+            "lastMessage" to previewText,
             "lastTimestampMillis" to now,
             "createdAt" to FieldValue.serverTimestamp(),
             "updatedAt" to FieldValue.serverTimestamp()
@@ -974,14 +992,14 @@ class LivoCloudWriters(
       } else {
         convRef.update(
           mapOf(
-            "lastMessage" to msg.content.take(1000),
+            "lastMessage" to previewText,
             "lastTimestampMillis" to now,
             "senderId" to sanitizeDocId(sender.id),
             "senderName" to sender.nickname.take(80).ifBlank { "User" },
-            "senderAvatar" to sender.avatarUrl.take(1000),
+            "senderAvatar" to sender.avatarUrl.take(580_000),
             "receiverId" to sanitizeDocId(receiver.id),
             "receiverName" to receiver.nickname.take(80).ifBlank { "User" },
-            "receiverAvatar" to receiver.avatarUrl.take(1000),
+            "receiverAvatar" to receiver.avatarUrl.take(580_000),
             "updatedAt" to FieldValue.serverTimestamp()
           )
         ).await()
@@ -993,7 +1011,10 @@ class LivoCloudWriters(
           "participantIds" to participants,
           "senderId" to sanitizeDocId(sender.id),
           "receiverId" to sanitizeDocId(receiver.id),
-          "content" to msg.content.take(1000).ifBlank { " " },
+          "content" to msg.content.take(2000).ifBlank { previewText.ifBlank { " " } },
+          "mediaType" to msg.mediaType.take(20),
+          "mediaData" to msg.mediaData.take(580_000),
+          "durationSec" to msg.durationSec.coerceAtLeast(0),
           "isRead" to false,
           "createdAt" to FieldValue.serverTimestamp()
         )
@@ -1041,6 +1062,9 @@ class LivoCloudWriters(
     val ref = firestore.collection("agencies").document(sanitizeDocId(agency.id))
     return try {
       val snap = ref.get().await()
+      val effectiveLogoB64 = agency.logoBase64.ifBlank {
+        if (agency.logoUrl.startsWith("data:image/", ignoreCase = true)) agency.logoUrl else ""
+      }
       if (!snap.exists()) {
         ref.set(
           mapOf(
@@ -1050,7 +1074,8 @@ class LivoCloudWriters(
             "ownerLivoId" to agency.ownerLivoId,
             "ownerName" to agency.ownerName.take(80).ifBlank { "Owner" },
             "bdId" to agency.bdId.orEmpty().take(60),
-            "logoUrl" to agency.logoUrl.take(1000),
+            "logoUrl" to agency.logoUrl.take(580_000),
+            "logoBase64" to effectiveLogoB64.take(580_000),
             "countryCode" to agency.countryCode.take(16),
             "countryName" to agency.countryName.take(80),
             "countryFlag" to agency.countryFlag.take(16),
@@ -1068,7 +1093,8 @@ class LivoCloudWriters(
           mapOf(
             "name" to agency.name.take(100).ifBlank { "Agency" },
             "bdId" to agency.bdId.orEmpty().take(60),
-            "logoUrl" to agency.logoUrl.take(1000),
+            "logoUrl" to agency.logoUrl.take(580_000),
+            "logoBase64" to effectiveLogoB64.take(580_000),
             "countryCode" to agency.countryCode.take(16),
             "countryName" to agency.countryName.take(80),
             "countryFlag" to agency.countryFlag.take(16),

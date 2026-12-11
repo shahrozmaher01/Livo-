@@ -24,9 +24,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import com.example.data.model.*
 import com.example.data.repository.LivoRepository
+import com.example.ui.components.LivoMediaImage
 import com.example.ui.screens.enterprise.*
 import kotlinx.coroutines.launch
 
@@ -90,7 +90,7 @@ fun ManagerOperationsStudioView(
             1 -> gameIconUrl = url
             2 -> emojiUrl = url
           }
-          Toast.makeText(context, "Uploaded to Firebase Storage!", Toast.LENGTH_SHORT).show()
+          Toast.makeText(context, "Media saved to Firestore!", Toast.LENGTH_SHORT).show()
         }.onFailure { Toast.makeText(context, it.message ?: "Upload error", Toast.LENGTH_SHORT).show() }
       }
     }
@@ -192,7 +192,7 @@ fun ManagerOperationsStudioView(
         items(mediaList, key = { it.mediaId }) { item ->
           Card(shape = RoundedCornerShape(12.dp), colors = CardDefaults.cardColors(containerColor = EnterpriseColors.SurfaceCard)) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(10.dp)) {
-              AsyncImage(model = item.mediaUrl, contentDescription = item.title, contentScale = ContentScale.Crop, modifier = Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)))
+              LivoMediaImage(model = item.mediaUrl, contentDescription = item.title, contentScale = ContentScale.Crop, modifier = Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)))
               Spacer(modifier = Modifier.width(10.dp))
               Column(modifier = Modifier.weight(1f)) {
                 Text(item.title, color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 13.sp)

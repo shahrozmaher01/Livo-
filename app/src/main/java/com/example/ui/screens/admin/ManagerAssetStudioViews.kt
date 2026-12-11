@@ -26,9 +26,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import com.example.data.model.*
 import com.example.data.repository.LivoRepository
+import com.example.ui.components.LivoMediaImage
 import com.example.ui.screens.enterprise.*
 import kotlinx.coroutines.launch
 
@@ -166,7 +166,7 @@ fun ManagerAssetStudioView(
 
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
               if (uploadedMediaUrl.isNotBlank()) {
-                AsyncImage(
+                LivoMediaImage(
                   model = uploadedMediaUrl,
                   contentDescription = "Uploaded Preview",
                   contentScale = ContentScale.Fit,
@@ -493,7 +493,7 @@ private fun AssetCatalogRow(
       modifier = Modifier.padding(10.dp)
     ) {
       if (imageUrl.isNotBlank()) {
-        AsyncImage(model = imageUrl, contentDescription = title, contentScale = ContentScale.Fit, modifier = Modifier.size(40.dp).clip(CircleShape))
+        LivoMediaImage(model = imageUrl, contentDescription = title, contentScale = ContentScale.Fit, modifier = Modifier.size(40.dp).clip(CircleShape))
       } else {
         Text(fallback, fontSize = 22.sp)
       }

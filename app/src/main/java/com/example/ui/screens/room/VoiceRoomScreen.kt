@@ -413,6 +413,8 @@ fun VoiceRoomScreen(
           onOpenMoreOptions = { activeSheet = RoomModalSheet.MORE_OPTIONS }
         )
 
+        RoomCoverBanner(room = currentRoom)
+
         RoomSeatsSection(
           room = currentRoom,
           seats = seats,
@@ -612,23 +614,22 @@ fun VoiceRoomScreen(
     )
   }
 
-  // Image Cropper for Room DP -> Cloud Storage Upload
+  // Image Cropper for Room DP (1:1 -> Base64 < 150 KB, Owner/Admin only)
   pendingRoomAvatarCropUri?.let { srcUri ->
     ImageCropDialog(
       sourceUri = srcUri,
-      title = "Crop Room Picture",
+      title = "Crop Room DP (1:1)",
       isCircularPreview = true,
       aspectRatio = 1f,
       onCropped = { croppedUri ->
         pendingRoomAvatarCropUri = null
         val r = currentRoom ?: return@ImageCropDialog
         scope.launch {
-          val uploadRes = repository.uploadImageToCloudStorage(croppedUri, "rooms", "cover")
-          uploadRes.onSuccess { url ->
-            repository.roomEngine.updateRoomCustomization(roomId = r.id, coverUrl = url)
-            Toast.makeText(context, "Room picture updated", Toast.LENGTH_SHORT).show()
+          val uploadRes = repository.updateRoomDpImage(r.id, croppedUri)
+          uploadRes.onSuccess {
+            Toast.makeText(context, "Room DP updated", Toast.LENGTH_SHORT).show()
           }.onFailure { err ->
-            Toast.makeText(context, err.message ?: "Room picture upload failed", Toast.LENGTH_LONG).show()
+            Toast.makeText(context, err.message ?: "Room DP update failed", Toast.LENGTH_LONG).show()
           }
         }
       },
@@ -636,27 +637,22 @@ fun VoiceRoomScreen(
     )
   }
 
-  // Image Cropper for Room Wallpaper -> Cloud Storage Upload
+  // Image Cropper for Room Cover (16:9 -> Base64 < 250 KB, Owner/Admin only)
   pendingWallpaperCropUri?.let { srcUri ->
     ImageCropDialog(
       sourceUri = srcUri,
-      title = "Crop Room Wallpaper",
+      title = "Crop Room Cover (16:9)",
       isCircularPreview = false,
-      aspectRatio = 9f / 16f,
+      aspectRatio = 16f / 9f,
       onCropped = { croppedUri ->
         pendingWallpaperCropUri = null
         val r = currentRoom ?: return@ImageCropDialog
         scope.launch {
-          val uploadRes = repository.uploadImageToCloudStorage(croppedUri, "rooms", "wallpaper")
-          uploadRes.onSuccess { url ->
-            repository.roomEngine.updateRoomCustomization(
-              roomId = r.id,
-              backgroundUrl = url,
-              themeId = RoomThemePreset.CUSTOM.id
-            )
-            Toast.makeText(context, "Custom room wallpaper updated", Toast.LENGTH_SHORT).show()
+          val uploadRes = repository.updateRoomCoverImage(r.id, croppedUri)
+          uploadRes.onSuccess {
+            Toast.makeText(context, "Room cover updated", Toast.LENGTH_SHORT).show()
           }.onFailure { err ->
-            Toast.makeText(context, err.message ?: "Wallpaper upload failed", Toast.LENGTH_LONG).show()
+            Toast.makeText(context, err.message ?: "Room cover update failed", Toast.LENGTH_LONG).show()
           }
         }
       },
@@ -832,7 +828,11 @@ fun VoiceRoomScreen(
       room = room,
       repository = repository,
       onPickCustomWallpaper = {
-        wallpaperPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        if (isOwner || isPlatformAdmin) {
+          wallpaperPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        } else {
+          Toast.makeText(context, "Only the room owner or an admin can change the Room Cover.", Toast.LENGTH_SHORT).show()
+        }
       },
       onDismiss = { activeSheet = RoomModalSheet.NONE }
     )

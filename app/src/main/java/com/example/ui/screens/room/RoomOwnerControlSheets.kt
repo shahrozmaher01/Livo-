@@ -206,18 +206,26 @@ fun RoomOwnerControlPanelSheet(
         }
       }
 
-      // Media Upload Buttons (PickVisualMedia)
-      item {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-          OutlinedButton(onClick = onPickRoomAvatar, modifier = Modifier.weight(1f)) {
-            Icon(Icons.Default.PhotoCamera, contentDescription = null, modifier = Modifier.size(16.dp))
-            Spacer(modifier = Modifier.width(6.dp))
-            Text("Room Photo", fontSize = 11.sp)
-          }
-          OutlinedButton(onClick = onPickRoomWallpaper, modifier = Modifier.weight(1f)) {
-            Icon(Icons.Default.Wallpaper, contentDescription = null, modifier = Modifier.size(16.dp))
-            Spacer(modifier = Modifier.width(6.dp))
-            Text("Wallpaper", fontSize = 11.sp)
+      // Media Upload Buttons (PickVisualMedia) — strictly Room Owner or Platform Admin
+      if (isOwner) {
+        item {
+          Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(
+              onClick = onPickRoomAvatar,
+              modifier = Modifier.weight(1f).testTag("room_dp_upload_button")
+            ) {
+              Icon(Icons.Default.PhotoCamera, contentDescription = null, modifier = Modifier.size(16.dp))
+              Spacer(modifier = Modifier.width(6.dp))
+              Text("Room DP (1:1)", fontSize = 11.sp)
+            }
+            OutlinedButton(
+              onClick = onPickRoomWallpaper,
+              modifier = Modifier.weight(1f).testTag("room_cover_upload_button")
+            ) {
+              Icon(Icons.Default.Wallpaper, contentDescription = null, modifier = Modifier.size(16.dp))
+              Spacer(modifier = Modifier.width(6.dp))
+              Text("Room Cover (16:9)", fontSize = 11.sp)
+            }
           }
         }
       }

@@ -239,6 +239,25 @@ class LivoRepository(
     )
   }
 
+  val superAdmin: SuperAdminControlEngine by lazy {
+    SuperAdminControlEngine(
+      context = context,
+      database = database,
+      getCurrentUser = { _currentUser.value },
+      onUserMutated = { mutatedId ->
+        if (_currentUser.value?.id == mutatedId) {
+          _currentUser.value = database.userDao().getUserById(mutatedId)
+        }
+      },
+      onRoomMutated = { mutatedRoomId ->
+        if (_currentRoom.value?.id == mutatedRoomId) {
+          _currentRoom.value = database.roomDao().getRoomById(mutatedRoomId)
+        }
+      },
+      cloudWriters = { cloudSyncEngine.writers }
+    )
+  }
+
   private val _currentRoom = MutableStateFlow<RoomEntity?>(null)
   val currentRoom: StateFlow<RoomEntity?> = _currentRoom.asStateFlow()
 
@@ -678,16 +697,30 @@ class LivoRepository(
   // ==========================================================================
   // User Management
   // ==========================================================================
+  suspend fun encodeImageWithPreset(
+    uri: Uri,
+    preset: com.example.data.media.LivoImagePreset
+  ): Result<com.example.data.media.EncodedImageResult> = mediaManager.encodeImageWithPreset(uri, preset)
+
   suspend fun uploadImageToCloudStorage(
     uri: Uri,
     folder: String,
     prefix: String = "img"
   ): Result<String> = mediaManager.uploadImageToCloudStorage(uri, folder, prefix)
 
+  private fun isValidImageSource(url: String): Boolean {
+    val clean = url.trim()
+    return clean.startsWith("https://", ignoreCase = true) ||
+      clean.startsWith("data:image/", ignoreCase = true) ||
+      clean.startsWith("livo-media://", ignoreCase = true) ||
+      com.example.data.media.LivoImageProcessor.isBase64ImageSource(clean)
+  }
+
   suspend fun uploadAndSaveProfileAvatar(croppedUri: Uri): Result<String> = withContext(Dispatchers.IO) {
     val user = _currentUser.value ?: return@withContext Result.failure(IllegalStateException("Not logged in"))
-    val uploadedUrl = mediaManager.uploadImageToCloudStorage(croppedUri, "avatars", "dp")
+    val encoded = mediaManager.encodeImageWithPreset(croppedUri, com.example.data.media.LivoImagePreset.PROFILE_PHOTO)
       .getOrElse { return@withContext Result.failure(it) }
+    val uploadedUrl = encoded.dataUri
     updateUserProfile(
       nickname = user.nickname,
       bio = user.bio,
@@ -714,10 +747,11 @@ class LivoRepository(
     }
 
     val finalAvatarUrl = if (avatarUri != null) {
-      mediaManager.uploadImageToCloudStorage(avatarUri, "avatars", "dp")
+      mediaManager.encodeImageWithPreset(avatarUri, com.example.data.media.LivoImagePreset.PROFILE_PHOTO)
         .getOrElse { return@withContext Result.failure(it) }
-    } else if (user.avatarUrl.startsWith("https://", ignoreCase = true)) {
-      user.avatarUrl
+        .dataUri
+    } else if (isValidImageSource(user.avatarUrl) || isValidImageSource(user.photoBase64)) {
+      user.avatarUrl.ifBlank { user.photoBase64 }
     } else {
       return@withContext Result.failure(IllegalArgumentException("Please select and crop a profile picture."))
     }
@@ -725,6 +759,7 @@ class LivoRepository(
     val updated = user.copy(
       nickname = cleanName,
       avatarUrl = finalAvatarUrl,
+      photoBase64 = if (finalAvatarUrl.startsWith("data:image/", ignoreCase = true)) finalAvatarUrl else user.photoBase64,
       countryCode = country.code,
       countryName = country.name,
       countryFlag = country.flag,
@@ -763,6 +798,7 @@ class LivoRepository(
       nickname = cleanNickname,
       bio = bio.trim(),
       avatarUrl = avatarUrl,
+      photoBase64 = if (avatarUrl.startsWith("data:image/", ignoreCase = true)) avatarUrl else user.photoBase64,
       countryCode = finalCode,
       countryName = finalName,
       countryFlag = finalFlag,
@@ -895,13 +931,14 @@ class LivoRepository(
     if (cleanTitle.isBlank()) {
       return@withContext Result.failure(IllegalArgumentException("Room name cannot be empty."))
     }
-    val uploadedCover = mediaManager.uploadImageToCloudStorage(coverImageUri, "rooms", "cover")
+    val uploadedDp = mediaManager.encodeImageWithPreset(coverImageUri, com.example.data.media.LivoImagePreset.ROOM_DP)
       .getOrElse { return@withContext Result.failure(it) }
+      .dataUri
     runCatching {
       createRoom(
         title = cleanTitle,
         category = category,
-        coverUrl = uploadedCover,
+        coverUrl = uploadedDp,
         backgroundUrl = "",
         announcement = announcement,
         seatCount = seatCount
@@ -918,6 +955,18 @@ class LivoRepository(
     seatCount: Int = 8
   ): RoomEntity = withContext(Dispatchers.IO) {
     val user = _currentUser.value ?: throw IllegalStateException("Must be logged in to create a room")
+    val sysSettings = database.panelDao().getSystemSettings()
+    if (sysSettings != null && !user.isSuperOfficialAdmin()) {
+      if (sysSettings.maintenanceMode) {
+        throw IllegalStateException(sysSettings.maintenanceMessage)
+      }
+      if (!sysSettings.roomCreationEnabled) {
+        throw IllegalStateException("Room creation is currently disabled by Super Official Admin.")
+      }
+      if (user.level < sysSettings.minLevelForRoomCreation) {
+        throw IllegalStateException("Minimum Level ${sysSettings.minLevelForRoomCreation} required to create a room.")
+      }
+    }
     val trimmedTitle = title.trim()
     require(trimmedTitle.isNotBlank()) { "Room name cannot be empty" }
 
@@ -930,6 +979,9 @@ class LivoRepository(
 
     val roomNumber = 100000L + Random.nextInt(900000)
     val now = System.currentTimeMillis()
+    val resolvedDp = coverUrl.ifBlank { user.avatarUrl.ifBlank { user.photoBase64 } }
+    val resolvedDpB64 = if (resolvedDp.startsWith("data:image/", ignoreCase = true)) resolvedDp else ""
+    val resolvedCoverB64 = if (backgroundUrl.startsWith("data:image/", ignoreCase = true)) backgroundUrl else ""
 
     val room = RoomEntity(
       id = UUID.randomUUID().toString(),
@@ -939,7 +991,7 @@ class LivoRepository(
       ownerLivoId = user.livoId,
       ownerName = user.nickname,
       ownerAvatar = user.avatarUrl,
-      coverUrl = coverUrl.ifBlank { user.avatarUrl.ifBlank { "https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=400" } },
+      coverUrl = resolvedDp,
       backgroundUrl = backgroundUrl,
       announcement = announcement.ifBlank { "Welcome to $trimmedTitle! Enjoy voice chats and parties." },
       category = category,
@@ -949,7 +1001,10 @@ class LivoRepository(
       listenersCount = 0,
       occupiedSeatsCount = 1,
       lastHeartbeatAt = now,
-      createdAt = now
+      createdAt = now,
+      dpBase64 = resolvedDpB64,
+      coverBase64 = resolvedCoverB64,
+      ownerCountryFlag = user.countryFlag
     )
     database.roomDao().insertRoom(room)
 
@@ -1333,11 +1388,15 @@ class LivoRepository(
         return@withContext
       }
 
+      val nextDpB64 = if (coverUrl.startsWith("data:image/", ignoreCase = true)) coverUrl else room.dpBase64
+      val nextCoverB64 = if (backgroundUrl.startsWith("data:image/", ignoreCase = true)) backgroundUrl else room.coverBase64
       val updated = room.copy(
         title = title.trim(),
         announcement = announcement.trim(),
         coverUrl = coverUrl,
-        backgroundUrl = backgroundUrl
+        backgroundUrl = backgroundUrl,
+        dpBase64 = nextDpB64,
+        coverBase64 = nextCoverB64
       )
       database.roomDao().updateRoom(updated)
       _currentRoom.value = updated
@@ -1346,11 +1405,49 @@ class LivoRepository(
         mapOf(
           "title" to updated.title.take(100).ifBlank { "Voice Room" },
           "announcement" to updated.announcement.take(500),
-          "coverUrl" to updated.coverUrl.take(1000),
-          "backgroundUrl" to updated.backgroundUrl.take(1000)
+          "coverUrl" to updated.coverUrl.take(580_000),
+          "backgroundUrl" to updated.backgroundUrl.take(580_000),
+          "dpBase64" to updated.dpBase64.take(580_000),
+          "coverBase64" to updated.coverBase64.take(580_000)
         )
       )
     }
+
+  suspend fun updateRoomDpImage(roomId: String, uri: Uri): Result<String> = withContext(Dispatchers.IO) {
+    val room = database.roomDao().getRoomById(roomId)
+      ?: return@withContext Result.failure(IllegalArgumentException("Room not found"))
+    val user = _currentUser.value
+      ?: return@withContext Result.failure(IllegalStateException("Authentication required"))
+    if (room.ownerId != user.id && user.role.levelPriority < UserRole.ADMIN.levelPriority) {
+      return@withContext Result.failure(IllegalStateException("Only the room owner or an admin can edit the Room DP."))
+    }
+    val encoded = mediaManager.encodeImageWithPreset(uri, com.example.data.media.LivoImagePreset.ROOM_DP)
+      .getOrElse { return@withContext Result.failure(it) }
+    val res = roomEngine.updateRoomCustomization(
+      roomId = roomId,
+      coverUrl = encoded.dataUri,
+      dpBase64 = encoded.dataUri
+    )
+    res.map { encoded.dataUri }
+  }
+
+  suspend fun updateRoomCoverImage(roomId: String, uri: Uri): Result<String> = withContext(Dispatchers.IO) {
+    val room = database.roomDao().getRoomById(roomId)
+      ?: return@withContext Result.failure(IllegalArgumentException("Room not found"))
+    val user = _currentUser.value
+      ?: return@withContext Result.failure(IllegalStateException("Authentication required"))
+    if (room.ownerId != user.id && user.role.levelPriority < UserRole.ADMIN.levelPriority) {
+      return@withContext Result.failure(IllegalStateException("Only the room owner or an admin can edit the Room Cover."))
+    }
+    val encoded = mediaManager.encodeImageWithPreset(uri, com.example.data.media.LivoImagePreset.ROOM_COVER)
+      .getOrElse { return@withContext Result.failure(it) }
+    val res = roomEngine.updateRoomCustomization(
+      roomId = roomId,
+      backgroundUrl = encoded.dataUri,
+      coverBase64 = encoded.dataUri
+    )
+    res.map { encoded.dataUri }
+  }
 
   // ==========================================================================
   // Coins, Wallet & Atomic Virtual Gift Transactions
@@ -1379,29 +1476,14 @@ class LivoRepository(
   private suspend fun syncWalletForUser(userId: String) {
     val existing = database.walletDao().getWallet(userId)
     if (existing == null) {
-      // Initialize with welcome coins for newly registered accounts: $2.00 worth = 800,000 Coins
-      val welcomeCoins = 800000L
       val initialWallet = CoinWalletEntity(
         userId = userId,
-        balance = welcomeCoins,
+        balance = 0L,
         diamondBalance = 0L,
-        totalRecharged = welcomeCoins
+        totalRecharged = 0L,
+        totalSpent = 0L
       )
       database.walletDao().insertOrUpdateWallet(initialWallet)
-      database.walletDao().insertTransaction(
-        CoinTransactionEntity(
-          transactionId = "TX-INIT-${UUID.randomUUID().toString().take(12)}",
-          userId = userId,
-          amount = welcomeCoins,
-          balanceBefore = 0L,
-          balanceAfter = welcomeCoins,
-          type = "RECHARGE",
-          paymentProvider = "System Welcome Credit",
-          purchaseAmountUsd = 2.00,
-          status = "COMPLETED",
-          description = "Welcome Account Credit (800,000 Coins • $2.00 Value)"
-        )
-      )
     }
   }
 
@@ -1709,6 +1791,10 @@ class LivoRepository(
   ): Result<SendGiftResponse> = withContext(Dispatchers.IO) {
     val sender = _currentUser.value ?: return@withContext Result.failure(IllegalStateException("Not logged in"))
     if (count <= 0) return@withContext Result.failure(IllegalArgumentException("Gift quantity must be positive"))
+    val sysSettings = database.panelDao().getSystemSettings()
+    if (sysSettings != null && !sysSettings.giftSendingEnabled && !sender.isSuperOfficialAdmin()) {
+      return@withContext Result.failure(IllegalStateException("Gift sending is currently disabled by management."))
+    }
 
     val existingGiftTx = database.walletDao().getGiftTransactionByTxId(idempotencyKey)
     if (existingGiftTx != null) {
@@ -2448,21 +2534,60 @@ class LivoRepository(
   fun observeConversations(): Flow<List<ConversationEntity>> =
     database.messageDao().observeConversations()
 
+  fun observeMutualFriends(): Flow<List<UserEntity>> =
+    currentUser.flatMapLatest { user ->
+      if (user == null) flowOf(emptyList())
+      else database.userDao().observeMutualFriends(user.id)
+    }
+
+  suspend fun isMutualFriend(peerUserId: String): Boolean = withContext(Dispatchers.IO) {
+    val me = _currentUser.value ?: return@withContext false
+    if (me.id == peerUserId) return@withContext false
+    database.userDao().isMutualFriend(me.id, peerUserId) > 0
+  }
+
   fun observePrivateMessages(convId: String): Flow<List<PrivateMessageEntity>> =
     database.messageDao().observePrivateMessages(convId)
 
-  suspend fun sendPrivateMessage(peerUserId: String, text: String) = withContext(Dispatchers.IO) {
-    val sender = _currentUser.value ?: return@withContext
-    if (text.isBlank()) return@withContext
+  suspend fun sendPrivateMessage(
+    peerUserId: String,
+    text: String,
+    mediaType: String = "TEXT",
+    mediaData: String = "",
+    durationSec: Int = 0
+  ): Result<Unit> = withContext(Dispatchers.IO) {
+    val sender = _currentUser.value ?: return@withContext Result.failure(IllegalStateException("Please log in first."))
+    if (mediaType == "TEXT" && text.isBlank()) {
+      return@withContext Result.failure(IllegalArgumentException("Message cannot be empty."))
+    }
+    if ((mediaType == "IMAGE" || mediaType == "VOICE") && mediaData.isBlank()) {
+      return@withContext Result.failure(IllegalArgumentException("Media payload missing."))
+    }
 
-    val peer = database.userDao().getUserById(peerUserId) ?: return@withContext
+    val peer = database.userDao().getUserById(peerUserId)
+      ?: return@withContext Result.failure(IllegalArgumentException("Recipient user not found."))
+    val mutual = database.userDao().isMutualFriend(sender.id, peer.id) > 0
+    if (!mutual) {
+      return@withContext Result.failure(
+        IllegalStateException("Only mutual friends (both users following each other) can send messages.")
+      )
+    }
+
     val convId = peer.id
-
+    val cleanContent = text.trim()
+    val preview = when (mediaType) {
+      "IMAGE" -> cleanContent.ifBlank { "📷 Photo" }
+      "VOICE" -> "🎤 Voice (${durationSec.coerceAtLeast(1)}s)"
+      else -> cleanContent
+    }
     val message = PrivateMessageEntity(
       conversationId = convId,
       senderId = sender.id,
       receiverId = peer.id,
-      content = text.trim()
+      content = cleanContent.ifBlank { preview },
+      mediaType = mediaType,
+      mediaData = mediaData,
+      durationSec = durationSec.coerceAtLeast(0)
     )
     database.messageDao().insertPrivateMessage(message)
 
@@ -2474,12 +2599,44 @@ class LivoRepository(
         peerName = peer.nickname,
         peerAvatar = peer.avatarUrl,
         peerRole = peer.role,
-        lastMessage = text.trim(),
+        lastMessage = preview,
         lastTimestamp = System.currentTimeMillis(),
         unreadCount = 0
       )
     )
     cloudSyncEngine.writers.sendDirectMessage(sender, peer, message)
+  }
+
+  suspend fun sendPrivateImageMessage(
+    peerUserId: String,
+    imageUri: Uri,
+    caption: String = ""
+  ): Result<Unit> = withContext(Dispatchers.IO) {
+    val encoded = mediaManager.encodeImageWithPreset(imageUri, com.example.data.media.LivoImagePreset.CHAT_IMAGE)
+      .getOrElse { return@withContext Result.failure(it) }
+    sendPrivateMessage(
+      peerUserId = peerUserId,
+      text = caption.ifBlank { "📷 Photo" },
+      mediaType = "IMAGE",
+      mediaData = encoded.dataUri,
+      durationSec = 0
+    )
+  }
+
+  suspend fun sendPrivateVoiceMessage(
+    peerUserId: String,
+    audioFile: java.io.File,
+    durationSec: Int
+  ): Result<Unit> = withContext(Dispatchers.IO) {
+    val encoded = com.example.data.media.LivoImageProcessor.encodeAudioFileToBase64(audioFile)
+      .getOrElse { return@withContext Result.failure(it) }
+    sendPrivateMessage(
+      peerUserId = peerUserId,
+      text = "🎤 Voice (${durationSec.coerceAtLeast(1)}s)",
+      mediaType = "VOICE",
+      mediaData = encoded,
+      durationSec = durationSec.coerceAtLeast(1)
+    )
   }
 
   suspend fun markConversationRead(convId: String) = withContext(Dispatchers.IO) {
@@ -3157,7 +3314,8 @@ class LivoRepository(
         followersCount = 0,
         followingCount = 0,
         visitorsCount = 0,
-        equippedFrameId = "frame_super_admin"
+        equippedFrameId = "frame_super_admin",
+        isVerified = true
       )
       database.userDao().insertUser(created)
       syncWalletForUser(adminId)
@@ -3181,14 +3339,17 @@ class LivoRepository(
         )
       )
       created
-    } else if (existingAdmin.role != UserRole.OFFICIAL) {
-      val upgraded = existingAdmin.copy(role = UserRole.OFFICIAL)
+    } else if (existingAdmin.role != UserRole.OFFICIAL || !existingAdmin.isVerified) {
+      val upgraded = existingAdmin.copy(role = UserRole.OFFICIAL, isVerified = true)
       database.userDao().updateUser(upgraded)
       upgraded
     } else {
       existingAdmin
     }
     enterprise.ensureOwnerPanelBootstrapped(ownerUser)
+    if (database.panelDao().getSystemSettings() == null) {
+      database.panelDao().upsertSystemSettings(SystemSettingsEntity())
+    }
 
     // 2. Seed System Currency Settings (1 USD = 400,000 Coins, 30% diamond fee, 70 Coins/100 Diamonds)
     if (database.panelDao().getCurrencySettings() == null) {

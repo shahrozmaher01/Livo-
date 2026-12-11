@@ -30,7 +30,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import com.example.data.model.UserDecorationOwnershipEntity
 import com.example.data.repository.LivoRepository
 import com.example.ui.components.*
@@ -333,7 +332,7 @@ fun BackpackScreen(
               )
           ) {
             if (item.mediaUrl.isNotBlank()) {
-              AsyncImage(
+              LivoMediaImage(
                 model = item.mediaUrl,
                 contentDescription = item.name,
                 contentScale = ContentScale.Crop,
@@ -422,7 +421,7 @@ private fun OwnedBackpackItemCard(
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(12.dp)) {
       Box(modifier = Modifier.fillMaxWidth()) {
         if (item.mediaUrl.isNotBlank()) {
-          AsyncImage(
+          LivoMediaImage(
             model = item.mediaUrl,
             contentDescription = item.name,
             contentScale = ContentScale.Crop,
