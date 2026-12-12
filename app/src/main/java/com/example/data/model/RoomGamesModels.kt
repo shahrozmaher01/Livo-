@@ -21,7 +21,12 @@ data class RoomGameCatalogEntity(
   val rewardXpPerPlay: Long = 15L,
   val dailyPlayLimit: Int = 50,
   val sortOrder: Int = 1,
-  val updatedAt: Long = System.currentTimeMillis()
+  val updatedAt: Long = System.currentTimeMillis(),
+  val iconUrl: String = "",
+  val bannerUrl: String = "",
+  val isAvailableInLobby: Boolean = true,
+  val isAvailableInVoiceRoom: Boolean = true,
+  val freeRewardLabel: String = ""
 )
 
 @Entity(tableName = "game_settings")

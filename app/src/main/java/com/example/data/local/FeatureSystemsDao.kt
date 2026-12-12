@@ -191,6 +191,70 @@ interface RoomGamesDao {
   @Query("SELECT * FROM game_history WHERE roomId = :roomId ORDER BY timestamp DESC LIMIT 100")
   fun observeRoomHistory(roomId: String): Flow<List<GameHistoryEntity>>
 
+  @Query("DELETE FROM room_games WHERE gameId = :gameId")
+  suspend fun deleteGame(gameId: String)
+
   @Query("SELECT * FROM game_history ORDER BY timestamp DESC LIMIT 200")
   fun observeAllGameHistory(): Flow<List<GameHistoryEntity>>
 }
+
+@Dao
+interface GreedyCatDao {
+  @Query("SELECT * FROM greedy_cat_stats ORDER BY totalPoints DESC LIMIT 200")
+  fun observeAllPlayerStats(): Flow<List<GreedyCatPlayerStatsEntity>>
+
+  @Query("SELECT * FROM greedy_cat_stats WHERE userId = :userId LIMIT 1")
+  fun observePlayerStats(userId: String): Flow<GreedyCatPlayerStatsEntity?>
+
+  @Query("SELECT * FROM greedy_cat_stats WHERE userId = :userId LIMIT 1")
+  suspend fun getPlayerStats(userId: String): GreedyCatPlayerStatsEntity?
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun upsertPlayerStats(stats: GreedyCatPlayerStatsEntity)
+
+  @Query("SELECT * FROM greedy_cat_scores WHERE recordId = :recordId LIMIT 1")
+  suspend fun getScoreRecordById(recordId: String): GreedyCatScoreRecordEntity?
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insertScoreRecord(record: GreedyCatScoreRecordEntity)
+
+  @Query("SELECT * FROM greedy_cat_scores ORDER BY timestamp DESC LIMIT 500")
+  fun observeRecentScores(): Flow<List<GreedyCatScoreRecordEntity>>
+
+  @Query("SELECT * FROM greedy_cat_scores ORDER BY timestamp DESC LIMIT 500")
+  suspend fun getRecentScores(): List<GreedyCatScoreRecordEntity>
+
+  @Query("SELECT * FROM greedy_cat_achievements ORDER BY sortOrder ASC")
+  fun observeAchievements(): Flow<List<GreedyCatAchievementEntity>>
+
+  @Query("SELECT * FROM greedy_cat_achievements ORDER BY sortOrder ASC")
+  suspend fun getAchievements(): List<GreedyCatAchievementEntity>
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun upsertAchievement(achievement: GreedyCatAchievementEntity)
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insertAchievements(achievements: List<GreedyCatAchievementEntity>)
+
+  @Query("DELETE FROM greedy_cat_achievements WHERE achievementId = :achievementId")
+  suspend fun deleteAchievement(achievementId: String)
+
+  @Query("SELECT * FROM greedy_cat_user_achievements WHERE userId = :userId")
+  fun observeUserAchievements(userId: String): Flow<List<GreedyCatUserAchievementEntity>>
+
+  @Query("SELECT * FROM greedy_cat_user_achievements WHERE userId = :userId")
+  suspend fun getUserAchievements(userId: String): List<GreedyCatUserAchievementEntity>
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun upsertUserAchievement(progress: GreedyCatUserAchievementEntity)
+
+  @Query("SELECT * FROM greedy_cat_active_runs WHERE userId = :userId AND roomId = :roomId AND status = 'ACTIVE' ORDER BY updatedAt DESC LIMIT 1")
+  suspend fun getActiveRun(userId: String, roomId: String): GreedyCatActiveRunEntity?
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun upsertActiveRun(run: GreedyCatActiveRunEntity)
+
+  @Query("DELETE FROM greedy_cat_active_runs WHERE runId = :runId")
+  suspend fun deleteActiveRun(runId: String)
+}
+

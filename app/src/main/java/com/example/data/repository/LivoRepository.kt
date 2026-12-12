@@ -128,6 +128,19 @@ class LivoRepository(
     )
   }
 
+  val greedyCat: GreedyCatEngine by lazy {
+    GreedyCatEngine(
+      database = database,
+      getCurrentUser = { _currentUser.value },
+      onUserMutated = { mutatedId ->
+        if (_currentUser.value?.id == mutatedId) {
+          _currentUser.value = database.userDao().getUserById(mutatedId)
+        }
+      },
+      cloudWriters = { cloudSyncEngine.writers }
+    )
+  }
+
   val enterprise: EnterpriseManagementEngine by lazy {
     EnterpriseManagementEngine(
       context = context,
@@ -441,6 +454,7 @@ class LivoRepository(
         cp.ensureDefaultsSeeded()
         giftEngine.ensureDefaultsSeeded(giftCatalog, luckyGiftCatalog)
         gamesEngine.ensureDefaultsSeeded()
+        greedyCat.ensureDefaultsSeeded()
         banners.ensureInitialBannerSeeded()
         managerAssets.ensureSeeded()
         charmWealthLevels.ensureSeeded()

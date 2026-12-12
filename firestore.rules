@@ -785,6 +785,44 @@ service cloud.firestore {
         (!('detail' in data) || (data.detail is string && data.detail.size() <= 400));
     }
 
+    function isValidGreedyCatStats(data) {
+      return data.userId is string && isValidId(data.userId) &&
+        data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 80 &&
+        data.gamesPlayed is int && data.gamesPlayed >= 0 &&
+        data.gamesWon is int && data.gamesWon >= 0 &&
+        data.bestScore is int && data.bestScore >= 0 && data.bestScore <= 25000 &&
+        data.totalPoints is int && data.totalPoints >= 0 &&
+        data.roundsCompleted is int && data.roundsCompleted >= 0 &&
+        data.maxComboAchieved is int && data.maxComboAchieved >= 0 && data.maxComboAchieved <= 10 &&
+        data.dailyPoints is int && data.dailyPoints >= 0 &&
+        data.weeklyPoints is int && data.weeklyPoints >= 0 &&
+        data.monthlyPoints is int && data.monthlyPoints >= 0 &&
+        (!('userAvatar' in data) || (data.userAvatar is string && data.userAvatar.size() <= 350000));
+    }
+
+    function isValidGreedyCatScore(data) {
+      return data.recordId is string && isValidId(data.recordId) &&
+        data.userId is string && isValidId(data.userId) &&
+        data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 80 &&
+        data.score is int && data.score >= 0 && data.score <= 25000 &&
+        data.pointsEarned is int && data.pointsEarned >= 0 && data.pointsEarned <= 30000 &&
+        data.roundsCleared is int && data.roundsCleared >= 0 && data.roundsCleared <= 5 &&
+        data.accuracyPercent is int && data.accuracyPercent >= 0 && data.accuracyPercent <= 100 &&
+        data.maxCombo is int && data.maxCombo >= 0 && data.maxCombo <= 10 &&
+        data.timestampMillis is int && data.timestampMillis >= 0 &&
+        (!('userAvatar' in data) || (data.userAvatar is string && data.userAvatar.size() <= 350000));
+    }
+
+    function isValidGreedyCatAchievement(data) {
+      return data.achievementId is string && isValidId(data.achievementId) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
+        data.description is string && data.description.size() <= 240 &&
+        data.targetType in ['GAMES_PLAYED', 'BEST_SCORE', 'TOTAL_POINTS', 'ROUNDS_CLEARED', 'COMBO_STREAK'] &&
+        data.targetValue is int && data.targetValue >= 1 &&
+        data.freeRewardPoints is int && data.freeRewardPoints >= 0 && data.freeRewardPoints <= 2000 &&
+        data.isEnabled is bool;
+    }
+
     // =========================================================================
     // 1. Admins & RBAC Authority
     // =========================================================================
@@ -1079,6 +1117,33 @@ service cloud.firestore {
           isValidUserAuthSession(incoming()) &&
           incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
         allow delete: if isValidId(userId) && isValidId(sessionId) && (isOwner(userId) || isAdmin());
+      }
+
+      match /greedy_cat_progress/{achId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(achId) && (isOwner(userId) || isAdmin());
+        allow list: if isSignedIn() && (request.auth.uid == userId || isAdmin());
+        allow create, update: if isSignedIn() && isValidId(userId) && isValidId(achId) &&
+          (isOwner(userId) || isAdmin()) &&
+          incoming().userId == userId &&
+          incoming().achievementId == achId &&
+          incoming().progressValue is int && incoming().progressValue >= 0 &&
+          incoming().isUnlocked is bool &&
+          incoming().isRewardClaimed is bool &&
+          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+        allow delete: if isAdmin() && isValidId(userId) && isValidId(achId);
+      }
+
+      match /greedy_cat_sessions/{runId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(runId) && (isOwner(userId) || isAdmin());
+        allow list: if isSignedIn() && (request.auth.uid == userId || isAdmin());
+        allow create, update: if isSignedIn() && isValidId(userId) && isValidId(runId) &&
+          (isOwner(userId) || isAdmin()) &&
+          incoming().userId == userId &&
+          incoming().runId == runId &&
+          incoming().currentRound is int && incoming().currentRound >= 1 && incoming().currentRound <= 5 &&
+          incoming().totalScore is int && incoming().totalScore >= 0 && incoming().totalScore <= 25000 &&
+          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(runId) && (isOwner(userId) || isAdmin());
       }
     }
 
@@ -1745,7 +1810,10 @@ service cloud.firestore {
     match /games/{gameId} {
       allow get: if isSignedIn() && isValidId(gameId);
       allow list: if isSignedIn() && (resource.data.sortOrder >= 0 || isAdmin());
-      allow create, update, delete: if isAdmin() && isValidId(gameId);
+      allow create, update: if (isAdmin() || hasManagerCap('canManageGames')) && isValidId(gameId) &&
+        (!('iconUrl' in incoming()) || (incoming().iconUrl is string && incoming().iconUrl.size() <= 450000)) &&
+        (!('bannerUrl' in incoming()) || (incoming().bannerUrl is string && incoming().bannerUrl.size() <= 550000));
+      allow delete: if isAdmin() && isValidId(gameId) && gameId != 'greedy_cat';
     }
 
     match /game_settings/{settingId} {
@@ -1767,6 +1835,39 @@ service cloud.firestore {
         incoming().timestampMillis is int &&
         incoming().createdAt is timestamp && incoming().createdAt <= request.time;
       allow update, delete: if isAdmin() && isValidId(historyId);
+    }
+
+    match /greedy_cat_stats/{userId} {
+      allow get: if isSignedIn() && isValidId(userId);
+      allow list: if isSignedIn();
+      allow create, update: if isSignedIn() && isValidId(userId) &&
+        (isOwner(userId) || isAdmin()) &&
+        incoming().userId == userId &&
+        isValidGreedyCatStats(incoming()) &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    match /greedy_cat_scores/{recordId} {
+      allow get: if isSignedIn() && isValidId(recordId);
+      allow list: if isSignedIn();
+      allow create: if isSignedIn() && isValidId(recordId) &&
+        (isOwner(incoming().userId) || isAdmin()) &&
+        incoming().recordId == recordId &&
+        isValidGreedyCatScore(incoming()) &&
+        incoming().createdAt is timestamp && incoming().createdAt <= request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(recordId);
+    }
+
+    match /greedy_cat_achievements/{achievementId} {
+      allow get: if isSignedIn() && isValidId(achievementId);
+      allow list: if isSignedIn();
+      allow create, update: if (isAdmin() || hasManagerCap('canManageGames')) && isValidId(achievementId) &&
+        incoming().achievementId == achievementId &&
+        isValidGreedyCatAchievement(incoming()) &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow delete: if isAdmin() && isValidId(achievementId);
     }
 
     match /cpConfiguration/{configId} {

@@ -1857,5 +1857,150 @@ test("Base64 Media, Theme Settings & Mutual-Follow Voice/Image Chat Enforcement"
   );
 });
 
+// ============================================================================
+// 10. Greedy Cat Mini-Game: Casual Skill Stats, Immutable Scores, Official Config
+// ============================================================================
+test("Greedy Cat Mini-Game: bounded stats, immutable scores, official-only achievements & owner-scoped progress", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: "alice@example.com", email_verified: true }).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID, { email: "bob@example.com", email_verified: true }).firestore();
+  const officialDb = testEnv.authenticatedContext(OFFICIAL_UID, { email: OFFICIAL_EMAIL, email_verified: true }).firestore();
+  const ts = pastDate(3000);
+
+  // 1. Unauthenticated denied
+  await assertFails(unauthDb.collection("greedy_cat_stats").get());
+  await assertFails(unauthDb.collection("greedy_cat_scores").get());
+  await assertFails(unauthDb.collection("greedy_cat_achievements").get());
+
+  // 2. Owner can write valid bounded stats; out-of-bounds score (> 25000) rejected
+  await assertSucceeds(
+    aliceDb.collection("greedy_cat_stats").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      userLivoId: 10002001,
+      userName: "AliceVoice",
+      gamesPlayed: 3,
+      gamesWon: 2,
+      bestScore: 1850,
+      totalPoints: 4200,
+      roundsCompleted: 14,
+      maxComboAchieved: 5,
+      dailyPoints: 1850,
+      weeklyPoints: 4200,
+      monthlyPoints: 4200,
+      updatedAt: ts,
+    })
+  );
+  await assertFails(
+    aliceDb.collection("greedy_cat_stats").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      userLivoId: 10002001,
+      userName: "AliceCheater",
+      gamesPlayed: 1,
+      gamesWon: 1,
+      bestScore: 999999,
+      totalPoints: 999999,
+      roundsCompleted: 5,
+      maxComboAchieved: 5,
+      dailyPoints: 999999,
+      weeklyPoints: 999999,
+      monthlyPoints: 999999,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(bobDb.collection("greedy_cat_stats").get());
+
+  // 3. Immutable create-only score record; updates denied; impersonation denied
+  await assertSucceeds(
+    aliceDb.collection("greedy_cat_scores").doc("gc_match_1").set({
+      recordId: "gc_match_1",
+      sessionId: "sess_gc_1",
+      roomId: "",
+      userId: ALICE_UID,
+      userLivoId: 10002001,
+      userName: "AliceVoice",
+      score: 1850,
+      pointsEarned: 1950,
+      roundsCleared: 5,
+      accuracyPercent: 100,
+      maxCombo: 5,
+      periodDayKey: "2026-12-12",
+      periodWeekKey: "2026-W50",
+      periodMonthKey: "2026-12",
+      timestampMillis: Date.now() - 1000,
+      createdAt: ts,
+    })
+  );
+  await assertFails(
+    aliceDb.collection("greedy_cat_scores").doc("gc_match_1").update({ score: 24000 })
+  );
+  await assertFails(
+    bobDb.collection("greedy_cat_scores").doc("gc_match_fake").set({
+      recordId: "gc_match_fake",
+      userId: ALICE_UID,
+      userName: "FakeAlice",
+      score: 2000,
+      pointsEarned: 2000,
+      roundsCleared: 5,
+      accuracyPercent: 100,
+      maxCombo: 5,
+      timestampMillis: Date.now() - 1000,
+      createdAt: ts,
+    })
+  );
+
+  // 4. Official creates achievement & updates games catalog; regular user denied
+  await assertFails(
+    aliceDb.collection("greedy_cat_achievements").doc("ach_custom").set({
+      achievementId: "ach_custom",
+      title: "Fake Ach",
+      description: "Nope",
+      targetType: "GAMES_PLAYED",
+      targetValue: 1,
+      freeRewardPoints: 500,
+      isEnabled: true,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    officialDb.collection("greedy_cat_achievements").doc("ach_custom").set({
+      achievementId: "ach_custom",
+      title: "Whisker Legend",
+      description: "Clear 20 Greedy Cat rounds",
+      iconEmoji: "👑",
+      targetType: "ROUNDS_CLEARED",
+      targetValue: 20,
+      freeRewardLabel: "Whisker Legend Badge",
+      freeRewardPoints: 250,
+      isEnabled: true,
+      updatedAt: ts,
+    })
+  );
+
+  // 5. Owner-scoped achievement progress & recoverable run isolation
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("greedy_cat_progress").doc("ach_custom").set({
+      userId: ALICE_UID,
+      achievementId: "ach_custom",
+      progressValue: 14,
+      isUnlocked: false,
+      isRewardClaimed: false,
+      updatedAt: ts,
+    })
+  );
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("greedy_cat_progress").doc("ach_custom").get());
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("greedy_cat_sessions").doc("run_active").set({
+      runId: "run_active",
+      userId: ALICE_UID,
+      currentRound: 3,
+      totalScore: 760,
+      status: "ACTIVE",
+      updatedAt: ts,
+    })
+  );
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("greedy_cat_sessions").doc("run_active").get());
+});
+
+
 
 

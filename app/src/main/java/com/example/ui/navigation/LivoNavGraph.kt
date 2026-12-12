@@ -47,6 +47,8 @@ import com.example.ui.screens.auth.LoginScreen
 import com.example.ui.screens.auth.ProfileSetupScreen
 import com.example.ui.screens.cp.CpOverviewAndHistoryScreen
 import com.example.ui.screens.events.EventsScreen
+import com.example.ui.screens.games.GreedyCatLobbyScreen
+import com.example.ui.screens.games.GreedyCatPlayableView
 import com.example.ui.screens.home.HomeScreen
 import com.example.ui.screens.home.SearchScreen
 import com.example.ui.screens.messages.ChatDetailScreen
@@ -366,6 +368,7 @@ fun LivoNavGraph(
           onOpenThemeSettings = { navController.navigate(Screen.ThemeSettings.route) },
           onOpenLanguageSettings = { navController.navigate(Screen.LanguageSettings.route) },
           onOpenAccountSecurity = { navController.navigate(Screen.AccountSecurity.route) },
+          onOpenGreedyCat = { navController.navigate(Screen.GreedyCatLobby.route) },
           onOpenUserProfile = { user -> inspectedUser = user },
           onOpenChat = { peerId -> navController.navigate(Screen.ChatDetail.createRoute(peerId)) },
           onLogout = {
@@ -538,6 +541,24 @@ fun LivoNavGraph(
           }
         )
       }
+
+      // 19. Greedy Cat Mini-Game Lobby & Interactive Play Screen
+      composable(Screen.GreedyCatLobby.route) {
+        GreedyCatLobbyScreen(
+          repository = repository,
+          onStartPlay = { navController.navigate(Screen.GreedyCatPlay.route) },
+          onBackClick = { navController.popBackStack() }
+        )
+      }
+      composable(Screen.GreedyCatPlay.route) {
+        GreedyCatPlayableView(
+          repository = repository,
+          room = null,
+          roomSessionId = null,
+          onClose = { navController.popBackStack() },
+          onOpenRankings = { navController.popBackStack() }
+        )
+      }
     }
 
     // Persistent Floating Mini-Room Player when user minimizes an active voice room
@@ -707,6 +728,7 @@ fun MainTabContainer(
   onOpenThemeSettings: () -> Unit = {},
   onOpenLanguageSettings: () -> Unit = {},
   onOpenAccountSecurity: () -> Unit = {},
+  onOpenGreedyCat: () -> Unit = {},
   onOpenUserProfile: (UserEntity) -> Unit,
   onOpenChat: (String) -> Unit,
   onLogout: () -> Unit
@@ -871,6 +893,7 @@ fun MainTabContainer(
             onOpenReels = { selectedTab = BottomTab.MOMENT },
             onOpenVipCenter = onOpenVipCenter,
             onOpenCpDetails = onOpenCpDetails,
+            onOpenGreedyCat = onOpenGreedyCat,
             onOpenUserProfile = onOpenUserProfile
           )
         }

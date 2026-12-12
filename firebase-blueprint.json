@@ -1023,6 +1023,70 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "reporterId", "targetId", "targetType", "reason", "status", "updatedAt"]
+    },
+    "GreedyCatPlayerStats": {
+      "title": "GreedyCatPlayerStats",
+      "description": "Cumulative and period-keyed skill leaderboard stats for the non-gambling Greedy Cat mini-game.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "userLivoId": { "type": "integer" },
+        "userName": { "type": "string" },
+        "userAvatar": { "type": "string" },
+        "gamesPlayed": { "type": "integer" },
+        "gamesWon": { "type": "integer" },
+        "bestScore": { "type": "integer" },
+        "totalPoints": { "type": "integer" },
+        "roundsCompleted": { "type": "integer" },
+        "maxComboAchieved": { "type": "integer" },
+        "dailyPoints": { "type": "integer" },
+        "weeklyPoints": { "type": "integer" },
+        "monthlyPoints": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "userName", "gamesPlayed", "gamesWon", "bestScore", "totalPoints", "roundsCompleted", "maxComboAchieved", "dailyPoints", "weeklyPoints", "monthlyPoints", "updatedAt"]
+    },
+    "GreedyCatScoreRecord": {
+      "title": "GreedyCatScoreRecord",
+      "description": "Immutable per-match skill score record with period rollup keys.",
+      "type": "object",
+      "properties": {
+        "recordId": { "type": "string" },
+        "sessionId": { "type": "string" },
+        "roomId": { "type": "string" },
+        "userId": { "type": "string" },
+        "userLivoId": { "type": "integer" },
+        "userName": { "type": "string" },
+        "score": { "type": "integer" },
+        "pointsEarned": { "type": "integer" },
+        "roundsCleared": { "type": "integer" },
+        "accuracyPercent": { "type": "integer" },
+        "maxCombo": { "type": "integer" },
+        "periodDayKey": { "type": "string" },
+        "periodWeekKey": { "type": "string" },
+        "periodMonthKey": { "type": "string" },
+        "timestampMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recordId", "userId", "userName", "score", "pointsEarned", "roundsCleared", "accuracyPercent", "maxCombo", "timestampMillis", "createdAt"]
+    },
+    "GreedyCatAchievement": {
+      "title": "GreedyCatAchievement",
+      "description": "Official-configured casual achievement and free badge/XP reward.",
+      "type": "object",
+      "properties": {
+        "achievementId": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "iconEmoji": { "type": "string" },
+        "targetType": { "type": "string", "enum": ["GAMES_PLAYED", "BEST_SCORE", "TOTAL_POINTS", "ROUNDS_CLEARED", "COMBO_STREAK"] },
+        "targetValue": { "type": "integer" },
+        "freeRewardLabel": { "type": "string" },
+        "freeRewardPoints": { "type": "integer" },
+        "isEnabled": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["achievementId", "title", "description", "targetType", "targetValue", "freeRewardPoints", "isEnabled", "updatedAt"]
     }
   },
   "firestore": {
@@ -1285,6 +1349,26 @@
     "/reports/{reportId}": {
       "schema": "ModerationReport",
       "description": "User and room safety reports queue."
+    },
+    "/greedy_cat_stats/{userId}": {
+      "schema": "GreedyCatPlayerStats",
+      "description": "Publicly readable skill-based Greedy Cat player rankings and personal stats."
+    },
+    "/greedy_cat_scores/{recordId}": {
+      "schema": "GreedyCatScoreRecord",
+      "description": "Append-only immutable Greedy Cat match records for Daily, Weekly, and Monthly rankings."
+    },
+    "/greedy_cat_achievements/{achievementId}": {
+      "schema": "GreedyCatAchievement",
+      "description": "Official-managed Greedy Cat achievements and free non-monetary rewards."
+    },
+    "/users/{userId}/greedy_cat_progress/{achId}": {
+      "schema": "GreedyCatAchievement",
+      "description": "Owner-scoped achievement unlock progress."
+    },
+    "/users/{userId}/greedy_cat_sessions/{runId}": {
+      "schema": "RoomGameSession",
+      "description": "Owner-scoped recoverable in-progress Greedy Cat run state."
     }
   }
 }

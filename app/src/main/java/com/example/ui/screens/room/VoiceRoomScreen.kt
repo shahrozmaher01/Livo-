@@ -9,17 +9,24 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.example.data.model.*
 import com.example.data.repository.LivoRepository
@@ -147,9 +154,15 @@ fun VoiceRoomScreen(
   var messageInput by remember { mutableStateOf("") }
   var latestGiftBanner by remember { mutableStateOf<String?>(null) }
   var showExitConfirmDialog by remember { mutableStateOf(false) }
+  var showGreedyCatOverlay by remember { mutableStateOf(false) }
+  var activeGreedyCatSessionId by remember { mutableStateOf<String?>(null) }
   var pendingRoomAvatarCropUri by remember { mutableStateOf<Uri?>(null) }
   var pendingWallpaperCropUri by remember { mutableStateOf<Uri?>(null) }
   val chatListState = rememberLazyListState()
+  val roomGameSessions by repository.gamesEngine.observeRoomSessions(roomId).collectAsState(initial = emptyList())
+  val liveGreedyCatSession = remember(roomGameSessions) {
+    roomGameSessions.firstOrNull { it.gameId == com.example.data.repository.GreedyCatEngine.GAME_ID && (it.status == "ACTIVE" || it.status == "WAITING") }
+  }
 
   // Compute RBAC role & permissions cleanly
   val isOwner = currentRoom?.ownerId == userId
@@ -564,6 +577,42 @@ fun VoiceRoomScreen(
       ) {
         RoomGiftAnimationBanner(bannerText = latestGiftBanner)
 
+        liveGreedyCatSession?.takeIf { !showGreedyCatOverlay }?.let { activeCat ->
+          val activePlayers = remember(activeCat.playersJson) {
+            repository.gamesEngine.decodePlayers(activeCat.playersJson)
+          }
+          Surface(
+            shape = RoundedCornerShape(999.dp),
+            color = Color(0xFF1B143D).copy(alpha = 0.92f),
+            border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.75f)),
+            modifier = Modifier
+              .padding(top = 6.dp)
+              .defaultMinSize(minHeight = 48.dp)
+              .clickable {
+                scope.launch {
+                  repository.gamesEngine.joinSession(activeCat.sessionId)
+                  activeGreedyCatSessionId = activeCat.sessionId
+                  showGreedyCatOverlay = true
+                }
+              }
+              .testTag("room_live_greedy_cat_pill")
+          ) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+            ) {
+              Text("🐱", fontSize = 16.sp)
+              Text(
+                "Greedy Cat Live (${activePlayers.size.coerceAtLeast(1)} playing) • Tap to Play",
+                color = Color(0xFFFDE68A),
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Bold
+              )
+            }
+          }
+        }
+
         activeEntryEffect?.let { entry ->
           RoomEntryEffectOverlay(
             userName = entry.userName,
@@ -959,9 +1008,26 @@ fun VoiceRoomScreen(
       room = room,
       currentUserId = userId,
       repository = repository,
+      onLaunchGreedyCatOverlay = { sid ->
+        activeGreedyCatSessionId = sid
+        showGreedyCatOverlay = true
+      },
       onDismiss = { activeSheet = RoomModalSheet.NONE }
     )
     RoomModalSheet.NONE -> Unit
+  }
+
+  // Live Greedy Cat Overlay inside Voice Room (Voice & Mic remain connected continuously!)
+  if (showGreedyCatOverlay) {
+    BackHandler(enabled = true) {
+      showGreedyCatOverlay = false
+    }
+    com.example.ui.screens.games.GreedyCatPlayableView(
+      repository = repository,
+      room = room,
+      roomSessionId = activeGreedyCatSessionId ?: liveGreedyCatSession?.sessionId,
+      onClose = { showGreedyCatOverlay = false }
+    )
   }
 
   RoomFullScreenGiftAnimationOverlay(

@@ -6,18 +6,24 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.*
+import com.example.data.repository.GreedyCatEngine
 import com.example.data.repository.LivoRepository
+import com.example.ui.components.LivoMediaImage
 import com.example.ui.screens.enterprise.EnterpriseColors
 import com.example.ui.screens.enterprise.enterpriseTextFieldColors
 import com.example.ui.screens.enterprise.formatCompactNumber
@@ -33,9 +39,13 @@ fun OfficialGamesAdminView(repository: LivoRepository) {
   val settings by repository.gamesEngine.observeGameSettings().collectAsState(initial = GameSystemSettingsEntity())
   val permissions by repository.gamesEngine.observeGamePanelPermissions().collectAsState(initial = emptyList())
   val history by repository.gamesEngine.observeAllHistory().collectAsState(initial = emptyList())
+  val greedyStats by repository.greedyCat.observeAllStats().collectAsState(initial = emptyList())
+  val greedyScores by repository.greedyCat.observeRecentScores().collectAsState(initial = emptyList())
+  val greedyAchievements by repository.greedyCat.observeAchievements().collectAsState(initial = emptyList())
 
-  var subTab by remember { mutableStateOf(0) } // 0: Settings, 1: Catalog, 2: 12-Panel Perms, 3: History
+  var subTab by remember { mutableStateOf(0) } // 0: Settings, 1: Catalog, 2: Perms, 3: History, 4: Stats, 5: Achievements
   var editingGame by remember { mutableStateOf<RoomGameCatalogEntity?>(null) }
+  var creatingGame by remember { mutableStateOf(false) }
 
   Column(modifier = Modifier.fillMaxSize()) {
     ScrollableTabRow(
@@ -44,8 +54,20 @@ fun OfficialGamesAdminView(repository: LivoRepository) {
       contentColor = EnterpriseColors.GoldBright,
       edgePadding = 10.dp
     ) {
-      listOf("Global Settings", "Catalog (${games.size})", "Panel Perms", "Match History").forEachIndexed { idx, lbl ->
-        Tab(selected = subTab == idx, onClick = { subTab = idx }, text = { Text(lbl, fontSize = 11.sp) })
+      listOf(
+        "Global Settings",
+        "Catalog (${games.size})",
+        "Panel Perms",
+        "Match History",
+        "Stats & Activity",
+        "Achievements (${greedyAchievements.size})"
+      ).forEachIndexed { idx, lbl ->
+        Tab(
+          selected = subTab == idx,
+          onClick = { subTab = idx },
+          text = { Text(lbl, fontSize = 11.sp) },
+          modifier = Modifier.testTag("games_admin_tab_$idx")
+        )
       }
     }
 
@@ -104,7 +126,20 @@ fun OfficialGamesAdminView(repository: LivoRepository) {
 
       1 -> {
         LazyColumn(contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxSize()) {
+          item {
+            Button(
+              onClick = { creatingGame = true },
+              colors = ButtonDefaults.buttonColors(containerColor = EnterpriseColors.GoldPrimary, contentColor = Color.Black),
+              modifier = Modifier.fillMaxWidth().height(48.dp).testTag("admin_add_game_button")
+            ) {
+              Icon(Icons.Default.Add, contentDescription = "Add New Game")
+              Spacer(modifier = Modifier.width(6.dp))
+              Text("Add New Mini Game", fontWeight = FontWeight.Bold)
+            }
+          }
+
           items(games, key = { it.gameId }) { game ->
+            val isGreedy = game.gameId == GreedyCatEngine.GAME_ID
             Card(
               shape = RoundedCornerShape(12.dp),
               colors = CardDefaults.cardColors(containerColor = EnterpriseColors.SurfaceCard),
@@ -114,15 +149,29 @@ fun OfficialGamesAdminView(repository: LivoRepository) {
               Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                   Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                    Text(game.iconEmoji, fontSize = 24.sp)
+                    if (game.iconUrl.isNotBlank()) {
+                      LivoMediaImage(
+                        model = game.iconUrl,
+                        contentDescription = game.name,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.size(40.dp).clip(RoundedCornerShape(10.dp))
+                      )
+                    } else {
+                      Text(game.iconEmoji, fontSize = 26.sp)
+                    }
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
                       Text(game.name, color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
-                      Text("${game.category} • ${game.minPlayers}-${game.maxPlayers} players", color = EnterpriseColors.TextMuted, fontSize = 10.5.sp)
                       Text(
-                        if (game.isFreePlay) "Free Play • Win +${game.rewardCoinsPerWin} 🪙"
+                        "${game.category} • Lobby: ${if (game.isAvailableInLobby) "ON" else "OFF"} • Room: ${if (game.isAvailableInVoiceRoom) "ON" else "OFF"}",
+                        color = EnterpriseColors.TextMuted,
+                        fontSize = 10.5.sp
+                      )
+                      Text(
+                        if (isGreedy) "Skill Casual • Free XP & Badges • Zero Gambling"
+                        else if (game.isFreePlay) "Free Play • Win +${game.rewardCoinsPerWin} 🪙"
                         else "Entry ${formatCompactNumber(game.entryCostCoins)} 🪙 • Win +${game.rewardCoinsPerWin} 🪙",
-                        color = EnterpriseColors.GoldBright,
+                        color = if (isGreedy) EnterpriseColors.Emerald else EnterpriseColors.GoldBright,
                         fontSize = 11.sp
                       )
                     }
@@ -139,8 +188,8 @@ fun OfficialGamesAdminView(repository: LivoRepository) {
                 }
                 OutlinedButton(
                   onClick = { editingGame = game },
-                  modifier = Modifier.fillMaxWidth().height(36.dp)
-                ) { Text("Edit Entry Cost & Rewards", fontSize = 11.5.sp, color = EnterpriseColors.Sky) }
+                  modifier = Modifier.fillMaxWidth().height(48.dp).testTag("admin_edit_game_${game.gameId}")
+                ) { Text("Edit Name, Icon, Banner & Availability", fontSize = 11.5.sp, color = EnterpriseColors.Sky) }
               }
             }
           }
@@ -171,7 +220,7 @@ fun OfficialGamesAdminView(repository: LivoRepository) {
         }
       }
 
-      else -> {
+      3 -> {
         LazyColumn(contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxSize()) {
           if (history.isEmpty()) {
             item { Text("No completed room game matches yet.", color = EnterpriseColors.TextMuted, fontSize = 12.sp) }
@@ -180,7 +229,7 @@ fun OfficialGamesAdminView(repository: LivoRepository) {
               Surface(shape = RoundedCornerShape(10.dp), color = EnterpriseColors.SurfaceCard, modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(10.dp)) {
                   Text("${h.gameName} • ${h.roomTitle}", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
-                  Text("Winner: ${h.winnerName} (+${formatCompactNumber(h.rewardCoinsAwarded)} 🪙)", color = EnterpriseColors.GoldBright, fontSize = 11.sp)
+                  Text("Winner: ${h.winnerName}", color = EnterpriseColors.GoldBright, fontSize = 11.sp)
                   Text("${h.summaryText} • ${formatEnterpriseDate(h.timestamp)}", color = EnterpriseColors.TextMuted, fontSize = 10.sp)
                 }
               }
@@ -188,54 +237,21 @@ fun OfficialGamesAdminView(repository: LivoRepository) {
           }
         }
       }
+
+      4 -> OfficialGreedyCatStatsTab(repository = repository, allStats = greedyStats, recentScores = greedyScores)
+
+      else -> OfficialGreedyCatAchievementsTab(repository = repository, achievements = greedyAchievements)
     }
   }
 
-  editingGame?.let { g ->
-    var isFreePlay by remember(g) { mutableStateOf(g.isFreePlay) }
-    var entryCostStr by remember(g) { mutableStateOf(g.entryCostCoins.toString()) }
-    var rewardEnabled by remember(g) { mutableStateOf(g.rewardEnabled) }
-    var rewardCoinsStr by remember(g) { mutableStateOf(g.rewardCoinsPerWin.toString()) }
-    var rewardXpStr by remember(g) { mutableStateOf(g.rewardXpPerPlay.toString()) }
-    var dailyLimitStr by remember(g) { mutableStateOf(g.dailyPlayLimit.toString()) }
-
-    AlertDialog(
-      onDismissRequest = { editingGame = null },
-      containerColor = EnterpriseColors.SurfaceCard,
-      title = { Text("Configure ${g.iconEmoji} ${g.name}", color = EnterpriseColors.GoldBright, fontWeight = FontWeight.Bold) },
-      text = {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-          AdminSwitchRow("Free Play (0 Coins Entry)", isFreePlay) { isFreePlay = it }
-          if (!isFreePlay) {
-            OutlinedTextField(value = entryCostStr, onValueChange = { entryCostStr = it.filter(Char::isDigit) }, label = { Text("Entry Cost Coins") }, colors = enterpriseTextFieldColors())
-          }
-          AdminSwitchRow("Rewards Enabled", rewardEnabled) { rewardEnabled = it }
-          OutlinedTextField(value = rewardCoinsStr, onValueChange = { rewardCoinsStr = it.filter(Char::isDigit) }, label = { Text("Win Reward Coins") }, colors = enterpriseTextFieldColors())
-          OutlinedTextField(value = rewardXpStr, onValueChange = { rewardXpStr = it.filter(Char::isDigit) }, label = { Text("Play Reward XP") }, colors = enterpriseTextFieldColors())
-          OutlinedTextField(value = dailyLimitStr, onValueChange = { dailyLimitStr = it.filter(Char::isDigit) }, label = { Text("Daily Play Limit") }, colors = enterpriseTextFieldColors())
-        }
-      },
-      confirmButton = {
-        Button(
-          onClick = {
-            scope.launch {
-              val updated = g.copy(
-                isFreePlay = isFreePlay,
-                entryCostCoins = if (isFreePlay) 0L else (entryCostStr.toLongOrNull() ?: 0L).coerceAtLeast(0L),
-                rewardEnabled = rewardEnabled,
-                rewardCoinsPerWin = (rewardCoinsStr.toLongOrNull() ?: 200L).coerceAtLeast(0L),
-                rewardXpPerPlay = (rewardXpStr.toLongOrNull() ?: 15L).coerceAtLeast(0L),
-                dailyPlayLimit = (dailyLimitStr.toIntOrNull() ?: 50).coerceAtLeast(1)
-              )
-              val res = repository.gamesEngine.officialUpdateGameConfig(updated)
-              Toast.makeText(context, res.fold({ "Updated ${it.name}" }, { it.message ?: "Error" }), Toast.LENGTH_SHORT).show()
-              editingGame = null
-            }
-          },
-          colors = ButtonDefaults.buttonColors(containerColor = EnterpriseColors.GoldPrimary, contentColor = Color.Black)
-        ) { Text("Save") }
-      },
-      dismissButton = { TextButton(onClick = { editingGame = null }) { Text("Cancel", color = EnterpriseColors.TextMuted) } }
+  if (creatingGame || editingGame != null) {
+    OfficialGameCatalogEditorDialog(
+      existing = editingGame,
+      repository = repository,
+      onDismiss = {
+        creatingGame = false
+        editingGame = null
+      }
     )
   }
 }

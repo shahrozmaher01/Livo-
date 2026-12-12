@@ -47,18 +47,41 @@ class RoomGamesEngine(
     if (dao.getGameSettings() == null) {
       dao.upsertGameSettings(GameSystemSettingsEntity())
     }
-    if (dao.getGameCatalog().isEmpty()) {
-      dao.insertGames(
-        listOf(
-          RoomGameCatalogEntity("lucky_number", "Lucky Number", "Pick 1–20 & beat the live draw!", "POPULAR", "🔢", 1, 12, true, true, 0L, true, 300L, 20L, 50, 1),
-          RoomGameCatalogEntity("dice_showdown", "Dice Showdown", "Roll twin dice; highest score wins.", "MULTIPLAYER", "🎲", 1, 8, true, true, 0L, true, 250L, 15L, 60, 2),
-          RoomGameCatalogEntity("spin_wheel", "Cosmic Spin", "Spin the galaxy wheel for multipliers!", "POPULAR", "🎡", 1, 10, true, true, 0L, true, 350L, 20L, 40, 3),
-          RoomGameCatalogEntity("tic_tac_toe", "Tic-Tac-Toe", "Classic 3×3 head-to-head duel.", "TWO_PLAYER", "⭕", 2, 2, true, true, 0L, true, 400L, 25L, 50, 4),
-          RoomGameCatalogEntity("ludo_party", "Ludo Sprint", "2–4 player fast sprint to tile 24!", "MULTIPLAYER", "♟️", 2, 4, true, true, 0L, true, 500L, 30L, 35, 5),
-          RoomGameCatalogEntity("quiz_arena", "Quiz Trivia", "Answer voice trivia fastest to win.", "ROOM_CHALLENGES", "🧠", 1, 12, true, true, 0L, true, 450L, 25L, 40, 6),
-          RoomGameCatalogEntity("team_challenge", "Team Clash", "Blue vs Red live room team battle!", "TEAM", "⚔️", 2, 16, true, true, 0L, true, 600L, 30L, 30, 7)
+    if (dao.getGameById(GreedyCatEngine.GAME_ID) == null) {
+      dao.upsertGame(
+        RoomGameCatalogEntity(
+          gameId = GreedyCatEngine.GAME_ID,
+          name = "Greedy Cat",
+          description = "Feed the hungry cartoon cat its exact craving fruits & treats around the spinning wheel before time runs out!",
+          category = "POPULAR",
+          iconEmoji = "🐱",
+          minPlayers = 1,
+          maxPlayers = 12,
+          isEnabledByOfficial = true,
+          isFreePlay = true,
+          entryCostCoins = 0L,
+          rewardEnabled = true,
+          rewardCoinsPerWin = 0L,
+          rewardXpPerPlay = 35L,
+          dailyPlayLimit = 100,
+          sortOrder = 0,
+          isAvailableInLobby = true,
+          isAvailableInVoiceRoom = true,
+          freeRewardLabel = "XP + Free Achievement Badges"
         )
       )
+    }
+    if (dao.getGameCatalog().size <= 1) {
+      val defaults = listOf(
+        RoomGameCatalogEntity("lucky_number", "Lucky Number", "Pick 1–20 & beat the live draw!", "POPULAR", "🔢", 1, 12, true, true, 0L, true, 300L, 20L, 50, 1),
+        RoomGameCatalogEntity("dice_showdown", "Dice Showdown", "Roll twin dice; highest score wins.", "MULTIPLAYER", "🎲", 1, 8, true, true, 0L, true, 250L, 15L, 60, 2),
+        RoomGameCatalogEntity("spin_wheel", "Cosmic Spin", "Spin the galaxy wheel for multipliers!", "POPULAR", "🎡", 1, 10, true, true, 0L, true, 350L, 20L, 40, 3),
+        RoomGameCatalogEntity("tic_tac_toe", "Tic-Tac-Toe", "Classic 3×3 head-to-head duel.", "TWO_PLAYER", "⭕", 2, 2, true, true, 0L, true, 400L, 25L, 50, 4),
+        RoomGameCatalogEntity("ludo_party", "Ludo Sprint", "2–4 player fast sprint to tile 24!", "MULTIPLAYER", "♟️", 2, 4, true, true, 0L, true, 500L, 30L, 35, 5),
+        RoomGameCatalogEntity("quiz_arena", "Quiz Trivia", "Answer voice trivia fastest to win.", "ROOM_CHALLENGES", "🧠", 1, 12, true, true, 0L, true, 450L, 25L, 40, 6),
+        RoomGameCatalogEntity("team_challenge", "Team Clash", "Blue vs Red live room team battle!", "TEAM", "⚔️", 2, 16, true, true, 0L, true, 600L, 30L, 30, 7)
+      ).filter { dao.getGameById(it.gameId) == null }
+      if (defaults.isNotEmpty()) dao.insertGames(defaults)
     }
 
     val missing = PanelType.values().mapNotNull { pt ->
@@ -98,7 +121,11 @@ class RoomGamesEngine(
         return@withContext Result.failure(IllegalStateException("${game.name} is temporarily disabled by Official."))
       }
 
-      val entryFee = if (game.isFreePlay) 0L else game.entryCostCoins.coerceAtLeast(0L)
+      val isGreedyCat = game.gameId == GreedyCatEngine.GAME_ID
+      if (isGreedyCat && !game.isAvailableInVoiceRoom) {
+        return@withContext Result.failure(IllegalStateException("${game.name} is currently disabled for voice rooms."))
+      }
+      val entryFee = if (isGreedyCat || game.isFreePlay) 0L else game.entryCostCoins.coerceAtLeast(0L)
       if (entryFee > 0L) {
         chargeEntryFee(actor, roomId, game, entryFee).getOrElse { return@withContext Result.failure(it) }
       }
@@ -375,6 +402,29 @@ class RoomGamesEngine(
             summary = "⚔️ Team $winTeam wins ($scoreA vs $scoreB)!"
           }
         }
+        "GREEDY_ROOM_SCORE" -> {
+          val scoreVal = value.substringBefore("|").toIntOrNull()?.coerceIn(0, GreedyCatEngine.MAX_MATCH_SCORE) ?: 0
+          val roundLabel = value.substringAfter("|", "").ifBlank { "${scoreVal} pts" }
+          players = players.map {
+            if (it.userId == actor.id) it.copy(score = maxOf(it.score, scoreVal), selection = roundLabel) else it
+          }.toMutableList()
+          board.put("lastLeader", "${actor.nickname}: $scoreVal pts")
+        }
+        "GREEDY_ROOM_FINISH" -> {
+          val scoreVal = value.toIntOrNull()?.coerceIn(0, GreedyCatEngine.MAX_MATCH_SCORE)
+          if (scoreVal != null) {
+            players = players.map {
+              if (it.userId == actor.id) it.copy(score = maxOf(it.score, scoreVal), selection = "$scoreVal pts") else it
+            }.toMutableList()
+          }
+          winners = resolveTopScorers(players)
+          shouldFinalize = true
+          summary = if (winners.isNotEmpty()) {
+            "🐱 ${winners.first().name} leads Greedy Cat with ${winners.first().score} pts!"
+          } else {
+            "🐱 Greedy Cat round completed!"
+          }
+        }
       }
 
       var updated = session.copy(
@@ -517,7 +567,7 @@ class RoomGamesEngine(
   suspend fun officialUpdateSettings(settings: GameSystemSettingsEntity): Result<GameSystemSettingsEntity> =
     withContext(Dispatchers.IO) {
       val actor = getCurrentUser() ?: return@withContext Result.failure(IllegalStateException("Not logged in"))
-      if (actor.role != UserRole.OFFICIAL) {
+      if (actor.role != UserRole.OFFICIAL && !actor.isSuperOfficialAdmin()) {
         return@withContext Result.failure(IllegalStateException("Only Official Owner can update global game settings."))
       }
       val updated = settings.copy(updatedBy = actor.nickname, updatedAt = System.currentTimeMillis())
@@ -529,19 +579,59 @@ class RoomGamesEngine(
   suspend fun officialUpdateGameConfig(game: RoomGameCatalogEntity): Result<RoomGameCatalogEntity> =
     withContext(Dispatchers.IO) {
       val actor = getCurrentUser() ?: return@withContext Result.failure(IllegalStateException("Not logged in"))
-      if (actor.role != UserRole.OFFICIAL) {
+      if (actor.role != UserRole.OFFICIAL && !actor.isSuperOfficialAdmin()) {
         return@withContext Result.failure(IllegalStateException("Only Official Owner can configure room games."))
       }
-      val updated = game.copy(updatedAt = System.currentTimeMillis())
-      dao.upsertGame(updated)
-      cloudWriters()?.syncRoomGameConfig(updated)
-      Result.success(updated)
+      val safeGame = if (game.gameId == GreedyCatEngine.GAME_ID) {
+        game.copy(isFreePlay = true, entryCostCoins = 0L, rewardCoinsPerWin = 0L, updatedAt = System.currentTimeMillis())
+      } else {
+        game.copy(updatedAt = System.currentTimeMillis())
+      }
+      dao.upsertGame(safeGame)
+      cloudWriters()?.syncRoomGameConfig(safeGame)
+      Result.success(safeGame)
+    }
+
+  suspend fun officialCreateGame(game: RoomGameCatalogEntity): Result<RoomGameCatalogEntity> =
+    withContext(Dispatchers.IO) {
+      val actor = getCurrentUser() ?: return@withContext Result.failure(IllegalStateException("Not logged in"))
+      if (actor.role != UserRole.OFFICIAL && !actor.isSuperOfficialAdmin()) {
+        return@withContext Result.failure(IllegalStateException("Only Official Admin can add new games."))
+      }
+      val cleanId = game.gameId.trim().lowercase().replace(Regex("[^a-z0-9_]+"), "_").ifBlank {
+        "game_${UUID.randomUUID().toString().replace("-", "").take(8)}"
+      }
+      val clean = game.copy(
+        gameId = cleanId,
+        name = game.name.trim().ifBlank { "Livo Mini Game" },
+        isFreePlay = true,
+        entryCostCoins = 0L,
+        rewardCoinsPerWin = 0L,
+        updatedAt = System.currentTimeMillis()
+      )
+      dao.upsertGame(clean)
+      cloudWriters()?.syncRoomGameConfig(clean)
+      Result.success(clean)
+    }
+
+  suspend fun officialDeleteGame(gameId: String): Result<Unit> =
+    withContext(Dispatchers.IO) {
+      val actor = getCurrentUser() ?: return@withContext Result.failure(IllegalStateException("Not logged in"))
+      if (actor.role != UserRole.OFFICIAL && !actor.isSuperOfficialAdmin()) {
+        return@withContext Result.failure(IllegalStateException("Only Official Admin can delete games."))
+      }
+      if (gameId == GreedyCatEngine.GAME_ID) {
+        return@withContext Result.failure(IllegalStateException("Core Greedy Cat game can be disabled, not deleted."))
+      }
+      dao.deleteGame(gameId)
+      cloudWriters()?.deleteRoomGameConfig(gameId)
+      Result.success(Unit)
     }
 
   suspend fun officialUpdatePanelPermission(perm: GamePanelPermissionEntity): Result<GamePanelPermissionEntity> =
     withContext(Dispatchers.IO) {
       val actor = getCurrentUser() ?: return@withContext Result.failure(IllegalStateException("Not logged in"))
-      if (actor.role != UserRole.OFFICIAL) {
+      if (actor.role != UserRole.OFFICIAL && !actor.isSuperOfficialAdmin()) {
         return@withContext Result.failure(IllegalStateException("Only Official Owner can edit Game Panel permissions."))
       }
       val updated = perm.copy(updatedBy = actor.nickname, updatedAt = System.currentTimeMillis())
@@ -554,7 +644,7 @@ class RoomGamesEngine(
     withContext(Dispatchers.IO) {
       val actor = getCurrentUser() ?: return@withContext Result.failure(IllegalStateException("Not logged in"))
       val room = database.roomDao().getRoomById(roomId) ?: return@withContext Result.failure(IllegalArgumentException("Room not found"))
-      if (room.ownerId != actor.id && actor.role != UserRole.OFFICIAL && actor.role != UserRole.SUPER_ADMIN) {
+      if (room.ownerId != actor.id && actor.role != UserRole.OFFICIAL && actor.role != UserRole.SUPER_ADMIN && !actor.isSuperOfficialAdmin()) {
         return@withContext Result.failure(IllegalStateException("Only Room Owner or Official can toggle games in this room."))
       }
       val updated = room.copy(areGamesEnabled = enabled)
@@ -569,6 +659,12 @@ class RoomGamesEngine(
   private fun buildInitialBoard(gameId: String, hostId: String): JSONObject {
     return JSONObject().apply {
       when (gameId) {
+        GreedyCatEngine.GAME_ID -> {
+          val seedFoods = GreedyCatFood.entries.shuffled().take(2).joinToString(",") { it.id }
+          put("targetFoods", seedFoods)
+          put("roundTarget", 1)
+          put("lastLeader", "Match started!")
+        }
         "tic_tac_toe" -> {
           put("cells", "---------")
           put("turn", "X")

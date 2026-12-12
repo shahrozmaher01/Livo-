@@ -63,6 +63,7 @@ fun HomeScreen(
   onOpenReels: () -> Unit = {},
   onOpenVipCenter: () -> Unit = {},
   onOpenCpDetails: () -> Unit = {},
+  onOpenGreedyCat: () -> Unit = {},
   onOpenUserProfile: (UserEntity) -> Unit = {}
 ) {
   val context = LocalContext.current
@@ -79,6 +80,9 @@ fun HomeScreen(
     repository.observeHomeTopRankings()
   }.collectAsState(initial = emptyList())
   val visibleBanners by repository.banners.observeVisibleBanners().collectAsState(initial = emptyList())
+  val greedyCatConfig by repository.greedyCat.observeCatalogConfig().collectAsState(initial = null)
+  val gamesGlobalSettings by repository.gamesEngine.observeGameSettings().collectAsState(initial = com.example.data.model.GameSystemSettingsEntity())
+  val greedyCatOnlineCount by repository.greedyCat.observeOnlinePlayersCount().collectAsState(initial = 1)
   val allUsers by repository.observeAllUsers().collectAsState(initial = emptyList())
   val ownerCountryById = remember(allUsers) {
     allUsers.associate { it.id to it.countryCode }
@@ -242,6 +246,7 @@ fun HomeScreen(
                     "wallet" -> onOpenWallet()
                     "cp_details" -> onOpenCpDetails()
                     "agency" -> onOpenAgency()
+                    "greedy_cat" -> onOpenGreedyCat()
                     else -> selectedBannerDetails = banner
                   }
                   else -> selectedBannerDetails = banner
@@ -434,6 +439,84 @@ fun HomeScreen(
       }
 
 
+
+      // 7. Greedy Cat Mini-Game Lobby Entry Card (Official-controlled visibility)
+      if (gamesGlobalSettings.isGamesMasterEnabled &&
+        (greedyCatConfig?.isEnabledByOfficial != false) &&
+        (greedyCatConfig?.isAvailableInLobby != false)
+      ) {
+        item {
+          Card(
+            shape = RoundedCornerShape(18.dp),
+            colors = CardDefaults.cardColors(containerColor = Color(0xFF1F163D)),
+            border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.65f)),
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 16.dp, vertical = 10.dp)
+              .clickable { onOpenGreedyCat() }
+              .testTag("home_greedy_cat_entry_card")
+          ) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp)
+            ) {
+              Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                Box(
+                  contentAlignment = Alignment.Center,
+                  modifier = Modifier
+                    .size(46.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Brush.linearGradient(listOf(Color(0xFF7C3AED), Color(0xFFF59E0B))))
+                ) {
+                  val customIcon = greedyCatConfig?.iconUrl.orEmpty()
+                  if (customIcon.isNotBlank()) {
+                    LivoMediaImage(
+                      model = customIcon,
+                      contentDescription = greedyCatConfig?.name ?: "Greedy Cat",
+                      contentScale = ContentScale.Crop,
+                      modifier = Modifier.fillMaxSize()
+                    )
+                  } else {
+                    Text(greedyCatConfig?.iconEmoji ?: "🐱", fontSize = 24.sp)
+                  }
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column {
+                  Text(
+                    text = greedyCatConfig?.name ?: "Greedy Cat",
+                    color = Color(0xFFFDE047),
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 15.sp
+                  )
+                  Text(
+                    text = "Feed the cat & climb Daily/Weekly ranks • $greedyCatOnlineCount Online",
+                    color = Color(0xFFE2E8F0),
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                  )
+                }
+              }
+              Spacer(modifier = Modifier.width(8.dp))
+              Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = Color(0xFFFACC15)
+              ) {
+                Text(
+                  text = "Play",
+                  color = Color(0xFF451A03),
+                  fontWeight = FontWeight.ExtraBold,
+                  fontSize = 12.sp,
+                  modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                )
+              }
+            }
+          }
+        }
+      }
 
       // 8. Active Voice Rooms List (Strictly real rooms created by authenticated users)
       item {

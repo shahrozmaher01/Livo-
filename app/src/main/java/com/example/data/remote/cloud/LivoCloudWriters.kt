@@ -1572,10 +1572,12 @@ class LivoCloudWriters(
       ref.set(
         mapOf(
           "gameId" to game.gameId,
-          "name" to game.name,
-          "description" to game.description,
-          "category" to game.category,
-          "iconEmoji" to game.iconEmoji,
+          "name" to game.name.take(80),
+          "description" to game.description.take(400),
+          "category" to game.category.take(40),
+          "iconEmoji" to game.iconEmoji.take(16),
+          "iconUrl" to game.iconUrl.take(350_000),
+          "bannerUrl" to game.bannerUrl.take(450_000),
           "minPlayers" to game.minPlayers,
           "maxPlayers" to game.maxPlayers,
           "isEnabledByOfficial" to game.isEnabledByOfficial,
@@ -1585,6 +1587,9 @@ class LivoCloudWriters(
           "rewardCoinsPerWin" to game.rewardCoinsPerWin,
           "rewardXpPerPlay" to game.rewardXpPerPlay,
           "dailyPlayLimit" to game.dailyPlayLimit,
+          "isAvailableInLobby" to game.isAvailableInLobby,
+          "isAvailableInVoiceRoom" to game.isAvailableInVoiceRoom,
+          "freeRewardLabel" to game.freeRewardLabel.take(120),
           "sortOrder" to game.sortOrder,
           "updatedAt" to FieldValue.serverTimestamp()
         )
@@ -1594,6 +1599,21 @@ class LivoCloudWriters(
       throw e
     } catch (e: Exception) {
       handleFirestoreError(e, OperationType.WRITE, ref.path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun deleteRoomGameConfig(gameId: String): Result<Unit> {
+    val firestore = db() ?: return Result.success(Unit)
+    authUid() ?: return Result.success(Unit)
+    val ref = firestore.collection("games").document(sanitizeDocId(gameId))
+    return try {
+      ref.delete().await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.DELETE, ref.path)
       Result.failure(e)
     }
   }

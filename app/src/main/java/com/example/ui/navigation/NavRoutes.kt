@@ -26,6 +26,8 @@ sealed class Screen(val route: String) {
   object ThemeSettings : Screen("theme_settings")
   object LanguageSettings : Screen("language_settings")
   object AccountSecurity : Screen("account_security")
+  object GreedyCatLobby : Screen("greedy_cat_lobby")
+  object GreedyCatPlay : Screen("greedy_cat_play")
 }
 
 enum class BottomTab(val title: String) {

@@ -34,6 +34,7 @@ fun RoomGamesSheet(
   room: RoomEntity,
   currentUserId: String,
   repository: LivoRepository,
+  onLaunchGreedyCatOverlay: (sessionId: String) -> Unit = {},
   onDismiss: () -> Unit
 ) {
   val context = LocalContext.current
@@ -142,6 +143,13 @@ fun RoomGamesSheet(
                     Toast.makeText(context, res.exceptionOrNull()?.message ?: "Action failed", Toast.LENGTH_SHORT).show()
                   }
                 }
+              },
+              onLaunchGreedyCatOverlay = { sid ->
+                scope.launch {
+                  repository.gamesEngine.joinSession(sid)
+                  onDismiss()
+                  onLaunchGreedyCatOverlay(sid)
+                }
               }
             )
           }
@@ -202,7 +210,8 @@ fun RoomGamesSheet(
           }
           else -> {
             val filteredGames = games.filter { g ->
-              selectedTab == "ALL" || g.category.equals(selectedTab, ignoreCase = true)
+              g.isAvailableInVoiceRoom &&
+                (selectedTab == "ALL" || g.category.equals(selectedTab, ignoreCase = true))
             }
             if (selectedTab in listOf("ALL", "ARCADE_WEB") && managerModules.isNotEmpty()) {
               items(managerModules, key = { "mgr_${it.gameId}" }) { mod ->
@@ -230,7 +239,7 @@ fun RoomGamesSheet(
                         Text(mod.description, color = secondaryText, fontSize = 11.sp)
                       }
                       Text(
-                        text = "${mod.category} • ${if (mod.entryFeeCoins <= 0L) "Free" else "${mod.entryFeeCoins} 🪙"} • +${mod.rewardCoins} 🪙",
+                        text = "${mod.category} • Free Casual Play",
                         color = LivoCyan,
                         fontSize = 10.sp
                       )
@@ -265,11 +274,12 @@ fun RoomGamesSheet(
               }
             }
             items(filteredGames, key = { it.gameId }) { game ->
+              val isGreedy = game.gameId == com.example.data.repository.GreedyCatEngine.GAME_ID
               val canLaunch = settings.isGamesMasterEnabled && room.areGamesEnabled && game.isEnabledByOfficial
               Surface(
                 shape = RoundedCornerShape(14.dp),
                 color = themeState.cardColor,
-                border = BorderStroke(0.8.dp, if (canLaunch) themeState.borderColor else LivoRose.copy(alpha = 0.4f)),
+                border = BorderStroke(0.8.dp, if (!canLaunch) LivoRose.copy(alpha = 0.4f) else if (isGreedy) LivoGold else themeState.borderColor),
                 modifier = Modifier.fillMaxWidth()
               ) {
                 Row(
@@ -277,13 +287,21 @@ fun RoomGamesSheet(
                   horizontalArrangement = Arrangement.SpaceBetween,
                   modifier = Modifier.padding(12.dp)
                 ) {
-                  Text(game.iconEmoji, fontSize = 28.sp)
+                  if (game.iconUrl.isNotBlank()) {
+                    LivoMediaImage(model = game.iconUrl, contentDescription = game.name, modifier = Modifier.size(34.dp))
+                  } else {
+                    Text(game.iconEmoji, fontSize = 28.sp)
+                  }
                   Spacer(modifier = Modifier.width(12.dp))
                   Column(modifier = Modifier.weight(1f)) {
                     Text(game.name, color = primaryText, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                     Text(game.description, color = secondaryText, fontSize = 11.sp)
                     Text(
-                      text = "${if (game.isFreePlay) "Free Play" else "${game.entryCostCoins} 🪙 Entry"} • Win +${game.rewardCoinsPerWin} 🪙 • ${game.minPlayers}-${game.maxPlayers} Players",
+                      text = if (isGreedy) {
+                        "Free Skill Play • ${game.freeRewardLabel.ifBlank { "XP & Badges" }} • ${game.minPlayers}-${game.maxPlayers} Players"
+                      } else {
+                        "${if (game.isFreePlay) "Free Play" else "${game.entryCostCoins} 🪙 Entry"} • Win +${game.rewardCoinsPerWin} 🪙 • ${game.minPlayers}-${game.maxPlayers} Players"
+                      },
                       color = LivoGold,
                       fontSize = 10.sp,
                       fontWeight = FontWeight.SemiBold
@@ -296,15 +314,26 @@ fun RoomGamesSheet(
                         val res = repository.gamesEngine.startGameSession(room.id, game.gameId)
                         if (res.isFailure) {
                           Toast.makeText(context, res.exceptionOrNull()?.message ?: "Cannot start game", Toast.LENGTH_SHORT).show()
+                        } else if (isGreedy) {
+                          val started = res.getOrNull()
+                          if (started != null) {
+                            onDismiss()
+                            onLaunchGreedyCatOverlay(started.sessionId)
+                          }
                         }
                       }
                     },
                     enabled = canLaunch,
-                    colors = ButtonDefaults.buttonColors(containerColor = LivoViolet),
+                    colors = ButtonDefaults.buttonColors(containerColor = if (isGreedy) LivoGold else LivoViolet),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                     modifier = Modifier.heightIn(min = 42.dp).testTag("launch_game_${game.gameId}")
                   ) {
-                    Text(if (canLaunch) "Play" else "Off", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                      text = if (canLaunch) "Play" else "Off",
+                      color = if (isGreedy && canLaunch) Color.Black else Color.White,
+                      fontSize = 12.sp,
+                      fontWeight = FontWeight.Bold
+                    )
                   }
                 }
               }

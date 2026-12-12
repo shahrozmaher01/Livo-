@@ -136,9 +136,14 @@ class Converters {
     UserAuthSessionEntity::class,
     LoginAuditLogEntity::class,
     EntryEffectEntity::class,
-    SystemSettingsEntity::class
+    SystemSettingsEntity::class,
+    GreedyCatPlayerStatsEntity::class,
+    GreedyCatScoreRecordEntity::class,
+    GreedyCatAchievementEntity::class,
+    GreedyCatUserAchievementEntity::class,
+    GreedyCatActiveRunEntity::class
   ],
-  version = 13,
+  version = 14,
   exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -156,6 +161,7 @@ abstract class LivoDatabase : RoomDatabase() {
   abstract fun mediaStoriesDao(): MediaStoriesDao
   abstract fun giftSystemDao(): GiftSystemDao
   abstract fun roomGamesDao(): RoomGamesDao
+  abstract fun greedyCatDao(): GreedyCatDao
   abstract fun platformUpgradeDao(): ManagerAndPlatformDao
 
   companion object {
@@ -1436,6 +1442,124 @@ abstract class LivoDatabase : RoomDatabase() {
       }
     }
 
+    val MIGRATION_13_14 = object : Migration(13, 14) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE room_games ADD COLUMN iconUrl TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE room_games ADD COLUMN bannerUrl TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE room_games ADD COLUMN isAvailableInLobby INTEGER NOT NULL DEFAULT 1")
+        db.execSQL("ALTER TABLE room_games ADD COLUMN isAvailableInVoiceRoom INTEGER NOT NULL DEFAULT 1")
+        db.execSQL("ALTER TABLE room_games ADD COLUMN freeRewardLabel TEXT NOT NULL DEFAULT ''")
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `greedy_cat_stats` (
+            `userId` TEXT NOT NULL,
+            `userLivoId` INTEGER NOT NULL,
+            `userName` TEXT NOT NULL,
+            `userAvatar` TEXT NOT NULL,
+            `gamesPlayed` INTEGER NOT NULL,
+            `gamesWon` INTEGER NOT NULL,
+            `bestScore` INTEGER NOT NULL,
+            `totalPoints` INTEGER NOT NULL,
+            `roundsCompleted` INTEGER NOT NULL,
+            `maxComboAchieved` INTEGER NOT NULL,
+            `unlockedAchievementsCsv` TEXT NOT NULL,
+            `freeRewardsClaimedCount` INTEGER NOT NULL,
+            `dailyPoints` INTEGER NOT NULL,
+            `weeklyPoints` INTEGER NOT NULL,
+            `monthlyPoints` INTEGER NOT NULL,
+            `dailyKey` TEXT NOT NULL,
+            `weeklyKey` TEXT NOT NULL,
+            `monthlyKey` TEXT NOT NULL,
+            `lastPlayedAt` INTEGER NOT NULL,
+            `updatedAt` INTEGER NOT NULL,
+            PRIMARY KEY(`userId`)
+          )
+          """.trimIndent()
+        )
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `greedy_cat_scores` (
+            `recordId` TEXT NOT NULL,
+            `sessionId` TEXT NOT NULL,
+            `roomId` TEXT NOT NULL,
+            `userId` TEXT NOT NULL,
+            `userLivoId` INTEGER NOT NULL,
+            `userName` TEXT NOT NULL,
+            `userAvatar` TEXT NOT NULL,
+            `gameId` TEXT NOT NULL,
+            `score` INTEGER NOT NULL,
+            `pointsEarned` INTEGER NOT NULL,
+            `roundsCleared` INTEGER NOT NULL,
+            `accuracyPercent` INTEGER NOT NULL,
+            `maxCombo` INTEGER NOT NULL,
+            `periodDayKey` TEXT NOT NULL,
+            `periodWeekKey` TEXT NOT NULL,
+            `periodMonthKey` TEXT NOT NULL,
+            `freeRewardGranted` TEXT NOT NULL,
+            `summaryText` TEXT NOT NULL,
+            `timestamp` INTEGER NOT NULL,
+            PRIMARY KEY(`recordId`)
+          )
+          """.trimIndent()
+        )
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `greedy_cat_achievements` (
+            `achievementId` TEXT NOT NULL,
+            `title` TEXT NOT NULL,
+            `description` TEXT NOT NULL,
+            `iconEmoji` TEXT NOT NULL,
+            `targetType` TEXT NOT NULL,
+            `targetValue` INTEGER NOT NULL,
+            `freeRewardLabel` TEXT NOT NULL,
+            `freeRewardPoints` INTEGER NOT NULL,
+            `isEnabled` INTEGER NOT NULL,
+            `sortOrder` INTEGER NOT NULL,
+            `updatedAt` INTEGER NOT NULL,
+            PRIMARY KEY(`achievementId`)
+          )
+          """.trimIndent()
+        )
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `greedy_cat_user_achievements` (
+            `id` TEXT NOT NULL,
+            `userId` TEXT NOT NULL,
+            `achievementId` TEXT NOT NULL,
+            `progressValue` INTEGER NOT NULL,
+            `isUnlocked` INTEGER NOT NULL,
+            `isRewardClaimed` INTEGER NOT NULL,
+            `unlockedAt` INTEGER NOT NULL,
+            `updatedAt` INTEGER NOT NULL,
+            PRIMARY KEY(`id`)
+          )
+          """.trimIndent()
+        )
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `greedy_cat_active_runs` (
+            `runId` TEXT NOT NULL,
+            `userId` TEXT NOT NULL,
+            `roomId` TEXT NOT NULL,
+            `currentRound` INTEGER NOT NULL,
+            `totalRounds` INTEGER NOT NULL,
+            `totalScore` INTEGER NOT NULL,
+            `comboStreak` INTEGER NOT NULL,
+            `maxCombo` INTEGER NOT NULL,
+            `hitsCount` INTEGER NOT NULL,
+            `attemptsCount` INTEGER NOT NULL,
+            `targetFoodsCsv` TEXT NOT NULL,
+            `selectedFoodsCsv` TEXT NOT NULL,
+            `roundSecondsRemaining` INTEGER NOT NULL,
+            `status` TEXT NOT NULL,
+            `updatedAt` INTEGER NOT NULL,
+            PRIMARY KEY(`runId`)
+          )
+          """.trimIndent()
+        )
+      }
+    }
+
     fun getDatabase(context: Context): LivoDatabase {
       return INSTANCE ?: synchronized(this) {
         val instance = Room.databaseBuilder(
@@ -1452,7 +1576,8 @@ abstract class LivoDatabase : RoomDatabase() {
             MIGRATION_9_10,
             MIGRATION_10_11,
             MIGRATION_11_12,
-            MIGRATION_12_13
+            MIGRATION_12_13,
+            MIGRATION_13_14
           )
           .fallbackToDestructiveMigration()
           .build()

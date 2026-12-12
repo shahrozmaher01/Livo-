@@ -39,7 +39,8 @@ fun InteractiveRoomGameBoard(
   currentUserId: String,
   repository: LivoRepository,
   onJoinSession: (preferredTeam: String?) -> Unit,
-  onPerformAction: (actionType: String, value: String) -> Unit
+  onPerformAction: (actionType: String, value: String) -> Unit,
+  onLaunchGreedyCatOverlay: (sessionId: String) -> Unit = {}
 ) {
   val players = remember(session.playersJson) { repository.gamesEngine.decodePlayers(session.playersJson) }
   val board = remember(session.boardStateJson) {
@@ -117,6 +118,26 @@ fun InteractiveRoomGameBoard(
         }
 
         when (session.gameId) {
+          "greedy_cat" -> Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth()
+          ) {
+            Text(
+              text = "🐱 ${board.optString("lastLeader", "Match live! Feed the cat to score points.")}",
+              color = LivoGoldLight,
+              fontWeight = FontWeight.Bold,
+              fontSize = 12.5.sp,
+              textAlign = TextAlign.Center
+            )
+            Button(
+              onClick = { onLaunchGreedyCatOverlay(session.sessionId) },
+              colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFACC15), contentColor = Color(0xFF451A03)),
+              modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("open_greedy_cat_overlay_button")
+            ) {
+              Text("Open Greedy Cat Game", fontWeight = FontWeight.ExtraBold)
+            }
+          }
           "lucky_number" -> LuckyNumberBoard(players, currentUserId, isHost, onPerformAction)
           "dice_showdown" -> DiceShowdownBoard(board, players, currentUserId, isHost, onPerformAction)
           "spin_wheel" -> CosmicSpinBoard(board, players, onPerformAction)

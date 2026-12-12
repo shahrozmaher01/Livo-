@@ -476,6 +476,7 @@ class LivoCloudSyncEngine(
       activeSyncUid = uid
       attachPlatformUpgradeListeners(uid)
       attachSuperAdminListeners(uid, isOfficial)
+      attachGreedyCatListeners(uid)
 
       // 1. Own private user profile
       activeRegistrations += firestore.collection("users").document(uid)
@@ -1311,7 +1312,12 @@ class LivoCloudSyncEngine(
                 rewardXpPerPlay = d["rewardXpPerPlay"].asLong(15L),
                 dailyPlayLimit = d["dailyPlayLimit"].asInt(50),
                 sortOrder = d["sortOrder"].asInt(1),
-                updatedAt = doc.timestampMillis("updatedAt")
+                updatedAt = doc.timestampMillis("updatedAt"),
+                iconUrl = d["iconUrl"].asStr(""),
+                bannerUrl = d["bannerUrl"].asStr(""),
+                isAvailableInLobby = d["isAvailableInLobby"].asBool(true),
+                isAvailableInVoiceRoom = d["isAvailableInVoiceRoom"].asBool(true),
+                freeRewardLabel = d["freeRewardLabel"].asStr("")
               )
             }
             if (games.isNotEmpty()) database.roomGamesDao().insertGames(games)
