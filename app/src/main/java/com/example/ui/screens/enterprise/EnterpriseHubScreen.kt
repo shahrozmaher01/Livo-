@@ -464,7 +464,7 @@ fun EnterpriseHubScreen(
               if (activePanel.panelType == PanelType.OFFICIAL.name) {
                 Column(modifier = Modifier.fillMaxSize()) {
                   ScrollableTabRow(
-                    selectedTabIndex = ownerToolTab.coerceIn(0, 17),
+                    selectedTabIndex = ownerToolTab.coerceIn(0, 18),
                     containerColor = EnterpriseColors.SurfaceSidebar,
                     contentColor = EnterpriseColors.GoldBright
                   ) {
@@ -486,7 +486,8 @@ fun EnterpriseHubScreen(
                       "Charm & Wealth",
                       "Theme Store",
                       "18 Languages",
-                      "Auth & Security"
+                      "Auth & Security",
+                      "LIVO Moderation"
                     ).forEachIndexed { idx, lbl ->
                       Tab(selected = ownerToolTab == idx, onClick = { ownerToolTab = idx }, text = { Text(lbl, fontSize = 11.sp) })
                     }
@@ -511,7 +512,8 @@ fun EnterpriseHubScreen(
                     14 -> OwnerCharmWealthAdminView(repository)
                     15 -> OwnerThemeStoreAdminView(repository)
                     16 -> OwnerLanguageAdminView(repository)
-                    else -> OwnerAuthSecurityAdminView(repository)
+                    17 -> OwnerAuthSecurityAdminView(repository)
+                    else -> LivoModerationAdminView(repository)
                   }
                 }
               } else if (activePanel.panelType == PanelType.MANAGER.name || activePanel.panelType == PanelType.SUPER_ADMIN.name) {
@@ -520,6 +522,7 @@ fun EnterpriseHubScreen(
                   buildList {
                     add("Asset Studio")
                     add("Media/Games/Emoji")
+                    add("LIVO Moderation")
                     add("Security & Audit")
                     add("CP Config")
                     add("Gifts")
@@ -541,6 +544,7 @@ fun EnterpriseHubScreen(
                   when (subtabs[safeIdx]) {
                     "Asset Studio" -> ManagerAssetStudioView(repository, isOwnerOrSuperAdmin = isSuper)
                     "Media/Games/Emoji" -> ManagerOperationsStudioView(repository, isOwnerOrSuperAdmin = isSuper)
+                    "LIVO Moderation" -> LivoModerationAdminView(repository)
                     "CP Config" -> CpConfigAdminView(repository)
                     "Gifts" -> OfficialGiftAdminView(repository)
                     "Room Games" -> OfficialGamesAdminView(repository)

@@ -87,6 +87,9 @@ class LivoCloudWriters(
           "equippedEntryEffectId" to user.equippedEntryEffectId?.take(80),
           "isOnline" to user.isOnline,
           "googleSubId" to user.googleSubId?.take(200),
+          "ownedRoomId" to user.ownedRoomId?.take(128),
+          "dateOfBirth" to user.dateOfBirth.take(32),
+          "showDobPublicly" to user.showDobPublicly,
           "updatedAt" to FieldValue.serverTimestamp()
         )
         if (isAdminActor) {
@@ -112,6 +115,7 @@ class LivoCloudWriters(
           "avatarUrl" to user.avatarUrl.take(580_000),
           "photoBase64" to effectivePhotoB64.take(580_000),
           "bio" to user.bio.take(300),
+          "gender" to user.gender.take(32),
           "countryCode" to user.countryCode.take(16),
           "countryName" to user.countryName.take(80),
           "countryFlag" to user.countryFlag.take(16),
@@ -126,6 +130,9 @@ class LivoCloudWriters(
           "equippedFrameId" to user.equippedFrameId?.take(80),
           "equippedEntryEffectId" to user.equippedEntryEffectId?.take(80),
           "isOnline" to user.isOnline,
+          "ownedRoomId" to user.ownedRoomId?.take(128),
+          "dateOfBirth" to if (user.showDobPublicly) user.dateOfBirth.take(32) else "",
+          "showDobPublicly" to user.showDobPublicly,
           "updatedAt" to FieldValue.serverTimestamp()
         )
         if (isAdminActor) {
@@ -917,6 +924,21 @@ class LivoCloudWriters(
       throw e
     } catch (e: Exception) {
       handleFirestoreError(e, OperationType.CREATE, ref.path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun deleteReelFromCloud(reelId: String): Result<Unit> {
+    val firestore = db() ?: return Result.success(Unit)
+    authUid() ?: return Result.success(Unit)
+    val ref = firestore.collection("reels").document(sanitizeDocId(reelId))
+    return try {
+      ref.delete().await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.DELETE, ref.path)
       Result.failure(e)
     }
   }

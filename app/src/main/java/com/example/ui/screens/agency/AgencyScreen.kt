@@ -78,6 +78,8 @@ fun AgencyScreen(
   var showJoinAgencyDialog by remember { mutableStateOf(false) }
   var showCreateAgencyDialog by remember { mutableStateOf(false) }
   var showAddHostDialog by remember { mutableStateOf(false) }
+  var showEditAgencyDialog by remember { mutableStateOf(false) }
+  var showLeaveAgencyConfirm by remember { mutableStateOf(false) }
 
   Scaffold(
     topBar = {
@@ -292,17 +294,49 @@ fun AgencyScreen(
               }
 
               if (isAgencyOwner) {
-                Button(
-                  onClick = { showAddHostDialog = true },
-                  colors = ButtonDefaults.buttonColors(containerColor = LivoCyan),
+                Row(
+                  horizontalArrangement = Arrangement.spacedBy(8.dp),
+                  modifier = Modifier.fillMaxWidth()
+                ) {
+                  Button(
+                    onClick = { showAddHostDialog = true },
+                    colors = ButtonDefaults.buttonColors(containerColor = LivoCyan),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                      .weight(1f)
+                      .heightIn(min = 48.dp)
+                  ) {
+                    Icon(Icons.Default.PersonAdd, contentDescription = null, tint = Color.Black, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Invite Host", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                  }
+                  OutlinedButton(
+                    onClick = { showEditAgencyDialog = true },
+                    border = BorderStroke(1.dp, LivoGold),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                      .weight(1f)
+                      .heightIn(min = 48.dp)
+                      .testTag("agency_edit_button")
+                  ) {
+                    Icon(Icons.Default.Edit, contentDescription = null, tint = LivoGold, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Edit Agency", color = LivoGold, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                  }
+                }
+              } else {
+                OutlinedButton(
+                  onClick = { showLeaveAgencyConfirm = true },
+                  border = BorderStroke(1.dp, LivoRose),
                   shape = RoundedCornerShape(12.dp),
                   modifier = Modifier
                     .fillMaxWidth()
-                    .height(44.dp)
+                    .heightIn(min = 48.dp)
+                    .testTag("agency_leave_button")
                 ) {
-                  Icon(Icons.Default.PersonAdd, contentDescription = null, tint = Color.Black, modifier = Modifier.size(18.dp))
+                  Icon(Icons.Default.ExitToApp, contentDescription = null, tint = LivoRose, modifier = Modifier.size(18.dp))
                   Spacer(modifier = Modifier.width(6.dp))
-                  Text("Invite / Add Host by Livo ID", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                  Text("Leave Agency", color = LivoRose, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 }
               }
             }
@@ -472,7 +506,7 @@ fun AgencyScreen(
       text = {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
           Text(
-            text = "Enter the Agency Code provided by your agency owner (e.g. LIVO88).",
+            text = "Enter the 5-digit Agency Code provided by your agency owner (e.g. 48291).",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 13.sp
           )
@@ -480,7 +514,7 @@ fun AgencyScreen(
             value = agencyCodeInput,
             onValueChange = { agencyCodeInput = it.uppercase() },
             label = { Text("Agency Code") },
-            placeholder = { Text("e.g. LIVO88") },
+            placeholder = { Text("e.g. 48291") },
             singleLine = true,
             enabled = !isJoining,
             modifier = Modifier.fillMaxWidth()
@@ -517,6 +551,246 @@ fun AgencyScreen(
           }
         }
       }
+    )
+  }
+
+  // Edit Agency Modal (Owner edits Agency Name, Description, & Cropped DP)
+  if (showEditAgencyDialog && myAgency != null && isAgencyOwner) {
+    EditUserAgencyModal(
+      agency = myAgency,
+      repository = repository,
+      onDismiss = { showEditAgencyDialog = false },
+      onSaved = { updated ->
+        showEditAgencyDialog = false
+        Toast.makeText(context, "Agency '${updated.name}' updated!", Toast.LENGTH_SHORT).show()
+      }
+    )
+  }
+
+  // Leave Agency Confirmation (Non-owner Host members)
+  if (showLeaveAgencyConfirm && myAgency != null && !isAgencyOwner) {
+    var isLeaving by remember { mutableStateOf(false) }
+    AlertDialog(
+      onDismissRequest = { if (!isLeaving) showLeaveAgencyConfirm = false },
+      containerColor = themeState.elevatedCardColor,
+      title = {
+        Text("Leave ${myAgency.name}?", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
+      },
+      text = {
+        Text(
+          "You will lose your host membership in ${myAgency.name} (Code: ${myAgency.agencyCode}). You can rejoin later with an agency code.",
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          fontSize = 13.sp
+        )
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            isLeaving = true
+            coroutineScope.launch {
+              val res = repository.enterprise.leaveAgencyAsHost(myAgency.id)
+              isLeaving = false
+              res.onSuccess { msg ->
+                showLeaveAgencyConfirm = false
+                myMembership = null
+                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+              }.onFailure { err ->
+                Toast.makeText(context, err.message ?: "Failed to leave agency", Toast.LENGTH_LONG).show()
+              }
+            }
+          },
+          enabled = !isLeaving,
+          colors = ButtonDefaults.buttonColors(containerColor = LivoRose),
+          modifier = Modifier.heightIn(min = 48.dp)
+        ) {
+          Text(if (isLeaving) "Leaving..." else "Leave Agency", color = Color.White, fontWeight = FontWeight.Bold)
+        }
+      },
+      dismissButton = {
+        if (!isLeaving) {
+          TextButton(onClick = { showLeaveAgencyConfirm = false }) {
+            Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
+          }
+        }
+      }
+    )
+  }
+}
+
+@Composable
+private fun EditUserAgencyModal(
+  agency: AgencyEntity,
+  repository: LivoRepository,
+  onDismiss: () -> Unit,
+  onSaved: (AgencyEntity) -> Unit
+) {
+  val scope = rememberCoroutineScope()
+  val themeState = LocalLivoThemeState.current
+  var agencyName by remember(agency.id) { mutableStateOf(agency.name) }
+  var description by remember(agency.id) { mutableStateOf(agency.description) }
+  var rawImageUri by remember { mutableStateOf<Uri?>(null) }
+  var croppedDpUri by remember { mutableStateOf<Uri?>(null) }
+  var isSubmitting by remember { mutableStateOf(false) }
+  var formError by remember { mutableStateOf<String?>(null) }
+
+  val dpPicker = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.PickVisualMedia()
+  ) { uri ->
+    if (uri != null) {
+      rawImageUri = uri
+      formError = null
+    }
+  }
+
+  AlertDialog(
+    onDismissRequest = { if (!isSubmitting) onDismiss() },
+    containerColor = themeState.elevatedCardColor,
+    title = {
+      Text(
+        text = "Edit Agency Profile",
+        color = MaterialTheme.colorScheme.onSurface,
+        fontWeight = FontWeight.Bold
+      )
+    },
+    text = {
+      Column(
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier
+          .fillMaxWidth()
+          .verticalScroll(rememberScrollState())
+      ) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(12.dp),
+          modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(themeState.cardColor)
+            .border(BorderStroke(1.dp, LivoGold.copy(alpha = 0.6f)), RoundedCornerShape(14.dp))
+            .clickable(enabled = !isSubmitting) {
+              dpPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            }
+            .padding(10.dp)
+        ) {
+          Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+              .size(54.dp)
+              .clip(RoundedCornerShape(12.dp))
+              .background(themeState.elevatedCardColor)
+          ) {
+            val previewModel = croppedDpUri?.toString() ?: agency.logoBase64.ifBlank { agency.logoUrl }
+            if (previewModel.isNotBlank()) {
+              LivoMediaImage(
+                model = previewModel,
+                contentDescription = "Agency DP",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+              )
+            } else {
+              Icon(Icons.Default.AddAPhoto, contentDescription = "Change Agency DP", tint = LivoGold)
+            }
+          }
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = "Agency DP",
+              color = MaterialTheme.colorScheme.onSurface,
+              fontWeight = FontWeight.Bold,
+              fontSize = 13.sp
+            )
+            Text(
+              text = if (croppedDpUri != null) "New DP ready" else "Tap to pick & crop new DP",
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              fontSize = 11.sp
+            )
+          }
+        }
+
+        OutlinedTextField(
+          value = agencyName,
+          onValueChange = {
+            agencyName = it
+            formError = null
+          },
+          label = { Text("Agency Name *") },
+          singleLine = true,
+          enabled = !isSubmitting,
+          modifier = Modifier.fillMaxWidth()
+        )
+
+        OutlinedTextField(
+          value = description,
+          onValueChange = { description = it },
+          label = { Text("Agency Description") },
+          maxLines = 3,
+          enabled = !isSubmitting,
+          modifier = Modifier.fillMaxWidth()
+        )
+
+        if (!formError.isNullOrBlank()) {
+          Text(formError!!, color = LivoRose, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        }
+      }
+    },
+    confirmButton = {
+      Button(
+        onClick = {
+          if (agencyName.trim().length < 2) {
+            formError = "Agency name must be at least 2 characters."
+            return@Button
+          }
+          isSubmitting = true
+          formError = null
+          scope.launch {
+            val newLogoUrl = if (croppedDpUri != null) {
+              val uploadRes = repository.uploadImageToCloudStorage(croppedDpUri!!, "agencies", "logo")
+              if (uploadRes.isFailure) {
+                isSubmitting = false
+                formError = uploadRes.exceptionOrNull()?.message ?: "Failed to upload Agency DP."
+                return@launch
+              }
+              uploadRes.getOrThrow()
+            } else {
+              agency.logoUrl
+            }
+            val editRes = repository.enterprise.editAgencyProfile(
+              agencyId = agency.id,
+              newName = agencyName.trim(),
+              newLogoUrl = newLogoUrl,
+              newDescription = description.trim()
+            )
+            isSubmitting = false
+            editRes.onSuccess(onSaved)
+              .onFailure { formError = it.message ?: "Failed to update agency." }
+          }
+        },
+        enabled = !isSubmitting,
+        colors = ButtonDefaults.buttonColors(containerColor = LivoGold),
+        modifier = Modifier.heightIn(min = 48.dp)
+      ) {
+        Text(if (isSubmitting) "Saving..." else "Save Changes", color = Color.Black, fontWeight = FontWeight.Bold)
+      }
+    },
+    dismissButton = {
+      if (!isSubmitting) {
+        TextButton(onClick = onDismiss) {
+          Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+      }
+    }
+  )
+
+  if (rawImageUri != null) {
+    ImageCropDialog(
+      sourceUri = rawImageUri!!,
+      title = "Crop Agency DP",
+      isCircularPreview = false,
+      aspectRatio = 1f,
+      onCropped = { cropped ->
+        croppedDpUri = cropped
+        rawImageUri = null
+      },
+      onDismiss = { rawImageUri = null }
     )
   }
 }

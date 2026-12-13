@@ -43,6 +43,7 @@ import com.example.R
 import com.example.data.model.*
 import com.example.data.repository.LivoRepository
 import com.example.data.repository.ManagerAssetsEngine.StoreCategory
+import com.example.ui.screens.reels.LivoMediaThumbnailImage
 import com.example.ui.components.*
 import com.example.ui.localization.livoStr
 import com.example.ui.screens.home.CreateRoomDialog
@@ -127,6 +128,20 @@ fun ProfileScreen(
   var showFeedbackDialog by remember { mutableStateOf(false) }
   var showSettingsSheet by remember { mutableStateOf(false) }
   var showProfileStoryViewer by remember { mutableStateOf(false) }
+  val mutualFriends by repository.observeMutualFriends().collectAsState(initial = emptyList())
+  val agencies by repository.observeAgencies().collectAsState(initial = emptyList())
+  var myAgencyMembership by remember(userId) { mutableStateOf<AgencyMemberEntity?>(null) }
+  LaunchedEffect(userId, agencies) {
+    myAgencyMembership = if (userId.isNotBlank()) repository.getUserAgencyMembership(userId) else null
+  }
+  val myAgency = remember(agencies, myAgencyMembership, userId) {
+    agencies.firstOrNull { it.ownerId == userId || it.id == myAgencyMembership?.agencyId }
+  }
+  val allReels by repository.reels.collectAsState()
+  val myLivoPosts = remember(allReels, userId) {
+    allReels.filter { it.creatorId == userId }
+  }
+  var myReelToDelete by remember { mutableStateOf<ReelEntity?>(null) }
   var pendingAvatarUri by remember { mutableStateOf<Uri?>(null) }
   var isUploadingAvatar by remember { mutableStateOf(false) }
 
@@ -433,6 +448,93 @@ fun ProfileScreen(
           }
         }
 
+        // Gender, DOB, Mutual Friends, Agency & Decorations Strip
+        val activeDecorationsCount = remember(userDecorations, nowMillis) {
+          userDecorations.count { it.expiresAt <= 0L || it.expiresAt > nowMillis }
+        }
+        val cleanGender = currentUser?.gender?.takeIf { it.isNotBlank() && !it.equals("unspecified", true) }
+        val cleanDob = currentUser?.dateOfBirth?.takeIf { it.isNotBlank() }
+        if (cleanGender != null || cleanDob != null || myAgency != null || mutualFriends.isNotEmpty() || activeDecorationsCount > 0) {
+          Spacer(modifier = Modifier.height(10.dp))
+          LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+          ) {
+            if (cleanGender != null) {
+              item {
+                Surface(shape = RoundedCornerShape(10.dp), color = cardBg, border = BorderStroke(0.7.dp, borderColor)) {
+                  Text(
+                    text = "Gender: $cleanGender",
+                    color = textSecondaryColor,
+                    fontSize = 11.sp,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                  )
+                }
+              }
+            }
+            if (cleanDob != null) {
+              item {
+                val dobVisibility = if (currentUser?.showDobPublicly == true) "Public" else "Private"
+                Surface(shape = RoundedCornerShape(10.dp), color = cardBg, border = BorderStroke(0.7.dp, borderColor)) {
+                  Text(
+                    text = "DOB: $cleanDob ($dobVisibility)",
+                    color = textSecondaryColor,
+                    fontSize = 11.sp,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                  )
+                }
+              }
+            }
+            item {
+              Surface(shape = RoundedCornerShape(10.dp), color = cardBg, border = BorderStroke(0.7.dp, LivoCyan.copy(alpha = 0.4f))) {
+                Text(
+                  text = "Mutual Friends: ${mutualFriends.size}",
+                  color = LivoCyan,
+                  fontSize = 11.sp,
+                  fontWeight = FontWeight.SemiBold,
+                  modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                )
+              }
+            }
+            if (myAgency != null) {
+              item {
+                Surface(
+                  shape = RoundedCornerShape(10.dp),
+                  color = cardBg,
+                  border = BorderStroke(0.7.dp, LivoGold.copy(alpha = 0.45f)),
+                  modifier = Modifier.clickable { onOpenAgency() }
+                ) {
+                  Text(
+                    text = "Agency: ${myAgency.name} (#${myAgency.agencyCode})",
+                    color = LivoGold,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                  )
+                }
+              }
+            }
+            if (activeDecorationsCount > 0) {
+              item {
+                Surface(
+                  shape = RoundedCornerShape(10.dp),
+                  color = cardBg,
+                  border = BorderStroke(0.7.dp, Color(0xFFA855F7).copy(alpha = 0.5f)),
+                  modifier = Modifier.clickable { onOpenBackpack() }
+                ) {
+                  Text(
+                    text = "✨ $activeDecorationsCount Decorations",
+                    color = Color(0xFFC084FC),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                  )
+                }
+              }
+            }
+          }
+        }
+
         Spacer(modifier = Modifier.height(14.dp))
       }
 
@@ -448,7 +550,7 @@ fun ProfileScreen(
           Box(modifier = Modifier.width(0.8.dp).height(26.dp).background(borderColor))
           StatColumn(count = "$followersCount", label = "Fans", modifier = Modifier.weight(1f))
           Box(modifier = Modifier.width(0.8.dp).height(26.dp).background(borderColor))
-          StatColumn(count = "${currentUser?.visitorsCount ?: 0}", label = "Views", modifier = Modifier.weight(1f))
+          StatColumn(count = "${mutualFriends.size}", label = "Friends", modifier = Modifier.weight(1f))
           Box(modifier = Modifier.width(0.8.dp).height(26.dp).background(borderColor))
           StatColumn(count = "${currentUser?.visitorsCount ?: 0}", label = "Visitors", modifier = Modifier.weight(1f))
         }
@@ -496,7 +598,18 @@ fun ProfileScreen(
               gradient = Brush.verticalGradient(listOf(Color(0xFF2DD4BF), Color(0xFF0F766E))),
               icon = Icons.Default.Home,
               onClick = {
-                if (myRoom != null) onOpenRoom(myRoom!!.id) else showCreateRoomDialog = true
+                coroutineScope.launch {
+                  val res = repository.openOrCreateMyRoom()
+                  res.onSuccess { room ->
+                    onOpenRoom(room.id)
+                  }.onFailure { err ->
+                    if (err.message == "CREATE_MY_ROOM_REQUIRED") {
+                      showCreateRoomDialog = true
+                    } else {
+                      Toast.makeText(context, err.message ?: "Unable to open My Room", Toast.LENGTH_SHORT).show()
+                    }
+                  }
+                }
               }
             )
           }
@@ -798,9 +911,121 @@ fun ProfileScreen(
           }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(12.dp))
+      }
+
+      // User's Own Uploaded LIVO Posts (with owner-only Delete)
+      if (myLivoPosts.isNotEmpty()) {
+        item {
+          Card(
+            shape = RoundedCornerShape(18.dp),
+            colors = CardDefaults.cardColors(containerColor = cardBg),
+            border = BorderStroke(1.dp, borderColor),
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 14.dp)
+          ) {
+            Column(
+              verticalArrangement = Arrangement.spacedBy(10.dp),
+              modifier = Modifier.padding(14.dp)
+            ) {
+              Text(
+                text = "My LIVO Posts (${myLivoPosts.size})",
+                color = textPrimaryColor,
+                fontWeight = FontWeight.Bold,
+                fontSize = 14.sp
+              )
+              LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(myLivoPosts, key = { it.id }) { post ->
+                  Box(
+                    modifier = Modifier
+                      .width(104.dp)
+                      .height(144.dp)
+                      .clip(RoundedCornerShape(12.dp))
+                      .background(elevatedBg)
+                  ) {
+                    LivoMediaThumbnailImage(
+                      thumbnailUrl = post.thumbnailUrl.ifBlank { post.videoUri },
+                      fallbackDrawableName = post.coverDrawableName,
+                      contentDescription = post.caption,
+                      modifier = Modifier.fillMaxSize()
+                    )
+                    IconButton(
+                      onClick = { myReelToDelete = post },
+                      modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .size(34.dp)
+                    ) {
+                      Surface(shape = CircleShape, color = Color.Black.copy(alpha = 0.65f)) {
+                        Icon(
+                          imageVector = Icons.Default.DeleteOutline,
+                          contentDescription = "Delete LIVO",
+                          tint = Color(0xFFF43F5E),
+                          modifier = Modifier.padding(5.dp).size(16.dp)
+                        )
+                      }
+                    }
+                    if (post.caption.isNotBlank()) {
+                      Text(
+                        text = post.caption,
+                        color = Color.White,
+                        fontSize = 10.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                          .align(Alignment.BottomStart)
+                          .fillMaxWidth()
+                          .background(Color.Black.copy(alpha = 0.55f))
+                          .padding(horizontal = 6.dp, vertical = 4.dp)
+                      )
+                    }
+                  }
+                }
+              }
+            }
+          }
+
+          Spacer(modifier = Modifier.height(16.dp))
+        }
       }
     }
+  }
+
+  if (myReelToDelete != null) {
+    val deletingPost = myReelToDelete!!
+    AlertDialog(
+      onDismissRequest = { myReelToDelete = null },
+      containerColor = elevatedBg,
+      title = { Text("Delete LIVO Post?", color = textPrimaryColor, fontWeight = FontWeight.Bold) },
+      text = {
+        Text(
+          "This will permanently remove \"${deletingPost.caption.ifBlank { "this post" }}\" from your profile and the LIVO feed.",
+          color = textSecondaryColor,
+          fontSize = 13.sp
+        )
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            val targetId = deletingPost.id
+            myReelToDelete = null
+            coroutineScope.launch {
+              val res = repository.deleteOwnReel(targetId)
+              Toast.makeText(context, res.fold({ "LIVO post deleted" }, { it.message ?: "Delete failed" }), Toast.LENGTH_SHORT).show()
+            }
+          },
+          colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF43F5E)),
+          modifier = Modifier.heightIn(min = 48.dp)
+        ) {
+          Text("Delete", color = Color.White, fontWeight = FontWeight.Bold)
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { myReelToDelete = null }) {
+          Text("Cancel", color = textSecondaryColor)
+        }
+      }
+    )
   }
 
   // Crop + Upload Avatar Flow
@@ -827,10 +1052,13 @@ fun ProfileScreen(
     )
   }
 
-  // 1. Edit Profile Dialog (with mandatory searchable Country)
+  // 1. Edit Profile Dialog (Name, Bio, Gender, Date of Birth, Visibility, & Country)
   if (showEditProfileDialog) {
     var editNickname by remember { mutableStateOf(currentUser?.nickname.orEmpty()) }
     var editBio by remember { mutableStateOf(currentUser?.bio ?: "") }
+    var editGender by remember { mutableStateOf(currentUser?.gender?.takeIf { it.isNotBlank() } ?: "unspecified") }
+    var editDob by remember { mutableStateOf(currentUser?.dateOfBirth ?: "") }
+    var editShowDobPublicly by remember { mutableStateOf(currentUser?.showDobPublicly ?: false) }
     var selectedCountry by remember(currentUser) {
       mutableStateOf(
         LivoCountries.findByCode(currentUser?.countryCode ?: "")
@@ -848,7 +1076,7 @@ fun ProfileScreen(
         Text("Edit Profile", color = textPrimaryColor, fontWeight = FontWeight.Bold)
       },
       text = {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
           OutlinedTextField(
             value = editNickname,
             onValueChange = { editNickname = it },
@@ -867,7 +1095,7 @@ fun ProfileScreen(
             value = editBio,
             onValueChange = { editBio = it },
             label = { Text("Bio") },
-            maxLines = 3,
+            maxLines = 2,
             colors = OutlinedTextFieldDefaults.colors(
               focusedTextColor = textPrimaryColor,
               unfocusedTextColor = textPrimaryColor,
@@ -876,6 +1104,44 @@ fun ProfileScreen(
             ),
             modifier = Modifier.fillMaxWidth()
           )
+
+          Text("Gender", color = textSecondaryColor, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+          LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(listOf("Male", "Female", "Other", "unspecified")) { gOpt ->
+              FilterChip(
+                selected = editGender.equals(gOpt, ignoreCase = true),
+                onClick = { editGender = gOpt },
+                label = { Text(if (gOpt == "unspecified") "Hidden" else gOpt, fontSize = 11.sp) }
+              )
+            }
+          }
+
+          OutlinedTextField(
+            value = editDob,
+            onValueChange = { editDob = it },
+            label = { Text("Date of Birth (YYYY-MM-DD)") },
+            placeholder = { Text("e.g. 2000-05-14") },
+            singleLine = true,
+            colors = OutlinedTextFieldDefaults.colors(
+              focusedTextColor = textPrimaryColor,
+              unfocusedTextColor = textPrimaryColor,
+              focusedBorderColor = Color(0xFF38BDF8),
+              unfocusedBorderColor = borderColor
+            ),
+            modifier = Modifier.fillMaxWidth()
+          )
+
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth()
+          ) {
+            Text("Show Birthday Publicly", color = textPrimaryColor, fontSize = 12.5.sp)
+            Switch(
+              checked = editShowDobPublicly,
+              onCheckedChange = { editShowDobPublicly = it }
+            )
+          }
 
           Surface(
             shape = RoundedCornerShape(12.dp),
@@ -924,11 +1190,17 @@ fun ProfileScreen(
                 countryFlag = country.flag,
                 profileCompleted = true
               )
+              repository.updateUserGenderAndDob(
+                gender = editGender,
+                dateOfBirth = editDob,
+                showDobPublicly = editShowDobPublicly
+              )
               showEditProfileDialog = false
               Toast.makeText(context, "Profile updated successfully", Toast.LENGTH_SHORT).show()
             }
           },
-          colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF38BDF8))
+          colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF38BDF8)),
+          modifier = Modifier.heightIn(min = 48.dp)
         ) {
           Text("Save", color = Color.Black, fontWeight = FontWeight.Bold)
         }

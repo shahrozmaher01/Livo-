@@ -150,7 +150,10 @@ service cloud.firestore {
         (!('isVerified' in data) || data.isVerified is bool) &&
         (!('suspendedUntilMillis' in data) || (data.suspendedUntilMillis is int && data.suspendedUntilMillis >= 0)) &&
         (!('banReason' in data) || (data.banReason is string && data.banReason.size() <= 300)) &&
-        (!('googleSubId' in data) || (data.googleSubId is string && data.googleSubId.size() <= 200));
+        (!('googleSubId' in data) || (data.googleSubId is string && data.googleSubId.size() <= 200)) &&
+        (!('ownedRoomId' in data) || (data.ownedRoomId is string && data.ownedRoomId.size() <= 128)) &&
+        (!('dateOfBirth' in data) || (data.dateOfBirth is string && data.dateOfBirth.size() <= 32)) &&
+        (!('showDobPublicly' in data) || data.showDobPublicly is bool);
     }
 
     function isValidPublicProfile(data) {
@@ -163,6 +166,7 @@ service cloud.firestore {
         (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 240000)) &&
         (!('photoBase64' in data) || (data.photoBase64 is string && data.photoBase64.size() <= 240000)) &&
         (!('bio' in data) || (data.bio is string && data.bio.size() <= 300)) &&
+        (!('gender' in data) || (data.gender is string && data.gender.size() <= 32)) &&
         (!('countryCode' in data) || (data.countryCode is string && data.countryCode.size() <= 16)) &&
         (!('countryName' in data) || (data.countryName is string && data.countryName.size() <= 80)) &&
         (!('countryFlag' in data) || (data.countryFlag is string && data.countryFlag.size() <= 16)) &&
@@ -178,7 +182,10 @@ service cloud.firestore {
         (!('isOnline' in data) || data.isOnline is bool) &&
         (!('isBanned' in data) || data.isBanned is bool) &&
         (!('isVerified' in data) || data.isVerified is bool) &&
-        (!('suspendedUntilMillis' in data) || (data.suspendedUntilMillis is int && data.suspendedUntilMillis >= 0));
+        (!('suspendedUntilMillis' in data) || (data.suspendedUntilMillis is int && data.suspendedUntilMillis >= 0)) &&
+        (!('ownedRoomId' in data) || (data.ownedRoomId is string && data.ownedRoomId.size() <= 128)) &&
+        (!('dateOfBirth' in data) || (data.dateOfBirth is string && data.dateOfBirth.size() <= 32)) &&
+        (!('showDobPublicly' in data) || data.showDobPublicly is bool);
     }
 
     function isValidWallet(data) {
@@ -727,12 +734,12 @@ service cloud.firestore {
       return data.userId is string && isValidId(data.userId) &&
         data.themeMode in ['WHITE', 'BLACK', 'CUSTOM'] &&
         data.activePresetId is string && data.activePresetId.size() <= 100 &&
-        data.customBgType in ['NONE', 'SOLID', 'GRADIENT', 'IMAGE'] &&
-        data.backgroundBrightness is number && data.backgroundBrightness >= 0.1 && data.backgroundBrightness <= 1.5 &&
-        data.overlayAlpha is number && data.overlayAlpha >= 0.0 && data.overlayAlpha <= 1.0 &&
-        data.blurIntensity is number && data.blurIntensity >= 0.0 && data.blurIntensity <= 40.0 &&
-        data.imageFitMode in ['FILL', 'FIT', 'TILE'] &&
-        data.applyScope in ['WHOLE_APP', 'ROOMS_ONLY', 'PROFILE_ONLY'] &&
+        (!('customBgType' in data) || data.customBgType in ['NONE', 'SOLID', 'GRADIENT', 'IMAGE']) &&
+        (!('backgroundBrightness' in data) || (data.backgroundBrightness is number && data.backgroundBrightness >= 0.1 && data.backgroundBrightness <= 1.5)) &&
+        (!('overlayAlpha' in data) || (data.overlayAlpha is number && data.overlayAlpha >= 0.0 && data.overlayAlpha <= 1.0)) &&
+        (!('blurIntensity' in data) || (data.blurIntensity is number && data.blurIntensity >= 0.0 && data.blurIntensity <= 40.0)) &&
+        (!('imageFitMode' in data) || data.imageFitMode in ['FILL', 'FIT', 'TILE']) &&
+        (!('applyScope' in data) || data.applyScope in ['WHOLE_APP', 'ROOMS_ONLY', 'PROFILE_ONLY']) &&
         (!('customBackgroundUrl' in data) || (data.customBackgroundUrl is string && data.customBackgroundUrl.size() <= 600000)) &&
         (!('bgBase64' in data) || (data.bgBase64 is string && data.bgBase64.size() <= 600000)) &&
         (!('bgHash' in data) || (data.bgHash is string && data.bgHash.size() <= 128));
@@ -905,7 +912,8 @@ service cloud.firestore {
           'role', 'level', 'experiencePoints', 'wealthScore', 'charmScore',
           'followersCount', 'followingCount', 'visitorsCount',
           'equippedFrameId', 'equippedEntryEffectId',
-          'isOnline', 'isBanned', 'isVerified', 'suspendedUntilMillis', 'banReason', 'googleSubId', 'createdAt', 'updatedAt'
+          'isOnline', 'isBanned', 'isVerified', 'suspendedUntilMillis', 'banReason', 'googleSubId',
+          'ownedRoomId', 'dateOfBirth', 'showDobPublicly', 'createdAt', 'updatedAt'
         ]) &&
         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
@@ -936,7 +944,7 @@ service cloud.firestore {
               'level', 'experiencePoints', 'wealthScore', 'charmScore',
               'followersCount', 'followingCount', 'visitorsCount',
               'equippedFrameId', 'equippedEntryEffectId',
-              'isOnline', 'googleSubId', 'updatedAt'
+              'isOnline', 'googleSubId', 'ownedRoomId', 'dateOfBirth', 'showDobPublicly', 'updatedAt'
             ])
           )
         );
@@ -1145,6 +1153,32 @@ service cloud.firestore {
           incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
         allow delete: if isSignedIn() && isValidId(userId) && isValidId(runId) && (isOwner(userId) || isAdmin());
       }
+
+      match /followedRooms/{roomId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(roomId) && (isOwner(userId) || isAdmin());
+        allow list: if isSignedIn() && (isOwner(userId) || isAdmin());
+        allow create, update: if isSignedIn() && isValidId(userId) && isValidId(roomId) &&
+          (isOwner(userId) || isAdmin()) &&
+          incoming().userId == userId &&
+          incoming().roomId == roomId &&
+          incoming().roomName is string && incoming().roomName.size() <= 120 &&
+          (!('roomDpUrl' in incoming()) || (incoming().roomDpUrl is string && incoming().roomDpUrl.size() <= 300000)) &&
+          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(roomId) && (isOwner(userId) || isAdmin());
+      }
+
+      match /recentRooms/{roomId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(roomId) && (isOwner(userId) || isAdmin());
+        allow list: if isSignedIn() && (isOwner(userId) || isAdmin());
+        allow create, update: if isSignedIn() && isValidId(userId) && isValidId(roomId) &&
+          (isOwner(userId) || isAdmin()) &&
+          incoming().userId == userId &&
+          incoming().roomId == roomId &&
+          incoming().roomName is string && incoming().roomName.size() <= 120 &&
+          (!('roomDpUrl' in incoming()) || (incoming().roomDpUrl is string && incoming().roomDpUrl.size() <= 300000)) &&
+          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(roomId) && (isOwner(userId) || isAdmin());
+      }
     }
 
     // =========================================================================
@@ -1158,12 +1192,13 @@ service cloud.firestore {
         incoming().userId == userId &&
         incoming().keys().hasAll(['userId', 'livoId', 'nickname', 'role', 'level', 'status', 'createdAt', 'updatedAt']) &&
         incoming().keys().hasOnly([
-          'userId', 'livoId', 'nickname', 'avatarUrl', 'photoBase64', 'bio',
+          'userId', 'livoId', 'nickname', 'avatarUrl', 'photoBase64', 'bio', 'gender',
           'countryCode', 'countryName', 'countryFlag', 'profileCompleted',
           'role', 'level', 'experiencePoints', 'wealthScore', 'charmScore',
           'followersCount', 'followingCount', 'visitorsCount',
           'equippedFrameId', 'equippedEntryEffectId',
-          'isOnline', 'isBanned', 'isVerified', 'suspendedUntilMillis', 'status', 'createdAt', 'updatedAt'
+          'isOnline', 'isBanned', 'isVerified', 'suspendedUntilMillis',
+          'ownedRoomId', 'dateOfBirth', 'showDobPublicly', 'status', 'createdAt', 'updatedAt'
         ]) &&
         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
@@ -1182,12 +1217,12 @@ service cloud.firestore {
           isSuperOfficialRoot() ||
           (isAdmin() && !isProtectedOfficialData(existing()) && !isReservedOfficialLivoId(incoming().livoId)) ||
           (isOwner(userId) && incoming().livoId == existing().livoId && incoming().role == existing().role && incoming().diff(existing()).affectedKeys().hasOnly([
-            'nickname', 'avatarUrl', 'photoBase64', 'bio',
+            'nickname', 'avatarUrl', 'photoBase64', 'bio', 'gender',
             'countryCode', 'countryName', 'countryFlag', 'profileCompleted',
             'level', 'experiencePoints', 'wealthScore', 'charmScore',
             'followersCount', 'followingCount', 'visitorsCount',
             'equippedFrameId', 'equippedEntryEffectId',
-            'isOnline', 'updatedAt'
+            'isOnline', 'ownedRoomId', 'dateOfBirth', 'showDobPublicly', 'updatedAt'
           ])) ||
           (incoming().diff(existing()).affectedKeys().hasOnly(['followersCount', 'visitorsCount', 'charmScore', 'updatedAt']))
         );
@@ -1242,9 +1277,13 @@ service cloud.firestore {
             'slowModeSeconds', 'chatRestriction', 'areGamesEnabled', 'lastHeartbeatAt', 'updatedAt'
           ])) ||
           // Active participant counter & heartbeat sync (locked once room is CLOSED/INACTIVE)
-          (existing().status == 'ACTIVE' && incoming().status == 'ACTIVE' && incoming().diff(existing()).affectedKeys().hasOnly([
-            'listenersCount', 'occupiedSeatsCount', 'popularityScore', 'lastHeartbeatAt', 'updatedAt'
-          ]))
+          (existing().status == 'ACTIVE' && incoming().status == 'ACTIVE' &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'listenersCount', 'occupiedSeatsCount', 'popularityScore', 'lastHeartbeatAt', 'updatedAt'
+            ]) &&
+            incoming().diff(existing()).affectedKeys().hasAny([
+              'listenersCount', 'occupiedSeatsCount', 'popularityScore', 'lastHeartbeatAt'
+            ]))
         );
 
       allow delete: if isSignedIn() && isValidId(roomId) && (existing().ownerId == request.auth.uid || isAdmin());
@@ -1358,6 +1397,29 @@ service cloud.firestore {
           isRoomActive(roomId) &&
           incoming().createdAt is timestamp && incoming().createdAt <= request.time;
         allow delete: if isSignedIn() && isValidId(roomId) && isValidId(eventId) &&
+          (isRoomOwner(roomId) || isAdmin());
+      }
+
+      match /music/{docId} {
+        allow get: if isSignedIn() && isValidId(roomId) && isValidId(docId);
+        allow list: if isSignedIn() && isValidId(roomId);
+        allow create: if isSignedIn() && isValidId(roomId) && isValidId(docId) &&
+          incoming().roomId == roomId &&
+          (isRoomOwner(roomId) || isAdmin()) &&
+          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+        allow update: if isSignedIn() && isValidId(roomId) && isValidId(docId) &&
+          incoming().roomId == existing().roomId &&
+          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time && (
+            isRoomOwner(roomId) ||
+            isAdmin() || (
+              isRoomActive(roomId) &&
+              ('authorizedControllerUidsCsv' in existing()) &&
+              existing().authorizedControllerUidsCsv is string &&
+              existing().authorizedControllerUidsCsv.matches('.*' + request.auth.uid + '.*') &&
+              incoming().authorizedControllerUidsCsv == existing().authorizedControllerUidsCsv
+            )
+          );
+        allow delete: if isSignedIn() && isValidId(roomId) && isValidId(docId) &&
           (isRoomOwner(roomId) || isAdmin());
       }
     }
@@ -1506,7 +1568,8 @@ service cloud.firestore {
           incoming().diff(existing()).affectedKeys().hasOnly(['viewsCount', 'likesCount', 'commentsCount', 'sharesCount', 'updatedAt'])
         );
 
-      allow delete: if isSignedIn() && isValidId(reelId) && (existing().creatorId == request.auth.uid || isAdmin());
+      allow delete: if isSignedIn() && isValidId(reelId) &&
+        (existing().creatorId == request.auth.uid || isAdmin() || hasManagerCap('canManageMedia'));
 
       match /comments/{commentId} {
         allow get: if isSignedIn() && isValidId(reelId) && isValidId(commentId);
@@ -1632,7 +1695,16 @@ service cloud.firestore {
         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
         isValidEnterprisePanel(incoming()) && (
           isSuperOfficialRoot() || (
-            (isAdmin() || incoming().parentUserId == request.auth.uid) &&
+            (
+              isAdmin() ||
+              incoming().parentUserId == request.auth.uid || (
+                incoming().userId == request.auth.uid &&
+                exists(/databases/$(database)/documents/panel_invitations/$(panelId)) &&
+                get(/databases/$(database)/documents/panel_invitations/$(panelId)).data.targetUserId == request.auth.uid &&
+                get(/databases/$(database)/documents/panel_invitations/$(panelId)).data.panelType == incoming().panelType &&
+                get(/databases/$(database)/documents/panel_invitations/$(panelId)).data.status in ['PENDING', 'ACCEPTED']
+              )
+            ) &&
             !isProtectedOfficialData(incoming()) &&
             incoming().panelType != 'OFFICIAL' &&
             incoming().hierarchyLevel > 1
@@ -2353,6 +2425,97 @@ service cloud.firestore {
         isValidReport(incoming()) &&
         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
       allow delete: if isSuperOfficialRoot() && isValidId(reportId);
+    }
+
+    // =========================================================================
+    // 12. Panel Invitations, 5-Digit Agency Codes, Admin Targets, Reel Logs & VIP Ceiling Overrides
+    // =========================================================================
+    match /panel_invitations/{invitationId} {
+      allow get: if isSignedIn() && isValidId(invitationId) && (
+        existing().targetUserId == request.auth.uid ||
+        existing().senderUserId == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.targetUserId == request.auth.uid ||
+        resource.data.senderUserId == request.auth.uid ||
+        isAdmin()
+      );
+      allow create: if isSignedIn() && isValidId(invitationId) &&
+        incoming().invitationId == invitationId &&
+        incoming().senderUserId == request.auth.uid &&
+        incoming().status == 'PENDING' &&
+        incoming().panelType is string && incoming().panelType != 'OFFICIAL' &&
+        incoming().hierarchyLevel is int && incoming().hierarchyLevel > 1 && incoming().hierarchyLevel <= 12 &&
+        incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time && (
+          isAdmin() ||
+          exists(/databases/$(database)/documents/admin_accounts/$(request.auth.uid))
+        );
+      allow update: if isSignedIn() && isValidId(invitationId) &&
+        incoming().invitationId == existing().invitationId &&
+        incoming().senderUserId == existing().senderUserId &&
+        incoming().targetUserId == existing().targetUserId &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time && (
+          isAdmin() || (
+            existing().targetUserId == request.auth.uid &&
+            existing().status == 'PENDING' &&
+            incoming().status in ['ACCEPTED', 'REJECTED'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'respondedAtMillis', 'updatedAt'])
+          ) || (
+            existing().senderUserId == request.auth.uid &&
+            existing().status == 'PENDING' &&
+            incoming().status in ['CANCELLED', 'EXPIRED'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+        );
+      allow delete: if isSuperOfficialRoot() && isValidId(invitationId);
+    }
+
+    match /agency_codes/{code} {
+      allow get, list: if isSignedIn();
+      allow create: if isSignedIn() && code.matches('^[0-9]{5}$') &&
+        incoming().code == code &&
+        incoming().agencyId is string && isValidId(incoming().agencyId) &&
+        incoming().createdAt is timestamp && incoming().createdAt <= request.time;
+      allow update: if isAdmin() && code.matches('^[0-9]{5}$');
+      allow delete: if isSuperOfficialRoot() && code.matches('^[0-9]{5}$');
+    }
+
+    match /admin_targets/{targetId} {
+      allow get: if isSignedIn() && isValidId(targetId) && (
+        existing().assigneeUserId == request.auth.uid ||
+        existing().assignedByUid == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.assigneeUserId == request.auth.uid ||
+        resource.data.assignedByUid == request.auth.uid ||
+        isAdmin()
+      );
+      allow create, update: if isAdmin() && isValidId(targetId) &&
+        incoming().targetId == targetId &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow delete: if isSuperOfficialRoot() && isValidId(targetId);
+    }
+
+    match /reel_moderation_logs/{logId} {
+      allow get, list: if isAdmin() || hasManagerCap('canManageMedia');
+      allow create: if (isAdmin() || hasManagerCap('canManageMedia')) && isValidId(logId) &&
+        incoming().logId == logId &&
+        incoming().actorUserId == request.auth.uid &&
+        incoming().createdAt is timestamp && incoming().createdAt <= request.time;
+      allow update, delete: if false;
+    }
+
+    match /vip_ceiling_overrides/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isSuperOfficialRoot() && isValidId(userId) &&
+        incoming().userId == userId &&
+        incoming().maxVipLevel is int && incoming().maxVipLevel >= 1 && incoming().maxVipLevel <= 7 &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow delete: if isSuperOfficialRoot() && isValidId(userId);
     }
   }
 }

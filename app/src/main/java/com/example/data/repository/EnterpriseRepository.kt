@@ -4,11 +4,7 @@ import android.content.Context
 import android.os.Build
 import com.example.data.local.LivoDatabase
 import com.example.data.model.*
-import com.example.data.remote.cloud.LivoCloudWriters
-import com.example.data.remote.cloud.deleteAdminAccount
-import com.example.data.remote.cloud.syncAdminAccount
-import com.example.data.remote.cloud.syncAdminAuditLog
-import com.example.data.remote.cloud.syncAdminPermission
+import com.example.data.remote.cloud.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.firstOrNull
@@ -33,6 +29,7 @@ class EnterpriseManagementEngine(
   private val cloudWriters: () -> LivoCloudWriters? = { null }
 ) {
   private val enterpriseDao = database.enterpriseDao()
+  private val upgradeDao = database.enterpriseUpgradeDao()
   private val socialDao = database.socialDao()
   private val userDao = database.userDao()
   private val walletDao = database.walletDao()
@@ -67,6 +64,13 @@ class EnterpriseManagementEngine(
   fun observeLoginSessions(): Flow<List<LoginSessionEntity>> = enterpriseDao.observeLoginSessions()
   fun observeAnnouncements(): Flow<List<InternalAnnouncementEntity>> = enterpriseDao.observeAnnouncements()
   fun observeAgencyMembers(agencyId: String): Flow<List<AgencyMemberEntity>> = socialDao.observeAgencyMembers(agencyId)
+  fun observeIncomingInvitations(userId: String): Flow<List<PanelInvitationEntity>> = upgradeDao.observeInvitationsForTarget(userId)
+  fun observeSentInvitations(userId: String): Flow<List<PanelInvitationEntity>> = upgradeDao.observeInvitationsSentBy(userId)
+  fun observeAllInvitations(): Flow<List<PanelInvitationEntity>> = upgradeDao.observeAllInvitations()
+  fun observeAdminTargets(): Flow<List<AdminTargetEntity>> = upgradeDao.observeAllTargets()
+  fun observeTargetsForUser(userId: String): Flow<List<AdminTargetEntity>> = upgradeDao.observeTargetsForUser(userId)
+  fun observeReelModerationLogs(): Flow<List<ReelModerationLogEntity>> = upgradeDao.observeReelModerationLogs()
+  fun observeAllVipOverrides(): Flow<List<VipCeilingOverrideEntity>> = upgradeDao.observeAllVipOverrides()
 
   // ==========================================================================
   // Bootstrap & Panel Lifecycle / Expiration
@@ -667,9 +671,21 @@ class EnterpriseManagementEngine(
     val owner = userDao.getUserByLivoId(ownerLivoId)
       ?: return@withContext Result.failure(IllegalArgumentException("Owner user with LIVO ID $ownerLivoId not found"))
 
-    val normalizedCode = agencyCode.trim().uppercase()
+    val agencyId = "AGY-${UUID.randomUUID().toString().take(8).uppercase()}"
+    val normalizedCode = agencyCode.trim().uppercase().ifBlank {
+      generateUnique5DigitAgencyCode(agencyId, agencyName.trim(), owner.id).getOrElse {
+        return@withContext Result.failure(it)
+      }
+    }
     if (socialDao.getAgencyByCode(normalizedCode) != null) {
       return@withContext Result.failure(IllegalArgumentException("Agency code $normalizedCode already exists"))
+    }
+    if (normalizedCode.matches(Regex("^[0-9]{5}$"))) {
+      val reserved = cloudWriters()?.reserveUniqueAgencyCodeInCloud(normalizedCode, agencyId, agencyName.trim(), owner.id)
+        ?.getOrDefault(true) ?: true
+      if (!reserved) {
+        return@withContext Result.failure(IllegalArgumentException("Agency code $normalizedCode is already reserved."))
+      }
     }
 
     val now = System.currentTimeMillis()
@@ -681,7 +697,7 @@ class EnterpriseManagementEngine(
     }
 
     val agency = AgencyEntity(
-      id = "AGY-${UUID.randomUUID().toString().take(8).uppercase()}",
+      id = agencyId,
       agencyCode = normalizedCode,
       name = agencyName.trim(),
       ownerId = owner.id,
@@ -867,9 +883,12 @@ class EnterpriseManagementEngine(
       ?: return@withContext Result.failure(IllegalArgumentException("BD ID '$bdIdInput' not found or not active."))
 
     val now = System.currentTimeMillis()
-    val agencyCode = "AG${actor.livoId.toString().takeLast(4)}${(10..99).random()}"
+    val agencyId = "AGY-${UUID.randomUUID().toString().take(8).uppercase()}"
+    val agencyCode = generateUnique5DigitAgencyCode(agencyId, cleanName, actor.id).getOrElse {
+      return@withContext Result.failure(it)
+    }
     val agency = AgencyEntity(
-      id = "AGY-${UUID.randomUUID().toString().take(8).uppercase()}",
+      id = agencyId,
       agencyCode = agencyCode,
       name = cleanName,
       ownerId = actor.id,
@@ -1283,7 +1302,8 @@ class EnterpriseManagementEngine(
   suspend fun resellerDistributeCoinsToUser(
     targetLivoId: Long,
     coinAmount: Long,
-    paymentNote: String = "Verified reseller coin order"
+    paymentNote: String = "Verified reseller coin order",
+    externalReferenceId: String = ""
   ): Result<FinancialLedgerEntity> = withContext(Dispatchers.IO) {
     val (actor, actorPanel) = requireActorAndPermission(EnterprisePermission.COIN_MANAGEMENT).getOrElse {
       return@withContext Result.failure(it)
@@ -1300,14 +1320,29 @@ class EnterpriseManagementEngine(
     val targetUser = userDao.getUserByLivoId(targetLivoId)
       ?: return@withContext Result.failure(IllegalArgumentException("Target user LIVO ID $targetLivoId not found"))
 
-    if (reseller.availableCoinInventory < coinAmount) {
+    if (targetUser.id == actor.id && !actor.isSuperOfficialAdmin()) {
+      return@withContext Result.failure(IllegalStateException("Resellers cannot distribute coins to their own wallet."))
+    }
+
+    val cleanExternalRef = externalReferenceId.trim()
+    if (cleanExternalRef.isNotBlank()) {
+      val existingByTxId = walletDao.getTransactionById(cleanExternalRef)
+      val existingLedger = enterpriseDao.getAllLedgerEntries().firstOrNull {
+        it.transactionId == cleanExternalRef || it.approvalNote.contains("Ref:$cleanExternalRef", ignoreCase = true)
+      }
+      if (existingByTxId != null || existingLedger != null) {
+        return@withContext Result.failure(IllegalStateException("Duplicate transaction reference ID '$cleanExternalRef'."))
+      }
+    }
+
+    if (reseller.availableCoinInventory < coinAmount || reseller.availableCoinInventory <= 0L) {
       enterpriseDao.upsertResellerProfile(reseller.copy(failedOrders = reseller.failedOrders + 1))
       return@withContext Result.failure(
         IllegalStateException("Insufficient reseller inventory. Available: ${reseller.availableCoinInventory}, Requested: $coinAmount")
       )
     }
 
-    val txId = "RSL-ORD-${UUID.randomUUID().toString().take(10).uppercase()}"
+    val txId = if (cleanExternalRef.isNotBlank()) cleanExternalRef else "RSL-ORD-${UUID.randomUUID().toString().take(10).uppercase()}"
     val now = System.currentTimeMillis()
     val targetWallet = walletDao.getWallet(targetUser.id) ?: CoinWalletEntity(userId = targetUser.id)
     val newBalance = targetWallet.balance + coinAmount
@@ -2500,6 +2535,677 @@ class EnterpriseManagementEngine(
       details = "Generated sanitized enterprise JSON backup snapshot"
     )
     Result.success(root.toString(2))
+  }
+
+  // ==========================================================================
+  // Auto 5-Digit Agency Code, Agency Edit/Leave & Agency Details
+  // ==========================================================================
+  suspend fun generateUnique5DigitAgencyCode(
+    agencyId: String,
+    agencyName: String,
+    ownerUid: String
+  ): Result<String> = withContext(Dispatchers.IO) {
+    repeat(30) {
+      val candidate = (10000..99999).random().toString()
+      val existsLocally = socialDao.getAgencyByCode(candidate) != null
+      if (!existsLocally) {
+        val reservedCloud = cloudWriters()?.reserveUniqueAgencyCodeInCloud(
+          code = candidate,
+          agencyId = agencyId,
+          agencyName = agencyName.ifBlank { "Livo Partner Agency" },
+          ownerUid = ownerUid
+        )?.getOrDefault(false) ?: true
+        if (reservedCloud) {
+          return@withContext Result.success(candidate)
+        }
+      }
+    }
+    Result.failure(IllegalStateException("Unable to allocate unique 5-digit agency code. Please try again."))
+  }
+
+  suspend fun editAgencyProfile(
+    agencyId: String,
+    newName: String,
+    newLogoUrl: String,
+    newDescription: String
+  ): Result<AgencyEntity> = withContext(Dispatchers.IO) {
+    val actor = getCurrentUser() ?: return@withContext Result.failure(IllegalStateException("Authentication required."))
+    val agency = socialDao.getAgencyById(agencyId)
+      ?: return@withContext Result.failure(IllegalArgumentException("Agency not found."))
+    val isPrivileged = agency.ownerId == actor.id || actor.role in setOf(UserRole.OFFICIAL, UserRole.SUPER_ADMIN, UserRole.MANAGER)
+    if (!isPrivileged) {
+      return@withContext Result.failure(IllegalStateException("Only the agency owner or an Official admin can edit this agency."))
+    }
+
+    val cleanName = newName.trim().ifBlank { agency.name }
+    if (cleanName.length < 2) {
+      return@withContext Result.failure(IllegalArgumentException("Agency name must be at least 2 characters."))
+    }
+    if (!cleanName.equals(agency.name, ignoreCase = true) && socialDao.getAgencyByName(cleanName) != null) {
+      return@withContext Result.failure(IllegalArgumentException("An agency named '$cleanName' already exists."))
+    }
+
+    val finalLogo = newLogoUrl.trim().ifBlank { agency.logoUrl }
+    val updated = agency.copy(
+      name = cleanName,
+      logoUrl = finalLogo,
+      logoBase64 = if (finalLogo.startsWith("data:image/", ignoreCase = true)) finalLogo else agency.logoBase64,
+      description = newDescription.trim().ifBlank { agency.description }
+    )
+    socialDao.insertAgency(updated)
+    cloudWriters()?.syncAgency(updated)
+    recordAudit(
+      actorId = actor.id,
+      actorName = actor.nickname,
+      actorRole = actor.role.displayName,
+      action = "EDIT_AGENCY_PROFILE",
+      targetType = "AGENCY",
+      targetId = agencyId,
+      previousValue = agency.name,
+      newValue = updated.name,
+      reason = "Owner/Admin agency profile update",
+      details = "Updated agency ${updated.name} (${updated.agencyCode})"
+    )
+    Result.success(updated)
+  }
+
+  suspend fun leaveAgencyAsHost(agencyId: String): Result<String> = withContext(Dispatchers.IO) {
+    val actor = getCurrentUser() ?: return@withContext Result.failure(IllegalStateException("Authentication required."))
+    val agency = socialDao.getAgencyById(agencyId)
+      ?: return@withContext Result.failure(IllegalArgumentException("Agency not found."))
+    if (agency.ownerId == actor.id) {
+      return@withContext Result.failure(IllegalStateException("Agency owners cannot leave their own agency. Transfer ownership first."))
+    }
+    val member = socialDao.getAgencyMemberRecord(agencyId, actor.id)
+      ?: return@withContext Result.failure(IllegalArgumentException("You are not a member of this agency."))
+    if (member.status != "ACTIVE") {
+      return@withContext Result.failure(IllegalStateException("Membership is already ${member.status}."))
+    }
+
+    val now = System.currentTimeMillis()
+    socialDao.insertAgencyMember(member.copy(status = "LEFT", leftAt = now))
+    val activeCnt = socialDao.getActiveMemberCount(agencyId)
+    val updatedAgency = agency.copy(totalMembers = activeCnt)
+    socialDao.updateAgency(updatedAgency)
+    cloudWriters()?.syncAgency(updatedAgency)
+
+    enterpriseDao.getHostByUserId(actor.id)?.let { hp ->
+      if (hp.agencyId == agencyId) {
+        enterpriseDao.upsertHostProfile(hp.copy(agencyId = null))
+      }
+    }
+
+    val ownerNotif = NotificationEntity(
+      userId = agency.ownerId,
+      title = "Host Left Agency",
+      content = "${actor.nickname} (LIVO ${actor.livoId}) left ${agency.name}.",
+      type = "ADMIN"
+    )
+    socialDao.insertNotification(ownerNotif)
+    cloudWriters()?.syncNotification(ownerNotif)
+
+    recordAudit(
+      actorId = actor.id,
+      actorName = actor.nickname,
+      actorRole = actor.role.displayName,
+      action = "HOST_LEAVE_AGENCY",
+      targetType = "AGENCY_MEMBER",
+      targetId = "$agencyId:${actor.id}",
+      previousValue = "ACTIVE",
+      newValue = "LEFT",
+      reason = "Host voluntarily left agency",
+      details = "${actor.nickname} left agency ${agency.name}"
+    )
+    Result.success("You have left ${agency.name}.")
+  }
+
+  data class AgencyDetailsSnapshot(
+    val agency: AgencyEntity,
+    val members: List<AgencyMemberEntity>,
+    val liveRoomsSorted: List<RoomEntity>
+  )
+
+  suspend fun getAgencyDetailsSnapshot(agencyId: String): AgencyDetailsSnapshot? = withContext(Dispatchers.IO) {
+    val agency = socialDao.getAgencyById(agencyId) ?: return@withContext null
+    val members = socialDao.observeAgencyMembers(agencyId).firstOrNull().orEmpty()
+    val memberIds = (members.map { it.userId } + agency.ownerId).toSet()
+    val liveRooms = database.roomDao().getActiveRoomsSnapshot()
+      .filter { it.ownerId in memberIds }
+      .sortedByDescending { it.listenersCount }
+    AgencyDetailsSnapshot(
+      agency = agency,
+      members = members,
+      liveRoomsSorted = liveRooms
+    )
+  }
+
+  // ==========================================================================
+  // Panel Invitation & Acceptance Workflow (SEND MANAGER/SUPER_ADMIN/BD/AGENCY/RESELLER)
+  // ==========================================================================
+  private suspend fun resolveUserByLivoIdLocalOrCloud(livoId: Long): UserEntity? {
+    userDao.getUserByLivoId(livoId)?.let { return it }
+    val firestore = cloudWriters()?.dbPublic() ?: return null
+    val doc = runCatching {
+      firestore.collection("public_profiles")
+        .whereEqualTo("livoId", livoId)
+        .limit(1)
+        .get()
+        .await()
+        .documents
+        .firstOrNull()
+    }.getOrNull() ?: return null
+    val parsed = com.example.data.remote.cloud.FirestoreMappers.userFromDoc(doc) ?: return null
+    userDao.insertUser(parsed)
+    return parsed
+  }
+
+  suspend fun sendPanelInvitation(
+    targetLivoId: Long,
+    panelType: PanelType,
+    requestedPermissions: Set<EnterprisePermission>,
+    durationDays: Int,
+    coinAllocationLimit: Long = 0L,
+    agencyName: String = "",
+    regionCountryCode: String = "",
+    note: String = ""
+  ): Result<PanelInvitationEntity> = withContext(Dispatchers.IO) {
+    val (actor, actorPanel) = requireActorAndPermission(EnterprisePermission.CREATE).getOrElse {
+      return@withContext Result.failure(it)
+    }
+    if (actor.role != UserRole.OFFICIAL && panelType.hierarchyLevel <= actorPanel.hierarchyLevel) {
+      return@withContext Result.failure(
+        IllegalStateException("Hierarchy violation: ${actorPanel.panelType} cannot invite equal or higher panel ${panelType.displayName}.")
+      )
+    }
+    val targetUser = resolveUserByLivoIdLocalOrCloud(targetLivoId)
+      ?: return@withContext Result.failure(IllegalArgumentException("Registered user with LIVO ID $targetLivoId not found."))
+
+    if ((targetUser.isPrimarySuperOfficialId() || targetUser.role == UserRole.OFFICIAL) && !actor.isSuperOfficialAdmin()) {
+      return@withContext Result.failure(IllegalStateException("Protected Super Official Admin cannot be invited or downgraded."))
+    }
+
+    val actorPerms = if (actor.role == UserRole.OFFICIAL) EnterprisePermission.ALL else EnterprisePermission.fromCsv(actorPanel.permissionsCsv)
+    val validPerms = validateChildPermissionsAgainstParent(actorPerms, requestedPermissions)
+      .getOrElse { return@withContext Result.failure(it) }
+
+    val now = System.currentTimeMillis()
+    val invId = "INV-${UUID.randomUUID().toString().take(10).uppercase()}"
+    var generatedAgencyCode = ""
+    val cleanAgencyName = agencyName.trim()
+    if (panelType == PanelType.AGENCY || panelType == PanelType.AGENCY_LEADER) {
+      generatedAgencyCode = generateUnique5DigitAgencyCode(
+        agencyId = "AGY-$invId",
+        agencyName = cleanAgencyName.ifBlank { "${targetUser.nickname}'s Agency" },
+        ownerUid = targetUser.id
+      ).getOrElse { return@withContext Result.failure(it) }
+    }
+
+    val vipCap = when (panelType) {
+      PanelType.OFFICIAL, PanelType.MANAGER -> 7
+      PanelType.SUPER_ADMIN -> 4
+      PanelType.BD, PanelType.BD_LEADER -> 3
+      else -> 0
+    }
+
+    val inv = PanelInvitationEntity(
+      invitationId = invId,
+      senderUserId = actor.id,
+      senderLivoId = actor.livoId,
+      senderName = actor.nickname,
+      targetUserId = targetUser.id,
+      targetLivoId = targetUser.livoId,
+      targetName = targetUser.nickname,
+      targetAvatar = targetUser.avatarUrl,
+      panelType = panelType.name,
+      hierarchyLevel = panelType.hierarchyLevel,
+      permissionsCsv = EnterprisePermission.toCsv(validPerms),
+      durationDays = durationDays,
+      coinAllocationLimit = coinAllocationLimit.coerceAtLeast(0L),
+      vipMaxLevelAllowed = vipCap,
+      agencyName = cleanAgencyName.ifBlank { if (panelType == PanelType.AGENCY) "${targetUser.nickname}'s Agency" else "" },
+      agencyCode = generatedAgencyCode,
+      regionCountryCode = regionCountryCode.trim(),
+      note = note.trim(),
+      status = "PENDING",
+      createdAt = now,
+      respondedAt = 0L,
+      expiresAt = now + 7L * 86_400_000L
+    )
+
+    upgradeDao.upsertInvitation(inv)
+    cloudWriters()?.syncPanelInvitation(inv)
+
+    val notif = NotificationEntity(
+      userId = targetUser.id,
+      title = "Official Panel Invitation: ${panelType.displayName}",
+      content = "${actor.nickname} (LIVO ${actor.livoId}) invited you to activate ${panelType.displayName}" +
+        (if (generatedAgencyCode.isNotBlank()) " • Agency Code: $generatedAgencyCode" else "") +
+        " • Ref: $invId",
+      type = "PANEL_INVITATION"
+    )
+    socialDao.insertNotification(notif)
+    cloudWriters()?.syncNotification(notif)
+
+    recordAudit(
+      actorId = actor.id,
+      actorName = actor.nickname,
+      actorRole = actor.role.displayName,
+      action = "SEND_PANEL_INVITATION",
+      targetType = "PANEL_INVITATION",
+      targetId = invId,
+      relatedAccountId = targetUser.id,
+      newValue = "${panelType.name} -> LIVO:${targetUser.livoId}",
+      reason = note.ifBlank { "Panel invitation sent" },
+      details = "Sent ${panelType.displayName} invitation ($invId) to ${targetUser.nickname}"
+    )
+    Result.success(inv)
+  }
+
+  suspend fun respondToPanelInvitation(invitationId: String, accept: Boolean): Result<String> = withContext(Dispatchers.IO) {
+    val actor = getCurrentUser() ?: return@withContext Result.failure(IllegalStateException("Authentication required."))
+    val inv = upgradeDao.getInvitationById(invitationId)
+      ?: return@withContext Result.failure(IllegalArgumentException("Invitation not found."))
+    if (inv.targetUserId != actor.id && !actor.isSuperOfficialAdmin()) {
+      return@withContext Result.failure(IllegalStateException("Only the invited user can respond to this invitation."))
+    }
+    if (inv.status != "PENDING") {
+      return@withContext Result.failure(IllegalStateException("Invitation already ${inv.status}."))
+    }
+    val now = System.currentTimeMillis()
+    if (inv.expiresAt in 1L until now) {
+      val expired = inv.copy(status = "EXPIRED", respondedAt = now)
+      upgradeDao.upsertInvitation(expired)
+      cloudWriters()?.syncPanelInvitation(expired)
+      return@withContext Result.failure(IllegalStateException("This panel invitation has expired."))
+    }
+
+    if (!accept) {
+      val rejected = inv.copy(status = "REJECTED", respondedAt = now)
+      upgradeDao.upsertInvitation(rejected)
+      cloudWriters()?.syncPanelInvitation(rejected)
+
+      val senderNotif = NotificationEntity(
+        userId = inv.senderUserId,
+        title = "Panel Invitation Rejected",
+        content = "${actor.nickname} (LIVO ${actor.livoId}) declined your ${inv.panelType} invitation ($invitationId).",
+        type = "ADMIN"
+      )
+      socialDao.insertNotification(senderNotif)
+      cloudWriters()?.syncNotification(senderNotif)
+
+      recordAudit(
+        actorId = actor.id,
+        actorName = actor.nickname,
+        actorRole = actor.role.displayName,
+        action = "REJECT_PANEL_INVITATION",
+        targetType = "PANEL_INVITATION",
+        targetId = invitationId,
+        previousValue = "PENDING",
+        newValue = "REJECTED",
+        details = "Declined invitation $invitationId"
+      )
+      return@withContext Result.success("Invitation declined.")
+    }
+
+    val panelType = runCatching { PanelType.valueOf(inv.panelType) }.getOrElse { PanelType.AGENCY }
+    val validPerms = EnterprisePermission.fromCsv(inv.permissionsCsv)
+    val acceptedInv = inv.copy(status = "ACCEPTED", respondedAt = now)
+    upgradeDao.upsertInvitation(acceptedInv)
+    cloudWriters()?.syncPanelInvitation(acceptedInv)
+
+    // Activate EnterprisePanelEntity using panelId == inv.invitationId (matches Firestore rule!)
+    val panelExp = if (inv.durationDays > 0) now + inv.durationDays.toLong() * 86_400_000L else -1L
+    val activatedPanel = EnterprisePanelEntity(
+      panelId = inv.invitationId,
+      accountId = "ACC-${actor.livoId}-L${panelType.hierarchyLevel}",
+      userId = actor.id,
+      userLivoId = actor.livoId,
+      userName = actor.nickname,
+      userAvatar = actor.avatarUrl,
+      parentPanelId = "PNL-INV-${inv.senderLivoId}",
+      parentUserId = inv.senderUserId,
+      departmentId = "GLOBAL",
+      panelType = panelType.name,
+      hierarchyLevel = panelType.hierarchyLevel,
+      permissionsCsv = inv.permissionsCsv,
+      createdAt = now,
+      expiresAt = panelExp,
+      durationDays = inv.durationDays,
+      status = "ACTIVE",
+      maxAccountLimit = 0,
+      coinInventoryLimit = inv.coinAllocationLimit,
+      notes = inv.note,
+      createdBy = "${inv.senderName} (${inv.senderLivoId})"
+    )
+    enterpriseDao.upsertPanel(activatedPanel)
+    cloudWriters()?.syncEnterprisePanel(activatedPanel)
+    cloudWriters()?.syncAdminAccount(activatedPanel, actor, validPerms)
+
+    if (actor.role != UserRole.OFFICIAL && panelType.linkedRole.levelPriority > actor.role.levelPriority) {
+      val updatedActor = actor.copy(role = panelType.linkedRole)
+      userDao.updateUser(updatedActor)
+      onUserMutated(updatedActor.id)
+    }
+
+    when (panelType) {
+      PanelType.BD, PanelType.BD_LEADER -> {
+        val bd = BdProfileEntity(
+          bdId = "BD-${actor.livoId}",
+          userId = actor.id,
+          userLivoId = actor.livoId,
+          name = actor.nickname,
+          panelId = activatedPanel.panelId,
+          isLeader = panelType == PanelType.BD_LEADER,
+          assignedAdminUserId = inv.senderUserId,
+          departmentId = "GLOBAL",
+          status = "ACTIVE"
+        )
+        enterpriseDao.upsertBdProfile(bd)
+        cloudWriters()?.syncBdProfile(bd)
+      }
+      PanelType.AGENCY, PanelType.AGENCY_LEADER -> {
+        val agencyId = "AGY-${inv.invitationId}"
+        val code = inv.agencyCode.ifBlank {
+          generateUnique5DigitAgencyCode(agencyId, inv.agencyName.ifBlank { "${actor.nickname}'s Agency" }, actor.id)
+            .getOrElse { (10000..99999).random().toString() }
+        }
+        val ag = AgencyEntity(
+          id = agencyId,
+          agencyCode = code,
+          name = inv.agencyName.ifBlank { "${actor.nickname}'s Agency" },
+          ownerId = actor.id,
+          ownerLivoId = actor.livoId,
+          ownerName = actor.nickname,
+          bdId = "BD-${inv.senderLivoId}",
+          description = inv.note.ifBlank { "Verified Livo Partner Agency" },
+          status = "ACTIVE",
+          validityDays = inv.durationDays,
+          expiresAt = panelExp,
+          totalMembers = 1,
+          createdAt = now
+        )
+        socialDao.insertAgency(ag)
+        socialDao.insertAgencyMember(
+          AgencyMemberEntity(
+            agencyId = ag.id,
+            userId = actor.id,
+            userLivoId = actor.livoId,
+            userName = actor.nickname,
+            userAvatar = actor.avatarUrl,
+            roleInAgency = "Owner",
+            status = "ACTIVE",
+            joinedAt = now
+          )
+        )
+        cloudWriters()?.syncAgency(ag)
+      }
+      PanelType.COIN_RESELLER, PanelType.SUPER_COIN_RESELLER -> {
+        val existingReseller = enterpriseDao.getResellerByUserId(actor.id)
+        val rsl = (existingReseller ?: ResellerProfileEntity(
+          resellerId = "RSL-${actor.livoId}",
+          userId = actor.id,
+          userLivoId = actor.livoId,
+          name = actor.nickname,
+          panelId = activatedPanel.panelId,
+          assignedAdminUserId = inv.senderUserId
+        )).copy(
+          panelId = activatedPanel.panelId,
+          isSuperReseller = panelType == PanelType.SUPER_COIN_RESELLER,
+          assignedCoinLimit = inv.coinAllocationLimit,
+          status = "ACTIVE"
+        )
+        enterpriseDao.upsertResellerProfile(rsl)
+      }
+      PanelType.MANAGER -> {
+        database.platformUpgradeDao().upsertManagerPermission(
+          ManagerRolePermissionEntity(
+            userId = actor.id,
+            userLivoId = actor.livoId,
+            userName = actor.nickname,
+            managerRole = "MANAGER",
+            canManageFrames = true,
+            canManageBubbles = true,
+            canManageSoundWaves = true,
+            canManageBadges = true,
+            canManageMedia = true,
+            canManageGames = true,
+            canManageEmojis = true,
+            canManageLevels = true,
+            canManageThemes = true,
+            canManageLanguages = true,
+            canManageAuth = false,
+            isEnabled = true,
+            grantedBy = inv.senderName,
+            updatedAt = now
+          )
+        )
+      }
+      else -> {}
+    }
+
+    val senderNotif = NotificationEntity(
+      userId = inv.senderUserId,
+      title = "Panel Invitation Accepted",
+      content = "${actor.nickname} (LIVO ${actor.livoId}) accepted and activated ${panelType.displayName}.",
+      type = "ADMIN"
+    )
+    socialDao.insertNotification(senderNotif)
+    cloudWriters()?.syncNotification(senderNotif)
+
+    recordAudit(
+      actorId = actor.id,
+      actorName = actor.nickname,
+      actorRole = actor.role.displayName,
+      action = "ACCEPT_PANEL_INVITATION",
+      targetType = "ENTERPRISE_PANEL",
+      targetId = activatedPanel.panelId,
+      relatedAccountId = inv.senderUserId,
+      previousValue = "PENDING",
+      newValue = "ACTIVE (${panelType.name})",
+      details = "${actor.nickname} accepted ${panelType.displayName} invitation"
+    )
+    Result.success("${panelType.displayName} activated!")
+  }
+
+  suspend fun cancelPanelInvitation(invitationId: String): Result<String> = withContext(Dispatchers.IO) {
+    val actor = getCurrentUser() ?: return@withContext Result.failure(IllegalStateException("Not logged in"))
+    val inv = upgradeDao.getInvitationById(invitationId)
+      ?: return@withContext Result.failure(IllegalArgumentException("Invitation not found"))
+    if (inv.senderUserId != actor.id && !actor.isSuperOfficialAdmin()) {
+      return@withContext Result.failure(IllegalStateException("Only the sender or Super Official can cancel this invitation."))
+    }
+    if (inv.status != "PENDING") {
+      return@withContext Result.failure(IllegalStateException("Cannot cancel invitation with status ${inv.status}"))
+    }
+    val updated = inv.copy(status = "CANCELLED", respondedAt = System.currentTimeMillis())
+    upgradeDao.upsertInvitation(updated)
+    cloudWriters()?.syncPanelInvitation(updated)
+    Result.success("Invitation cancelled.")
+  }
+
+  // ==========================================================================
+  // Super Official VIP Ceiling Override (1-7)
+  // ==========================================================================
+  suspend fun setAdminVipCeilingOverride(targetLivoId: Long, maxVipLevel: Int): Result<VipCeilingOverrideEntity> =
+    withContext(Dispatchers.IO) {
+      val actor = getCurrentUser() ?: return@withContext Result.failure(IllegalStateException("Not logged in"))
+      if (!actor.isSuperOfficialAdmin() && actor.role != UserRole.OFFICIAL) {
+        return@withContext Result.failure(IllegalStateException("Only Super Official Admin can grant VIP 1–7 overrides."))
+      }
+      val target = resolveUserByLivoIdLocalOrCloud(targetLivoId)
+        ?: return@withContext Result.failure(IllegalArgumentException("User LIVO $targetLivoId not found"))
+      val safeCap = maxVipLevel.coerceIn(1, 7)
+      val entity = VipCeilingOverrideEntity(
+        userId = target.id,
+        panelType = target.role.name,
+        maxVipLevel = safeCap,
+        grantedByOfficialUid = actor.id,
+        updatedAt = System.currentTimeMillis()
+      )
+      upgradeDao.upsertVipOverride(entity)
+      cloudWriters()?.syncVipCeilingOverride(entity)
+      recordAudit(
+        actorId = actor.id,
+        actorName = actor.nickname,
+        actorRole = actor.role.displayName,
+        action = "SET_VIP_CEILING_OVERRIDE",
+        targetType = "VIP_CEILING",
+        targetId = target.id,
+        newValue = "VIP 1..$safeCap",
+        reason = "Super Official VIP ceiling override",
+        details = "Allowed ${target.nickname} (LIVO ${target.livoId}) to assign up to VIP $safeCap"
+      )
+      Result.success(entity)
+    }
+
+  // ==========================================================================
+  // LIVO Reels Moderation (Official, Manager, Authorized Admin)
+  // ==========================================================================
+  suspend fun moderateDeleteReel(reelId: String, reason: String): Result<Unit> = withContext(Dispatchers.IO) {
+    val actor = getCurrentUser() ?: return@withContext Result.failure(IllegalStateException("Not logged in"))
+    val isAllowed = actor.isSuperOfficialAdmin() ||
+      actor.role == UserRole.OFFICIAL ||
+      actor.role == UserRole.MANAGER ||
+      actor.role == UserRole.SUPER_ADMIN ||
+      database.platformUpgradeDao().getManagerPermissionForUser(actor.id)?.canManageMedia == true
+    if (!isAllowed) {
+      return@withContext Result.failure(IllegalStateException("Permission denied: Reels moderation requires Official, Manager, or Super Admin."))
+    }
+
+    val cleanReason = reason.trim().ifBlank { "Community guidelines moderation" }
+    val reel = database.mediaStoriesDao().getReelById(reelId)
+      ?: return@withContext Result.failure(IllegalArgumentException("Reel not found"))
+
+    val creator = userDao.getUserById(reel.creatorId)
+    database.mediaStoriesDao().deleteReel(reelId)
+    cloudWriters()?.deleteReelFromCloud(reelId)
+
+    val modLog = ReelModerationLogEntity(
+      reelId = reelId,
+      creatorId = reel.creatorId,
+      creatorLivoId = creator?.livoId ?: 0L,
+      creatorName = reel.creatorName,
+      actorUserId = actor.id,
+      actorRole = actor.role.displayName,
+      action = "DELETE",
+      reason = cleanReason
+    )
+    upgradeDao.insertReelModerationLog(modLog)
+    cloudWriters()?.syncReelModerationLog(modLog)
+
+    val notif = NotificationEntity(
+      userId = reel.creatorId,
+      title = "LIVO Moment Removed",
+      content = "Your LIVO post was removed by moderation (${actor.role.displayName}). Reason: $cleanReason",
+      type = "ADMIN"
+    )
+    socialDao.insertNotification(notif)
+    cloudWriters()?.syncNotification(notif)
+
+    recordAudit(
+      actorId = actor.id,
+      actorName = actor.nickname,
+      actorRole = actor.role.displayName,
+      action = "MODERATE_DELETE_REEL",
+      targetType = "REEL",
+      targetId = reelId,
+      relatedAccountId = reel.creatorId,
+      reason = cleanReason,
+      details = "Moderated & deleted reel $reelId from ${reel.creatorName}"
+    )
+    Result.success(Unit)
+  }
+
+  // ==========================================================================
+  // Admin Targets & Real USD ($) Analytics
+  // ==========================================================================
+  suspend fun assignAdminTarget(
+    assigneeLivoId: Long,
+    panelType: PanelType,
+    periodKey: String,
+    targetUsdDollars: Double,
+    targetDiamonds: Long
+  ): Result<AdminTargetEntity> = withContext(Dispatchers.IO) {
+    val (actor, actorPanel) = requireActorAndPermission(EnterprisePermission.EDIT).getOrElse {
+      return@withContext Result.failure(it)
+    }
+    if (actor.role != UserRole.OFFICIAL && actorPanel.panelType != PanelType.MANAGER.name) {
+      return@withContext Result.failure(IllegalStateException("Only Official or Manager can assign targets."))
+    }
+    val targetUser = resolveUserByLivoIdLocalOrCloud(assigneeLivoId)
+      ?: return@withContext Result.failure(IllegalArgumentException("Assignee LIVO $assigneeLivoId not found"))
+    val cents = (targetUsdDollars * 100.0).toLong().coerceAtLeast(0L)
+    val now = System.currentTimeMillis()
+    val entity = AdminTargetEntity(
+      targetId = "TGT-${targetUser.livoId}-${periodKey.trim().ifBlank { "MONTHLY" }}",
+      assigneeUserId = targetUser.id,
+      assigneeLivoId = targetUser.livoId,
+      assigneeName = targetUser.nickname,
+      panelType = panelType.name,
+      periodKey = periodKey.trim().ifBlank { "MONTHLY" },
+      targetUsdCents = cents,
+      achievedUsdCents = 0L,
+      targetDiamonds = targetDiamonds.coerceAtLeast(0L),
+      achievedDiamonds = 0L,
+      assignedByUid = actor.id,
+      status = "ACTIVE",
+      updatedAt = now
+    )
+    upgradeDao.upsertTarget(entity)
+    cloudWriters()?.syncAdminTarget(entity)
+    recordAudit(
+      actorId = actor.id,
+      actorName = actor.nickname,
+      actorRole = actor.role.displayName,
+      action = "ASSIGN_ADMIN_TARGET",
+      targetType = "ADMIN_TARGET",
+      targetId = entity.targetId,
+      newValue = "$$targetUsdDollars / $targetDiamonds Diamonds",
+      details = "Assigned target to ${targetUser.nickname} (${targetUser.livoId})"
+    )
+    Result.success(entity)
+  }
+
+  data class UsdAnalyticsSummary(
+    val grossRevenueUsd: Double,
+    val dailyRevenueUsd: Double,
+    val monthlyRevenueUsd: Double,
+    val pendingPayoutUsd: Double,
+    val totalPaidOutUsd: Double,
+    val netMarginUsd: Double,
+    val coinsPerUsdRate: Long
+  )
+
+  suspend fun getUsdAnalyticsSummary(): UsdAnalyticsSummary = withContext(Dispatchers.IO) {
+    val now = System.currentTimeMillis()
+    val dayAgo = now - 86_400_000L
+    val monthAgo = now - 30L * 86_400_000L
+    val currency = database.panelDao().getCurrencySettings()
+    val coinsPerUsd = currency?.referenceRateCoinsPerUsd?.coerceAtLeast(1L) ?: 400_000L
+
+    val gifts = enterpriseDao.getAllGiftTransactionsSnapshot().filter { it.status == "COMPLETED" }
+    val payouts = walletDao.observeAllPayoutRequests().firstOrNull().orEmpty()
+    val wallets = enterpriseDao.getAllWalletsSnapshot()
+
+    val grossCoins = wallets.sumOf { it.totalRecharged }.coerceAtLeast(gifts.sumOf { it.totalCoins })
+    val dailyCoins = gifts.filter { it.timestamp >= dayAgo }.sumOf { it.totalCoins }
+    val monthlyCoins = gifts.filter { it.timestamp >= monthAgo }.sumOf { it.totalCoins }
+
+    val grossUsd = grossCoins.toDouble() / coinsPerUsd.toDouble()
+    val dailyUsd = dailyCoins.toDouble() / coinsPerUsd.toDouble()
+    val monthlyUsd = monthlyCoins.toDouble() / coinsPerUsd.toDouble()
+    val pendingPayoutUsd = payouts.filter { it.status == "PENDING" }.sumOf { it.payoutUsdAmount }
+    val paidPayoutUsd = payouts.filter { it.status == "APPROVED" }.sumOf { it.payoutUsdAmount }
+
+    UsdAnalyticsSummary(
+      grossRevenueUsd = grossUsd,
+      dailyRevenueUsd = dailyUsd,
+      monthlyRevenueUsd = monthlyUsd,
+      pendingPayoutUsd = pendingPayoutUsd,
+      totalPaidOutUsd = paidPayoutUsd,
+      netMarginUsd = (grossUsd - paidPayoutUsd).coerceAtLeast(0.0),
+      coinsPerUsdRate = coinsPerUsd
+    )
   }
 
   private suspend fun recordAudit(

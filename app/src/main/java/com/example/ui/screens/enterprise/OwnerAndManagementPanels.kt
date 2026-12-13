@@ -43,11 +43,14 @@ fun OwnerMasterDashboardView(
   val scope = rememberCoroutineScope()
   var showCreatePanelDialog by remember { mutableStateOf(false) }
   var preselectedCreatePanelType by remember { mutableStateOf<PanelType?>(null) }
+  var showSendInviteDialog by remember { mutableStateOf(false) }
+  var preselectedInviteType by remember { mutableStateOf(PanelType.MANAGER) }
   var showCreateDeptDialog by remember { mutableStateOf(false) }
   var showManageCoinResellers by remember { mutableStateOf(false) }
   var showManageSuperResellers by remember { mutableStateOf(false) }
   var editingPanel by remember { mutableStateOf<EnterprisePanelEntity?>(null) }
   var filterRole by remember { mutableStateOf("ALL") }
+  val allInvitations by repository.enterprise.observeAllInvitations().collectAsState(initial = emptyList())
 
   LazyColumn(
     contentPadding = PaddingValues(14.dp),
@@ -206,6 +209,101 @@ fun OwnerMasterDashboardView(
           modifier = Modifier.weight(1f).testTag("official_quick_stories_admin_btn")
         ) {
           Text("🎬 Stories", color = EnterpriseColors.Sky, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        }
+      }
+      Spacer(modifier = Modifier.height(6.dp))
+      OutlinedButton(
+        onClick = { onOpenSettingsSubTab(18) },
+        border = BorderStroke(0.9.dp, EnterpriseColors.Crimson.copy(alpha = 0.7f)),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("official_quick_livo_mod_btn")
+      ) {
+        Icon(Icons.Default.Gavel, contentDescription = "LIVO Moderation", tint = EnterpriseColors.Crimson, modifier = Modifier.size(16.dp))
+        Spacer(modifier = Modifier.width(6.dp))
+        Text("LIVO Reels Moderation & Audit Logs", color = EnterpriseColors.TextMain, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+      }
+    }
+
+    // Panel Invitation Sender & Tracker
+    item {
+      Card(
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = EnterpriseColors.SurfaceCard),
+        border = BorderStroke(1.dp, EnterpriseColors.GoldBorder),
+        modifier = Modifier.fillMaxWidth()
+      ) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth()
+          ) {
+            Text("Send Panel Invitation", color = EnterpriseColors.GoldBright, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            Text("${allInvitations.count { it.status == "PENDING" }} Pending", color = EnterpriseColors.Sky, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+          }
+          LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            val inviteShortcuts = listOf(
+              PanelType.MANAGER to "SEND MANAGER PANEL",
+              PanelType.SUPER_ADMIN to "SEND SUPER ADMIN",
+              PanelType.BD to "SEND BD",
+              PanelType.AGENCY to "SEND AGENCY",
+              PanelType.COIN_RESELLER to "SEND COIN RESELLER PANEL"
+            )
+            items(inviteShortcuts) { (pt, btnLabel) ->
+              Button(
+                onClick = {
+                  preselectedInviteType = pt
+                  showSendInviteDialog = true
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = EnterpriseColors.GoldPrimary, contentColor = Color.Black),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                modifier = Modifier.heightIn(min = 48.dp).testTag("invite_shortcut_${pt.name.lowercase()}")
+              ) {
+                Text(btnLabel, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+              }
+            }
+          }
+          if (allInvitations.isNotEmpty()) {
+            HorizontalDivider(color = EnterpriseColors.BorderSubtle)
+            Text("Recent Panel Invitations (${allInvitations.size})", color = EnterpriseColors.TextMain, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+            allInvitations.take(6).forEach { inv ->
+              Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = Color(0xFF0A1022),
+                border = BorderStroke(0.7.dp, EnterpriseColors.BorderSubtle),
+                modifier = Modifier.fillMaxWidth()
+              ) {
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  modifier = Modifier.padding(10.dp)
+                ) {
+                  Column(modifier = Modifier.weight(1f)) {
+                    Text("${inv.targetName} (LIVO ${inv.targetLivoId}) • ${inv.panelType}", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    val extra = if (inv.agencyCode.isNotBlank()) " • Code ${inv.agencyCode}" else ""
+                    Text("${inv.invitationId} • ${inv.status}$extra", color = EnterpriseColors.TextMuted, fontSize = 10.5.sp)
+                  }
+                  if (inv.status == "PENDING") {
+                    OutlinedButton(
+                      onClick = {
+                        scope.launch {
+                          val res = repository.enterprise.cancelPanelInvitation(inv.invitationId)
+                          Toast.makeText(context, res.fold({ it }, { it.message ?: "Error" }), Toast.LENGTH_SHORT).show()
+                        }
+                      },
+                      border = BorderStroke(0.8.dp, EnterpriseColors.Crimson),
+                      contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                      modifier = Modifier.heightIn(min = 48.dp).testTag("cancel_invite_${inv.invitationId}")
+                    ) { Text("Cancel", color = EnterpriseColors.Crimson, fontSize = 10.5.sp) }
+                  } else {
+                    EnterpriseStatusPill(
+                      inv.status,
+                      if (inv.status == "ACCEPTED") EnterpriseColors.Emerald else EnterpriseColors.TextMuted
+                    )
+                  }
+                }
+              }
+            }
+          }
         }
       }
     }
@@ -429,6 +527,35 @@ fun OwnerMasterDashboardView(
             onRefreshMetrics()
           }.onFailure {
             Toast.makeText(context, it.message ?: "Failed to create panel", Toast.LENGTH_LONG).show()
+          }
+        }
+      }
+    )
+  }
+
+  if (showSendInviteDialog) {
+    SendPanelInvitationDialog(
+      allowedTypes = PanelType.values().filter { it != PanelType.OFFICIAL },
+      parentPermissions = EnterprisePermission.ALL,
+      initialSelectedType = preselectedInviteType,
+      onDismiss = { showSendInviteDialog = false },
+      onSend = { targetLivo, pt, perms, days, coinLim, agencyName, regionCode, note ->
+        scope.launch {
+          val res = repository.enterprise.sendPanelInvitation(
+            targetLivoId = targetLivo,
+            panelType = pt,
+            requestedPermissions = perms,
+            durationDays = days,
+            coinAllocationLimit = coinLim,
+            agencyName = agencyName,
+            regionCountryCode = regionCode,
+            note = note
+          )
+          res.onSuccess {
+            showSendInviteDialog = false
+            Toast.makeText(context, "Invitation ${it.invitationId} sent to ${it.targetName}", Toast.LENGTH_LONG).show()
+          }.onFailure { err ->
+            Toast.makeText(context, err.message ?: "Failed to send invitation", Toast.LENGTH_LONG).show()
           }
         }
       }
@@ -985,6 +1112,19 @@ fun ManagementTierView(
         }
       }
     }
+
+    if (panelType == PanelType.OFFICIAL || panelType == PanelType.MANAGER || panelType == PanelType.SUPER_ADMIN) {
+      item {
+        HorizontalDivider(color = EnterpriseColors.BorderSubtle)
+        Spacer(modifier = Modifier.height(6.dp))
+        Text("LIVO Posts Moderation", color = EnterpriseColors.GoldBright, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+      }
+      item {
+        Box(modifier = Modifier.height(420.dp).fillMaxWidth()) {
+          LivoModerationAdminView(repository)
+        }
+      }
+    }
   }
 
   if (showCreateSubPanel) {
@@ -1004,6 +1144,304 @@ fun ManagementTierView(
             Toast.makeText(context, it.message ?: "Blocked", Toast.LENGTH_LONG).show()
           }
         }
+      }
+    )
+  }
+}
+
+@Composable
+fun SendPanelInvitationDialog(
+  allowedTypes: List<PanelType>,
+  parentPermissions: Set<EnterprisePermission>,
+  initialSelectedType: PanelType = PanelType.MANAGER,
+  onDismiss: () -> Unit,
+  onSend: (Long, PanelType, Set<EnterprisePermission>, Int, Long, String, String, String) -> Unit
+) {
+  var livoIdText by remember { mutableStateOf("") }
+  var selectedType by remember(initialSelectedType) {
+    mutableStateOf(
+      initialSelectedType.takeIf { allowedTypes.contains(it) }
+        ?: allowedTypes.firstOrNull()
+        ?: PanelType.MANAGER
+    )
+  }
+  var durationDays by remember { mutableStateOf(30) }
+  var coinLimitText by remember { mutableStateOf("0") }
+  var agencyNameText by remember { mutableStateOf("") }
+  var regionText by remember { mutableStateOf("") }
+  var noteText by remember { mutableStateOf("") }
+  var chosenPerms by remember(selectedType) {
+    mutableStateOf(EnterprisePermission.defaultCeilingFor(selectedType).intersect(parentPermissions))
+  }
+
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    containerColor = EnterpriseColors.SurfaceCard,
+    title = { Text("Send Panel Invitation", color = EnterpriseColors.GoldBright, fontWeight = FontWeight.Bold, fontSize = 15.sp) },
+    text = {
+      LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.heightIn(max = 420.dp)) {
+        item {
+          OutlinedTextField(
+            value = livoIdText,
+            onValueChange = { livoIdText = it.filter(Char::isDigit) },
+            label = { Text("Target User LIVO ID") },
+            colors = enterpriseTextFieldColors(),
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().testTag("invite_target_livo_input")
+          )
+        }
+        item {
+          Text("Panel Role", color = EnterpriseColors.GoldBright, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+          LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(allowedTypes) { pt ->
+              FilterChip(
+                selected = selectedType == pt,
+                onClick = { selectedType = pt },
+                label = { Text("L${pt.hierarchyLevel} ${pt.displayName}", fontSize = 10.5.sp) }
+              )
+            }
+          }
+        }
+        if (selectedType == PanelType.AGENCY || selectedType == PanelType.AGENCY_LEADER) {
+          item {
+            OutlinedTextField(
+              value = agencyNameText,
+              onValueChange = { agencyNameText = it },
+              label = { Text("Agency Name (5-digit code auto-generated)") },
+              colors = enterpriseTextFieldColors(),
+              singleLine = true,
+              modifier = Modifier.fillMaxWidth().testTag("invite_agency_name_input")
+            )
+          }
+        }
+        item {
+          Text("Duration", color = EnterpriseColors.GoldBright, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+          LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(listOf(7 to "7d", 30 to "30d", 90 to "90d", 365 to "365d", -1 to "Perm")) { (d, lbl) ->
+              FilterChip(
+                selected = durationDays == d,
+                onClick = { durationDays = d },
+                label = { Text(lbl, fontSize = 10.5.sp) }
+              )
+            }
+          }
+        }
+        item {
+          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+              value = coinLimitText,
+              onValueChange = { coinLimitText = it.filter(Char::isDigit) },
+              label = { Text("Coin Allocation") },
+              colors = enterpriseTextFieldColors(),
+              singleLine = true,
+              modifier = Modifier.weight(1f)
+            )
+            OutlinedTextField(
+              value = regionText,
+              onValueChange = { regionText = it.uppercase().take(6) },
+              label = { Text("Region (Opt)") },
+              colors = enterpriseTextFieldColors(),
+              singleLine = true,
+              modifier = Modifier.weight(0.8f)
+            )
+          }
+        }
+        item {
+          OutlinedTextField(
+            value = noteText,
+            onValueChange = { noteText = it },
+            label = { Text("Invitation Message / Note") },
+            colors = enterpriseTextFieldColors(),
+            modifier = Modifier.fillMaxWidth()
+          )
+        }
+        item {
+          Text("Granted Permissions", color = EnterpriseColors.GoldBright, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+        }
+        items(parentPermissions.toList()) { perm ->
+          val checked = chosenPerms.contains(perm)
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+              .fillMaxWidth()
+              .clickable { chosenPerms = if (checked) chosenPerms - perm else chosenPerms + perm }
+          ) {
+            Checkbox(checked = checked, onCheckedChange = { chosenPerms = if (it) chosenPerms + perm else chosenPerms - perm })
+            Text(perm.displayName, color = EnterpriseColors.TextMain, fontSize = 11.5.sp)
+          }
+        }
+      }
+    },
+    confirmButton = {
+      Button(
+        onClick = {
+          val idLong = livoIdText.toLongOrNull() ?: return@Button
+          onSend(
+            idLong,
+            selectedType,
+            chosenPerms,
+            durationDays,
+            coinLimitText.toLongOrNull() ?: 0L,
+            agencyNameText,
+            regionText,
+            noteText
+          )
+        },
+        colors = ButtonDefaults.buttonColors(containerColor = EnterpriseColors.GoldPrimary, contentColor = Color.Black),
+        modifier = Modifier.heightIn(min = 48.dp).testTag("confirm_send_invitation_btn")
+      ) { Text("Send Invitation", fontWeight = FontWeight.Bold) }
+    },
+    dismissButton = {
+      TextButton(onClick = onDismiss) { Text("Cancel", color = EnterpriseColors.TextMuted) }
+    }
+  )
+}
+
+@Composable
+fun LivoModerationAdminView(repository: LivoRepository) {
+  val context = LocalContext.current
+  val scope = rememberCoroutineScope()
+  val allReels by repository.reels.collectAsState()
+  val modLogs by repository.enterprise.observeReelModerationLogs().collectAsState(initial = emptyList())
+  var searchQuery by remember { mutableStateOf("") }
+  var deleteTarget by remember { mutableStateOf<ReelEntity?>(null) }
+  var deleteReason by remember { mutableStateOf("") }
+
+  val filteredReels = remember(allReels, searchQuery) {
+    val q = searchQuery.trim()
+    if (q.isBlank()) allReels else allReels.filter {
+      it.creatorName.contains(q, true) || it.caption.contains(q, true) || it.id.contains(q, true)
+    }
+  }
+
+  LazyColumn(
+    contentPadding = PaddingValues(14.dp),
+    verticalArrangement = Arrangement.spacedBy(10.dp),
+    modifier = Modifier.fillMaxSize().testTag("livo_moderation_view")
+  ) {
+    item {
+      EnterpriseSectionBanner(
+        title = "LIVO Content Moderation",
+        subtitle = "Inspect uploaded LIVO Moments, remove policy violations with mandatory logged reasons, and audit all moderation actions.",
+        badgeText = "${allReels.size} POSTS",
+        icon = Icons.Default.Gavel
+      )
+    }
+
+    item {
+      OutlinedTextField(
+        value = searchQuery,
+        onValueChange = { searchQuery = it },
+        label = { Text("Search LIVO posts by creator, caption, or ID") },
+        leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search LIVO posts") },
+        colors = enterpriseTextFieldColors(),
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth().testTag("livo_mod_search_input")
+      )
+    }
+
+    if (filteredReels.isEmpty()) {
+      item {
+        Text("No matching LIVO posts found.", color = EnterpriseColors.TextMuted, fontSize = 12.sp)
+      }
+    } else {
+      items(filteredReels, key = { it.id }) { reel ->
+        Card(
+          colors = CardDefaults.cardColors(containerColor = EnterpriseColors.SurfaceCard),
+          border = BorderStroke(0.8.dp, EnterpriseColors.BorderSubtle),
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.padding(12.dp).fillMaxWidth()
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text("${reel.creatorName} • ${reel.mediaType}", color = EnterpriseColors.GoldBright, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+              Text(reel.caption.ifBlank { "(No caption)" }, color = EnterpriseColors.TextMain, fontSize = 11.5.sp, maxLines = 2)
+              Text("ID: ${reel.id.take(12)} • ❤️ ${reel.likesCount} • 💬 ${reel.commentsCount}", color = EnterpriseColors.TextMuted, fontSize = 10.sp)
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Button(
+              onClick = {
+                deleteReason = ""
+                deleteTarget = reel
+              },
+              colors = ButtonDefaults.buttonColors(containerColor = EnterpriseColors.Crimson),
+              contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+              modifier = Modifier.heightIn(min = 48.dp).testTag("moderate_delete_reel_${reel.id}")
+            ) {
+              Text("Delete", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+          }
+        }
+      }
+    }
+
+    item {
+      Spacer(modifier = Modifier.height(4.dp))
+      Text("Moderation Audit History (${modLogs.size})", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+    }
+    if (modLogs.isEmpty()) {
+      item {
+        Text("No LIVO moderation removals logged yet.", color = EnterpriseColors.TextMuted, fontSize = 11.5.sp)
+      }
+    } else {
+      items(modLogs, key = { it.logId }) { log ->
+        Surface(
+          shape = RoundedCornerShape(10.dp),
+          color = EnterpriseColors.SurfaceCard,
+          border = BorderStroke(0.7.dp, EnterpriseColors.BorderSubtle),
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+              Text("${log.action} • ${log.creatorName} (LIVO ${log.creatorLivoId})", color = EnterpriseColors.Crimson, fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
+              Text(formatEnterpriseDate(log.timestamp), color = EnterpriseColors.TextMuted, fontSize = 10.sp)
+            }
+            Text("By: ${log.actorRole} • Reason: ${log.reason}", color = EnterpriseColors.TextMuted, fontSize = 11.sp)
+          }
+        }
+      }
+    }
+  }
+
+  deleteTarget?.let { target ->
+    AlertDialog(
+      onDismissRequest = { deleteTarget = null },
+      containerColor = EnterpriseColors.SurfaceCard,
+      title = { Text("Delete LIVO Post?", color = EnterpriseColors.Crimson, fontWeight = FontWeight.Bold) },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          Text("Creator: ${target.creatorName}\nCaption: ${target.caption.ifBlank { "(No caption)" }}", color = EnterpriseColors.TextMuted, fontSize = 12.sp)
+          OutlinedTextField(
+            value = deleteReason,
+            onValueChange = { deleteReason = it },
+            label = { Text("Mandatory Removal Reason") },
+            colors = enterpriseTextFieldColors(),
+            modifier = Modifier.fillMaxWidth().testTag("livo_mod_reason_input")
+          )
+        }
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            if (deleteReason.trim().isBlank()) {
+              Toast.makeText(context, "Please enter a moderation reason", Toast.LENGTH_SHORT).show()
+              return@Button
+            }
+            scope.launch {
+              val res = repository.enterprise.moderateDeleteReel(target.id, deleteReason.trim())
+              Toast.makeText(context, res.fold({ "LIVO post removed & logged" }, { it.message ?: "Error" }), Toast.LENGTH_SHORT).show()
+              if (res.isSuccess) deleteTarget = null
+            }
+          },
+          colors = ButtonDefaults.buttonColors(containerColor = EnterpriseColors.Crimson),
+          modifier = Modifier.heightIn(min = 48.dp).testTag("livo_mod_confirm_delete_btn")
+        ) { Text("Confirm Delete", fontWeight = FontWeight.Bold) }
+      },
+      dismissButton = {
+        TextButton(onClick = { deleteTarget = null }) { Text("Cancel", color = EnterpriseColors.TextMuted) }
       }
     )
   }

@@ -57,69 +57,81 @@ fun RoomSeatsSection(
     RoomSeatStyle.valueOf(room?.seatStyle ?: "CIRCLE_NEON")
   }.getOrDefault(RoomSeatStyle.CIRCLE_NEON)
 
-  val gridHeight = when {
-    seats.size <= 8 -> 216.dp
-    seats.size <= 12 -> 276.dp
-    else -> 312.dp
-  }
-
-  LazyVerticalGrid(
-    columns = GridCells.Fixed(4),
-    horizontalArrangement = Arrangement.spacedBy(8.dp),
-    verticalArrangement = Arrangement.spacedBy(10.dp),
+  val rowCount = ((seats.size + 3) / 4).coerceAtLeast(1)
+  BoxWithConstraints(
     modifier = Modifier
       .fillMaxWidth()
-      .height(gridHeight)
       .padding(horizontal = 12.dp, vertical = 4.dp)
-      .testTag("room_seats_grid")
   ) {
-    items(seats, key = { "${it.roomId}_${it.seatIndex}" }) { seat ->
-      val occupantId = seat.userId
-      val liveUser = occupantId?.let { usersById[it] }
-      val isMeOnSeat = occupantId != null && occupantId == currentUserId
-      val effectiveMuted = if (isMeOnSeat) isCurrentUserMuted else seat.isMuted
-      val activeSpeaking = if (isMeOnSeat) (!isCurrentUserMuted && speakingLevel > 0.08f) else (!seat.isMuted && seat.isSpeaking)
-      val staffRole = occupantId?.let { uid ->
-        if (room?.ownerId == uid) RoomRoleType.ROOM_OWNER
-        else roomPermissionsByUser[uid]?.let {
-          runCatching { RoomRoleType.valueOf(it.roomRole) }.getOrNull()
-        }
-      }
-      val resolvedName = if (occupantId != null) {
-        liveUser?.nickname?.takeIf { it.isNotBlank() }
-          ?: seat.userName?.takeIf { it.isNotBlank() }
-          ?: ""
-      } else ""
-      val resolvedAvatar = if (occupantId != null) {
-        liveUser?.avatarUrl?.takeIf { it.isNotBlank() }
-          ?: seat.userAvatar.orEmpty()
-      } else ""
-      val resolvedFrameId = if (occupantId != null) {
-        liveUser?.equippedFrameId ?: seat.equippedFrameId
-      } else null
-      val vipLevel = occupantId?.let { vipLevelsById[it] } ?: 0
-      val activeCpLevel = occupantId?.let { activeCpLevelsByUserId[it] }
-      val customFrame = resolvedFrameId?.let { customFramesById[it] }
-      val soundWave = occupantId?.let { soundWavesByUser[it] }
-      val userBadges = occupantId?.let { badgesByUser[it] }.orEmpty()
+    val compactMode = rowCount >= 5 || maxWidth < 340.dp
+    val rowHeight = when (rowCount) {
+      1, 2 -> 98.dp
+      3 -> 90.dp
+      4 -> 80.dp
+      else -> 68.dp
+    }
+    val rowSpacing = if (rowCount >= 4) 6.dp else 10.dp
+    val gridHeight = (rowHeight * rowCount) + (rowSpacing * (rowCount - 1).coerceAtLeast(0)) + 4.dp
+    val avatarBoxSize = if (compactMode) 48.dp else 60.dp
 
-      VoiceSeatCard(
-        seat = seat,
-        resolvedName = resolvedName,
-        resolvedAvatar = resolvedAvatar,
-        resolvedFrameId = resolvedFrameId,
-        seatStyle = seatStyle,
-        isOwner = occupantId != null && occupantId == room?.ownerId,
-        staffRole = staffRole,
-        vipLevel = vipLevel,
-        activeCpLevel = activeCpLevel,
-        customFrame = customFrame,
-        soundWave = soundWave,
-        userBadges = userBadges,
-        isMuted = effectiveMuted,
-        isSpeaking = activeSpeaking,
-        onClick = { onSeatClick(seat) }
-      )
+    LazyVerticalGrid(
+      columns = GridCells.Fixed(4),
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      verticalArrangement = Arrangement.spacedBy(rowSpacing),
+      modifier = Modifier
+        .fillMaxWidth()
+        .height(gridHeight)
+        .testTag("room_seats_grid")
+    ) {
+      items(seats, key = { "${it.roomId}_${it.seatIndex}" }) { seat ->
+        val occupantId = seat.userId
+        val liveUser = occupantId?.let { usersById[it] }
+        val isMeOnSeat = occupantId != null && occupantId == currentUserId
+        val effectiveMuted = if (isMeOnSeat) isCurrentUserMuted else seat.isMuted
+        val activeSpeaking = if (isMeOnSeat) (!isCurrentUserMuted && speakingLevel > 0.08f) else (!seat.isMuted && seat.isSpeaking)
+        val staffRole = occupantId?.let { uid ->
+          if (room?.ownerId == uid) RoomRoleType.ROOM_OWNER
+          else roomPermissionsByUser[uid]?.let {
+            runCatching { RoomRoleType.valueOf(it.roomRole) }.getOrNull()
+          }
+        }
+        val resolvedName = if (occupantId != null) {
+          liveUser?.nickname?.takeIf { it.isNotBlank() }
+            ?: seat.userName?.takeIf { it.isNotBlank() }
+            ?: ""
+        } else ""
+        val resolvedAvatar = if (occupantId != null) {
+          liveUser?.avatarUrl?.takeIf { it.isNotBlank() }
+            ?: seat.userAvatar.orEmpty()
+        } else ""
+        val resolvedFrameId = if (occupantId != null) {
+          liveUser?.equippedFrameId ?: seat.equippedFrameId
+        } else null
+        val vipLevel = occupantId?.let { vipLevelsById[it] } ?: 0
+        val activeCpLevel = occupantId?.let { activeCpLevelsByUserId[it] }
+        val customFrame = resolvedFrameId?.let { customFramesById[it] }
+        val soundWave = occupantId?.let { soundWavesByUser[it] }
+        val userBadges = occupantId?.let { badgesByUser[it] }.orEmpty()
+
+        VoiceSeatCard(
+          seat = seat,
+          resolvedName = resolvedName,
+          resolvedAvatar = resolvedAvatar,
+          resolvedFrameId = resolvedFrameId,
+          seatStyle = seatStyle,
+          isOwner = occupantId != null && occupantId == room?.ownerId,
+          staffRole = staffRole,
+          vipLevel = vipLevel,
+          activeCpLevel = activeCpLevel,
+          customFrame = customFrame,
+          soundWave = soundWave,
+          userBadges = userBadges,
+          isMuted = effectiveMuted,
+          isSpeaking = activeSpeaking,
+          avatarContainerSize = avatarBoxSize,
+          onClick = { onSeatClick(seat) }
+        )
+      }
     }
   }
 }
@@ -140,6 +152,7 @@ private fun VoiceSeatCard(
   userBadges: List<CustomBadgeEntity> = emptyList(),
   isMuted: Boolean,
   isSpeaking: Boolean,
+  avatarContainerSize: androidx.compose.ui.unit.Dp = 60.dp,
   onClick: () -> Unit
 ) {
   val glowTransition = rememberInfiniteTransition(label = "seat_glow_${seat.seatIndex}")
@@ -165,6 +178,7 @@ private fun VoiceSeatCard(
   }
   val wavePrimary = soundWave?.let { Color(it.primaryColorHex) } ?: SpeakingGreen
   val waveSecondary = soundWave?.let { Color(it.secondaryColorHex) } ?: LivoCyan
+  val innerAvatarSize = (avatarContainerSize - 10.dp).coerceAtLeast(36.dp)
 
   Column(
     horizontalAlignment = Alignment.CenterHorizontally,
@@ -175,7 +189,7 @@ private fun VoiceSeatCard(
   ) {
     Box(
       contentAlignment = Alignment.Center,
-      modifier = Modifier.size(60.dp)
+      modifier = Modifier.size(avatarContainerSize)
     ) {
       if (seat.userId != null) {
         if (isSpeaking) {

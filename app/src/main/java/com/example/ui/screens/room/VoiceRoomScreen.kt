@@ -55,7 +55,8 @@ private enum class RoomModalSheet {
   SAFETY_APPEALS,
   MORE_OPTIONS,
   ROOM_INFO,
-  GAMES_CENTER
+  GAMES_CENTER,
+  MUSIC_PLAYER
 }
 
 private data class ActiveRoomEntryEffect(
@@ -154,11 +155,15 @@ fun VoiceRoomScreen(
   var messageInput by remember { mutableStateOf("") }
   var latestGiftBanner by remember { mutableStateOf<String?>(null) }
   var showExitConfirmDialog by remember { mutableStateOf(false) }
+  var showUnfollowConfirmDialog by remember { mutableStateOf(false) }
   var showGreedyCatOverlay by remember { mutableStateOf(false) }
   var activeGreedyCatSessionId by remember { mutableStateOf<String?>(null) }
   var pendingRoomAvatarCropUri by remember { mutableStateOf<Uri?>(null) }
   var pendingWallpaperCropUri by remember { mutableStateOf<Uri?>(null) }
   val chatListState = rememberLazyListState()
+  val isFollowingRoom by remember(roomId, userId) {
+    repository.observeIsFollowingRoom(roomId)
+  }.collectAsState(initial = false)
   val roomGameSessions by repository.gamesEngine.observeRoomSessions(roomId).collectAsState(initial = emptyList())
   val liveGreedyCatSession = remember(roomGameSessions) {
     roomGameSessions.firstOrNull { it.gameId == com.example.data.repository.GreedyCatEngine.GAME_ID && (it.status == "ACTIVE" || it.status == "WAITING") }
@@ -421,6 +426,23 @@ fun VoiceRoomScreen(
       ) {
         RoomTopHeader(
           room = currentRoom,
+          isFollowing = isFollowingRoom,
+          onToggleFollowClick = {
+            val r = currentRoom ?: return@RoomTopHeader
+            if (isFollowingRoom) {
+              showUnfollowConfirmDialog = true
+            } else {
+              scope.launch {
+                val res = repository.followRoom(r)
+                Toast.makeText(
+                  context,
+                  res.fold({ "Followed ${r.title}" }, { it.message ?: "Unable to follow room" }),
+                  Toast.LENGTH_SHORT
+                ).show()
+              }
+            }
+          },
+          onOpenMusicPlayer = { activeSheet = RoomModalSheet.MUSIC_PLAYER },
           onClickRoomAvatar = { activeSheet = RoomModalSheet.ROOM_INFO },
           onExitRoomClick = { showExitConfirmDialog = true },
           onOpenMoreOptions = { activeSheet = RoomModalSheet.MORE_OPTIONS }
@@ -1014,7 +1036,50 @@ fun VoiceRoomScreen(
       },
       onDismiss = { activeSheet = RoomModalSheet.NONE }
     )
+    RoomModalSheet.MUSIC_PLAYER -> RoomMusicPlayerSheet(
+      room = room,
+      participants = participants,
+      usersById = usersById,
+      currentUser = currentUser,
+      repository = repository,
+      onDismiss = { activeSheet = RoomModalSheet.NONE }
+    )
     RoomModalSheet.NONE -> Unit
+  }
+
+  if (showUnfollowConfirmDialog) {
+    AlertDialog(
+      onDismissRequest = { showUnfollowConfirmDialog = false },
+      containerColor = Color(0xFF12182D),
+      title = { Text("Unfollow ${room.title}?", color = Color.White, fontWeight = FontWeight.Bold) },
+      text = {
+        Text(
+          "Are you sure you want to remove ${room.title} from your Followed Rooms?",
+          color = Color(0xFFCBD5E1),
+          fontSize = 13.sp
+        )
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            showUnfollowConfirmDialog = false
+            scope.launch {
+              repository.unfollowRoom(room.id)
+              Toast.makeText(context, "Unfollowed ${room.title}", Toast.LENGTH_SHORT).show()
+            }
+          },
+          colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF43F5E)),
+          modifier = Modifier.testTag("confirm_unfollow_room_button")
+        ) {
+          Text("Unfollow", color = Color.White, fontWeight = FontWeight.Bold)
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { showUnfollowConfirmDialog = false }) {
+          Text("Cancel", color = Color(0xFF94A3B8))
+        }
+      }
+    )
   }
 
   // Live Greedy Cat Overlay inside Voice Room (Voice & Mic remain connected continuously!)

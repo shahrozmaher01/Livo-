@@ -50,21 +50,42 @@ fun WalletScreen(
   val diamondTransactions by repository.observeDiamondTransactions(userId).collectAsState(initial = emptyList())
   val exchangeTransactions by repository.observeExchangeTransactions(userId).collectAsState(initial = emptyList())
   val currencySettings by repository.observeCurrencySettings().collectAsState(initial = null)
+  val rechargePackageEntities by repository.observeRechargePackagesFlow().collectAsState(initial = emptyList())
+  val activePackages = remember(rechargePackageEntities, repository.rechargePackages) {
+    if (rechargePackageEntities.isNotEmpty()) {
+      rechargePackageEntities.map {
+        com.example.data.model.RechargePackage(
+          id = it.id,
+          usdPrice = it.usdPrice,
+          coinAmount = it.coinAmount,
+          bonusCoins = it.bonusCoins,
+          isPopular = it.isPopular
+        )
+      }
+    } else {
+      repository.rechargePackages
+    }
+  }
 
-  // 0: Exchange Diamonds, 1: Transaction / Exchange History
+  // 0: Exchange Diamonds, 1: Recharge Coins, 2: History
   var selectedTab by remember { mutableStateOf(0) }
+  var selectedPackageForCheckout by remember { mutableStateOf<com.example.data.model.RechargePackage?>(null) }
+  var selectedProvider by remember { mutableStateOf(repository.paymentProviders.first()) }
+  var isProcessingRecharge by remember { mutableStateOf(false) }
 
   // Exchange State
   var diamondsToExchangeInput by remember { mutableStateOf("1000") }
   var isProcessingExchange by remember { mutableStateOf(false) }
 
   // Ledger Filter State
-  var ledgerFilter by remember { mutableStateOf("ALL") } // ALL, GIFT, DIAMOND, EXCHANGE
+  var ledgerFilter by remember { mutableStateOf("ALL") } // ALL, INCOME, SPENDING, GIFT, DIAMOND, EXCHANGE
 
   val filteredCoinTxs = remember(transactions, ledgerFilter) {
     when (ledgerFilter) {
+      "INCOME" -> transactions.filter { it.amount > 0 }
+      "SPENDING" -> transactions.filter { it.amount < 0 }
       "GIFT" -> transactions.filter { it.type == "GIFT_SEND" }
-      "EXCHANGE" -> transactions.filter { it.description.contains("Exchange", true) }
+      "EXCHANGE" -> transactions.filter { it.description.contains("Exchange", true) || it.type == "EXCHANGE_CREDIT" }
       "DIAMOND" -> emptyList()
       else -> transactions
     }
@@ -73,6 +94,8 @@ fun WalletScreen(
   val filteredDiaTxs = remember(diamondTransactions, ledgerFilter) {
     when (ledgerFilter) {
       "ALL", "DIAMOND" -> diamondTransactions
+      "INCOME" -> diamondTransactions.filter { it.amount > 0 }
+      "SPENDING" -> diamondTransactions.filter { it.amount < 0 }
       "GIFT" -> diamondTransactions.filter { it.type == "GIFT_REWARD" }
       "EXCHANGE" -> diamondTransactions.filter { it.type == "EXCHANGE_DEBIT" }
       else -> emptyList()
@@ -237,15 +260,27 @@ fun WalletScreen(
                   }
                 }
 
-                Button(
-                  onClick = { selectedTab = 0 },
-                  colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF8B5CF6)),
-                  contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                  shape = RoundedCornerShape(10.dp)
-                ) {
-                  Icon(Icons.Default.SwapHoriz, contentDescription = null, modifier = Modifier.size(14.dp), tint = Color.White)
-                  Spacer(modifier = Modifier.width(4.dp))
-                  Text("Exchange", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                  Button(
+                    onClick = { selectedTab = 1 },
+                    colors = ButtonDefaults.buttonColors(containerColor = LivoGold),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.heightIn(min = 40.dp).testTag("wallet_hero_recharge_button")
+                  ) {
+                    Text("Recharge", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.Black)
+                  }
+                  Button(
+                    onClick = { selectedTab = 0 },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF8B5CF6)),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.heightIn(min = 40.dp)
+                  ) {
+                    Icon(Icons.Default.SwapHoriz, contentDescription = null, modifier = Modifier.size(14.dp), tint = Color.White)
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Exchange", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                  }
                 }
               }
             }
@@ -253,7 +288,7 @@ fun WalletScreen(
         }
       }
 
-      // 2. Navigation Tabs (Exchange Diamonds & History ONLY)
+      // 2. Navigation Tabs (Exchange Diamonds, Recharge, History)
       item {
         TabRow(
           selectedTabIndex = selectedTab,
@@ -264,12 +299,17 @@ fun WalletScreen(
           Tab(
             selected = selectedTab == 0,
             onClick = { selectedTab = 0 },
-            text = { Text("Exchange Diamonds", fontWeight = FontWeight.Bold) }
+            text = { Text("Exchange", fontWeight = FontWeight.Bold, fontSize = 12.sp) }
           )
           Tab(
             selected = selectedTab == 1,
             onClick = { selectedTab = 1 },
-            text = { Text("History (${transactions.size + diamondTransactions.size})", fontWeight = FontWeight.Bold) }
+            text = { Text("Recharge", fontWeight = FontWeight.Bold, fontSize = 12.sp) }
+          )
+          Tab(
+            selected = selectedTab == 2,
+            onClick = { selectedTab = 2 },
+            text = { Text("History (${transactions.size + diamondTransactions.size})", fontWeight = FontWeight.Bold, fontSize = 12.sp) }
           )
         }
         Spacer(modifier = Modifier.height(14.dp))
@@ -506,7 +546,101 @@ fun WalletScreen(
         }
 
         1 -> {
-          // Transaction & Exchange History Tab
+          // Recharge Packages & Official Reseller Top-up Info
+          item {
+            Card(
+              shape = RoundedCornerShape(16.dp),
+              colors = CardDefaults.cardColors(containerColor = themeState.elevatedCardColor),
+              border = BorderStroke(1.dp, LivoGold.copy(alpha = 0.4f)),
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+            ) {
+              Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                  text = "Official Coin Recharge",
+                  color = MaterialTheme.colorScheme.onSurface,
+                  fontWeight = FontWeight.Bold,
+                  fontSize = 15.sp
+                )
+                Text(
+                  text = "Select an official package below or top up directly via an authorized Livo Coin Reseller using your 8-digit Livo ID (${currentUser?.livoId ?: ""}).",
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  fontSize = 12.sp,
+                  lineHeight = 16.sp
+                )
+              }
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+          }
+
+          items(activePackages, key = { it.id }) { pkg ->
+            Card(
+              shape = RoundedCornerShape(14.dp),
+              colors = CardDefaults.cardColors(containerColor = themeState.cardColor),
+              border = BorderStroke(
+                width = if (pkg.isPopular) 1.2.dp else 0.8.dp,
+                color = if (pkg.isPopular) LivoGold else themeState.borderColor
+              ),
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 5.dp)
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.padding(14.dp)
+              ) {
+                Column(modifier = Modifier.weight(1f)) {
+                  Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                      text = "🪙 ${String.format("%,d", pkg.coinAmount)} Coins",
+                      color = MaterialTheme.colorScheme.onSurface,
+                      fontWeight = FontWeight.ExtraBold,
+                      fontSize = 15.sp
+                    )
+                    if (pkg.isPopular) {
+                      Spacer(modifier = Modifier.width(6.dp))
+                      Surface(shape = RoundedCornerShape(6.dp), color = LivoGold.copy(alpha = 0.22f)) {
+                        Text(
+                          "POPULAR",
+                          color = LivoGold,
+                          fontSize = 9.sp,
+                          fontWeight = FontWeight.Black,
+                          modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                      }
+                    }
+                  }
+                  if (pkg.bonusCoins > 0) {
+                    Text(
+                      text = "+${String.format("%,d", pkg.bonusCoins)} Bonus Coins",
+                      color = SpeakingGreen,
+                      fontSize = 11.5.sp,
+                      fontWeight = FontWeight.SemiBold
+                    )
+                  }
+                }
+                Button(
+                  onClick = { selectedPackageForCheckout = pkg },
+                  colors = ButtonDefaults.buttonColors(containerColor = LivoGold),
+                  shape = RoundedCornerShape(10.dp),
+                  modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                  Text(
+                    text = "$${String.format(Locale.US, "%.2f", pkg.usdPrice)}",
+                    color = Color.Black,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp
+                  )
+                }
+              }
+            }
+          }
+        }
+
+        2 -> {
+          // Transaction, Income & Spending History Tab
           item {
             LazyRow(
               contentPadding = PaddingValues(horizontal = 16.dp),
@@ -515,6 +649,8 @@ fun WalletScreen(
             ) {
               listOf(
                 "ALL" to "All Activity",
+                "INCOME" to "Income History",
+                "SPENDING" to "Spending History",
                 "GIFT" to "🎁 Gift Activity",
                 "DIAMOND" to "💎 Diamonds",
                 "EXCHANGE" to "🔄 Exchanges"
@@ -542,7 +678,7 @@ fun WalletScreen(
               EmptyStateView(
                 icon = Icons.Default.Receipt,
                 title = "No transaction history yet",
-                description = "Your coin spending, diamond rewards, and exchanges will appear here."
+                description = "Your coin income, spending, diamond rewards, and exchanges will appear here."
               )
             }
           } else {
@@ -550,7 +686,7 @@ fun WalletScreen(
               CoinTransactionCard(tx = tx, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             }
 
-            if (ledgerFilter == "ALL" || ledgerFilter == "DIAMOND" || ledgerFilter == "EXCHANGE") {
+            if (ledgerFilter in setOf("ALL", "INCOME", "SPENDING", "DIAMOND", "EXCHANGE")) {
               items(filteredDiaTxs) { dTx ->
                 DiamondTransactionCard(tx = dTx, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
               }
@@ -558,6 +694,69 @@ fun WalletScreen(
           }
         }
       }
+    }
+
+    if (selectedPackageForCheckout != null) {
+      val pkg = selectedPackageForCheckout!!
+      AlertDialog(
+        onDismissRequest = { if (!isProcessingRecharge) selectedPackageForCheckout = null },
+        containerColor = themeState.elevatedCardColor,
+        title = {
+          Text(
+            text = "Confirm Coin Recharge",
+            color = MaterialTheme.colorScheme.onSurface,
+            fontWeight = FontWeight.Bold
+          )
+        },
+        text = {
+          Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+              text = "${String.format("%,d", pkg.coinAmount + pkg.bonusCoins)} Coins for $${String.format(Locale.US, "%.2f", pkg.usdPrice)}",
+              color = LivoGold,
+              fontWeight = FontWeight.ExtraBold,
+              fontSize = 15.sp
+            )
+            Text("Choose Payment Method:", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+            repository.paymentProviders.forEach { provider ->
+              FilterChip(
+                selected = selectedProvider.id == provider.id,
+                onClick = { selectedProvider = provider },
+                label = { Text("${provider.iconEmoji} ${provider.name}", fontSize = 12.sp) },
+                modifier = Modifier.fillMaxWidth()
+              )
+            }
+          }
+        },
+        confirmButton = {
+          Button(
+            onClick = {
+              isProcessingRecharge = true
+              coroutineScope.launch {
+                val res = repository.rechargeCoins(pkg = pkg, paymentProvider = selectedProvider.name)
+                isProcessingRecharge = false
+                res.onSuccess {
+                  selectedPackageForCheckout = null
+                  Toast.makeText(context, "Coins credited to your wallet!", Toast.LENGTH_SHORT).show()
+                }.onFailure { err ->
+                  Toast.makeText(context, err.message ?: "Recharge failed", Toast.LENGTH_LONG).show()
+                }
+              }
+            },
+            enabled = !isProcessingRecharge,
+            colors = ButtonDefaults.buttonColors(containerColor = LivoGold),
+            modifier = Modifier.heightIn(min = 48.dp)
+          ) {
+            Text(if (isProcessingRecharge) "Processing..." else "Pay & Recharge", color = Color.Black, fontWeight = FontWeight.Bold)
+          }
+        },
+        dismissButton = {
+          if (!isProcessingRecharge) {
+            TextButton(onClick = { selectedPackageForCheckout = null }) {
+              Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+          }
+        }
+      )
     }
   }
 }

@@ -1,5 +1,6 @@
 package com.example.ui.screens.admin
 
+import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -28,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.*
 import com.example.data.repository.LivoRepository
+import com.example.data.repository.ManagerAssetsEngine
 import com.example.ui.components.LivoMediaImage
 import com.example.ui.screens.enterprise.*
 import kotlinx.coroutines.launch
@@ -83,11 +85,16 @@ fun ManagerAssetStudioView(
   var badgeTier by remember { mutableStateOf("VIP") }
   var badgeEmoji by remember { mutableStateOf("🏅") }
   var isUploading by remember { mutableStateOf(false) }
+  var lastPickedAssetUri by remember { mutableStateOf<Uri?>(null) }
+  var isAnalyzing by remember { mutableStateOf(false) }
+  var aiSuggestion by remember { mutableStateOf<ManagerAssetsEngine.AssetAiSuggestion?>(null) }
 
   val mediaPicker = rememberLauncherForActivityResult(
     contract = ActivityResultContracts.PickVisualMedia()
   ) { uri ->
     if (uri != null) {
+      lastPickedAssetUri = uri
+      aiSuggestion = null
       scope.launch {
         isUploading = true
         val cat = when (selectedSubTab) {
@@ -164,7 +171,7 @@ fun ManagerAssetStudioView(
               fontSize = 14.sp
             )
 
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
               if (uploadedMediaUrl.isNotBlank()) {
                 LivoMediaImage(
                   model = uploadedMediaUrl,
@@ -180,7 +187,59 @@ fun ManagerAssetStudioView(
               ) {
                 Icon(Icons.Default.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text(if (isUploading) "Uploading..." else "Pick PNG / WEBP / GIF", fontSize = 12.sp)
+                Text(if (isUploading) "Uploading..." else "Pick PNG / WEBP / GIF", fontSize = 11.5.sp)
+              }
+              OutlinedButton(
+                onClick = {
+                  val targetUri = lastPickedAssetUri ?: return@OutlinedButton
+                  scope.launch {
+                    isAnalyzing = true
+                    val res = repository.managerAssets.analyzeDecorationAsset(context, targetUri, assetName)
+                    isAnalyzing = false
+                    res.onSuccess { sug ->
+                      aiSuggestion = sug
+                      if (assetName.isBlank()) assetName = sug.suggestedTitle
+                      if (assetDesc.isBlank()) assetDesc = sug.suggestedDescription
+                      Toast.makeText(context, "AI analyzed ${sug.widthPx}x${sug.heightPx} (${sug.base64Kb} KB)", Toast.LENGTH_SHORT).show()
+                    }.onFailure { err ->
+                      Toast.makeText(context, err.message ?: "AI analysis failed", Toast.LENGTH_SHORT).show()
+                    }
+                  }
+                },
+                enabled = lastPickedAssetUri != null && !isUploading && !isAnalyzing,
+                border = BorderStroke(1.dp, EnterpriseColors.Sky),
+                modifier = Modifier.heightIn(min = 48.dp).testTag("studio_ai_analyze_button")
+              ) {
+                Icon(Icons.Default.AutoAwesome, contentDescription = "AI Analyze Asset", tint = EnterpriseColors.Sky, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(if (isAnalyzing) "..." else "AI Analyze", color = EnterpriseColors.Sky, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+              }
+            }
+
+            aiSuggestion?.let { sug ->
+              Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = if (sug.isDuplicate) EnterpriseColors.Crimson.copy(alpha = 0.16f) else EnterpriseColors.Sky.copy(alpha = 0.12f),
+                border = BorderStroke(0.8.dp, if (sug.isDuplicate) EnterpriseColors.Crimson else EnterpriseColors.Sky),
+                modifier = Modifier.fillMaxWidth().testTag("studio_ai_suggestion_card")
+              ) {
+                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                  Text(
+                    text = "AI Media Inspector • ${sug.widthPx}×${sug.heightPx}px • ${sug.base64Kb} KB • Suggested: ${sug.suggestedCategory}",
+                    color = EnterpriseColors.Sky,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.sp
+                  )
+                  Text(sug.suggestedDescription, color = EnterpriseColors.TextMuted, fontSize = 10.5.sp)
+                  if (sug.isDuplicate) {
+                    Text(
+                      text = "Duplicate Alert (SHA-256 match): Matches existing '${sug.duplicateAssetName ?: "catalog asset"}'.",
+                      color = EnterpriseColors.Crimson,
+                      fontWeight = FontWeight.Bold,
+                      fontSize = 11.sp
+                    )
+                  }
+                }
               }
             }
 

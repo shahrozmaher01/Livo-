@@ -63,6 +63,9 @@ object FirestoreMappers {
       "suspendedUntilMillis" to user.suspendedUntilMillis.coerceAtLeast(0L),
       "banReason" to user.banReason?.take(300),
       "googleSubId" to user.googleSubId?.take(200),
+      "ownedRoomId" to user.ownedRoomId?.take(128),
+      "dateOfBirth" to user.dateOfBirth.take(32),
+      "showDobPublicly" to user.showDobPublicly,
       "createdAt" to FieldValue.serverTimestamp(),
       "updatedAt" to FieldValue.serverTimestamp()
     )
@@ -81,6 +84,7 @@ object FirestoreMappers {
       "avatarUrl" to user.avatarUrl.take(MAX_MEDIA_STR_LEN),
       "photoBase64" to effectivePhotoB64.take(MAX_MEDIA_STR_LEN),
       "bio" to user.bio.take(300),
+      "gender" to user.gender.take(32),
       "countryCode" to user.countryCode.take(16),
       "countryName" to user.countryName.take(80),
       "countryFlag" to user.countryFlag.take(16),
@@ -99,6 +103,9 @@ object FirestoreMappers {
       "isBanned" to user.isBanned,
       "isVerified" to user.isVerified,
       "suspendedUntilMillis" to user.suspendedUntilMillis.coerceAtLeast(0L),
+      "ownedRoomId" to user.ownedRoomId?.take(128),
+      "dateOfBirth" to if (user.showDobPublicly) user.dateOfBirth.take(32) else "",
+      "showDobPublicly" to user.showDobPublicly,
       "status" to if (user.isBanned) "BANNED" else "ACTIVE",
       "createdAt" to FieldValue.serverTimestamp(),
       "updatedAt" to FieldValue.serverTimestamp()
@@ -150,7 +157,10 @@ object FirestoreMappers {
       banReason = d["banReason"].asNullableStr(),
       googleSubId = d["googleSubId"].asNullableStr(),
       createdAt = doc.timestampMillis("createdAt"),
-      photoBase64 = photoBase64
+      photoBase64 = photoBase64,
+      ownedRoomId = d["ownedRoomId"].asNullableStr(),
+      dateOfBirth = d["dateOfBirth"].asStr(""),
+      showDobPublicly = d["showDobPublicly"].asBool(false)
     )
   }
 

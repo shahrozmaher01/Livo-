@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.util.Log
 import androidx.credentials.CredentialManager
+import com.example.data.audio.RoomMusicEngine
 import com.example.data.audio.VoiceConnectionState
 import com.example.data.audio.VoiceEngine
 import com.example.data.audio.VoiceRoomForegroundService
@@ -13,11 +14,7 @@ import com.example.data.remote.LivoApiService
 import com.example.data.remote.LivoWebSocketClient
 import com.example.data.remote.NetworkStatus
 import com.example.data.remote.SendGiftResponse
-import com.example.data.remote.cloud.AccountSyncState
-import com.example.data.remote.cloud.FirestoreAuthManager
-import com.example.data.remote.cloud.LivoCloudMediaManager
-import com.example.data.remote.cloud.LivoCloudSyncEngine
-import com.example.data.remote.cloud.buildSyncError
+import com.example.data.remote.cloud.*
 import com.google.firebase.auth.FirebaseUser
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
@@ -198,6 +195,15 @@ class LivoRepository(
     )
   }
 
+  val roomMusic: RoomMusicEngine by lazy {
+    RoomMusicEngine(
+      context = context,
+      database = database,
+      getCurrentUser = { _currentUser.value },
+      cloudWriters = { cloudSyncEngine.writers }
+    )
+  }
+
   val managerAssets: ManagerAssetsEngine by lazy {
     ManagerAssetsEngine(
       database = database,
@@ -309,6 +315,7 @@ class LivoRepository(
   suspend fun refreshHomeRooms(): Boolean = withContext(Dispatchers.IO) {
     val synced = cloudSyncEngine.refreshActiveRoomsFromCloud()
     detectAndCleanupInactiveRooms()
+    banners.pruneExpiredBanners()
     synced
   }
 
@@ -870,9 +877,36 @@ class LivoRepository(
     }
   }
 
+  suspend fun updateUserGenderAndDob(
+    gender: String,
+    dateOfBirth: String,
+    showDobPublicly: Boolean
+  ): Result<UserEntity> = withContext(Dispatchers.IO) {
+    val user = _currentUser.value ?: return@withContext Result.failure(IllegalStateException("Not logged in"))
+    val cleanGender = gender.trim().ifBlank { user.gender }
+    val cleanDob = dateOfBirth.trim()
+    val updated = user.copy(
+      gender = cleanGender,
+      dateOfBirth = cleanDob,
+      showDobPublicly = showDobPublicly
+    )
+    database.userDao().updateUser(updated)
+    _currentUser.value = updated
+    cloudSyncEngine.writers.updateUserProfiles(updated)
+    Result.success(updated)
+  }
+
   suspend fun searchUsers(query: String): List<UserEntity> = withContext(Dispatchers.IO) {
-    val numeric = query.toLongOrNull() ?: -1L
-    database.userDao().searchUsers(numeric, query.trim())
+    val clean = query.trim()
+    val numeric = clean.toLongOrNull() ?: -1L
+    val localMatches = database.userDao().searchUsers(numeric, clean)
+    if (numeric > 0L) {
+      val cloudMatch = cloudSyncEngine.queryUserByLivoIdFromCloud(numeric)
+      if (cloudMatch != null && localMatches.none { it.id == cloudMatch.id }) {
+        return@withContext listOf(cloudMatch) + localMatches
+      }
+    }
+    localMatches
   }
 
   suspend fun searchUserByLivoIdOnline(livoId: Long): UserEntity? = withContext(Dispatchers.IO) {
@@ -984,11 +1018,41 @@ class LivoRepository(
     val trimmedTitle = title.trim()
     require(trimmedTitle.isNotBlank()) { "Room name cannot be empty" }
 
-    // Prevent duplicate active room creation with same title by the same owner
-    val existingDuplicate = database.roomDao().getActiveRoomByOwnerAndTitle(user.id, trimmedTitle)
-    if (existingDuplicate != null) {
-      joinRoom(existingDuplicate.id)
-      return@withContext database.roomDao().getRoomById(existingDuplicate.id) ?: existingDuplicate
+    // Enforce permanent single My Room per user: if owner already has a room, reopen & update it cleanly instead of duplicating
+    val existingOwnRoom = user.ownedRoomId?.let { database.roomDao().getRoomById(it) }
+      ?: database.roomDao().getRoomByOwnerAnyStatus(user.id)
+    if (existingOwnRoom != null) {
+      val nowReopen = System.currentTimeMillis()
+      val resolvedDpExisting = if (coverUrl.isNotBlank()) coverUrl else existingOwnRoom.coverUrl
+      val resolvedBgExisting = if (backgroundUrl.isNotBlank()) backgroundUrl else existingOwnRoom.backgroundUrl
+      val reopened = existingOwnRoom.copy(
+        title = trimmedTitle,
+        category = category,
+        announcement = announcement.ifBlank { existingOwnRoom.announcement },
+        coverUrl = resolvedDpExisting,
+        dpBase64 = if (resolvedDpExisting.startsWith("data:image/", ignoreCase = true)) resolvedDpExisting else existingOwnRoom.dpBase64,
+        backgroundUrl = resolvedBgExisting,
+        coverBase64 = if (resolvedBgExisting.startsWith("data:image/", ignoreCase = true)) resolvedBgExisting else existingOwnRoom.coverBase64,
+        isActive = true,
+        status = "ACTIVE",
+        reopenedAt = nowReopen,
+        lastHeartbeatAt = nowReopen
+      )
+      database.roomDao().insertRoom(reopened)
+      if (user.ownedRoomId != reopened.id) {
+        val updatedUser = user.copy(ownedRoomId = reopened.id)
+        database.userDao().updateUser(updatedUser)
+        _currentUser.value = updatedUser
+        cloudSyncEngine.writers.updateUserProfiles(updatedUser)
+      }
+      val seats = database.roomDao().getSeatsForRoom(reopened.id).ifEmpty {
+        (0 until reopened.seatCount.coerceAtLeast(8)).map { idx ->
+          RoomSeatEntity(roomId = reopened.id, seatIndex = idx)
+        }.also { database.roomDao().insertSeats(it) }
+      }
+      cloudSyncEngine.writers.publishRoom(reopened, seats)
+      joinRoom(reopened.id)
+      return@withContext database.roomDao().getRoomById(reopened.id) ?: reopened
     }
 
     val roomNumber = 100000L + Random.nextInt(900000)
@@ -1021,6 +1085,10 @@ class LivoRepository(
       ownerCountryFlag = user.countryFlag
     )
     database.roomDao().insertRoom(room)
+    val updatedUserWithRoom = user.copy(ownedRoomId = room.id)
+    database.userDao().updateUser(updatedUserWithRoom)
+    _currentUser.value = updatedUserWithRoom
+    cloudSyncEngine.writers.updateUserProfiles(updatedUserWithRoom)
 
     // Initialize seats (Seat 0 occupied by room creator)
     val seats = (0 until seatCount).map { index ->
@@ -1139,12 +1207,14 @@ class LivoRepository(
       cloudSyncEngine.writers.upsertActivityLog(hostSession)
     }
 
-    // Connect audio & websocket + keep room alive in foreground service
+    // Connect audio, synced music & websocket + keep room alive in foreground service
     voiceEngine.joinRoomVoice(roomId)
+    roomMusic.attachToRoom(roomId)
     VoiceRoomForegroundService.startOrUpdate(context, updatedRoom.title, updatedRoom.roomNumber)
     webSocketClient.connectToRoom(roomId)
     startHeartbeat(roomId, user.id)
     roomEngine.syncRoomCounts(roomId)
+    recordRecentRoomVisit(updatedRoom)
 
     if (existingParticipant != exactCount) {
       roomEngine.recordNonSpamJoinMessage(roomId, user)
@@ -1253,6 +1323,7 @@ class LivoRepository(
     VoiceRoomForegroundService.stop(context)
     val room = _currentRoom.value ?: return
     val user = _currentUser.value
+    roomMusic.stopOnRoomExit()
     voiceEngine.leaveRoomVoice()
     webSocketClient.disconnect()
     currentRoomSessionUserId = null
@@ -1266,6 +1337,7 @@ class LivoRepository(
     VoiceRoomForegroundService.stop(context)
     val room = _currentRoom.value ?: return@withContext
     val user = _currentUser.value
+    roomMusic.stopOnRoomExit()
     voiceEngine.leaveRoomVoice()
     webSocketClient.disconnect()
     currentRoomSessionUserId = null
@@ -1312,11 +1384,15 @@ class LivoRepository(
         cloudSyncEngine.writers.upsertActivityLog(updatedLog)
       }
     }
+    roomMusic.stopAndClearForRoomClose(roomId)
     cloudSyncEngine.writers.closeOrDeleteRoom(roomId, delete = true)
     database.roomDao().removeParticipantsForRoom(roomId)
     database.roomDao().deleteSeatsForRoom(roomId)
     database.roomDao().deleteRoom(roomId)
+    database.followedRecentRoomDao().deleteFollowedRoomAllUsers(roomId)
+    database.followedRecentRoomDao().deleteRecentRoomAllUsers(roomId)
     if (_currentRoom.value?.id == roomId) {
+      roomMusic.stopOnRoomExit()
       voiceEngine.leaveRoomVoice()
       webSocketClient.disconnect()
       _currentRoom.value = null
@@ -1340,10 +1416,12 @@ class LivoRepository(
         cloudSyncEngine.writers.upsertActivityLog(updatedLog)
       }
     }
+    roomMusic.stopAndClearForRoomClose(roomId)
     cloudSyncEngine.writers.closeOrDeleteRoom(roomId, delete = false)
     database.roomDao().removeParticipantsForRoom(roomId)
     database.roomDao().closeRoom(roomId)
     if (_currentRoom.value?.id == roomId) {
+      roomMusic.stopOnRoomExit()
       voiceEngine.leaveRoomVoice()
       webSocketClient.disconnect()
       _currentRoom.value = null
@@ -1351,8 +1429,194 @@ class LivoRepository(
   }
 
   suspend fun searchRooms(query: String): List<RoomEntity> = withContext(Dispatchers.IO) {
-    val number = query.toLongOrNull() ?: -1L
-    database.roomDao().searchRooms(number, query.trim())
+    cloudSyncEngine.refreshActiveRoomsFromCloud()
+    val clean = query.trim()
+    val number = clean.toLongOrNull() ?: -1L
+    val results = if (clean.isBlank()) {
+      database.roomDao().getActiveRoomsSnapshot()
+    } else {
+      database.roomDao().searchRooms(number, clean)
+    }
+    results.sortedWith(
+      compareByDescending<RoomEntity> { it.isActive && it.status == "ACTIVE" && it.listenersCount >= 1 }
+        .thenByDescending { it.listenersCount }
+        .thenByDescending { it.lastHeartbeatAt }
+    )
+  }
+
+  // ==========================================================================
+  // Permanent My Room, Recently Visited Rooms & Followed Rooms Hub
+  // ==========================================================================
+  data class RoomSummaryCardItem(
+    val roomId: String,
+    val roomName: String,
+    val roomDp: String,
+    val ownerUid: String,
+    val isLive: Boolean,
+    val listenersCount: Int,
+    val roomNumber: Long,
+    val timestamp: Long
+  )
+
+  fun observeMyRoom(userId: String): Flow<RoomEntity?> =
+    database.roomDao().observeRoomByOwnerAnyStatus(userId)
+
+  suspend fun openOrCreateMyRoom(
+    fallbackTitle: String = "",
+    category: RoomCategory = RoomCategory.CHAT
+  ): Result<RoomEntity> = withContext(Dispatchers.IO) {
+    val user = _currentUser.value ?: return@withContext Result.failure(IllegalStateException("Authentication required."))
+    val existing = user.ownedRoomId?.let { database.roomDao().getRoomById(it) }
+      ?: database.roomDao().getRoomByOwnerAnyStatus(user.id)
+    if (existing != null) {
+      val now = System.currentTimeMillis()
+      val reopened = if (!existing.isActive || existing.status != "ACTIVE") {
+        existing.copy(isActive = true, status = "ACTIVE", reopenedAt = now, lastHeartbeatAt = now)
+      } else {
+        existing.copy(lastHeartbeatAt = now)
+      }
+      database.roomDao().insertRoom(reopened)
+      if (user.ownedRoomId != reopened.id) {
+        val updatedUser = user.copy(ownedRoomId = reopened.id)
+        database.userDao().updateUser(updatedUser)
+        _currentUser.value = updatedUser
+        cloudSyncEngine.writers.updateUserProfiles(updatedUser)
+      }
+      val seats = database.roomDao().getSeatsForRoom(reopened.id).ifEmpty {
+        (0 until reopened.seatCount.coerceAtLeast(8)).map { idx ->
+          RoomSeatEntity(roomId = reopened.id, seatIndex = idx)
+        }.also { database.roomDao().insertSeats(it) }
+      }
+      cloudSyncEngine.writers.publishRoom(reopened, seats)
+      val joined = joinRoom(reopened.id)
+      return@withContext if (joined) {
+        Result.success(database.roomDao().getRoomById(reopened.id) ?: reopened)
+      } else {
+        Result.failure(IllegalStateException("Could not enter My Room."))
+      }
+    }
+    if (fallbackTitle.isBlank()) {
+      return@withContext Result.failure(IllegalStateException("CREATE_MY_ROOM_REQUIRED"))
+    }
+    runCatching {
+      createRoom(
+        title = fallbackTitle,
+        category = category,
+        coverUrl = user.avatarUrl,
+        backgroundUrl = "",
+        announcement = "Welcome to ${user.nickname}'s Room!",
+        seatCount = 8
+      )
+    }
+  }
+
+  fun observeIsFollowingRoom(roomId: String): Flow<Boolean> {
+    val uid = _currentUser.value?.id ?: return flowOf(false)
+    return database.followedRecentRoomDao().observeIsFollowingRoom(uid, roomId).map { it > 0 }
+  }
+
+  suspend fun followRoom(room: RoomEntity): Result<Unit> = withContext(Dispatchers.IO) {
+    val user = _currentUser.value ?: return@withContext Result.failure(IllegalStateException("Authentication required."))
+    val entity = FollowedRoomEntity(
+      userId = user.id,
+      roomId = room.id,
+      roomName = room.title,
+      roomImage = room.dpBase64.ifBlank { room.coverUrl },
+      ownerUid = room.ownerId,
+      followedAt = System.currentTimeMillis()
+    )
+    database.followedRecentRoomDao().upsertFollowedRoom(entity)
+    cloudSyncEngine.writers.syncFollowedRoom(entity)
+  }
+
+  suspend fun unfollowRoom(roomId: String): Result<Unit> = withContext(Dispatchers.IO) {
+    val user = _currentUser.value ?: return@withContext Result.failure(IllegalStateException("Authentication required."))
+    database.followedRecentRoomDao().deleteFollowedRoom(user.id, roomId)
+    cloudSyncEngine.writers.deleteFollowedRoom(user.id, roomId)
+  }
+
+  suspend fun openFollowedOrRecentRoom(roomId: String): Result<Unit> = withContext(Dispatchers.IO) {
+    val room = database.roomDao().getRoomById(roomId)
+      ?: return@withContext Result.failure(IllegalStateException("This room has been permanently deleted."))
+    if (!room.isActive || room.status != "ACTIVE") {
+      return@withContext Result.failure(IllegalStateException("${room.title} is currently OFFLINE."))
+    }
+    val ok = joinRoom(roomId)
+    if (ok) Result.success(Unit) else Result.failure(IllegalStateException("Unable to enter room."))
+  }
+
+  fun observeFollowedRoomsWithDetails(userId: String): Flow<List<RoomSummaryCardItem>> =
+    combine(
+      database.followedRecentRoomDao().observeFollowedRooms(userId),
+      database.roomDao().observeAllRooms()
+    ) { followed, rooms ->
+      val roomMap = rooms.associateBy { it.id }
+      followed.map { f ->
+        val r = roomMap[f.roomId]
+        val isLive = r != null && r.isActive && r.status == "ACTIVE" && r.listenersCount >= 1
+        RoomSummaryCardItem(
+          roomId = f.roomId,
+          roomName = r?.title?.ifBlank { f.roomName } ?: f.roomName,
+          roomDp = r?.let { it.dpBase64.ifBlank { it.coverUrl } }.orEmpty().ifBlank { f.roomImage },
+          ownerUid = r?.ownerId ?: f.ownerUid,
+          isLive = isLive,
+          listenersCount = if (isLive) (r?.listenersCount ?: 0) else 0,
+          roomNumber = r?.roomNumber ?: 0L,
+          timestamp = f.followedAt
+        )
+      }.sortedWith(
+        compareByDescending<RoomSummaryCardItem> { it.isLive }
+          .thenByDescending { it.listenersCount }
+          .thenByDescending { it.timestamp }
+      )
+    }
+
+  suspend fun recordRecentRoomVisit(room: RoomEntity) = withContext(Dispatchers.IO) {
+    val user = _currentUser.value ?: return@withContext
+    val recent = RecentRoomEntity(
+      userId = user.id,
+      roomId = room.id,
+      roomName = room.title,
+      roomImage = room.dpBase64.ifBlank { room.coverUrl },
+      ownerUid = room.ownerId,
+      lastVisitedAt = System.currentTimeMillis()
+    )
+    val dao = database.followedRecentRoomDao()
+    dao.upsertRecentRoom(recent)
+    dao.pruneOldRecentRooms(user.id, 20)
+    cloudSyncEngine.writers.syncRecentRoom(recent)
+  }
+
+  fun observeRecentRoomsWithDetails(userId: String): Flow<List<RoomSummaryCardItem>> =
+    combine(
+      database.followedRecentRoomDao().observeRecentRooms(userId),
+      database.roomDao().observeAllRooms()
+    ) { recents, rooms ->
+      val roomMap = rooms.associateBy { it.id }
+      recents.mapNotNull { rec ->
+        val r = roomMap[rec.roomId]
+        if (r != null && (r.status == "CLOSED" || r.status == "DELETED")) {
+          null
+        } else {
+          val isLive = r != null && r.isActive && r.status == "ACTIVE" && r.listenersCount >= 1
+          RoomSummaryCardItem(
+            roomId = rec.roomId,
+            roomName = r?.title?.ifBlank { rec.roomName } ?: rec.roomName,
+            roomDp = r?.let { it.dpBase64.ifBlank { it.coverUrl } }.orEmpty().ifBlank { rec.roomImage },
+            ownerUid = r?.ownerId ?: rec.ownerUid,
+            isLive = isLive,
+            listenersCount = if (isLive) (r?.listenersCount ?: 0) else 0,
+            roomNumber = r?.roomNumber ?: 0L,
+            timestamp = rec.lastVisitedAt
+          )
+        }
+      }.take(20)
+    }
+
+  suspend fun clearRecentRooms(): Result<Unit> = withContext(Dispatchers.IO) {
+    val user = _currentUser.value ?: return@withContext Result.failure(IllegalStateException("Not logged in"))
+    database.followedRecentRoomDao().clearRecentRooms(user.id)
+    cloudSyncEngine.writers.clearRecentRoomsInCloud(user.id)
   }
 
   fun observeSeatsForRoom(roomId: String): Flow<List<RoomSeatEntity>> =
@@ -1461,6 +1725,14 @@ class LivoRepository(
       coverBase64 = encoded.dataUri
     )
     res.map { encoded.dataUri }
+  }
+
+  suspend fun removeRoomWallpaper(roomId: String): Result<RoomEntity> = withContext(Dispatchers.IO) {
+    roomEngine.updateRoomCustomization(
+      roomId = roomId,
+      backgroundUrl = "",
+      coverBase64 = ""
+    )
   }
 
   // ==========================================================================
@@ -3635,6 +3907,7 @@ class LivoRepository(
   }
 
   suspend fun toggleLikeReel(reelId: String) = withContext(Dispatchers.IO) {
+    val actor = _currentUser.value
     val alreadyLiked = reelId in _likedReelIds.value
     val delta = if (alreadyLiked) -1L else 1L
     if (alreadyLiked) {
@@ -3642,8 +3915,19 @@ class LivoRepository(
     } else {
       _likedReelIds.update { it + reelId }
     }
-    database.mediaStoriesDao().getReelById(reelId)?.let { r ->
-      database.mediaStoriesDao().upsertReel(r.copy(likesCount = (r.likesCount + delta).coerceAtLeast(0L)))
+    val reel = database.mediaStoriesDao().getReelById(reelId)
+    if (reel != null) {
+      database.mediaStoriesDao().upsertReel(reel.copy(likesCount = (reel.likesCount + delta).coerceAtLeast(0L)))
+      if (delta > 0L && actor != null && reel.creatorId != actor.id) {
+        val notif = NotificationEntity(
+          userId = reel.creatorId,
+          title = "New LIVO Like",
+          content = "${actor.nickname} liked your LIVO post.",
+          type = "LIKE"
+        )
+        database.socialDao().insertNotification(notif)
+        cloudSyncEngine.writers.syncNotification(notif)
+      }
     }
     cloudSyncEngine.writers.updateReelCounters(reelId, likesDelta = delta)
   }
@@ -3668,13 +3952,56 @@ class LivoRepository(
       content = content.trim()
     )
     database.mediaStoriesDao().insertReelComment(newComment)
-    database.mediaStoriesDao().getReelById(reelId)?.let { r ->
-      database.mediaStoriesDao().upsertReel(r.copy(commentsCount = r.commentsCount + 1))
+    val reel = database.mediaStoriesDao().getReelById(reelId)
+    if (reel != null) {
+      database.mediaStoriesDao().upsertReel(reel.copy(commentsCount = reel.commentsCount + 1))
+      if (user != null && reel.creatorId != user.id) {
+        val notif = NotificationEntity(
+          userId = reel.creatorId,
+          title = "New LIVO Comment",
+          content = "${user.nickname} commented: ${content.trim().take(70)}",
+          type = "COMMENT"
+        )
+        database.socialDao().insertNotification(notif)
+        cloudSyncEngine.writers.syncNotification(notif)
+      }
     }
     cloudSyncEngine.writers.publishReelComment(newComment)
     cloudSyncEngine.writers.updateReelCounters(reelId, commentsDelta = 1L)
     newComment
   }
+
+  suspend fun deleteOwnReel(reelId: String): Result<Unit> = withContext(Dispatchers.IO) {
+    val user = _currentUser.value ?: return@withContext Result.failure(IllegalStateException("Authentication required."))
+    val reel = database.mediaStoriesDao().getReelById(reelId)
+      ?: return@withContext Result.failure(IllegalArgumentException("LIVO post not found."))
+    if (reel.creatorId != user.id && !user.isSuperOfficialAdmin()) {
+      return@withContext Result.failure(IllegalStateException("Only the creator can delete their LIVO post."))
+    }
+    database.mediaStoriesDao().deleteReel(reelId)
+    cloudSyncEngine.writers.deleteReelFromCloud(reelId)
+    Result.success(Unit)
+  }
+
+  suspend fun shareReelToMutualFriends(reel: ReelEntity, friendUserIds: List<String>): Result<Int> =
+    withContext(Dispatchers.IO) {
+      var sentCount = 0
+      friendUserIds.distinct().forEach { peerId ->
+        val res = sendPrivateMessage(
+          peerUserId = peerId,
+          text = "Shared a LIVO post by ${reel.creatorName}: ${reel.caption.take(80)} #LIVO",
+          mediaType = "TEXT"
+        )
+        if (res.isSuccess) {
+          sentCount++
+          incrementShareCount(reel.id)
+        }
+      }
+      if (sentCount == 0 && friendUserIds.isNotEmpty()) {
+        return@withContext Result.failure(IllegalStateException("Could not share to selected mutual friends."))
+      }
+      Result.success(sentCount)
+    }
 
   suspend fun deleteComment(reelId: String, commentId: String) = withContext(Dispatchers.IO) {
     database.mediaStoriesDao().getReelById(reelId)?.let { r ->

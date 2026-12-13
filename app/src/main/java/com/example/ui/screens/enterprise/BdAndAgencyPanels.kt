@@ -19,6 +19,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.*
+import com.example.data.repository.EnterpriseManagementEngine
 import com.example.data.repository.LivoRepository
 import kotlinx.coroutines.launch
 
@@ -167,6 +168,7 @@ fun AgencyOperationsView(
   var showAddHostDialog by remember { mutableStateOf(false) }
   var showTransferDialog by remember { mutableStateOf(false) }
   var showCreateAgencyDialog by remember { mutableStateOf(false) }
+  var detailsSnapshot by remember { mutableStateOf<EnterpriseManagementEngine.AgencyDetailsSnapshot?>(null) }
   var selectedAgency by remember(agencies) { mutableStateOf(agencies.firstOrNull { it.ownerId == activePanel.userId } ?: agencies.firstOrNull()) }
 
   val members by remember(selectedAgency) {
@@ -231,12 +233,31 @@ fun AgencyOperationsView(
           onClick = { selectedAgency = ag },
           modifier = Modifier.fillMaxWidth()
         ) {
-          Column(modifier = Modifier.padding(12.dp)) {
-            Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-              Text("${ag.name} (${ag.agencyCode})", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+          Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+              Text("${ag.name} (${ag.agencyCode})", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.weight(1f))
               EnterpriseStatusPill(ag.status, if (ag.status == "ACTIVE") EnterpriseColors.Emerald else EnterpriseColors.GoldPrimary)
             }
             Text("Owner: ${ag.ownerName} • Active Hosts: ${ag.totalMembers} • Diamonds: ${formatCompactNumber(ag.totalMonthlyDiamonds)}", color = EnterpriseColors.TextMuted, fontSize = 11.sp)
+            Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
+              OutlinedButton(
+                onClick = {
+                  selectedAgency = ag
+                  scope.launch {
+                    val snap = repository.enterprise.getAgencyDetailsSnapshot(ag.id)
+                    if (snap != null) detailsSnapshot = snap
+                    else Toast.makeText(context, "Unable to load agency details", Toast.LENGTH_SHORT).show()
+                  }
+                },
+                border = BorderStroke(0.9.dp, EnterpriseColors.Sky.copy(alpha = 0.7f)),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                modifier = Modifier.heightIn(min = 48.dp).testTag("agency_details_btn_${ag.id}")
+              ) {
+                Icon(Icons.Default.Visibility, contentDescription = "View Agency Details", tint = EnterpriseColors.Sky, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Agency Details & Live Rooms", color = EnterpriseColors.Sky, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+              }
+            }
           }
         }
       }
@@ -374,6 +395,112 @@ fun AgencyOperationsView(
       }
     )
   }
+
+  detailsSnapshot?.let { snap ->
+    var memberSearch by remember(snap.agency.id) { mutableStateOf("") }
+    val filteredMembers = remember(snap.members, memberSearch) {
+      val q = memberSearch.trim()
+      if (q.isBlank()) snap.members
+      else snap.members.filter {
+        it.userName.contains(q, true) || it.userLivoId.toString().contains(q)
+      }
+    }
+    AlertDialog(
+      onDismissRequest = { detailsSnapshot = null },
+      containerColor = EnterpriseColors.SurfaceCard,
+      title = {
+        Column {
+          Text("${snap.agency.name} (Code: ${snap.agency.agencyCode})", color = EnterpriseColors.GoldBright, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+          Text("Owner: ${snap.agency.ownerName} • Hosts: ${snap.members.size} • Live Rooms: ${snap.liveRoomsSorted.size}", color = EnterpriseColors.TextMuted, fontSize = 11.sp)
+        }
+      },
+      text = {
+        LazyColumn(
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+          modifier = Modifier.heightIn(max = 420.dp).fillMaxWidth()
+        ) {
+          item {
+            Text("Live Agency Rooms (By Active Listeners)", color = EnterpriseColors.Emerald, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+          }
+          if (snap.liveRoomsSorted.isEmpty()) {
+            item {
+              Text("No active live rooms from agency members right now.", color = EnterpriseColors.TextMuted, fontSize = 11.5.sp)
+            }
+          } else {
+            items(snap.liveRoomsSorted, key = { it.id }) { room ->
+              Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = EnterpriseColors.SurfaceElevated,
+                border = BorderStroke(0.8.dp, EnterpriseColors.Emerald.copy(alpha = 0.5f)),
+                modifier = Modifier.fillMaxWidth()
+              ) {
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  modifier = Modifier.padding(10.dp)
+                ) {
+                  Column(modifier = Modifier.weight(1f)) {
+                    Text("${room.title} (#${room.roomNumber})", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                    Text("Host: ${room.ownerName}", color = EnterpriseColors.TextMuted, fontSize = 11.sp)
+                  }
+                  EnterpriseStatusPill("${room.listenersCount} Live", EnterpriseColors.Emerald)
+                }
+              }
+            }
+          }
+
+          item {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text("Agency Members (${filteredMembers.size}/${snap.members.size})", color = EnterpriseColors.GoldBright, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+            Spacer(modifier = Modifier.height(4.dp))
+            OutlinedTextField(
+              value = memberSearch,
+              onValueChange = { memberSearch = it },
+              label = { Text("Search host by name or Livo ID") },
+              leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search hosts") },
+              colors = enterpriseTextFieldColors(),
+              singleLine = true,
+              modifier = Modifier.fillMaxWidth().testTag("agency_details_member_search")
+            )
+          }
+          if (filteredMembers.isEmpty()) {
+            item {
+              Text("No matching members found.", color = EnterpriseColors.TextMuted, fontSize = 11.5.sp)
+            }
+          } else {
+            items(filteredMembers, key = { "${it.agencyId}_${it.userId}" }) { m ->
+              Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = Color(0xFF0A1022),
+                border = BorderStroke(0.7.dp, EnterpriseColors.BorderSubtle),
+                modifier = Modifier.fillMaxWidth()
+              ) {
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  modifier = Modifier.padding(10.dp)
+                ) {
+                  Column(modifier = Modifier.weight(1f)) {
+                    Text("${m.userName} (ID: ${m.userLivoId})", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Text("${m.roleInAgency} • ${m.status}", color = EnterpriseColors.TextMuted, fontSize = 10.5.sp)
+                  }
+                  EnterpriseStatusPill(m.roleInAgency, if (m.roleInAgency == "Owner") EnterpriseColors.GoldPrimary else EnterpriseColors.Sky)
+                }
+              }
+            }
+          }
+        }
+      },
+      confirmButton = {
+        TextButton(
+          onClick = { detailsSnapshot = null },
+          modifier = Modifier.heightIn(min = 48.dp)
+        ) {
+          Text("Close", color = EnterpriseColors.GoldBright, fontWeight = FontWeight.Bold)
+        }
+      }
+    )
+  }
 }
 
 @Composable
@@ -432,7 +559,7 @@ private fun CreateAgencyDialog(
     text = {
       Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Agency Name") }, colors = enterpriseTextFieldColors())
-        OutlinedTextField(value = code, onValueChange = { code = it.uppercase() }, label = { Text("Unique Agency Code (e.g. STAR99)") }, colors = enterpriseTextFieldColors())
+        OutlinedTextField(value = code, onValueChange = { code = it.filter(Char::isDigit).take(5) }, label = { Text("5-Digit Agency Code (e.g. 48291)") }, colors = enterpriseTextFieldColors())
         OutlinedTextField(value = ownerLivo, onValueChange = { ownerLivo = it.filter { c -> c.isDigit() } }, label = { Text("Agency Owner LIVO ID") }, colors = enterpriseTextFieldColors())
         OutlinedTextField(value = desc, onValueChange = { desc = it }, label = { Text("Description") }, colors = enterpriseTextFieldColors())
         OutlinedTextField(value = validity, onValueChange = { validity = it }, label = { Text("Validity Days (-1 for Permanent)") }, colors = enterpriseTextFieldColors())

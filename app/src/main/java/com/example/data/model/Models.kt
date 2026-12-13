@@ -62,7 +62,10 @@ data class UserEntity(
   val suspendedUntilMillis: Long = 0L,
   val googleSubId: String? = null, // Permanent verified Google Account subject identifier
   val createdAt: Long = System.currentTimeMillis(),
-  val photoBase64: String = ""
+  val photoBase64: String = "",
+  val ownedRoomId: String? = null,
+  val dateOfBirth: String = "",
+  val showDobPublicly: Boolean = false
 )
 
 fun UserEntity.isSuperOfficialAdmin(): Boolean =

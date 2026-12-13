@@ -2001,6 +2001,165 @@ test("Greedy Cat Mini-Game: bounded stats, immutable scores, official-only achie
   await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("greedy_cat_sessions").doc("run_active").get());
 });
 
+// ============================================================================
+// 11. Followed/Recent Rooms, Room Music Sync, Panel Invitations, 5-Digit Agency Codes & VIP Ceiling
+// ============================================================================
+test("RoomsHub, Synced Music, Panel Invitations, Agency Codes, and VIP Ceiling rules enforce zero-trust isolation", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: "alice@example.com", email_verified: true }).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID, { email: "bob@example.com", email_verified: true }).firestore();
+  const officialDb = testEnv.authenticatedContext(OFFICIAL_UID, { email: OFFICIAL_EMAIL, email_verified: true }).firestore();
+  const ts = pastDate(2500);
+
+  // 1. Followed Rooms & Recent Rooms isolation
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("followedRooms").doc("room_alice").set({
+      userId: ALICE_UID,
+      roomId: "room_alice",
+      roomName: "Alice Lounge",
+      updatedAt: ts,
+    })
+  );
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("followedRooms").doc("room_alice").get());
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("recentRooms").doc("room_alice").set({
+      userId: ALICE_UID,
+      roomId: "room_alice",
+      roomName: "Alice Lounge",
+      updatedAt: ts,
+    })
+  );
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("recentRooms").doc("room_alice").delete());
+
+  // 2. Active Room + Synchronized Music State controller enforcement
+  await assertSucceeds(
+    aliceDb.collection("rooms").doc("room_music_1").set({
+      roomNumber: 556677,
+      title: "Music Room",
+      ownerId: ALICE_UID,
+      ownerLivoId: 10002001,
+      ownerName: "AliceVoice",
+      category: "MUSIC",
+      seatCount: 8,
+      isActive: true,
+      status: "ACTIVE",
+      listenersCount: 2,
+      occupiedSeatsCount: 1,
+      lastHeartbeatAt: Date.now() - 1000,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("rooms").doc("room_music_1").collection("music").doc("state").set({
+      roomId: "room_music_1",
+      trackId: "track_1",
+      trackTitle: "Midnight Vibe",
+      isPlaying: true,
+      authorizedControllerUidsCsv: BOB_UID,
+      updatedAt: ts,
+    })
+  );
+  // Bob is authorized to control playback, NOT to hijack authorizedControllerUidsCsv
+  await assertSucceeds(
+    bobDb.collection("rooms").doc("room_music_1").collection("music").doc("state").update({
+      isPlaying: false,
+      updatedAt: pastDate(1000),
+    })
+  );
+  await assertFails(
+    bobDb.collection("rooms").doc("room_music_1").collection("music").doc("state").update({
+      authorizedControllerUidsCsv: "",
+      updatedAt: pastDate(500),
+    })
+  );
+
+  // 3. Panel Invitations workflow + enterprise_panels activation on acceptance
+  await assertFails(
+    bobDb.collection("panel_invitations").doc("inv_fake").set({
+      invitationId: "inv_fake",
+      senderUserId: BOB_UID,
+      targetUserId: ALICE_UID,
+      panelType: "ADMIN",
+      hierarchyLevel: 4,
+      status: "PENDING",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    officialDb.collection("panel_invitations").doc("inv_manager_1").set({
+      invitationId: "inv_manager_1",
+      senderUserId: OFFICIAL_UID,
+      targetUserId: ALICE_UID,
+      panelType: "MANAGER",
+      hierarchyLevel: 2,
+      status: "PENDING",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertFails(bobDb.collection("panel_invitations").doc("inv_manager_1").get());
+  await assertSucceeds(
+    aliceDb.collection("panel_invitations").doc("inv_manager_1").update({
+      status: "ACCEPTED",
+      respondedAtMillis: Date.now(),
+      updatedAt: pastDate(800),
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("enterprise_panels").doc("inv_manager_1").set({
+      panelId: "inv_manager_1",
+      accountId: "MGR-10002001",
+      userId: ALICE_UID,
+      userLivoId: 10002001,
+      userName: "AliceVoice",
+      panelType: "MANAGER",
+      hierarchyLevel: 2,
+      permissionsCsv: "VIEW,EDIT",
+      status: "ACTIVE",
+      parentUserId: OFFICIAL_UID,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // 4. 5-digit Unique Agency Code Registry
+  await assertFails(
+    aliceDb.collection("agency_codes").doc("123").set({
+      code: "123",
+      agencyId: "ag_1",
+      createdAt: ts,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("agency_codes").doc("48291").set({
+      code: "48291",
+      agencyId: "ag_1",
+      createdAt: ts,
+    })
+  );
+
+  // 5. VIP Ceiling Overrides (Super Official only)
+  await assertFails(
+    aliceDb.collection("vip_ceiling_overrides").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      panelType: "SUPER_ADMIN",
+      maxVipLevel: 7,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    officialDb.collection("vip_ceiling_overrides").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      panelType: "SUPER_ADMIN",
+      maxVipLevel: 7,
+      grantedByOfficialUid: OFFICIAL_UID,
+      updatedAt: ts,
+    })
+  );
+});
+
+
 
 
 

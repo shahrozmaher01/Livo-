@@ -91,7 +91,7 @@ class BottomNavigationTest {
 
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithText("Home").assertIsDisplayed()
-    composeTestRule.onNodeWithText("Reel").assertIsDisplayed()
+    composeTestRule.onNodeWithText("LIVO").assertIsDisplayed()
     composeTestRule.onNodeWithText("Chat").assertIsDisplayed()
     composeTestRule.onNodeWithText("Me").assertIsDisplayed()
     composeTestRule.onNodeWithText("Explore").assertDoesNotExist()

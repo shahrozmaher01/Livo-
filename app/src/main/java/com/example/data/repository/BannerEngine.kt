@@ -61,10 +61,27 @@ class BannerEngine(
   }
 
   suspend fun syncAllBannersToCloud() = withContext(Dispatchers.IO) {
+    pruneExpiredBanners()
     val writers = cloudWriters() ?: return@withContext
     dao.getAllBanners().forEach { banner ->
       writers.saveBanner(banner)
     }
+  }
+
+  /**
+   * Permanently deletes banners whose explicit scheduled endTime has elapsed (Fix #2).
+   * Called on Home refresh and banner sync so expired promotions never linger in local DB or Firestore.
+   */
+  suspend fun pruneExpiredBanners(now: Long = System.currentTimeMillis()): Int = withContext(Dispatchers.IO) {
+    val all = dao.getAllBanners()
+    val expired = all.filter { b -> b.endTime in 1L until now }
+    if (expired.isEmpty()) return@withContext 0
+    val writers = cloudWriters()
+    expired.forEach { b ->
+      dao.deleteBanner(b.id)
+      writers?.deleteBanner(b.id)
+    }
+    expired.size
   }
 
   fun observeAllBanners(): Flow<List<HomeBannerEntity>> = dao.observeAllBanners()

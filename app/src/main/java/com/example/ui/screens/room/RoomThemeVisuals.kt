@@ -48,9 +48,9 @@ fun RoomThemeBackground(
   )
 
   Box(modifier = modifier.fillMaxSize()) {
-    // 1. Custom wallpaper or Space default artwork
-    val customBg = room?.backgroundUrl.orEmpty()
-    if (theme == RoomThemePreset.CUSTOM && customBg.isNotBlank()) {
+    // 1. Custom wallpaper whenever set, or Space/Galaxy/theme default artwork
+    val customBg = room?.backgroundUrl.orEmpty().ifBlank { room?.coverBase64.orEmpty() }
+    if (customBg.isNotBlank()) {
       LivoMediaImage(
         model = customBg,
         contentDescription = "Custom Room Wallpaper",

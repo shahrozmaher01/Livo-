@@ -237,6 +237,7 @@ fun CoinResellerOperationsView(
   var targetLivoText by remember { mutableStateOf("") }
   var coinAmountText by remember { mutableStateOf("") }
   var orderNote by remember { mutableStateOf("") }
+  var externalRefId by remember { mutableStateOf("") }
   var resellerTierFilter by remember { mutableStateOf("ALL") }
   var ledgerFilter by remember { mutableStateOf("ALL") }
   var ledgerSearch by remember { mutableStateOf("") }
@@ -350,6 +351,14 @@ fun CoinResellerOperationsView(
               singleLine = true,
               modifier = Modifier.fillMaxWidth()
             )
+            OutlinedTextField(
+              value = externalRefId,
+              onValueChange = { externalRefId = it },
+              label = { Text("Unique Reference ID (Optional, prevents duplicates)") },
+              colors = enterpriseTextFieldColors(),
+              singleLine = true,
+              modifier = Modifier.fillMaxWidth().testTag("reseller_external_ref_input")
+            )
             Button(
               onClick = {
                 val targetId = targetLivoText.toLongOrNull()
@@ -359,12 +368,14 @@ fun CoinResellerOperationsView(
                     val res = repository.enterprise.resellerDistributeCoinsToUser(
                       targetLivoId = targetId,
                       coinAmount = amt,
-                      paymentNote = orderNote.ifBlank { "Reseller top-up" }
+                      paymentNote = orderNote.ifBlank { "Reseller top-up" },
+                      externalReferenceId = externalRefId.trim()
                     )
                     res.onSuccess {
                       targetLivoText = ""
                       coinAmountText = ""
                       orderNote = ""
+                      externalRefId = ""
                       Toast.makeText(context, "Delivered $amt Coins (Ref: ${it.transactionId})", Toast.LENGTH_LONG).show()
                     }.onFailure { err ->
                       Toast.makeText(context, err.message ?: "Delivery failed", Toast.LENGTH_LONG).show()

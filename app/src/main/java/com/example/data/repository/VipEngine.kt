@@ -367,7 +367,7 @@ class VipEngine(
   }
 
   // ============================================================================
-  // Official Admin VIP Controls & Audit
+  // Official Admin VIP Controls & Hierarchical VIP Ceilings (Official=7, SuperAdmin=4, BD=3)
   // ============================================================================
   private fun requireOfficialAdmin(): Result<UserEntity> {
     val actor = getCurrentUser() ?: return Result.failure(IllegalStateException("Not logged in"))
@@ -377,6 +377,32 @@ class VipEngine(
     return Result.success(actor)
   }
 
+  suspend fun getMaxVipLevelAllowedForActor(actor: UserEntity): Int = withContext(Dispatchers.IO) {
+    if (actor.role == UserRole.OFFICIAL || actor.isSuperOfficialAdmin()) return@withContext 7
+    val now = System.currentTimeMillis()
+    val panels = database.enterpriseDao().getPanelsForUser(actor.id).filter {
+      it.status == "ACTIVE" && (it.expiresAt <= 0L || it.expiresAt > now)
+    }
+    val hasManager = actor.role == UserRole.MANAGER || panels.any { it.panelType == PanelType.MANAGER.name }
+    val hasSuperAdmin = actor.role == UserRole.SUPER_ADMIN || panels.any { it.panelType == PanelType.SUPER_ADMIN.name }
+    val hasBd = actor.role == UserRole.BD || actor.role == UserRole.BD_LEADER ||
+      panels.any { it.panelType == PanelType.BD.name || it.panelType == PanelType.BD_LEADER.name }
+
+    val override = database.enterpriseUpgradeDao().getVipOverride(actor.id)
+    if (override != null && override.maxVipLevel in 1..7) {
+      return@withContext override.maxVipLevel
+    }
+    when {
+      hasManager -> 7
+      hasSuperAdmin -> 4
+      hasBd -> 3
+      else -> 0
+    }
+  }
+
+  fun observeAllVipOverrides(): Flow<List<VipCeilingOverrideEntity>> =
+    database.enterpriseUpgradeDao().observeAllVipOverrides()
+
   suspend fun adminAssignOrExtendVip(
     targetLivoId: Long,
     vipLevel: Int,
@@ -384,8 +410,17 @@ class VipEngine(
     reason: String
   ): Result<UserVipMembershipEntity> = withContext(Dispatchers.IO) {
     ensureDefaultsSeeded()
-    val actor = requireOfficialAdmin().getOrElse { return@withContext Result.failure(it) }
+    val actor = getCurrentUser() ?: return@withContext Result.failure(IllegalStateException("Not logged in"))
+    val maxAllowed = getMaxVipLevelAllowedForActor(actor)
+    if (maxAllowed <= 0) {
+      return@withContext Result.failure(IllegalStateException("Only Official, Manager, Super Admin, or BD can assign VIP."))
+    }
     if (vipLevel !in 1..7) return@withContext Result.failure(IllegalArgumentException("VIP level must be 1..7"))
+    if (vipLevel > maxAllowed) {
+      return@withContext Result.failure(
+        IllegalStateException("VIP ceiling limit: Your role may assign up to VIP $maxAllowed (requested VIP $vipLevel). Request a VIP 1–7 override from Official.")
+      )
+    }
     if (durationDays <= 0) return@withContext Result.failure(IllegalArgumentException("Duration must be positive"))
 
     val target = database.userDao().getUserByLivoId(targetLivoId)

@@ -20,6 +20,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.*
+import com.example.data.repository.EnterpriseManagementEngine
 import com.example.data.repository.FinancialAnalyticsSummary
 import com.example.data.repository.LivoRepository
 import com.example.ui.screens.enterprise.*
@@ -375,11 +376,14 @@ fun SuperAdminVipControlView(repository: LivoRepository) {
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
   val allPackages by repository.vip.observeAllVipPackagesAdmin().collectAsState(initial = emptyList())
+  val vipOverrides by repository.enterprise.observeAllVipOverrides().collectAsState(initial = emptyList())
   var subTab by remember { mutableIntStateOf(0) }
   var overrideLivoId by remember { mutableStateOf("") }
   var overrideLevel by remember { mutableIntStateOf(1) }
   var overrideDays by remember { mutableStateOf("30") }
   var overrideReason by remember { mutableStateOf("") }
+  var ceilingLivoId by remember { mutableStateOf("") }
+  var ceilingLevel by remember { mutableIntStateOf(7) }
 
   Column(modifier = Modifier.fillMaxSize()) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
@@ -390,6 +394,60 @@ fun SuperAdminVipControlView(repository: LivoRepository) {
       OfficialVipAdminView(repository)
     } else {
       LazyColumn(contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxSize()) {
+        item {
+          Card(
+            shape = RoundedCornerShape(12.dp),
+            colors = CardDefaults.cardColors(containerColor = EnterpriseColors.SurfaceCard),
+            border = BorderStroke(1.dp, EnterpriseColors.GoldBorder),
+            modifier = Modifier.fillMaxWidth()
+          ) {
+            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+              Text("Role VIP Ceiling Override (Official Custom Grant)", color = EnterpriseColors.GoldBright, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+              Text("Defaults: Official = VIP 7 • Manager = VIP 7 • Super Admin = VIP 4 • BD = VIP 3", color = EnterpriseColors.Sky, fontSize = 11.sp)
+              OutlinedTextField(
+                value = ceilingLivoId,
+                onValueChange = { ceilingLivoId = it.filter(Char::isDigit) },
+                label = { Text("Admin / BD LIVO ID") },
+                colors = enterpriseTextFieldColors(),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().testTag("sa_vip_ceiling_livo_input")
+              )
+              LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items((1..7).toList()) { lv ->
+                  FilterChip(selected = ceilingLevel == lv, onClick = { ceilingLevel = lv }, label = { Text("Max VIP $lv", fontSize = 10.sp) })
+                }
+              }
+              Button(
+                onClick = {
+                  val livo = ceilingLivoId.toLongOrNull() ?: return@Button
+                  scope.launch {
+                    val res = repository.enterprise.setAdminVipCeilingOverride(livo, ceilingLevel)
+                    Toast.makeText(
+                      context,
+                      res.fold({ "Saved max VIP ${it.maxVipLevel} ceiling for $livo" }, { it.message ?: "Error" }),
+                      Toast.LENGTH_SHORT
+                    ).show()
+                    if (res.isSuccess) ceilingLivoId = ""
+                  }
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = EnterpriseColors.Sky, contentColor = Color.Black),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("sa_vip_ceiling_save_btn")
+              ) { Text("Save Role VIP Ceiling Override", fontWeight = FontWeight.Bold) }
+              if (vipOverrides.isNotEmpty()) {
+                HorizontalDivider(color = EnterpriseColors.BorderSubtle)
+                Text("Active Custom Overrides (${vipOverrides.size})", color = EnterpriseColors.TextMain, fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp)
+                vipOverrides.forEach { ov ->
+                  Text(
+                    text = "• UID ${ov.userId.take(10)} (${ov.panelType}) -> Max VIP ${ov.maxVipLevel}",
+                    color = EnterpriseColors.GoldBright,
+                    fontSize = 11.sp
+                  )
+                }
+              }
+            }
+          }
+        }
+
         item {
           Card(shape = RoundedCornerShape(12.dp), colors = CardDefaults.cardColors(containerColor = EnterpriseColors.SurfaceCard), modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -451,20 +509,32 @@ fun SuperAdminVipControlView(repository: LivoRepository) {
 
 @Composable
 fun SuperAdminFinancialAnalyticsView(repository: LivoRepository) {
+  val context = LocalContext.current
+  val scope = rememberCoroutineScope()
   var summary by remember { mutableStateOf<FinancialAnalyticsSummary?>(null) }
+  var usdSummary by remember { mutableStateOf<EnterpriseManagementEngine.UsdAnalyticsSummary?>(null) }
+  val adminTargets by repository.enterprise.observeAdminTargets().collectAsState(initial = emptyList())
   var refreshTick by remember { mutableIntStateOf(0) }
+
+  var targetAssigneeLivo by remember { mutableStateOf("") }
+  var targetPanelType by remember { mutableStateOf(PanelType.BD) }
+  var targetPeriodKey by remember { mutableStateOf("MONTHLY") }
+  var targetUsdText by remember { mutableStateOf("") }
+  var targetDiamondsText by remember { mutableStateOf("") }
 
   LaunchedEffect(refreshTick) {
     summary = repository.superAdmin.getFinancialAnalyticsSummary()
+    usdSummary = repository.enterprise.getUsdAnalyticsSummary()
   }
 
   val s = summary
+  val u = usdSummary
   LazyColumn(contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxSize().testTag("super_admin_analytics_view")) {
     item {
       EnterpriseSectionBanner(
-        title = "Module 19 — Financial Analytics",
-        subtitle = "Aggregated real wallet balances, gift volume, payout queue, reseller flow, and commission totals.",
-        badgeText = "LIVE LEDGER",
+        title = "Module 19 — USD ($) & Financial Analytics",
+        subtitle = "Live USD ($) revenue metrics, coin & diamond totals, payouts, and Admin/BD performance targets.",
+        badgeText = "LIVE USD $",
         icon = Icons.Default.Analytics
       )
     }
@@ -473,11 +543,39 @@ fun SuperAdminFinancialAnalyticsView(repository: LivoRepository) {
       OutlinedButton(onClick = { refreshTick++ }, border = BorderStroke(1.dp, EnterpriseColors.GoldBorder), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
         Icon(Icons.Default.Refresh, contentDescription = "Refresh financial analytics", tint = EnterpriseColors.GoldBright)
         Spacer(modifier = Modifier.width(6.dp))
-        Text("Refresh Financial Metrics", color = EnterpriseColors.GoldBright, fontWeight = FontWeight.Bold)
+        Text("Refresh USD & Financial Metrics", color = EnterpriseColors.GoldBright, fontWeight = FontWeight.Bold)
+      }
+    }
+
+    if (u != null) {
+      item {
+        Text(
+          text = "Real USD ($) Revenue Overview (Rate: ${formatCompactNumber(u.coinsPerUsdRate)} Coins = $1 USD)",
+          color = EnterpriseColors.GoldBright,
+          fontWeight = FontWeight.Bold,
+          fontSize = 13.5.sp
+        )
+      }
+      val usdCards = listOf(
+        Triple("Gross USD Revenue", "$${String.format("%.2f", u.grossRevenueUsd)}", EnterpriseColors.GoldPrimary),
+        Triple("Daily USD Volume", "$${String.format("%.2f", u.dailyRevenueUsd)}", EnterpriseColors.Sky),
+        Triple("Monthly USD Volume", "$${String.format("%.2f", u.monthlyRevenueUsd)}", EnterpriseColors.Emerald),
+        Triple("Pending Payout USD", "$${String.format("%.2f", u.pendingPayoutUsd)}", EnterpriseColors.Crimson),
+        Triple("Paid Out USD", "$${String.format("%.2f", u.totalPaidOutUsd)}", EnterpriseColors.Violet),
+        Triple("Net USD Margin", "$${String.format("%.2f", u.netMarginUsd)}", EnterpriseColors.GoldBright)
+      )
+      items(usdCards.chunked(2)) { pair ->
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+          EnterpriseMetricCard(pair[0].first, pair[0].second, pair[0].third, Modifier.weight(1f))
+          EnterpriseMetricCard(pair[1].first, pair[1].second, pair[1].third, Modifier.weight(1f))
+        }
       }
     }
 
     if (s != null) {
+      item {
+        Text("Coins, Diamonds & Payout Ledger", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+      }
       val cards = listOf(
         Triple("Total Coins in Wallets", formatCompactNumber(s.totalCoinsInWallets), EnterpriseColors.GoldPrimary),
         Triple("Total Diamonds in Wallets", formatCompactNumber(s.totalDiamondsInWallets), EnterpriseColors.Sky),
@@ -496,6 +594,112 @@ fun SuperAdminFinancialAnalyticsView(repository: LivoRepository) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
           EnterpriseMetricCard(pair[0].first, pair[0].second, pair[0].third, Modifier.weight(1f))
           EnterpriseMetricCard(pair[1].first, pair[1].second, pair[1].third, Modifier.weight(1f))
+        }
+      }
+    }
+
+    item {
+      Card(
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = EnterpriseColors.SurfaceCard),
+        border = BorderStroke(1.dp, EnterpriseColors.GoldBorder),
+        modifier = Modifier.fillMaxWidth()
+      ) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          Text("Assign Admin / Team Target (USD $ & Diamonds)", color = EnterpriseColors.GoldBright, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+          OutlinedTextField(
+            value = targetAssigneeLivo,
+            onValueChange = { targetAssigneeLivo = it.filter(Char::isDigit) },
+            label = { Text("Assignee LIVO ID") },
+            colors = enterpriseTextFieldColors(),
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().testTag("sa_target_livo_input")
+          )
+          LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(listOf(PanelType.MANAGER, PanelType.SUPER_ADMIN, PanelType.BD, PanelType.BD_LEADER, PanelType.AGENCY, PanelType.COIN_RESELLER)) { pt ->
+              FilterChip(
+                selected = targetPanelType == pt,
+                onClick = { targetPanelType = pt },
+                label = { Text(pt.displayName, fontSize = 10.sp) }
+              )
+            }
+          }
+          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+              value = targetPeriodKey,
+              onValueChange = { targetPeriodKey = it },
+              label = { Text("Period (e.g. 2026-12)") },
+              colors = enterpriseTextFieldColors(),
+              singleLine = true,
+              modifier = Modifier.weight(1f)
+            )
+            OutlinedTextField(
+              value = targetUsdText,
+              onValueChange = { targetUsdText = it.filter { c -> c.isDigit() || c == '.' } },
+              label = { Text("Target USD ($)") },
+              colors = enterpriseTextFieldColors(),
+              singleLine = true,
+              modifier = Modifier.weight(0.8f).testTag("sa_target_usd_input")
+            )
+            OutlinedTextField(
+              value = targetDiamondsText,
+              onValueChange = { targetDiamondsText = it.filter(Char::isDigit) },
+              label = { Text("Diamonds") },
+              colors = enterpriseTextFieldColors(),
+              singleLine = true,
+              modifier = Modifier.weight(0.8f)
+            )
+          }
+          Button(
+            onClick = {
+              val livo = targetAssigneeLivo.toLongOrNull() ?: return@Button
+              val usd = targetUsdText.toDoubleOrNull() ?: 0.0
+              val diamonds = targetDiamondsText.toLongOrNull() ?: 0L
+              scope.launch {
+                val res = repository.enterprise.assignAdminTarget(livo, targetPanelType, targetPeriodKey, usd, diamonds)
+                Toast.makeText(
+                  context,
+                  res.fold({ "Target ${it.targetId} assigned to ${it.assigneeName}" }, { it.message ?: "Error" }),
+                  Toast.LENGTH_SHORT
+                ).show()
+                if (res.isSuccess) {
+                  targetAssigneeLivo = ""
+                  targetUsdText = ""
+                  targetDiamondsText = ""
+                }
+              }
+            },
+            colors = ButtonDefaults.buttonColors(containerColor = EnterpriseColors.GoldPrimary, contentColor = Color.Black),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("sa_assign_target_btn")
+          ) { Text("Assign Target", fontWeight = FontWeight.Bold) }
+        }
+      }
+    }
+
+    if (adminTargets.isNotEmpty()) {
+      item {
+        Text("Assigned Targets Progress (${adminTargets.size})", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+      }
+      items(adminTargets, key = { it.targetId }) { tgt ->
+        val achievedUsd = tgt.achievedUsdCents / 100.0
+        val goalUsd = tgt.targetUsdCents / 100.0
+        Surface(
+          shape = RoundedCornerShape(10.dp),
+          color = EnterpriseColors.SurfaceCard,
+          border = BorderStroke(0.7.dp, EnterpriseColors.BorderSubtle),
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+              Text("${tgt.assigneeName} (LIVO ${tgt.assigneeLivoId}) • ${tgt.panelType}", color = EnterpriseColors.GoldBright, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+              EnterpriseStatusPill(tgt.status, if (tgt.status == "COMPLETED") EnterpriseColors.Emerald else EnterpriseColors.Sky)
+            }
+            Text(
+              text = "Period: ${tgt.periodKey} • USD: $${String.format("%.2f", achievedUsd)} / $${String.format("%.2f", goalUsd)} • Diamonds: ${formatCompactNumber(tgt.achievedDiamonds)} / ${formatCompactNumber(tgt.targetDiamonds)}",
+              color = EnterpriseColors.TextMuted,
+              fontSize = 11.sp
+            )
+          }
         }
       }
     }

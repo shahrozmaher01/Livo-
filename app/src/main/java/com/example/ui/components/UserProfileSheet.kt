@@ -26,10 +26,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.model.AgencyMemberEntity
 import com.example.data.model.RoomEntity
 import com.example.data.model.UserEntity
 import com.example.data.model.UserLevelProgressEntity
 import com.example.data.repository.LivoRepository
+import com.example.ui.screens.reels.LivoMediaThumbnailImage
 import com.example.ui.screens.reels.StoryViewerDialog
 import com.example.ui.theme.*
 import kotlinx.coroutines.launch
@@ -67,7 +69,22 @@ fun UserProfileSheet(
   val targetBadges by repository.managerAssets
     .observeUserBadges(targetUser.id)
     .collectAsState(initial = emptyList())
+  val targetDecorations by repository.managerAssets
+    .observeUserDecorations(targetUser.id)
+    .collectAsState(initial = emptyList())
   val allCustomBadges by repository.managerAssets.observeAllBadges().collectAsState(initial = emptyList())
+  val agencies by repository.observeAgencies().collectAsState(initial = emptyList())
+  var targetAgencyMembership by remember(targetUser.id) { mutableStateOf<AgencyMemberEntity?>(null) }
+  LaunchedEffect(targetUser.id, agencies) {
+    targetAgencyMembership = repository.getUserAgencyMembership(targetUser.id)
+  }
+  val targetAgency = remember(agencies, targetAgencyMembership, targetUser.id) {
+    agencies.firstOrNull { it.ownerId == targetUser.id || it.id == targetAgencyMembership?.agencyId }
+  }
+  val allReels by repository.reels.collectAsState()
+  val targetLivoPosts = remember(allReels, targetUser.id) {
+    allReels.filter { it.creatorId == targetUser.id }
+  }
   var showTargetStoryViewer by remember { mutableStateOf(false) }
   val cpPartner = remember(targetUser.id) { repository.getCpPartner(targetUser.id) }
 
@@ -285,6 +302,89 @@ fun UserProfileSheet(
           fontSize = 12.sp,
           textAlign = TextAlign.Center
         )
+      }
+
+      val nowMillis = System.currentTimeMillis()
+      val activeDecorationsCount = remember(targetDecorations, nowMillis) {
+        targetDecorations.count { it.expiresAt <= 0L || it.expiresAt > nowMillis }
+      }
+      val cleanGender = targetUser.gender.takeIf { it.isNotBlank() && !it.equals("unspecified", true) }
+      val visibleDob = targetUser.dateOfBirth.takeIf { it.isNotBlank() && (targetUser.showDobPublicly || isMe) }
+      if (cleanGender != null || visibleDob != null || isMutualFriend || isMe || targetAgency != null || activeDecorationsCount > 0) {
+        Spacer(modifier = Modifier.height(10.dp))
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+          if (cleanGender != null) {
+            item {
+              Surface(shape = RoundedCornerShape(8.dp), color = DarkSurfaceCard, border = BorderStroke(0.7.dp, DarkSurfaceBorder)) {
+                Text("Gender: $cleanGender", color = TextSecondary, fontSize = 10.5.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+              }
+            }
+          }
+          if (visibleDob != null) {
+            item {
+              Surface(shape = RoundedCornerShape(8.dp), color = DarkSurfaceCard, border = BorderStroke(0.7.dp, DarkSurfaceBorder)) {
+                Text("DOB: $visibleDob", color = TextSecondary, fontSize = 10.5.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+              }
+            }
+          }
+          if (isMe) {
+            item {
+              Surface(shape = RoundedCornerShape(8.dp), color = DarkSurfaceCard, border = BorderStroke(0.7.dp, LivoCyan.copy(alpha = 0.4f))) {
+                Text("Mutual Friends: ${mutualFriends.size}", color = LivoCyan, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+              }
+            }
+          } else if (isMutualFriend) {
+            item {
+              Surface(shape = RoundedCornerShape(8.dp), color = SpeakingGreen.copy(alpha = 0.16f), border = BorderStroke(0.7.dp, SpeakingGreen.copy(alpha = 0.5f))) {
+                Text("Mutual Friend", color = SpeakingGreen, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+              }
+            }
+          }
+          if (targetAgency != null) {
+            item {
+              Surface(shape = RoundedCornerShape(8.dp), color = DarkSurfaceCard, border = BorderStroke(0.7.dp, LivoGold.copy(alpha = 0.45f))) {
+                Text("Agency: ${targetAgency.name} (#${targetAgency.agencyCode})", color = LivoGold, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+              }
+            }
+          }
+          if (activeDecorationsCount > 0) {
+            item {
+              Surface(shape = RoundedCornerShape(8.dp), color = DarkSurfaceCard, border = BorderStroke(0.7.dp, Color(0xFFA855F7).copy(alpha = 0.5f))) {
+                Text("✨ $activeDecorationsCount Decorations", color = Color(0xFFC084FC), fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+              }
+            }
+          }
+        }
+      }
+
+      if (targetLivoPosts.isNotEmpty()) {
+        Spacer(modifier = Modifier.height(10.dp))
+        Text(
+          text = "LIVO Posts (${targetLivoPosts.size})",
+          color = MaterialTheme.colorScheme.onSurface,
+          fontSize = 12.sp,
+          fontWeight = FontWeight.Bold,
+          modifier = Modifier.align(Alignment.Start)
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+          items(targetLivoPosts, key = { it.id }) { post ->
+            Box(
+              modifier = Modifier
+                .width(72.dp)
+                .height(98.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(DarkSurfaceCard)
+            ) {
+              LivoMediaThumbnailImage(
+                thumbnailUrl = post.thumbnailUrl.ifBlank { post.videoUri },
+                fallbackDrawableName = post.coverDrawableName,
+                contentDescription = post.caption,
+                modifier = Modifier.fillMaxSize()
+              )
+            }
+          }
+        }
       }
 
       Spacer(modifier = Modifier.height(14.dp))

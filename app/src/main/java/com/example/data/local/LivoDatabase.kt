@@ -141,9 +141,17 @@ class Converters {
     GreedyCatScoreRecordEntity::class,
     GreedyCatAchievementEntity::class,
     GreedyCatUserAchievementEntity::class,
-    GreedyCatActiveRunEntity::class
+    GreedyCatActiveRunEntity::class,
+    FollowedRoomEntity::class,
+    RecentRoomEntity::class,
+    RoomMusicStateEntity::class,
+    RoomMusicTrackEntity::class,
+    PanelInvitationEntity::class,
+    AdminTargetEntity::class,
+    ReelModerationLogEntity::class,
+    VipCeilingOverrideEntity::class
   ],
-  version = 14,
+  version = 15,
   exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -163,6 +171,9 @@ abstract class LivoDatabase : RoomDatabase() {
   abstract fun roomGamesDao(): RoomGamesDao
   abstract fun greedyCatDao(): GreedyCatDao
   abstract fun platformUpgradeDao(): ManagerAndPlatformDao
+  abstract fun followedRecentRoomDao(): FollowedRecentRoomDao
+  abstract fun roomMusicDao(): RoomMusicDao
+  abstract fun enterpriseUpgradeDao(): EnterpriseUpgradeDao
 
   companion object {
     @Volatile
@@ -1560,6 +1571,164 @@ abstract class LivoDatabase : RoomDatabase() {
       }
     }
 
+    val MIGRATION_14_15 = object : Migration(14, 15) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE users ADD COLUMN ownedRoomId TEXT")
+        db.execSQL("ALTER TABLE users ADD COLUMN dateOfBirth TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE users ADD COLUMN showDobPublicly INTEGER NOT NULL DEFAULT 0")
+
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `followed_rooms` (
+            `id` TEXT NOT NULL,
+            `userId` TEXT NOT NULL,
+            `roomId` TEXT NOT NULL,
+            `roomName` TEXT NOT NULL,
+            `roomDpUrl` TEXT NOT NULL,
+            `ownerId` TEXT NOT NULL,
+            `ownerName` TEXT NOT NULL,
+            `followedAt` INTEGER NOT NULL,
+            `updatedAt` INTEGER NOT NULL,
+            PRIMARY KEY(`id`)
+          )
+          """.trimIndent()
+        )
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `recent_rooms` (
+            `id` TEXT NOT NULL,
+            `userId` TEXT NOT NULL,
+            `roomId` TEXT NOT NULL,
+            `roomName` TEXT NOT NULL,
+            `roomDpUrl` TEXT NOT NULL,
+            `ownerId` TEXT NOT NULL,
+            `ownerName` TEXT NOT NULL,
+            `lastVisitedAt` INTEGER NOT NULL,
+            PRIMARY KEY(`id`)
+          )
+          """.trimIndent()
+        )
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `room_music_states` (
+            `roomId` TEXT NOT NULL,
+            `trackId` TEXT NOT NULL,
+            `trackTitle` TEXT NOT NULL,
+            `artistName` TEXT NOT NULL,
+            `streamUrl` TEXT NOT NULL,
+            `coverUrl` TEXT NOT NULL,
+            `durationMs` INTEGER NOT NULL,
+            `positionMs` INTEGER NOT NULL,
+            `isPlaying` INTEGER NOT NULL,
+            `repeatMode` TEXT NOT NULL,
+            `shuffleEnabled` INTEGER NOT NULL,
+            `queueCsv` TEXT NOT NULL,
+            `authorizedControllerUidsCsv` TEXT NOT NULL,
+            `startedAtMs` INTEGER NOT NULL,
+            `updatedByUid` TEXT NOT NULL,
+            `updatedByName` TEXT NOT NULL,
+            `updatedAt` INTEGER NOT NULL,
+            PRIMARY KEY(`roomId`)
+          )
+          """.trimIndent()
+        )
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `room_music_tracks` (
+            `trackId` TEXT NOT NULL,
+            `title` TEXT NOT NULL,
+            `artist` TEXT NOT NULL,
+            `streamUrl` TEXT NOT NULL,
+            `coverUrl` TEXT NOT NULL,
+            `durationMs` INTEGER NOT NULL,
+            `sourceType` TEXT NOT NULL,
+            `addedByUid` TEXT NOT NULL,
+            `addedAt` INTEGER NOT NULL,
+            PRIMARY KEY(`trackId`)
+          )
+          """.trimIndent()
+        )
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `panel_invitations` (
+            `invitationId` TEXT NOT NULL,
+            `senderUserId` TEXT NOT NULL,
+            `senderLivoId` INTEGER NOT NULL,
+            `senderName` TEXT NOT NULL,
+            `targetUserId` TEXT NOT NULL,
+            `targetLivoId` INTEGER NOT NULL,
+            `targetName` TEXT NOT NULL,
+            `targetAvatar` TEXT NOT NULL,
+            `panelType` TEXT NOT NULL,
+            `hierarchyLevel` INTEGER NOT NULL,
+            `permissionsCsv` TEXT NOT NULL,
+            `durationDays` INTEGER NOT NULL,
+            `coinAllocationLimit` INTEGER NOT NULL,
+            `vipMaxLevelAllowed` INTEGER NOT NULL,
+            `agencyName` TEXT NOT NULL,
+            `agencyCode` TEXT NOT NULL,
+            `regionCountryCode` TEXT NOT NULL,
+            `note` TEXT NOT NULL,
+            `status` TEXT NOT NULL,
+            `createdAt` INTEGER NOT NULL,
+            `respondedAt` INTEGER NOT NULL,
+            `expiresAt` INTEGER NOT NULL,
+            PRIMARY KEY(`invitationId`)
+          )
+          """.trimIndent()
+        )
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `admin_targets` (
+            `targetId` TEXT NOT NULL,
+            `assigneeUserId` TEXT NOT NULL,
+            `assigneeLivoId` INTEGER NOT NULL,
+            `assigneeName` TEXT NOT NULL,
+            `panelType` TEXT NOT NULL,
+            `periodKey` TEXT NOT NULL,
+            `targetUsdCents` INTEGER NOT NULL,
+            `achievedUsdCents` INTEGER NOT NULL,
+            `targetDiamonds` INTEGER NOT NULL,
+            `achievedDiamonds` INTEGER NOT NULL,
+            `assignedByUid` TEXT NOT NULL,
+            `status` TEXT NOT NULL,
+            `updatedAt` INTEGER NOT NULL,
+            PRIMARY KEY(`targetId`)
+          )
+          """.trimIndent()
+        )
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `reel_moderation_logs` (
+            `logId` TEXT NOT NULL,
+            `reelId` TEXT NOT NULL,
+            `creatorId` TEXT NOT NULL,
+            `creatorLivoId` INTEGER NOT NULL,
+            `creatorName` TEXT NOT NULL,
+            `actorUserId` TEXT NOT NULL,
+            `actorRole` TEXT NOT NULL,
+            `action` TEXT NOT NULL,
+            `reason` TEXT NOT NULL,
+            `timestamp` INTEGER NOT NULL,
+            PRIMARY KEY(`logId`)
+          )
+          """.trimIndent()
+        )
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `vip_ceiling_overrides` (
+            `userId` TEXT NOT NULL,
+            `panelType` TEXT NOT NULL,
+            `maxVipLevel` INTEGER NOT NULL,
+            `grantedByOfficialUid` TEXT NOT NULL,
+            `updatedAt` INTEGER NOT NULL,
+            PRIMARY KEY(`userId`)
+          )
+          """.trimIndent()
+        )
+      }
+    }
+
     fun getDatabase(context: Context): LivoDatabase {
       return INSTANCE ?: synchronized(this) {
         val instance = Room.databaseBuilder(
@@ -1577,7 +1746,8 @@ abstract class LivoDatabase : RoomDatabase() {
             MIGRATION_10_11,
             MIGRATION_11_12,
             MIGRATION_12_13,
-            MIGRATION_13_14
+            MIGRATION_13_14,
+            MIGRATION_14_15
           )
           .fallbackToDestructiveMigration()
           .build()

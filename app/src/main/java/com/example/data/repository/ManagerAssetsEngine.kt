@@ -1,7 +1,10 @@
 package com.example.data.repository
 
+import android.content.Context
 import android.net.Uri
 import com.example.data.local.LivoDatabase
+import com.example.data.media.LivoImagePreset
+import com.example.data.media.LivoImageProcessor
 import com.example.data.model.*
 import com.example.data.remote.cloud.LivoCloudMediaManager
 import com.example.data.remote.cloud.LivoCloudWriters
@@ -698,5 +701,99 @@ class ManagerAssetsEngine(
     dao.deleteManagerPermission(userId)
     cloudWriters().deleteAssetDoc("manager_role_permissions", userId)
     Result.success("Manager role revoked")
+  }
+
+  // ==========================================================================
+  // On-Device AI Media Assistant (Dimensions, Category Suggestion & SHA-256 Duplicate Check)
+  // ==========================================================================
+  data class AssetAiSuggestion(
+    val suggestedTitle: String,
+    val suggestedCategory: String,
+    val suggestedDescription: String,
+    val widthPx: Int,
+    val heightPx: Int,
+    val base64Kb: Int,
+    val sha256Hash: String,
+    val isDuplicate: Boolean,
+    val duplicateAssetName: String?
+  )
+
+  suspend fun analyzeDecorationAsset(
+    context: Context,
+    uri: Uri,
+    titleHint: String = ""
+  ): Result<AssetAiSuggestion> = withContext(Dispatchers.IO) {
+    val encoded = LivoImageProcessor.processUriToBase64(context, uri, LivoImagePreset.CHAT_IMAGE)
+      .getOrElse { return@withContext Result.failure(it) }
+
+    val w = encoded.width.coerceAtLeast(1)
+    val h = encoded.height.coerceAtLeast(1)
+    val aspect = w.toFloat() / h.toFloat()
+    val sizeKb = (encoded.base64ByteSize / 1024).coerceAtLeast(1)
+
+    val rawFileName = uri.lastPathSegment
+      ?.substringAfterLast('/')
+      ?.substringBeforeLast('.')
+      ?.replace(Regex("[_-]+"), " ")
+      ?.trim()
+      .orEmpty()
+    val cleanTitle = titleHint.trim().ifBlank { rawFileName }.ifBlank { "Custom Livo Asset" }
+      .split(" ")
+      .filter { it.isNotBlank() }
+      .joinToString(" ") { word -> word.replaceFirstChar { it.uppercase() } }
+      .take(48)
+
+    val suggestedCategory = when {
+      aspect >= 1.45f -> "BUBBLE"
+      aspect <= 0.72f -> "THEME_WALLPAPER"
+      w <= 256 && h <= 256 -> "BADGE"
+      else -> "FRAME"
+    }
+
+    val suggestedDescription = when (suggestedCategory) {
+      "BUBBLE" -> "Wide $w×$h banner/chat-bubble layout ($sizeKb KB compressed). Recommended for Chat Bubbles or Home Promos."
+      "THEME_WALLPAPER" -> "Vertical $w×$h background asset ($sizeKb KB). Optimized for Voice Room Wallpapers & App Themes."
+      "BADGE" -> "Compact $w×$h crest icon ($sizeKb KB). Ideal for Honor Badges & Custom Reactions."
+      else -> "Balanced ${w}×${h} square asset ($sizeKb KB). Ideal for Avatar Frames, Entry Effects & Medals."
+    }
+
+    // Compare SHA-256 of raw decoded image payload against existing catalog media URLs
+    val existingPairs = buildList {
+      dao.observeAllFrames().firstOrNull().orEmpty().forEach { add(it.name to it.mediaUrl) }
+      dao.observeAllBubbles().firstOrNull().orEmpty().forEach { add(it.name to it.mediaUrl) }
+      dao.observeAllEntryEffects().firstOrNull().orEmpty().forEach { add(it.name to it.mediaUrl) }
+      dao.observeAllBadges().firstOrNull().orEmpty().forEach { add(it.name to it.imageUrl) }
+      dao.observeAllSoundWaves().firstOrNull().orEmpty().forEach { add(it.name to it.mediaUrl) }
+      dao.observeAllManagedMedia().firstOrNull().orEmpty().forEach { add(it.title to it.mediaUrl) }
+      dao.observeAllCustomEmojis().firstOrNull().orEmpty().forEach { add(it.name to it.mediaUrl) }
+    }
+    val matchingDuplicate = existingPairs.firstOrNull { (_, url) ->
+      if (url.isBlank()) false
+      else {
+        val existingBytes = runCatching {
+          val rawB64 = LivoImageProcessor.extractRawBase64(url)
+          android.util.Base64.decode(rawB64, android.util.Base64.DEFAULT)
+        }.getOrNull()
+        if (existingBytes != null && existingBytes.isNotEmpty()) {
+          LivoImageProcessor.sha256Hex(existingBytes) == encoded.hash
+        } else {
+          LivoImageProcessor.sha256Hex(url) == encoded.hash
+        }
+      }
+    }
+
+    Result.success(
+      AssetAiSuggestion(
+        suggestedTitle = cleanTitle,
+        suggestedCategory = suggestedCategory,
+        suggestedDescription = suggestedDescription,
+        widthPx = w,
+        heightPx = h,
+        base64Kb = sizeKb,
+        sha256Hash = encoded.hash,
+        isDuplicate = matchingDuplicate != null,
+        duplicateAssetName = matchingDuplicate?.first
+      )
+    )
   }
 }

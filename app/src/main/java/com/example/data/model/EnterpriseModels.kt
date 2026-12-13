@@ -442,3 +442,70 @@ data class OwnerDashboardMetrics(
   val expiringPanelsSoonCount: Int = 0,
   val unreadNotificationsCount: Int = 0
 )
+
+@Entity(tableName = "panel_invitations")
+data class PanelInvitationEntity(
+  @PrimaryKey val invitationId: String = "INV-${UUID.randomUUID().toString().take(10).uppercase()}",
+  val senderUserId: String,
+  val senderLivoId: Long,
+  val senderName: String,
+  val targetUserId: String,
+  val targetLivoId: Long,
+  val targetName: String,
+  val targetAvatar: String = "",
+  val panelType: String, // MANAGER, SUPER_ADMIN, BD, AGENCY, COIN_RESELLER, etc.
+  val hierarchyLevel: Int,
+  val permissionsCsv: String,
+  val durationDays: Int = 30,
+  val coinAllocationLimit: Long = 0L,
+  val vipMaxLevelAllowed: Int = 0,
+  val agencyName: String = "",
+  val agencyCode: String = "",
+  val regionCountryCode: String = "",
+  val note: String = "",
+  val status: String = "PENDING", // PENDING, ACCEPTED, REJECTED, CANCELLED, EXPIRED
+  val createdAt: Long = System.currentTimeMillis(),
+  val respondedAt: Long = 0L,
+  val expiresAt: Long = System.currentTimeMillis() + 7L * 86_400_000L
+)
+
+@Entity(tableName = "admin_targets")
+data class AdminTargetEntity(
+  @PrimaryKey val targetId: String = "TGT-${UUID.randomUUID().toString().take(8).uppercase()}",
+  val assigneeUserId: String,
+  val assigneeLivoId: Long,
+  val assigneeName: String,
+  val panelType: String,
+  val periodKey: String = "MONTHLY",
+  val targetUsdCents: Long,
+  val achievedUsdCents: Long = 0L,
+  val targetDiamonds: Long = 0L,
+  val achievedDiamonds: Long = 0L,
+  val assignedByUid: String,
+  val status: String = "ACTIVE", // ACTIVE, COMPLETED, CANCELLED
+  val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "reel_moderation_logs")
+data class ReelModerationLogEntity(
+  @PrimaryKey val logId: String = "RMOD-${UUID.randomUUID().toString().take(8).uppercase()}",
+  val reelId: String,
+  val creatorId: String,
+  val creatorLivoId: Long = 0L,
+  val creatorName: String,
+  val actorUserId: String,
+  val actorRole: String,
+  val action: String, // DELETE
+  val reason: String,
+  val timestamp: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "vip_ceiling_overrides")
+data class VipCeilingOverrideEntity(
+  @PrimaryKey val userId: String,
+  val panelType: String,
+  val maxVipLevel: Int, // Default: BD=3, SUPER_ADMIN=4, Official=7
+  val grantedByOfficialUid: String,
+  val updatedAt: Long = System.currentTimeMillis()
+)
+

@@ -101,6 +101,9 @@ interface UserDao {
 
   @Query("SELECT * FROM follows WHERE followingId = :userId")
   suspend fun getFollowerRows(userId: String): List<FollowEntity>
+
+  @Query("UPDATE users SET ownedRoomId = :roomId WHERE id = :userId")
+  suspend fun updateOwnedRoomId(userId: String, roomId: String?)
 }
 
 @Dao
@@ -131,6 +134,12 @@ interface RoomDao {
 
   @Query("SELECT * FROM rooms WHERE ownerId = :ownerId AND isActive = 1 AND status = 'ACTIVE' LIMIT 1")
   fun observeRoomByOwnerId(ownerId: String): Flow<RoomEntity?>
+
+  @Query("SELECT * FROM rooms WHERE ownerId = :ownerId ORDER BY isActive DESC, reopenedAt DESC, createdAt DESC LIMIT 1")
+  suspend fun getRoomByOwnerAnyStatus(ownerId: String): RoomEntity?
+
+  @Query("SELECT * FROM rooms WHERE ownerId = :ownerId ORDER BY isActive DESC, reopenedAt DESC, createdAt DESC LIMIT 1")
+  fun observeRoomByOwnerAnyStatus(ownerId: String): Flow<RoomEntity?>
 
   @Query("SELECT * FROM rooms WHERE (isActive = 1 AND status = 'ACTIVE') AND (roomNumber = :number OR title LIKE '%' || :query || '%')")
   suspend fun searchRooms(number: Long, query: String): List<RoomEntity>

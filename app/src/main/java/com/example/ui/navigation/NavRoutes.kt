@@ -28,11 +28,12 @@ sealed class Screen(val route: String) {
   object AccountSecurity : Screen("account_security")
   object GreedyCatLobby : Screen("greedy_cat_lobby")
   object GreedyCatPlay : Screen("greedy_cat_play")
+  object RoomsHub : Screen("rooms_hub")
 }
 
 enum class BottomTab(val title: String) {
   HOME("Home"),
-  MOMENT("Reel"),
+  MOMENT("LIVO"),
   CHAT("Chat"),
   ME("Me");
 

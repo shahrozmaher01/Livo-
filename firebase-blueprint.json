@@ -1369,6 +1369,38 @@
     "/users/{userId}/greedy_cat_sessions/{runId}": {
       "schema": "RoomGameSession",
       "description": "Owner-scoped recoverable in-progress Greedy Cat run state."
+    },
+    "/users/{userId}/followedRooms/{roomId}": {
+      "schema": "Room",
+      "description": "Owner-scoped followed voice rooms synced across devices."
+    },
+    "/users/{userId}/recentRooms/{roomId}": {
+      "schema": "Room",
+      "description": "Owner-scoped recently visited voice rooms synced across devices."
+    },
+    "/rooms/{roomId}/music/{docId}": {
+      "schema": "RoomGameSession",
+      "description": "Real-time synchronized room music state and authorized controller list."
+    },
+    "/panel_invitations/{invitationId}": {
+      "schema": "EnterprisePanel",
+      "description": "Official & Admin panel invitations awaiting user acceptance or rejection."
+    },
+    "/agency_codes/{code}": {
+      "schema": "Agency",
+      "description": "Unique 5-digit numeric agency code registry."
+    },
+    "/admin_targets/{targetId}": {
+      "schema": "AdminAccount",
+      "description": "Monthly revenue and diamond targets assigned to Admins/BDs."
+    },
+    "/reel_moderation_logs/{logId}": {
+      "schema": "AdminAuditLog",
+      "description": "Immutable LIVO reels moderation audit log."
+    },
+    "/vip_ceiling_overrides/{userId}": {
+      "schema": "AdminPermission",
+      "description": "Super Official Admin VIP level 1-7 ceiling overrides per admin."
     }
   }
 }

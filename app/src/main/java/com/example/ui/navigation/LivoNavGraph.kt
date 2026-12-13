@@ -1,8 +1,11 @@
 package com.example.ui.navigation
 
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -10,10 +13,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.VolumeOff
-import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
@@ -50,6 +52,7 @@ import com.example.ui.screens.events.EventsScreen
 import com.example.ui.screens.games.GreedyCatLobbyScreen
 import com.example.ui.screens.games.GreedyCatPlayableView
 import com.example.ui.screens.home.HomeScreen
+import com.example.ui.screens.home.RoomsHubScreen
 import com.example.ui.screens.home.SearchScreen
 import com.example.ui.screens.messages.ChatDetailScreen
 import com.example.ui.screens.messages.MessagesScreen
@@ -355,6 +358,7 @@ fun LivoNavGraph(
         MainTabContainer(
           repository = repository,
           onOpenRoom = { roomId -> navController.navigate(Screen.VoiceRoom.createRoute(roomId)) },
+          onOpenRoomsHub = { navController.navigate(Screen.RoomsHub.route) },
           onOpenSearch = { navController.navigate(Screen.Search.route) },
           onOpenWallet = { navController.navigate(Screen.Wallet.route) },
           onOpenRankings = { navController.navigate(Screen.Rankings.route) },
@@ -382,6 +386,15 @@ fun LivoNavGraph(
               }
             }
           }
+        )
+      }
+
+      // 2b. My Room / Recent / Followed Hub Screen
+      composable(Screen.RoomsHub.route) {
+        RoomsHubScreen(
+          repository = repository,
+          onOpenRoom = { roomId -> navController.navigate(Screen.VoiceRoom.createRoute(roomId)) },
+          onBackClick = { navController.popBackStack() }
         )
       }
 
@@ -485,12 +498,13 @@ fun LivoNavGraph(
         )
       }
 
-      // 13. Reels Screen
+      // 13. LIVO Video Feed Screen
       composable(Screen.Reels.route) {
         ReelsScreen(
           repository = repository,
           onOpenSearch = { navController.navigate(Screen.Search.route) },
           onOpenNotifications = { navController.navigate(Screen.Notifications.route) },
+          onOpenUserProfile = { user -> inspectedUser = user },
           onBackClick = { navController.popBackStack() }
         )
       }
@@ -561,108 +575,100 @@ fun LivoNavGraph(
       }
     }
 
-    // Persistent Floating Mini-Room Player when user minimizes an active voice room
+    // Persistent Compact 60dp Floating Room DP Bubble when user minimizes an active voice room
     val activeMiniRoom = currentRoom
     if (activeMiniRoom != null && currentRoute?.startsWith("voice_room") != true) {
       val isMicMuted by repository.voiceEngine.isMuted.collectAsState()
-      val isSpeakerMuted by repository.voiceEngine.isSpeakerMuted.collectAsState()
-      Surface(
-        shape = RoundedCornerShape(24.dp),
-        color = Color(0xEE111827),
-        border = BorderStroke(1.dp, LivoViolet.copy(alpha = 0.7f)),
-        tonalElevation = 10.dp,
-        shadowElevation = 10.dp,
+      val miniCoverSrc = activeMiniRoom.dpBase64.ifBlank { activeMiniRoom.coverBase64 }.ifBlank { activeMiniRoom.coverUrl }
+      val bubbleTransition = rememberInfiniteTransition(label = "mini_bubble_pulse")
+      val pulseScale by bubbleTransition.animateFloat(
+        initialValue = 1f,
+        targetValue = if (!isMicMuted) 1.09f else 1.03f,
+        animationSpec = infiniteRepeatable(
+          animation = tween(900, easing = FastOutSlowInEasing),
+          repeatMode = RepeatMode.Reverse
+        ),
+        label = "mini_pulse"
+      )
+
+      Box(
         modifier = Modifier
-          .align(Alignment.BottomCenter)
+          .align(Alignment.BottomEnd)
           .navigationBarsPadding()
           .padding(
-            start = 12.dp,
-            end = 12.dp,
-            bottom = if (currentRoute == Screen.Main.route) 66.dp else 12.dp
+            end = 16.dp,
+            bottom = if (currentRoute == Screen.Main.route) 74.dp else 18.dp
           )
-          .fillMaxWidth()
-          .testTag("floating_mini_room_player")
+          .size(72.dp)
       ) {
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
+        Box(
+          contentAlignment = Alignment.Center,
           modifier = Modifier
+            .align(Alignment.BottomStart)
+            .size(60.dp)
+            .scale(pulseScale)
+            .clip(CircleShape)
+            .background(Color(0xEE111827))
+            .border(
+              width = 2.dp,
+              color = if (!isMicMuted) SpeakingGreen else LivoCyan,
+              shape = CircleShape
+            )
             .clickable { navController.navigate(Screen.VoiceRoom.createRoute(activeMiniRoom.id)) }
-            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .testTag("floating_mini_room_player")
         ) {
-          val miniCoverSrc = activeMiniRoom.dpBase64.ifBlank { activeMiniRoom.coverBase64 }.ifBlank { activeMiniRoom.coverUrl }
           if (miniCoverSrc.isNotBlank()) {
             LivoMediaImage(
               model = miniCoverSrc,
-              contentDescription = activeMiniRoom.title,
+              contentDescription = "Return to ${activeMiniRoom.title}",
               contentScale = ContentScale.Crop,
               modifier = Modifier
-                .size(40.dp)
+                .fillMaxSize()
                 .clip(CircleShape)
             )
           } else {
             Box(
               contentAlignment = Alignment.Center,
               modifier = Modifier
-                .size(40.dp)
-                .clip(CircleShape)
-                .background(LivoViolet)
+                .fillMaxSize()
+                .background(Brush.linearGradient(listOf(LivoViolet, LivoCyan)))
             ) {
-              Icon(Icons.Default.GraphicEq, contentDescription = activeMiniRoom.title, tint = Color.White, modifier = Modifier.size(20.dp))
+              Icon(
+                imageVector = Icons.Default.GraphicEq,
+                contentDescription = "Return to ${activeMiniRoom.title}",
+                tint = Color.White,
+                modifier = Modifier.size(26.dp)
+              )
             }
           }
-          Spacer(modifier = Modifier.width(10.dp))
-          Column(modifier = Modifier.weight(1f)) {
-            Text(
-              text = activeMiniRoom.title,
-              color = Color.White,
-              fontWeight = FontWeight.Bold,
-              fontSize = 13.sp,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis
-            )
-            Text(
-              text = livoStr("room_return", "Tap to return to live voice room"),
-              color = LivoCyanLight,
-              fontSize = 10.5.sp,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis
-            )
-          }
-          IconButton(
-            onClick = { repository.voiceEngine.setMuted(!isMicMuted) },
-            modifier = Modifier.size(48.dp).testTag("mini_player_mic_toggle")
-          ) {
-            Icon(
-              imageVector = if (isMicMuted) Icons.Default.MicOff else Icons.Default.Mic,
-              contentDescription = if (isMicMuted) "Unmute Mic" else "Mute Mic",
-              tint = if (isMicMuted) LivoRose else SpeakingGreen,
-              modifier = Modifier.size(20.dp)
-            )
-          }
-          IconButton(
-            onClick = { repository.voiceEngine.toggleSpeakerMute() },
-            modifier = Modifier.size(48.dp).testTag("mini_player_speaker_toggle")
-          ) {
-            Icon(
-              imageVector = if (isSpeakerMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
-              contentDescription = if (isSpeakerMuted) "Unmute Speaker" else "Mute Speaker",
-              tint = if (isSpeakerMuted) LivoGold else Color.White,
-              modifier = Modifier.size(20.dp)
-            )
-          }
-          IconButton(
-            onClick = { repository.leaveCurrentRoom() },
-            modifier = Modifier.size(48.dp).testTag("mini_player_leave_room")
-          ) {
+        }
+
+        // Compact Exit Badge with minimum touch clearance
+        Surface(
+          shape = CircleShape,
+          color = Color(0xFFDC2626),
+          border = BorderStroke(1.dp, Color.White),
+          modifier = Modifier
+            .align(Alignment.TopEnd)
+            .size(26.dp)
+            .clip(CircleShape)
+            .clickable { repository.leaveCurrentRoom() }
+            .testTag("mini_player_leave_room")
+        ) {
+          Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
             Icon(
               imageVector = Icons.Default.Close,
-              contentDescription = "Leave Room",
-              tint = Color(0xFF94A3B8),
-              modifier = Modifier.size(20.dp)
+              contentDescription = "Leave Voice Room",
+              tint = Color.White,
+              modifier = Modifier.size(14.dp)
             )
           }
         }
       }
+    }
+
+    BackHandler(enabled = inspectedUser != null) {
+      inspectedUser = null
     }
 
     // Modal user profile sheet
@@ -715,6 +721,7 @@ fun LivoNavGraph(
 fun MainTabContainer(
   repository: LivoRepository,
   onOpenRoom: (String) -> Unit,
+  onOpenRoomsHub: () -> Unit = {},
   onOpenSearch: () -> Unit,
   onOpenWallet: () -> Unit,
   onOpenRankings: () -> Unit,
@@ -734,6 +741,9 @@ fun MainTabContainer(
   onLogout: () -> Unit
 ) {
   var selectedTab by remember { mutableStateOf(BottomTab.HOME) }
+  BackHandler(enabled = selectedTab != BottomTab.HOME) {
+    selectedTab = BottomTab.HOME
+  }
   val unreadMessages by repository.totalUnreadMessages.collectAsState(initial = 0)
 
   val GoldActive = Color(0xFFF5BA42)
@@ -781,9 +791,9 @@ fun MainTabContainer(
             }
           )
 
-          // 2. Reel Tab
+          // 2. LIVO Video Tab
           BottomTabItem(
-            label = livoStr("nav_reel", "Reel"),
+            label = "LIVO",
             isSelected = selectedTab == BottomTab.MOMENT,
             activeColor = Color(0xFF818CF8),
             inactiveColor = tabInactiveTint,
@@ -793,7 +803,7 @@ fun MainTabContainer(
             icon = {
               Icon(
                 imageVector = Icons.Filled.AutoAwesome,
-                contentDescription = livoStr("nav_reel", "Reel"),
+                contentDescription = "LIVO",
                 tint = if (selectedTab == BottomTab.MOMENT) tabSelectedTint else tabInactiveTint,
                 modifier = Modifier.size(20.dp)
               )
@@ -884,6 +894,7 @@ fun MainTabContainer(
           HomeScreen(
             repository = repository,
             onOpenRoom = onOpenRoom,
+            onOpenRoomsHub = onOpenRoomsHub,
             onOpenSearch = onOpenSearch,
             onOpenWallet = onOpenWallet,
             onOpenRankings = onOpenRankings,
@@ -902,6 +913,7 @@ fun MainTabContainer(
             repository = repository,
             onOpenSearch = onOpenSearch,
             onOpenNotifications = onOpenNotifications,
+            onOpenUserProfile = onOpenUserProfile,
             onBackClick = { selectedTab = BottomTab.HOME }
           )
         }

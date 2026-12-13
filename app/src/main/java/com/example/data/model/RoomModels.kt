@@ -274,3 +274,57 @@ object RoomStickersCatalog {
     RoomSticker("stk_party", "Party Time", "🥳")
   )
 }
+
+@Entity(tableName = "followed_rooms", primaryKeys = ["userId", "roomId"])
+data class FollowedRoomEntity(
+  val userId: String,
+  val roomId: String,
+  val roomName: String,
+  val roomImage: String = "",
+  val ownerUid: String = "",
+  val followedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "recent_rooms", primaryKeys = ["userId", "roomId"])
+data class RecentRoomEntity(
+  val userId: String,
+  val roomId: String,
+  val roomName: String,
+  val roomImage: String = "",
+  val ownerUid: String = "",
+  val lastVisitedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "room_music_states")
+data class RoomMusicStateEntity(
+  @PrimaryKey val roomId: String,
+  val songId: String = "",
+  val songTitle: String = "",
+  val artistName: String = "",
+  val audioUrl: String = "",
+  val coverImage: String = "",
+  val durationMs: Long = 0L,
+  val playbackStatus: String = "STOPPED", // PLAYING, PAUSED, STOPPED
+  val playbackPositionMs: Long = 0L,
+  val startedAtMs: Long = 0L,
+  val updatedAtMs: Long = System.currentTimeMillis(),
+  val currentControllerUid: String = "",
+  val queueJson: String = "[]",
+  val authorizedControllerUidsCsv: String = "",
+  val isRepeat: Boolean = false,
+  val isShuffle: Boolean = false
+)
+
+@Entity(tableName = "room_music_catalog")
+data class RoomMusicTrackEntity(
+  @PrimaryKey val songId: String,
+  val title: String,
+  val artistName: String,
+  val audioUrl: String,
+  val coverImage: String = "",
+  val durationMs: Long = 180_000L,
+  val category: String = "Ambient",
+  val isUserUploaded: Boolean = false,
+  val uploadedByUid: String = ""
+)
+

@@ -145,11 +145,18 @@ fun SearchScreen(
             description = "No active voice rooms matched '$searchQuery'."
           )
         } else {
+          val sortedRooms = remember(roomResults) {
+            roomResults.sortedWith(
+              compareByDescending<RoomEntity> {
+                it.isActive && it.status.equals("ACTIVE", ignoreCase = true) && it.listenersCount >= 1
+              }.thenByDescending { it.listenersCount }
+            )
+          }
           LazyColumn(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
           ) {
-            items(roomResults) { room ->
+            items(sortedRooms, key = { it.id }) { room ->
               RoomCard(room = room, onClick = { onOpenRoom(room.id) })
             }
           }

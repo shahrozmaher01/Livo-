@@ -227,6 +227,23 @@ fun RoomOwnerControlPanelSheet(
               Text("Room Cover (16:9)", fontSize = 11.sp)
             }
           }
+          if (room.backgroundUrl.isNotBlank() || room.coverBase64.isNotBlank()) {
+            Spacer(modifier = Modifier.height(6.dp))
+            OutlinedButton(
+              onClick = {
+                scope.launch {
+                  val res = repository.removeRoomWallpaper(room.id)
+                  Toast.makeText(context, res.fold({ "Wallpaper removed" }, { it.message ?: "Failed" }), Toast.LENGTH_SHORT).show()
+                }
+              },
+              border = BorderStroke(1.dp, LivoRose.copy(alpha = 0.6f)),
+              modifier = Modifier.fillMaxWidth().testTag("remove_room_wallpaper_button")
+            ) {
+              Icon(Icons.Default.HideImage, contentDescription = "Remove Wallpaper", tint = LivoRose, modifier = Modifier.size(16.dp))
+              Spacer(modifier = Modifier.width(6.dp))
+              Text("Remove Wallpaper", color = LivoRose, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+            }
+          }
         }
       }
 
@@ -722,6 +739,24 @@ fun RoomThemesSheet(
               onClick = { selectedSeatStyle = style.name },
               label = { Text(style.displayName, fontSize = 11.sp) }
             )
+          }
+        }
+      }
+      if (room.backgroundUrl.isNotBlank() || room.coverBase64.isNotBlank()) {
+        item {
+          OutlinedButton(
+            onClick = {
+              scope.launch {
+                val res = repository.removeRoomWallpaper(room.id)
+                Toast.makeText(context, res.fold({ "Wallpaper removed" }, { it.message ?: "Failed" }), Toast.LENGTH_SHORT).show()
+              }
+            },
+            border = BorderStroke(1.dp, LivoRose.copy(alpha = 0.6f)),
+            modifier = Modifier.fillMaxWidth().height(48.dp)
+          ) {
+            Icon(Icons.Default.HideImage, contentDescription = "Remove Wallpaper", tint = LivoRose, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Remove Custom Wallpaper", color = LivoRose, fontWeight = FontWeight.Bold)
           }
         }
       }

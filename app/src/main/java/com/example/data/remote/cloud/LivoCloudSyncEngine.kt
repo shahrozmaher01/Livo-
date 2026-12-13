@@ -477,6 +477,7 @@ class LivoCloudSyncEngine(
       attachPlatformUpgradeListeners(uid)
       attachSuperAdminListeners(uid, isOfficial)
       attachGreedyCatListeners(uid)
+      attachUpgradeFeatureListeners(uid, isOfficial)
 
       // 1. Own private user profile
       activeRegistrations += firestore.collection("users").document(uid)
@@ -528,7 +529,10 @@ class LivoCloudSyncEngine(
                   equippedEntryEffectId = pub.equippedEntryEffectId,
                   isOnline = pub.isOnline,
                   isBanned = pub.isBanned,
-                  photoBase64 = pub.photoBase64.ifBlank { existing.photoBase64 }
+                  photoBase64 = pub.photoBase64.ifBlank { existing.photoBase64 },
+                  ownedRoomId = pub.ownedRoomId ?: existing.ownedRoomId,
+                  dateOfBirth = if (pub.showDobPublicly) pub.dateOfBirth else existing.dateOfBirth,
+                  showDobPublicly = pub.showDobPublicly
                 )
               } else {
                 pub
@@ -1761,6 +1765,9 @@ class LivoCloudSyncEngine(
             }
           }
         }
+
+      // 7. Synchronized Room Music Player State
+      attachRoomMusicListenerLocked(roomRef, roomId)
     }
   }
 
@@ -1859,6 +1866,11 @@ class LivoCloudSyncEngine(
   internal fun addUpgradeRegistration(reg: ListenerRegistration) {
     synchronized(listenerLock) {
       activeRegistrations += reg
+    }
+  }
+  internal fun addRoomDetailRegistration(reg: ListenerRegistration) {
+    synchronized(listenerLock) {
+      roomDetailRegistrations += reg
     }
   }
 }

@@ -54,6 +54,7 @@ import kotlinx.coroutines.launch
 fun HomeScreen(
   repository: LivoRepository,
   onOpenRoom: (String) -> Unit,
+  onOpenRoomsHub: () -> Unit = {},
   onOpenSearch: () -> Unit,
   onOpenWallet: () -> Unit,
   onOpenRankings: () -> Unit,
@@ -100,7 +101,9 @@ fun HomeScreen(
   var selectedBannerDetails by remember { mutableStateOf<HomeBannerEntity?>(null) }
 
   val filteredRooms = remember(activeRooms, selectedCategory, ownerCountryById) {
-    val liveOnly = activeRooms.filter { it.isActive && it.status.equals("ACTIVE", ignoreCase = true) }
+    val liveOnly = activeRooms.filter {
+      it.isActive && it.status.equals("ACTIVE", ignoreCase = true) && it.listenersCount >= 1
+    }
     when (selectedCategory) {
       "All" -> liveOnly
       "Pakistan" -> liveOnly.filter {
@@ -186,11 +189,11 @@ fun HomeScreen(
         }
       }
 
-      // 2. Clean Brand Header (Official Livo Brand Logo)
+      // 2. Clean Brand Header + Room Shortcut Pill (My Room • Recent • Followed)
       item {
         Row(
           verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.Start,
+          horizontalArrangement = Arrangement.SpaceBetween,
           modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 14.dp, vertical = 4.dp)
@@ -212,6 +215,43 @@ fun HomeScreen(
               fontStyle = FontStyle.Italic,
               letterSpacing = 0.5.sp
             )
+          }
+
+          Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = Color(0xFF131A35),
+            border = BorderStroke(1.dp, LivoCyan.copy(alpha = 0.45f)),
+            modifier = Modifier
+              .heightIn(min = 40.dp)
+              .clip(RoundedCornerShape(16.dp))
+              .clickable { onOpenRoomsHub() }
+              .testTag("home_rooms_hub_shortcut")
+          ) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+            ) {
+              Icon(
+                imageVector = Icons.Default.MeetingRoom,
+                contentDescription = "My Room, Recent & Followed",
+                tint = LivoCyanLight,
+                modifier = Modifier.size(16.dp)
+              )
+              Spacer(modifier = Modifier.width(6.dp))
+              Text(
+                text = "My Room",
+                color = Color.White,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold
+              )
+              Spacer(modifier = Modifier.width(4.dp))
+              Icon(
+                imageVector = Icons.Default.ChevronRight,
+                contentDescription = null,
+                tint = LivoGold,
+                modifier = Modifier.size(14.dp)
+              )
+            }
           }
         }
       }
@@ -685,11 +725,10 @@ fun HomeScreen(
           ) {
             val columns = when {
               maxWidth >= 840.dp -> 3
-              maxWidth >= 520.dp -> 2
-              else -> 1
+              else -> 2
             }
             val rows = uniqueRooms.chunked(columns)
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
               rows.forEach { rowRooms ->
                 Row(
                   horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -851,7 +890,7 @@ private fun LiveVoiceRoomCard(
   onClick: () -> Unit,
   modifier: Modifier = Modifier
 ) {
-  val coverSrc = room.coverBase64.ifBlank { room.coverUrl }.ifBlank { room.dpBase64 }.ifBlank { ownerAvatar }
+  val coverSrc = room.dpBase64.ifBlank { room.coverBase64 }.ifBlank { room.coverUrl }.ifBlank { ownerAvatar }
   Card(
     shape = RoundedCornerShape(18.dp),
     colors = CardDefaults.cardColors(containerColor = Color(0xFF0E1428)),
@@ -861,23 +900,22 @@ private fun LiveVoiceRoomCard(
       .clickable(onClick = onClick)
       .testTag("home_room_grid_tile_${room.id}")
   ) {
-    Row(
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(12.dp),
+    Column(
       modifier = Modifier
         .fillMaxWidth()
         .background(
-          Brush.horizontalGradient(
+          Brush.verticalGradient(
             listOf(Color(0xFF0B1022), Color(0xFF151936))
           )
         )
-        .padding(10.dp)
+        .padding(8.dp)
     ) {
-      // Room Cover Artwork + LIVE indicator
+      // 4x4 Square Room Cover Artwork + LIVE / Flag / Count / Mic badges
       Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-          .size(width = 104.dp, height = 84.dp)
+          .fillMaxWidth()
+          .aspectRatio(1f)
           .clip(RoundedCornerShape(14.dp))
           .background(Color(0xFF141B35))
           .border(BorderStroke(1.dp, LivoCyan.copy(alpha = 0.35f)), RoundedCornerShape(14.dp))
@@ -890,10 +928,10 @@ private fun LiveVoiceRoomCard(
             modifier = Modifier.fillMaxSize()
           )
         } else {
-          LivoBrandLogo(size = 42.dp, showGlow = false)
+          LivoBrandLogo(size = 56.dp, showGlow = false)
         }
 
-        // LIVE pill badge
+        // Top-Start: LIVE badge
         Surface(
           shape = RoundedCornerShape(8.dp),
           color = Color(0xCC064E3B),
@@ -922,7 +960,51 @@ private fun LiveVoiceRoomCard(
           }
         }
 
-        // Voice mic badge bottom-right of cover
+        // Top-End: Country Flag
+        Surface(
+          shape = RoundedCornerShape(8.dp),
+          color = Color(0xAA090D1F),
+          modifier = Modifier
+            .align(Alignment.TopEnd)
+            .padding(6.dp)
+        ) {
+          Text(
+            text = countryFlag,
+            fontSize = 12.sp,
+            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+          )
+        }
+
+        // Bottom-Start: Participants count
+        Surface(
+          shape = RoundedCornerShape(8.dp),
+          color = Color(0xBB090D1F),
+          border = BorderStroke(0.6.dp, LivoCyan.copy(alpha = 0.45f)),
+          modifier = Modifier
+            .align(Alignment.BottomStart)
+            .padding(6.dp)
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+          ) {
+            Icon(
+              imageVector = Icons.Default.GraphicEq,
+              contentDescription = "Participants",
+              tint = LivoCyanLight,
+              modifier = Modifier.size(11.dp)
+            )
+            Spacer(modifier = Modifier.width(3.dp))
+            Text(
+              text = "${room.listenersCount}",
+              color = Color.White,
+              fontSize = 10.sp,
+              fontWeight = FontWeight.Bold
+            )
+          }
+        }
+
+        // Bottom-End: Small Mic icon
         Surface(
           shape = CircleShape,
           color = Color(0xBB090D1F),
@@ -936,122 +1018,63 @@ private fun LiveVoiceRoomCard(
               imageVector = Icons.Default.Mic,
               contentDescription = "Voice Room",
               tint = LivoCyanLight,
-              modifier = Modifier.size(13.dp)
+              modifier = Modifier.size(12.dp)
             )
           }
         }
       }
 
-      // Room Details (Title, ID, Owner DP & Name, Country Flag, Participants)
-      Column(
-        verticalArrangement = Arrangement.spacedBy(5.dp),
-        modifier = Modifier.weight(1f)
+      Spacer(modifier = Modifier.height(7.dp))
+
+      // Room Title cleanly below the square DP
+      Text(
+        text = room.title,
+        color = Color.White,
+        fontSize = 13.5.sp,
+        fontWeight = FontWeight.Bold,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.fillMaxWidth()
+      )
+
+      Spacer(modifier = Modifier.height(3.dp))
+
+      // Owner DP + Owner Name + Room ID
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier.fillMaxWidth()
       ) {
         Row(
           verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.SpaceBetween,
-          modifier = Modifier.fillMaxWidth()
+          modifier = Modifier.weight(1f)
         ) {
+          LivoMediaImage(
+            model = ownerAvatar,
+            contentDescription = room.ownerName,
+            contentScale = ContentScale.Crop,
+            placeholderIcon = Icons.Default.Person,
+            modifier = Modifier
+              .size(16.dp)
+              .clip(CircleShape)
+              .border(0.8.dp, LivoCyan.copy(alpha = 0.7f), CircleShape)
+          )
+          Spacer(modifier = Modifier.width(5.dp))
           Text(
-            text = room.title,
-            color = Color.White,
-            fontSize = 14.5.sp,
-            fontWeight = FontWeight.Bold,
+            text = room.ownerName,
+            color = Color(0xFFCBD5E1),
+            fontSize = 11.sp,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f)
-          )
-          Spacer(modifier = Modifier.width(6.dp))
-          Text(
-            text = countryFlag,
-            fontSize = 14.sp
+            overflow = TextOverflow.Ellipsis
           )
         }
-
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-          Surface(
-            shape = RoundedCornerShape(6.dp),
-            color = LivoViolet.copy(alpha = 0.24f)
-          ) {
-            Text(
-              text = "ID: ${room.roomNumber}",
-              color = LivoCyanLight,
-              fontSize = 10.sp,
-              fontWeight = FontWeight.SemiBold,
-              modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-            )
-          }
-          Surface(
-            shape = RoundedCornerShape(6.dp),
-            color = Color(0xFF1C2340)
-          ) {
-            Text(
-              text = room.category.displayName,
-              color = Color(0xFFCBD5E1),
-              fontSize = 10.sp,
-              modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-            )
-          }
-        }
-
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.SpaceBetween,
-          modifier = Modifier.fillMaxWidth()
-        ) {
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.weight(1f)
-          ) {
-            LivoMediaImage(
-              model = ownerAvatar,
-              contentDescription = room.ownerName,
-              contentScale = ContentScale.Crop,
-              placeholderIcon = Icons.Default.Person,
-              modifier = Modifier
-                .size(20.dp)
-                .clip(CircleShape)
-                .border(0.8.dp, LivoCyan.copy(alpha = 0.7f), CircleShape)
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-              text = room.ownerName,
-              color = Color(0xFFE2E8F0),
-              fontSize = 11.5.sp,
-              fontWeight = FontWeight.Medium,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis
-            )
-          }
-
-          Surface(
-            shape = RoundedCornerShape(10.dp),
-            color = LivoViolet.copy(alpha = 0.22f),
-            border = BorderStroke(0.6.dp, LivoCyan.copy(alpha = 0.4f))
-          ) {
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
-            ) {
-              Icon(
-                imageVector = Icons.Default.GraphicEq,
-                contentDescription = "Participants",
-                tint = LivoCyanLight,
-                modifier = Modifier.size(12.dp)
-              )
-              Spacer(modifier = Modifier.width(3.dp))
-              Text(
-                text = "${room.listenersCount}",
-                color = Color.White,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold
-              )
-            }
-          }
-        }
+        Spacer(modifier = Modifier.width(4.dp))
+        Text(
+          text = "${room.roomNumber}",
+          color = LivoCyanLight,
+          fontSize = 10.sp,
+          fontWeight = FontWeight.SemiBold
+        )
       }
     }
   }
@@ -1457,52 +1480,48 @@ private fun HomeBannerCarousel(
           if (banner.imageUrl.isNotBlank()) {
             LivoMediaImage(
               model = banner.imageUrl,
-              contentDescription = banner.title,
+              contentDescription = banner.title.ifBlank { "Promotional Banner" },
               contentScale = ContentScale.Crop,
               modifier = Modifier.fillMaxSize()
             )
-            Box(
+          } else {
+            Column(
+              verticalArrangement = Arrangement.Center,
               modifier = Modifier
                 .fillMaxSize()
-                .background(Brush.horizontalGradient(listOf(Color(0xBB000000), Color(0x33000000))))
-            )
-          }
-          Column(
-            verticalArrangement = Arrangement.Center,
-            modifier = Modifier
-              .fillMaxSize()
-              .padding(horizontal = 16.dp, vertical = 12.dp)
-          ) {
-            Surface(
-              shape = RoundedCornerShape(8.dp),
-              color = Color.Black.copy(alpha = 0.35f)
+                .padding(horizontal = 16.dp, vertical = 12.dp)
             ) {
+              Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = Color.Black.copy(alpha = 0.35f)
+              ) {
+                Text(
+                  text = banner.badgeText,
+                  color = Color(0xFFFDE047),
+                  fontSize = 10.sp,
+                  fontWeight = FontWeight.ExtraBold,
+                  modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                )
+              }
+              Spacer(modifier = Modifier.height(6.dp))
               Text(
-                text = banner.badgeText,
-                color = Color(0xFFFDE047),
-                fontSize = 10.sp,
+                text = banner.title,
+                color = Color.White,
+                fontSize = 17.sp,
                 fontWeight = FontWeight.ExtraBold,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-              )
-            }
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-              text = banner.title,
-              color = Color.White,
-              fontSize = 17.sp,
-              fontWeight = FontWeight.ExtraBold,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis
-            )
-            if (banner.subtitle.isNotBlank()) {
-              Spacer(modifier = Modifier.height(3.dp))
-              Text(
-                text = banner.subtitle,
-                color = Color.White.copy(alpha = 0.9f),
-                fontSize = 11.sp,
-                maxLines = 2,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis
               )
+              if (banner.subtitle.isNotBlank()) {
+                Spacer(modifier = Modifier.height(3.dp))
+                Text(
+                  text = banner.subtitle,
+                  color = Color.White.copy(alpha = 0.9f),
+                  fontSize = 11.sp,
+                  maxLines = 2,
+                  overflow = TextOverflow.Ellipsis
+                )
+              }
             }
           }
         }

@@ -34,12 +34,15 @@ import kotlinx.coroutines.delay
 @Composable
 fun RoomTopHeader(
   room: RoomEntity?,
+  isFollowing: Boolean = false,
+  onToggleFollowClick: () -> Unit = {},
+  onOpenMusicPlayer: () -> Unit = {},
   onClickRoomAvatar: () -> Unit,
   onExitRoomClick: () -> Unit,
   onOpenMoreOptions: () -> Unit
 ) {
   val themeAccent = Color(RoomThemePreset.fromId(room?.themeId).accentArgb)
-  val avatarSrc = room?.dpBase64?.ifBlank { room.coverUrl }?.ifBlank { room.ownerAvatar }.orEmpty()
+  val avatarSrc = room?.dpBase64?.ifBlank { room.coverBase64 }?.ifBlank { room.coverUrl }?.ifBlank { room.ownerAvatar }.orEmpty()
 
   Row(
     verticalAlignment = Alignment.CenterVertically,
@@ -47,38 +50,110 @@ fun RoomTopHeader(
     modifier = Modifier
       .fillMaxWidth()
       .statusBarsPadding()
-      .padding(horizontal = 14.dp, vertical = 10.dp)
+      .padding(horizontal = 12.dp, vertical = 8.dp)
   ) {
-    // Top-Left: ONLY Room DP
-    Surface(
-      shape = CircleShape,
-      color = Color(0x880B0E1D),
-      border = BorderStroke(1.5.dp, themeAccent.copy(alpha = 0.75f)),
-      modifier = Modifier
-        .size(48.dp)
-        .clip(CircleShape)
-        .clickable(onClick = onClickRoomAvatar)
-        .testTag("room_dp_button")
+    // Top-Left: 4x4 Rounded-Square Room DP + Title/ID + Follow/Following Pill
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      modifier = Modifier.weight(1f)
     ) {
-      if (avatarSrc.isNotBlank()) {
-        LivoMediaImage(
-          model = avatarSrc,
-          contentDescription = "Room Picture",
-          contentScale = ContentScale.Crop,
-          modifier = Modifier.fillMaxSize()
+      Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = Color(0x880B0E1D),
+        border = BorderStroke(1.5.dp, themeAccent.copy(alpha = 0.75f)),
+        modifier = Modifier
+          .size(48.dp)
+          .aspectRatio(1f)
+          .clip(RoundedCornerShape(12.dp))
+          .clickable(onClick = onClickRoomAvatar)
+          .testTag("room_dp_button")
+      ) {
+        if (avatarSrc.isNotBlank()) {
+          LivoMediaImage(
+            model = avatarSrc,
+            contentDescription = "Room Picture",
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize()
+          )
+        } else {
+          Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+            LivoBrandLogo(size = 38.dp, showGlow = false)
+          }
+        }
+      }
+
+      Column(modifier = Modifier.weight(1f, fill = false)) {
+        Text(
+          text = room?.title.orEmpty().ifBlank { "Voice Room" },
+          color = Color.White,
+          fontWeight = FontWeight.Bold,
+          fontSize = 13.5.sp,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis
         )
-      } else {
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-          LivoBrandLogo(size = 42.dp, showGlow = false)
+        Text(
+          text = "ID: ${room?.roomNumber ?: 0}",
+          color = LivoCyanLight,
+          fontSize = 10.5.sp,
+          maxLines = 1
+        )
+      }
+
+      Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = if (isFollowing) Color(0xAA1E293B) else LivoViolet,
+        border = BorderStroke(1.dp, if (isFollowing) LivoCyan.copy(alpha = 0.6f) else Color.Transparent),
+        modifier = Modifier
+          .heightIn(min = 36.dp)
+          .clip(RoundedCornerShape(16.dp))
+          .clickable(onClick = onToggleFollowClick)
+          .testTag("room_follow_button")
+      ) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+        ) {
+          Icon(
+            imageVector = if (isFollowing) Icons.Default.Check else Icons.Default.Add,
+            contentDescription = if (isFollowing) "Following Room" else "Follow Room",
+            tint = Color.White,
+            modifier = Modifier.size(13.dp)
+          )
+          Spacer(modifier = Modifier.width(4.dp))
+          Text(
+            text = if (isFollowing) "Following" else "Follow",
+            color = Color.White,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold
+          )
         }
       }
     }
 
-    // Top-Right: ONLY Exit / Power-Off + Three-Dot Menu
+    Spacer(modifier = Modifier.width(6.dp))
+
+    // Top-Right: Music Player + Three-Dot Menu + Exit
     Row(
       verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(8.dp)
+      horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
+      IconButton(
+        onClick = onOpenMusicPlayer,
+        modifier = Modifier
+          .size(48.dp)
+          .clip(CircleShape)
+          .background(Color(0x660B0E1D))
+          .testTag("room_music_button")
+      ) {
+        Icon(
+          imageVector = Icons.Default.MusicNote,
+          contentDescription = "Room Music Player",
+          tint = LivoCyanLight,
+          modifier = Modifier.size(21.dp)
+        )
+      }
+
       IconButton(
         onClick = onOpenMoreOptions,
         modifier = Modifier
