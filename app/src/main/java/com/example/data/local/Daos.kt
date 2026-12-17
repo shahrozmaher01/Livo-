@@ -21,6 +21,9 @@ interface UserDao {
   @Query("SELECT * FROM users WHERE googleSubId = :subId LIMIT 1")
   suspend fun getUserByGoogleSubId(subId: String): UserEntity?
 
+  @Query("SELECT * FROM users WHERE phoneNumber = :phoneE164 LIMIT 1")
+  suspend fun getUserByPhoneNumber(phoneE164: String): UserEntity?
+
   @Query("SELECT * FROM users WHERE livoId = :livoId OR nickname LIKE '%' || :query || '%' LIMIT 30")
   suspend fun searchUsers(livoId: Long, query: String): List<UserEntity>
 
@@ -253,6 +256,9 @@ interface RoomDao {
   @Query("UPDATE room_messages SET isDeleted = 1 WHERE id = :messageId")
   suspend fun softDeleteRoomMessage(messageId: String)
 
+  @Query("DELETE FROM room_messages WHERE roomId = :roomId")
+  suspend fun clearAllRoomMessages(roomId: String)
+
   @Query("UPDATE room_messages SET isPinned = :isPinned WHERE id = :messageId")
   suspend fun setRoomMessagePinned(messageId: String, isPinned: Boolean)
 }
@@ -348,6 +354,9 @@ interface WalletDao {
 
   @Query("SELECT * FROM payout_requests WHERE userId = :userId ORDER BY createdAt DESC LIMIT 100")
   fun observePayoutRequests(userId: String): Flow<List<PayoutRequestEntity>>
+
+  @Query("SELECT * FROM payout_requests WHERE resellerUserId = :resellerUserId ORDER BY createdAt DESC LIMIT 200")
+  fun observePayoutRequestsForReseller(resellerUserId: String): Flow<List<PayoutRequestEntity>>
 
   @Query("SELECT * FROM payout_requests ORDER BY createdAt DESC LIMIT 200")
   fun observeAllPayoutRequests(): Flow<List<PayoutRequestEntity>>

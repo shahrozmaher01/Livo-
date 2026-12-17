@@ -51,6 +51,7 @@ suspend fun LivoCloudWriters.syncCustomFrame(f: CustomFrameEntity): Result<Unit>
     "isFree" to f.isFree, "isVipOnly" to f.isVipOnly, "minVipLevel" to f.minVipLevel,
     "durationDays" to f.durationDays, "isEnabled" to f.isEnabled, "sortOrder" to f.sortOrder,
     "availableFromMillis" to f.availableFromMillis, "availableUntilMillis" to f.availableUntilMillis,
+    "status" to f.status, "parentAssetId" to f.parentAssetId, "aiPrompt" to f.aiPrompt,
     "createdBy" to f.createdBy, "updatedAt" to FieldValue.serverTimestamp()
   ))
 
@@ -61,7 +62,8 @@ suspend fun LivoCloudWriters.syncChatBubble(b: ChatBubbleEntity): Result<Unit> =
     "isAnimated" to b.isAnimated, "bgColorHex" to b.bgColorHex, "borderColorHex" to b.borderColorHex,
     "textColorHex" to b.textColorHex, "coinPrice" to b.coinPrice, "isFree" to b.isFree,
     "isVipOnly" to b.isVipOnly, "durationDays" to b.durationDays, "isEnabled" to b.isEnabled,
-    "sortOrder" to b.sortOrder, "createdBy" to b.createdBy, "updatedAt" to FieldValue.serverTimestamp()
+    "sortOrder" to b.sortOrder, "status" to b.status, "parentAssetId" to b.parentAssetId,
+    "aiPrompt" to b.aiPrompt, "createdBy" to b.createdBy, "updatedAt" to FieldValue.serverTimestamp()
   ))
 
 suspend fun LivoCloudWriters.syncSoundWave(w: SoundWaveEntity): Result<Unit> =
@@ -70,8 +72,9 @@ suspend fun LivoCloudWriters.syncSoundWave(w: SoundWaveEntity): Result<Unit> =
     "mediaUrl" to w.mediaUrl, "animationPattern" to w.animationPattern,
     "primaryColorHex" to w.primaryColorHex, "secondaryColorHex" to w.secondaryColorHex,
     "coinPrice" to w.coinPrice, "isFree" to w.isFree, "durationDays" to w.durationDays,
-    "isEnabled" to w.isEnabled, "sortOrder" to w.sortOrder, "createdBy" to w.createdBy,
-    "updatedAt" to FieldValue.serverTimestamp()
+    "isEnabled" to w.isEnabled, "sortOrder" to w.sortOrder,
+    "status" to w.status, "parentAssetId" to w.parentAssetId, "aiPrompt" to w.aiPrompt,
+    "createdBy" to w.createdBy, "updatedAt" to FieldValue.serverTimestamp()
   ))
 
 suspend fun LivoCloudWriters.syncCustomBadge(b: CustomBadgeEntity): Result<Unit> =
@@ -80,16 +83,22 @@ suspend fun LivoCloudWriters.syncCustomBadge(b: CustomBadgeEntity): Result<Unit>
     "imageUrl" to b.imageUrl, "iconEmoji" to b.iconEmoji, "badgeLevel" to b.badgeLevel,
     "rarity" to b.rarity, "badgeTierType" to b.badgeTierType, "coinPrice" to b.coinPrice,
     "isFree" to b.isFree, "durationDays" to b.durationDays, "isEnabled" to b.isEnabled,
-    "sortOrder" to b.sortOrder, "createdBy" to b.createdBy, "updatedAt" to FieldValue.serverTimestamp()
+    "sortOrder" to b.sortOrder, "status" to b.status, "parentAssetId" to b.parentAssetId,
+    "aiPrompt" to b.aiPrompt, "createdBy" to b.createdBy, "updatedAt" to FieldValue.serverTimestamp()
   ))
 
 suspend fun LivoCloudWriters.syncEntryEffect(e: EntryEffectEntity): Result<Unit> =
   writeDoc("entry_effects", e.effectId, mapOf(
     "effectId" to e.effectId, "name" to e.name, "description" to e.description,
-    "mediaUrl" to e.mediaUrl, "animationStyle" to e.animationStyle,
-    "primaryColorHex" to e.primaryColorHex, "secondaryColorHex" to e.secondaryColorHex,
-    "durationSec" to e.durationSec, "coinPrice" to e.coinPrice,
-    "isFree" to e.isFree, "isEnabled" to e.isEnabled, "sortOrder" to e.sortOrder,
+    "mediaUrl" to e.mediaUrl, "videoUrl" to e.videoUrl, "soundUrl" to e.soundUrl,
+    "backgroundUrl" to e.backgroundUrl, "animationStyle" to e.animationStyle,
+    "speedMultiplier" to e.speedMultiplier, "displayPosition" to e.displayPosition,
+    "category" to e.category, "isVipOnly" to e.isVipOnly, "minVipLevel" to e.minVipLevel,
+    "durationDays" to e.durationDays, "primaryColorHex" to e.primaryColorHex,
+    "secondaryColorHex" to e.secondaryColorHex, "durationSec" to e.durationSec, "durationSeconds" to e.durationSec,
+    "coinPrice" to e.coinPrice, "isFree" to e.isFree, "isEnabled" to e.isEnabled,
+    "sortOrder" to e.sortOrder, "status" to e.status, "parentAssetId" to e.parentAssetId,
+    "aiPrompt" to e.aiPrompt, "aiAnalysis" to e.aiAnalysis,
     "createdBy" to e.createdBy, "updatedAt" to FieldValue.serverTimestamp()
   ))
 
@@ -116,8 +125,9 @@ suspend fun LivoCloudWriters.syncManagedMedia(m: ManagedMediaEntity): Result<Uni
     "category" to m.category, "mediaUrl" to m.mediaUrl, "thumbnailUrl" to m.thumbnailUrl,
     "mimeType" to m.mimeType, "byteSize" to m.byteSize, "isEnabled" to m.isEnabled,
     "displayOrder" to m.displayOrder, "uploadedBy" to m.uploadedBy,
-    "uploadedByName" to m.uploadedByName, "createdAt" to m.createdAt,
-    "updatedAt" to FieldValue.serverTimestamp()
+    "uploadedByName" to m.uploadedByName, "status" to m.status,
+    "parentAssetId" to m.parentAssetId, "aiPrompt" to m.aiPrompt,
+    "createdAt" to m.createdAt, "updatedAt" to FieldValue.serverTimestamp()
   ))
 
 suspend fun LivoCloudWriters.syncGameModule(g: GameModuleEntity): Result<Unit> =
@@ -137,8 +147,76 @@ suspend fun LivoCloudWriters.syncCustomEmoji(e: CustomEmojiEntity): Result<Unit>
     "mediaUrl" to e.mediaUrl, "fallbackUnicode" to e.fallbackUnicode, "mimeType" to e.mimeType,
     "isAnimated" to e.isAnimated, "accessType" to e.accessType, "coinPrice" to e.coinPrice,
     "minVipLevel" to e.minVipLevel, "isEnabled" to e.isEnabled, "sortOrder" to e.sortOrder,
+    "status" to e.status, "parentAssetId" to e.parentAssetId, "aiPrompt" to e.aiPrompt,
     "createdBy" to e.createdBy, "updatedAt" to FieldValue.serverTimestamp()
   ))
+
+suspend fun LivoCloudWriters.syncVipLevelConfig(v: VipLevelConfigEntity): Result<Unit> =
+  writeDoc("vip_levels", "vip_${v.level}", mapOf(
+    "level" to v.level, "name" to v.name, "tagLabel" to v.tagLabel,
+    "subtitle" to v.subtitle, "base30DayCoins" to v.base30DayCoins,
+    "primaryColorHex" to v.primaryColorHex, "secondaryColorHex" to v.secondaryColorHex,
+    "glowColorHex" to v.glowColorHex, "nameColorHex" to v.nameColorHex,
+    "badgeIcon" to v.badgeIcon, "frameName" to v.frameName,
+    "entranceStyle" to v.entranceStyle, "benefitsSummary" to v.benefitsSummary,
+    "isEnabled" to v.isEnabled, "updatedAt" to FieldValue.serverTimestamp()
+  ))
+
+suspend fun LivoCloudWriters.syncLevelTierConfig(t: LevelTierConfigEntity): Result<Unit> =
+  writeDoc("level_tier_configs", t.configId, mapOf(
+    "configId" to t.configId, "systemType" to t.systemType, "level" to t.level,
+    "requiredPoints" to t.requiredPoints, "tierName" to t.tierName,
+    "badgeIcon" to t.badgeIcon, "primaryColorHex" to t.primaryColorHex,
+    "secondaryColorHex" to t.secondaryColorHex, "rewardFrameId" to t.rewardFrameId,
+    "rewardBubbleId" to t.rewardBubbleId, "rewardWaveId" to t.rewardWaveId,
+    "rewardBadgeId" to t.rewardBadgeId, "rewardSummary" to t.rewardSummary,
+    "updatedAt" to FieldValue.serverTimestamp()
+  ))
+
+suspend fun LivoCloudWriters.sendRoomEmojiEvent(ev: RoomEmojiEventEntity): Result<Unit> {
+  val firestore = dbPublic() ?: return Result.success(Unit)
+  authUidPublic() ?: return Result.success(Unit)
+  val roomId = cleanIdPublic(ev.roomId)
+  val eventId = cleanIdPublic(ev.eventId)
+  val safeDuration = ev.durationMs.coerceIn(1000L, 5000L)
+  val resolvedAnimUrl = ev.animationUrl.ifBlank { ev.mediaUrl }.take(200_000)
+  val ref = firestore.collection("rooms").document(roomId)
+    .collection("emoji_events").document(eventId)
+  return try {
+    ref.set(
+      mapOf(
+        "eventId" to ev.eventId,
+        "roomId" to roomId,
+        "userId" to ev.userId,
+        "senderUid" to ev.userId,
+        "userName" to ev.userName.take(80),
+        "userAvatar" to ev.userAvatar.take(240_000),
+        "seatIndex" to ev.seatIndex,
+        "seatId" to ev.seatIndex.toString(),
+        "emojiId" to ev.emojiId.take(128),
+        "emojiSymbol" to ev.emojiSymbol.take(32),
+        "emojiName" to ev.emojiName.take(80),
+        "mediaUrl" to ev.mediaUrl.take(200_000),
+        "animationUrl" to resolvedAnimUrl,
+        "mimeType" to ev.mimeType.take(40),
+        "isAnimated" to ev.isAnimated,
+        "animationStyle" to ev.animationStyle.take(40),
+        "eventType" to ev.eventType.take(40),
+        "eventStatus" to ev.eventStatus.ifBlank { "ACTIVE" }.take(24),
+        "timestampMillis" to ev.timestamp,
+        "durationMs" to safeDuration,
+        "duration" to safeDuration,
+        "createdAt" to FieldValue.serverTimestamp()
+      )
+    ).await()
+    Result.success(Unit)
+  } catch (e: CancellationException) {
+    throw e
+  } catch (e: Exception) {
+    handleFirestoreError(e, OperationType.CREATE, ref.path)
+    Result.failure(e)
+  }
+}
 
 suspend fun LivoCloudWriters.syncManagerPermission(p: ManagerRolePermissionEntity): Result<Unit> =
   writeDoc("manager_role_permissions", p.userId, mapOf(
@@ -345,7 +423,8 @@ fun LivoCloudSyncEngine.attachPlatformUpgradeListeners(uid: String) {
             minVipLevel = d.intVal("minVipLevel"), durationDays = d.intVal("durationDays", -1),
             isEnabled = d.boolVal("isEnabled", true), sortOrder = d.intVal("sortOrder", 1),
             availableFromMillis = d.lng("availableFromMillis"), availableUntilMillis = d.lng("availableUntilMillis"),
-            createdBy = d.str("createdBy", "OFFICIAL")
+            status = d.str("status", "PUBLISHED"), parentAssetId = d.str("parentAssetId"),
+            aiPrompt = d.str("aiPrompt"), createdBy = d.str("createdBy", "OFFICIAL")
           ))
         }
       }
@@ -364,7 +443,9 @@ fun LivoCloudSyncEngine.attachPlatformUpgradeListeners(uid: String) {
             borderColorHex = d.lng("borderColorHex", 0xFF8B5CF6), textColorHex = d.lng("textColorHex", 0xFFFFFFFF),
             coinPrice = d.lng("coinPrice"), isFree = d.boolVal("isFree", true), isVipOnly = d.boolVal("isVipOnly"),
             durationDays = d.intVal("durationDays", -1), isEnabled = d.boolVal("isEnabled", true),
-            sortOrder = d.intVal("sortOrder", 1), createdBy = d.str("createdBy", "OFFICIAL")
+            sortOrder = d.intVal("sortOrder", 1), status = d.str("status", "PUBLISHED"),
+            parentAssetId = d.str("parentAssetId"), aiPrompt = d.str("aiPrompt"),
+            createdBy = d.str("createdBy", "OFFICIAL")
           ))
         }
       }
@@ -381,7 +462,9 @@ fun LivoCloudSyncEngine.attachPlatformUpgradeListeners(uid: String) {
             mediaUrl = d.str("mediaUrl"), animationPattern = d.str("animationPattern", "NEON_PULSE"),
             primaryColorHex = d.lng("primaryColorHex", 0xFF22D3EE), secondaryColorHex = d.lng("secondaryColorHex", 0xFF8B5CF6),
             coinPrice = d.lng("coinPrice"), isFree = d.boolVal("isFree", true), durationDays = d.intVal("durationDays", -1),
-            isEnabled = d.boolVal("isEnabled", true), sortOrder = d.intVal("sortOrder", 1), createdBy = d.str("createdBy", "OFFICIAL")
+            isEnabled = d.boolVal("isEnabled", true), sortOrder = d.intVal("sortOrder", 1),
+            status = d.str("status", "PUBLISHED"), parentAssetId = d.str("parentAssetId"),
+            aiPrompt = d.str("aiPrompt"), createdBy = d.str("createdBy", "OFFICIAL")
           ))
         }
       }
@@ -398,7 +481,9 @@ fun LivoCloudSyncEngine.attachPlatformUpgradeListeners(uid: String) {
             imageUrl = d.str("imageUrl"), iconEmoji = d.str("iconEmoji", "🏅"), badgeLevel = d.intVal("badgeLevel", 1),
             rarity = d.str("rarity", "COMMON"), badgeTierType = d.str("badgeTierType", "SPECIAL"),
             coinPrice = d.lng("coinPrice"), isFree = d.boolVal("isFree"), durationDays = d.intVal("durationDays", -1),
-            isEnabled = d.boolVal("isEnabled", true), sortOrder = d.intVal("sortOrder", 1), createdBy = d.str("createdBy", "OFFICIAL")
+            isEnabled = d.boolVal("isEnabled", true), sortOrder = d.intVal("sortOrder", 1),
+            status = d.str("status", "PUBLISHED"), parentAssetId = d.str("parentAssetId"),
+            aiPrompt = d.str("aiPrompt"), createdBy = d.str("createdBy", "OFFICIAL")
           ))
         }
       }
@@ -416,7 +501,75 @@ fun LivoCloudSyncEngine.attachPlatformUpgradeListeners(uid: String) {
             mimeType = d.str("mimeType", "image/png"), isAnimated = d.boolVal("isAnimated"),
             accessType = d.str("accessType", "FREE"), coinPrice = d.lng("coinPrice"),
             minVipLevel = d.intVal("minVipLevel"), isEnabled = d.boolVal("isEnabled", true),
-            sortOrder = d.intVal("sortOrder", 1), createdBy = d.str("createdBy", "OFFICIAL")
+            sortOrder = d.intVal("sortOrder", 1), status = d.str("status", "PUBLISHED"),
+            parentAssetId = d.str("parentAssetId"), aiPrompt = d.str("aiPrompt"),
+            createdBy = d.str("createdBy", "OFFICIAL")
+          ))
+        }
+      }
+    }
+  })
+
+  addUpgradeRegistration(firestore.collection("managed_media").addSnapshotListener { snaps, err ->
+    if (err != null || snaps == null) return@addSnapshotListener
+    upgradeSyncScope.launch {
+      snaps.documents.forEach { d ->
+        if (d.str("title").isNotBlank()) {
+          dao.upsertManagedMedia(ManagedMediaEntity(
+            mediaId = d.str("mediaId", d.id), title = d.str("title"), description = d.str("description"),
+            category = d.str("category", "IMAGE"), mediaUrl = d.str("mediaUrl"),
+            thumbnailUrl = d.str("thumbnailUrl"), mimeType = d.str("mimeType", "image/jpeg"),
+            byteSize = d.lng("byteSize"), isEnabled = d.boolVal("isEnabled", true),
+            displayOrder = d.intVal("displayOrder", 1), uploadedBy = d.str("uploadedBy", "OFFICIAL"),
+            uploadedByName = d.str("uploadedByName"), createdAt = d.lng("createdAt"),
+            status = d.str("status", "PUBLISHED"), parentAssetId = d.str("parentAssetId"),
+            aiPrompt = d.str("aiPrompt")
+          ))
+        }
+      }
+    }
+  })
+
+  addUpgradeRegistration(firestore.collection("vip_levels").addSnapshotListener { snaps, err ->
+    if (err != null || snaps == null) return@addSnapshotListener
+    upgradeSyncScope.launch {
+      snaps.documents.forEach { d ->
+        val lvl = d.intVal("level", d.id.removePrefix("vip_").toIntOrNull() ?: 0)
+        if (lvl in 1..7 && d.str("name").isNotBlank()) {
+          upgradeDatabase.growthAndBannerDao().upsertVipLevel(VipLevelConfigEntity(
+            level = lvl, name = d.str("name"), tagLabel = d.str("tagLabel", "VIP $lvl"),
+            subtitle = d.str("subtitle"), base30DayCoins = d.lng("base30DayCoins"),
+            primaryColorHex = d.lng("primaryColorHex", 0xFF8B5CF6),
+            secondaryColorHex = d.lng("secondaryColorHex", 0xFF22D3EE),
+            glowColorHex = d.lng("glowColorHex", 0xFF8B5CF6),
+            nameColorHex = d.lng("nameColorHex", 0xFFFFFFFF),
+            badgeIcon = d.str("badgeIcon", "👑"), frameName = d.str("frameName"),
+            entranceStyle = d.str("entranceStyle", "ROYAL_ARRIVAL"),
+            benefitsSummary = d.str("benefitsSummary"),
+            isEnabled = d.boolVal("isEnabled", true)
+          ))
+        }
+      }
+    }
+  })
+
+  addUpgradeRegistration(firestore.collection("level_tier_configs").addSnapshotListener { snaps, err ->
+    if (err != null || snaps == null) return@addSnapshotListener
+    upgradeSyncScope.launch {
+      snaps.documents.forEach { d ->
+        val cid = d.str("configId", d.id)
+        val sysType = d.str("systemType")
+        val lvl = d.intVal("level")
+        if (cid.isNotBlank() && sysType.isNotBlank() && lvl in 1..100) {
+          dao.upsertLevelTierConfig(LevelTierConfigEntity(
+            configId = cid, systemType = sysType, level = lvl,
+            requiredPoints = d.lng("requiredPoints"), tierName = d.str("tierName", "Tier $lvl"),
+            badgeIcon = d.str("badgeIcon", "⭐"),
+            primaryColorHex = d.lng("primaryColorHex", 0xFF8B5CF6),
+            secondaryColorHex = d.lng("secondaryColorHex", 0xFF22D3EE),
+            rewardFrameId = d.str("rewardFrameId"), rewardBubbleId = d.str("rewardBubbleId"),
+            rewardWaveId = d.str("rewardWaveId"), rewardBadgeId = d.str("rewardBadgeId"),
+            rewardSummary = d.str("rewardSummary")
           ))
         }
       }
@@ -503,7 +656,22 @@ fun LivoCloudSyncEngine.attachPlatformUpgradeListeners(uid: String) {
             isFree = d.boolVal("isFree"),
             isEnabled = d.boolVal("isEnabled", true),
             sortOrder = d.intVal("sortOrder", 1),
-            createdBy = d.str("createdBy", "OFFICIAL")
+            createdBy = d.str("createdBy", "OFFICIAL"),
+            category = d.str("category", "GENERAL"),
+            videoUrl = d.str("videoUrl"),
+            soundUrl = d.str("soundUrl"),
+            backgroundUrl = d.str("backgroundUrl"),
+            speedMultiplier = ((d.get("speedMultiplier") as? Number)?.toFloat() ?: 1.0f),
+            displayPosition = d.str("displayPosition", "BELOW_SEATS"),
+            isVipOnly = d.boolVal("isVipOnly"),
+            minVipLevel = d.intVal("minVipLevel"),
+            durationDays = d.intVal("durationDays", -1),
+            availableFromMillis = d.lng("availableFromMillis"),
+            availableUntilMillis = d.lng("availableUntilMillis"),
+            status = d.str("status", "PUBLISHED"),
+            parentAssetId = d.str("parentAssetId"),
+            aiPrompt = d.str("aiPrompt"),
+            aiAnalysis = d.str("aiAnalysis")
           ))
         }
       }

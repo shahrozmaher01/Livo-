@@ -89,7 +89,9 @@ class Converters {
     BannerAuditLogEntity::class,
     ReelEntity::class,
     ReelCommentEntity::class,
+    ReelLikeEntity::class,
     StoryEntity::class,
+    StoryLikeEntity::class,
     StoryInteractionEntity::class,
     StorySystemConfigEntity::class,
     DynamicGiftEntity::class,
@@ -149,9 +151,11 @@ class Converters {
     PanelInvitationEntity::class,
     AdminTargetEntity::class,
     ReelModerationLogEntity::class,
-    VipCeilingOverrideEntity::class
+    VipCeilingOverrideEntity::class,
+    EmojiUsageStatEntity::class,
+    RoomEmojiEventEntity::class
   ],
-  version = 15,
+  version = 18,
   exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -174,6 +178,7 @@ abstract class LivoDatabase : RoomDatabase() {
   abstract fun followedRecentRoomDao(): FollowedRecentRoomDao
   abstract fun roomMusicDao(): RoomMusicDao
   abstract fun enterpriseUpgradeDao(): EnterpriseUpgradeDao
+  abstract fun emojiDao(): EmojiDao
 
   companion object {
     @Volatile
@@ -1729,6 +1734,151 @@ abstract class LivoDatabase : RoomDatabase() {
       }
     }
 
+    val MIGRATION_15_16 = object : Migration(15, 16) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `emoji_usage_stats` (
+            `userId` TEXT NOT NULL,
+            `emojiId` TEXT NOT NULL,
+            `emojiSymbol` TEXT NOT NULL,
+            `emojiName` TEXT NOT NULL,
+            `category` TEXT NOT NULL,
+            `useCount` INTEGER NOT NULL,
+            `lastUsedAt` INTEGER NOT NULL,
+            PRIMARY KEY(`userId`, `emojiId`)
+          )
+          """.trimIndent()
+        )
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `room_emoji_events` (
+            `eventId` TEXT NOT NULL,
+            `roomId` TEXT NOT NULL,
+            `userId` TEXT NOT NULL,
+            `userName` TEXT NOT NULL,
+            `userAvatar` TEXT NOT NULL,
+            `seatIndex` INTEGER NOT NULL,
+            `emojiId` TEXT NOT NULL,
+            `emojiSymbol` TEXT NOT NULL,
+            `emojiName` TEXT NOT NULL,
+            `mediaUrl` TEXT NOT NULL,
+            `mimeType` TEXT NOT NULL,
+            `isAnimated` INTEGER NOT NULL,
+            `animationStyle` TEXT NOT NULL,
+            `eventType` TEXT NOT NULL,
+            `timestamp` INTEGER NOT NULL,
+            `durationMs` INTEGER NOT NULL,
+            PRIMARY KEY(`eventId`)
+          )
+          """.trimIndent()
+        )
+      }
+    }
+
+    val MIGRATION_16_17 = object : Migration(16, 17) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE room_emoji_events ADD COLUMN animationUrl TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE room_emoji_events ADD COLUMN eventStatus TEXT NOT NULL DEFAULT 'ACTIVE'")
+      }
+    }
+
+    val MIGRATION_17_18 = object : Migration(17, 18) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE users ADD COLUMN phoneNumber TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE users ADD COLUMN phoneCountryCode TEXT NOT NULL DEFAULT ''")
+
+        db.execSQL("ALTER TABLE notifications ADD COLUMN targetType TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE notifications ADD COLUMN targetId TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE notifications ADD COLUMN secondaryId TEXT NOT NULL DEFAULT ''")
+
+        db.execSQL("ALTER TABLE reel_comments ADD COLUMN parentCommentId TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE reel_comments ADD COLUMN replyToUserId TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE reel_comments ADD COLUMN replyToUserName TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE reel_comments ADD COLUMN replyCount INTEGER NOT NULL DEFAULT 0")
+
+        db.execSQL("ALTER TABLE stories ADD COLUMN commentsCount INTEGER NOT NULL DEFAULT 0")
+
+        db.execSQL("ALTER TABLE payout_requests ADD COLUMN resellerId TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE payout_requests ADD COLUMN resellerUserId TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE payout_requests ADD COLUMN resellerLivoId INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE payout_requests ADD COLUMN resellerName TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE payout_requests ADD COLUMN exchangeRate REAL NOT NULL DEFAULT 0.0")
+        db.execSQL("ALTER TABLE payout_requests ADD COLUMN estimatedCashAmount REAL NOT NULL DEFAULT 0.0")
+        db.execSQL("ALTER TABLE payout_requests ADD COLUMN currencyCode TEXT NOT NULL DEFAULT 'USD'")
+
+        db.execSQL("ALTER TABLE reseller_profiles ADD COLUMN avatarUrl TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE reseller_profiles ADD COLUMN contactInfo TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE reseller_profiles ADD COLUMN paymentMethods TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE reseller_profiles ADD COLUMN exchangeRatePer10kDiamonds REAL NOT NULL DEFAULT 0.02")
+        db.execSQL("ALTER TABLE reseller_profiles ADD COLUMN currencyCode TEXT NOT NULL DEFAULT 'USD'")
+        db.execSQL("ALTER TABLE reseller_profiles ADD COLUMN minWithdrawalDiamonds INTEGER NOT NULL DEFAULT 50000")
+        db.execSQL("ALTER TABLE reseller_profiles ADD COLUMN maxWithdrawalDiamonds INTEGER NOT NULL DEFAULT 10000000")
+        db.execSQL("ALTER TABLE reseller_profiles ADD COLUMN isOnline INTEGER NOT NULL DEFAULT 1")
+
+        db.execSQL("ALTER TABLE custom_frames ADD COLUMN status TEXT NOT NULL DEFAULT 'PUBLISHED'")
+        db.execSQL("ALTER TABLE custom_frames ADD COLUMN parentAssetId TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE custom_frames ADD COLUMN aiPrompt TEXT NOT NULL DEFAULT ''")
+
+        db.execSQL("ALTER TABLE chat_bubbles ADD COLUMN status TEXT NOT NULL DEFAULT 'PUBLISHED'")
+        db.execSQL("ALTER TABLE chat_bubbles ADD COLUMN parentAssetId TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE chat_bubbles ADD COLUMN aiPrompt TEXT NOT NULL DEFAULT ''")
+
+        db.execSQL("ALTER TABLE sound_waves ADD COLUMN status TEXT NOT NULL DEFAULT 'PUBLISHED'")
+        db.execSQL("ALTER TABLE sound_waves ADD COLUMN parentAssetId TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE sound_waves ADD COLUMN aiPrompt TEXT NOT NULL DEFAULT ''")
+
+        db.execSQL("ALTER TABLE custom_badges ADD COLUMN status TEXT NOT NULL DEFAULT 'PUBLISHED'")
+        db.execSQL("ALTER TABLE custom_badges ADD COLUMN parentAssetId TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE custom_badges ADD COLUMN aiPrompt TEXT NOT NULL DEFAULT ''")
+
+        db.execSQL("ALTER TABLE managed_media ADD COLUMN status TEXT NOT NULL DEFAULT 'PUBLISHED'")
+        db.execSQL("ALTER TABLE managed_media ADD COLUMN parentAssetId TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE managed_media ADD COLUMN aiPrompt TEXT NOT NULL DEFAULT ''")
+
+        db.execSQL("ALTER TABLE custom_emojis ADD COLUMN status TEXT NOT NULL DEFAULT 'PUBLISHED'")
+        db.execSQL("ALTER TABLE custom_emojis ADD COLUMN parentAssetId TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE custom_emojis ADD COLUMN aiPrompt TEXT NOT NULL DEFAULT ''")
+
+        db.execSQL("ALTER TABLE entry_effects ADD COLUMN category TEXT NOT NULL DEFAULT 'GENERAL'")
+        db.execSQL("ALTER TABLE entry_effects ADD COLUMN videoUrl TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE entry_effects ADD COLUMN soundUrl TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE entry_effects ADD COLUMN backgroundUrl TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE entry_effects ADD COLUMN speedMultiplier REAL NOT NULL DEFAULT 1.0")
+        db.execSQL("ALTER TABLE entry_effects ADD COLUMN displayPosition TEXT NOT NULL DEFAULT 'BELOW_SEATS'")
+        db.execSQL("ALTER TABLE entry_effects ADD COLUMN isVipOnly INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE entry_effects ADD COLUMN minVipLevel INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE entry_effects ADD COLUMN durationDays INTEGER NOT NULL DEFAULT -1")
+        db.execSQL("ALTER TABLE entry_effects ADD COLUMN availableFromMillis INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE entry_effects ADD COLUMN availableUntilMillis INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE entry_effects ADD COLUMN status TEXT NOT NULL DEFAULT 'PUBLISHED'")
+        db.execSQL("ALTER TABLE entry_effects ADD COLUMN parentAssetId TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE entry_effects ADD COLUMN aiPrompt TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE entry_effects ADD COLUMN aiAnalysis TEXT NOT NULL DEFAULT ''")
+
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `reel_likes` (
+            `reelId` TEXT NOT NULL,
+            `userId` TEXT NOT NULL,
+            `createdAt` INTEGER NOT NULL,
+            PRIMARY KEY(`reelId`, `userId`)
+          )
+          """.trimIndent()
+        )
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `story_likes` (
+            `storyId` TEXT NOT NULL,
+            `userId` TEXT NOT NULL,
+            `createdAt` INTEGER NOT NULL,
+            PRIMARY KEY(`storyId`, `userId`)
+          )
+          """.trimIndent()
+        )
+      }
+    }
+
     fun getDatabase(context: Context): LivoDatabase {
       return INSTANCE ?: synchronized(this) {
         val instance = Room.databaseBuilder(
@@ -1747,7 +1897,10 @@ abstract class LivoDatabase : RoomDatabase() {
             MIGRATION_11_12,
             MIGRATION_12_13,
             MIGRATION_13_14,
-            MIGRATION_14_15
+            MIGRATION_14_15,
+            MIGRATION_15_16,
+            MIGRATION_16_17,
+            MIGRATION_17_18
           )
           .fallbackToDestructiveMigration()
           .build()

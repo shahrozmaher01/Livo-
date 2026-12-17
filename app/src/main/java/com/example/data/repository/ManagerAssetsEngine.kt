@@ -1,7 +1,15 @@
 package com.example.data.repository
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
+import android.provider.OpenableColumns
+import android.util.Base64
+import com.example.data.ai.AiAssetAnalysisReport
+import com.example.data.ai.AiAssetSpec
+import com.example.data.ai.AiEmojiSpec
+import com.example.data.ai.OfficialAiAssetStudioService
 import com.example.data.local.LivoDatabase
 import com.example.data.media.LivoImagePreset
 import com.example.data.media.LivoImageProcessor
@@ -9,11 +17,18 @@ import com.example.data.model.*
 import com.example.data.remote.cloud.LivoCloudMediaManager
 import com.example.data.remote.cloud.LivoCloudWriters
 import com.example.data.remote.cloud.*
+import com.google.firebase.FirebaseApp
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
 import java.util.UUID
 
 class ManagerAssetsEngine(
@@ -21,9 +36,43 @@ class ManagerAssetsEngine(
   private val mediaManager: LivoCloudMediaManager,
   private val getCurrentUser: () -> UserEntity?,
   private val onUserMutated: suspend (String) -> Unit,
-  private val cloudWriters: () -> LivoCloudWriters
+  private val cloudWriters: () -> LivoCloudWriters,
+  private val appContext: Context? = null,
+  private val aiService: OfficialAiAssetStudioService = OfficialAiAssetStudioService()
 ) {
   private val dao = database.platformUpgradeDao()
+
+  enum class OfficialStudioCategory(val label: String, val capabilityKey: String) {
+    ENTRY_EFFECT("Entry Effects", "FRAMES"),
+    FRAME("Frames", "FRAMES"),
+    AVATAR_DECORATION("Avatar Decor", "FRAMES"),
+    BADGE("Badges", "BADGES"),
+    BUBBLE("Chat Bubbles", "BUBBLES"),
+    SOUND_WAVE("Sound Waves", "SOUND_WAVES"),
+    VIP_RANK("VIP Cards", "THEMES"),
+    LEVEL_ICON("Level Icons", "LEVELS"),
+    AUTH_THEME("Auth Themes", "AUTH"),
+    GIFT("Gift Assets", "MEDIA"),
+    BANNER("Banners & BG", "MEDIA")
+  }
+
+  data class AiStudioGeneratedDraft(
+    val spec: AiAssetSpec,
+    val imageDataUri: String,
+    val previewBitmap: Bitmap
+  )
+
+  data class AiEmojiGeneratedDraft(
+    val spec: AiEmojiSpec,
+    val imageDataUri: String,
+    val previewBitmap: Bitmap
+  )
+
+  data class AiStudioAnalysisOutcome(
+    val report: AiAssetAnalysisReport,
+    val fixedImageDataUri: String? = null,
+    val fixedBitmap: Bitmap? = null
+  )
 
   // Live reactive streams
   fun observeAllFrames(): Flow<List<CustomFrameEntity>> = dao.observeAllFrames()
@@ -330,6 +379,29 @@ class ManagerAssetsEngine(
         )
       )
       uploaded.mediaUrl to uploaded.thumbnailUrl
+    }
+  }
+
+  suspend fun uploadEmojiAssetFromUri(
+    uri: Uri,
+    emojiName: String
+  ): Result<Triple<String, String, String>> {
+    val uploadId = "emo_${UUID.randomUUID().toString().take(8)}"
+    val res = mediaManager.uploadMedia(uploadId = uploadId, uri = uri, preferredTypeHint = "IMAGE")
+    return res.map { uploaded ->
+      val actor = getCurrentUser()
+      dao.insertUploadLog(
+        UploadLogEntity(
+          actorId = actor?.id.orEmpty(),
+          actorName = actor?.nickname ?: "Official",
+          assetCategory = "EMOJI",
+          assetId = uploaded.assetId,
+          assetName = emojiName.ifBlank { uploaded.assetId },
+          mediaUrl = uploaded.mediaUrl,
+          byteSize = uploaded.byteSize
+        )
+      )
+      Triple(uploaded.mediaUrl, uploaded.mimeType, uploaded.thumbnailUrl)
     }
   }
 
@@ -657,15 +729,17 @@ class ManagerAssetsEngine(
       val actor = getCurrentUser()
       var count = 0
       uris.forEachIndexed { idx, uri ->
-        val uploaded = uploadAssetFromUri(uri, "EMOJI", "emoji_${idx + 1}", "IMAGE").getOrNull()
+        val uploaded = uploadEmojiAssetFromUri(uri, "Emoji ${idx + 1}").getOrNull()
         if (uploaded != null) {
+          val mime = uploaded.second
+          val animated = mime.equals("image/gif", ignoreCase = true) || mime.equals("image/webp", ignoreCase = true)
           val emo = CustomEmojiEntity(
-            name = "Sticker ${idx + 1}",
+            name = "Custom ${idx + 1}",
             category = category,
             mediaUrl = uploaded.first,
             fallbackUnicode = "✨",
-            mimeType = "image/png",
-            isAnimated = false,
+            mimeType = mime,
+            isAnimated = animated,
             accessType = accessType,
             coinPrice = coinPrice,
             isEnabled = true,
@@ -795,5 +869,256 @@ class ManagerAssetsEngine(
         duplicateAssetName = matchingDuplicate?.first
       )
     )
+  }
+
+  // ==========================================================================
+  // Official 11-Category Studio Extensions + Entry Effect Audio/Video + AI Studio
+  // ==========================================================================
+  fun observeStudioVipLevels(): Flow<List<VipLevelConfigEntity>> = database.growthAndBannerDao().observeVipLevels()
+  fun observeStudioLevelTiers(systemType: String = "CHARM"): Flow<List<LevelTierConfigEntity>> =
+    dao.observeLevelTierConfigs(systemType)
+  fun observeStudioGifts(): Flow<List<DynamicGiftEntity>> = database.giftSystemDao().observeAllGifts()
+  fun observeStudioBanners(): Flow<List<HomeBannerEntity>> = database.growthAndBannerDao().observeAllBanners()
+
+  suspend fun saveStudioBanner(banner: HomeBannerEntity): Result<String> = withContext(Dispatchers.IO) {
+    val clean = banner.copy(updatedAt = System.currentTimeMillis())
+    database.growthAndBannerDao().upsertBanner(clean)
+    cloudWriters().saveBanner(clean)
+    Result.success("Banner '${clean.title}' saved")
+  }
+
+  suspend fun deleteStudioBanner(bannerId: String): Result<String> = withContext(Dispatchers.IO) {
+    database.growthAndBannerDao().deleteBanner(bannerId)
+    cloudWriters().deleteBanner(bannerId)
+    Result.success("Banner deleted")
+  }
+
+  suspend fun saveStudioGift(gift: DynamicGiftEntity): Result<String> = withContext(Dispatchers.IO) {
+    val clean = gift.copy(updatedAt = System.currentTimeMillis())
+    database.giftSystemDao().upsertGift(clean)
+    cloudWriters().syncDynamicGift(clean)
+    Result.success("Gift '${clean.name}' saved")
+  }
+
+  suspend fun deleteStudioGift(giftId: String): Result<String> = withContext(Dispatchers.IO) {
+    database.giftSystemDao().deleteGift(giftId)
+    cloudWriters().deleteDynamicGift(giftId)
+    Result.success("Gift deleted")
+  }
+
+  suspend fun saveStudioVipLevel(vip: VipLevelConfigEntity): Result<String> = withContext(Dispatchers.IO) {
+    val clean = vip.copy(updatedAt = System.currentTimeMillis())
+    database.growthAndBannerDao().upsertVipLevel(clean)
+    cloudWriters().syncVipLevelConfig(clean)
+    Result.success("VIP ${clean.level} card updated")
+  }
+
+  suspend fun saveStudioLevelTier(tier: LevelTierConfigEntity): Result<String> = withContext(Dispatchers.IO) {
+    dao.upsertLevelTierConfig(tier)
+    cloudWriters().syncLevelTierConfig(tier)
+    Result.success("${tier.systemType} Level ${tier.level} icon updated")
+  }
+
+  suspend fun uploadStudioAudioFromUri(
+    context: Context,
+    uri: Uri,
+    assetName: String
+  ): Result<String> = withContext(Dispatchers.IO) {
+    val assetId = "aud_${UUID.randomUUID().toString().take(10)}"
+    val displayName = runCatching {
+      context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+        if (c.moveToFirst()) c.getString(0).orEmpty() else ""
+      }.orEmpty()
+    }.getOrDefault("")
+    val mime = context.contentResolver.getType(uri).orEmpty().ifBlank { "audio/mpeg" }
+    val ext = when {
+      displayName.contains('.') -> displayName.substringAfterLast('.').lowercase().take(6).ifBlank { "mp3" }
+      mime.contains("wav") -> "wav"
+      mime.contains("aac") -> "aac"
+      mime.contains("m4a") -> "m4a"
+      else -> "mp3"
+    }
+    val dir = File(context.filesDir, "studio_audio").apply { mkdirs() }
+    val destFile = File(dir, "$assetId.$ext")
+    var totalBytes = 0L
+    val copyRes = runCatching {
+      val input = context.contentResolver.openInputStream(uri)
+        ?: throw IllegalStateException("Unable to read selected audio file")
+      input.use { stream ->
+        FileOutputStream(destFile).use { out ->
+          val buf = ByteArray(8192)
+          while (true) {
+            val read = stream.read(buf)
+            if (read <= 0) break
+            totalBytes += read
+            if (totalBytes > 20L * 1024L * 1024L) {
+              throw IllegalStateException("Effect audio exceeds 20 MB limit.")
+            }
+            out.write(buf, 0, read)
+          }
+        }
+      }
+    }
+    if (copyRes.isFailure) {
+      runCatching { destFile.delete() }
+      return@withContext Result.failure(copyRes.exceptionOrNull() ?: IllegalStateException("Audio copy failed"))
+    }
+    val localUrl = Uri.fromFile(destFile).toString()
+    val authUid = FirebaseAuth.getInstance().currentUser?.uid
+    var finalUrl = localUrl
+    if (!authUid.isNullOrBlank() && FirebaseApp.getApps(context).isNotEmpty()) {
+      runCatching {
+        val bytes = destFile.readBytes()
+        val chunkSize = 420 * 1024
+        val totalChunks = ((bytes.size + chunkSize - 1) / chunkSize).coerceAtLeast(1)
+        if (totalChunks <= 55) {
+          val dbId = runCatching { context.getString(com.example.R.string.firestore_database_id).trim() }.getOrDefault("")
+          val projId = runCatching { FirebaseApp.getInstance().options.projectId.orEmpty() }.getOrDefault("")
+          val firestore = if (dbId.isBlank() || dbId.equals("(default)", ignoreCase = true) ||
+            (projId == "livo-d83b1" && dbId.startsWith("ai-studio-"))
+          ) {
+            FirebaseFirestore.getInstance()
+          } else {
+            FirebaseFirestore.getInstance(dbId)
+          }
+          val assetRef = firestore.collection("media_assets").document(assetId)
+          assetRef.set(
+            mapOf(
+              "assetId" to assetId,
+              "ownerId" to authUid,
+              "mediaType" to "AUDIO",
+              "mimeType" to mime,
+              "totalChunks" to totalChunks,
+              "totalBytes" to bytes.size.toLong(),
+              "durationSec" to 4,
+              "thumbnailBase64" to "",
+              "status" to "UPLOADING",
+              "createdAt" to FieldValue.serverTimestamp(),
+              "updatedAt" to FieldValue.serverTimestamp()
+            )
+          ).await()
+          for (idx in 0 until totalChunks) {
+            val start = idx * chunkSize
+            val end = minOf(bytes.size, start + chunkSize)
+            val encoded = Base64.encodeToString(bytes.copyOfRange(start, end), Base64.NO_WRAP)
+            assetRef.collection("chunks").document(idx.toString()).set(
+              mapOf("assetId" to assetId, "index" to idx, "data" to encoded)
+            ).await()
+          }
+          assetRef.update(mapOf("status" to "READY", "updatedAt" to FieldValue.serverTimestamp())).await()
+          finalUrl = "livo-media://$assetId"
+        }
+      }
+    }
+    val actor = getCurrentUser()
+    dao.insertUploadLog(
+      UploadLogEntity(
+        actorId = actor?.id.orEmpty(),
+        actorName = actor?.nickname ?: "Official",
+        assetCategory = "AUDIO",
+        assetId = assetId,
+        assetName = assetName.ifBlank { displayName.ifBlank { assetId } },
+        mediaUrl = finalUrl,
+        byteSize = totalBytes
+      )
+    )
+    Result.success(finalUrl)
+  }
+
+  suspend fun decodeBitmapFromMediaUrl(context: Context, mediaUrl: String): Bitmap? = withContext(Dispatchers.IO) {
+    val clean = mediaUrl.trim()
+    if (clean.isBlank()) return@withContext null
+    runCatching {
+      when {
+        clean.startsWith("data:image", ignoreCase = true) && clean.contains(",") -> {
+          val b64 = clean.substringAfter(",")
+          val bytes = Base64.decode(b64, Base64.DEFAULT)
+          BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        }
+        clean.startsWith("livo-media://", ignoreCase = true) -> {
+          val file = LivoCloudMediaManager.resolveCachedOrDownloadMediaFile(context, clean)
+          if (file != null && file.exists()) BitmapFactory.decodeFile(file.absolutePath) else null
+        }
+        clean.startsWith("file://", ignoreCase = true) -> {
+          Uri.parse(clean).path?.let { BitmapFactory.decodeFile(it) }
+        }
+        clean.startsWith("content://", ignoreCase = true) -> {
+          context.contentResolver.openInputStream(Uri.parse(clean))?.use { BitmapFactory.decodeStream(it) }
+        }
+        else -> null
+      }
+    }.getOrNull()
+  }
+
+  suspend fun generateAiAssetWithPreview(
+    context: Context,
+    category: OfficialStudioCategory,
+    prompt: String,
+    currentImageUrl: String = ""
+  ): Result<AiStudioGeneratedDraft> = withContext(Dispatchers.IO) {
+    if (prompt.isBlank()) {
+      return@withContext Result.failure(IllegalArgumentException("Enter an AI prompt first."))
+    }
+    val existingBitmap = decodeBitmapFromMediaUrl(context, currentImageUrl)
+    val specRes = aiService.generateAssetSpec(category.name, prompt)
+    val spec = specRes.getOrElse { return@withContext Result.failure(it) }
+    val visualPrompt = buildString {
+      append(spec.visualPrompt)
+      append(" Crisp mobile UI game/cosmetic asset centered on a deep dark navy #090D1F background, glowing violet and cyan luxury highlights, no text watermark.")
+    }
+    val bmp = aiService.generateOrEditVisual(visualPrompt, existingBitmap)
+      .getOrElse { return@withContext Result.failure(it) }
+    val dataUri = aiService.encodeBitmapForCatalog(bmp)
+    Result.success(AiStudioGeneratedDraft(spec = spec, imageDataUri = dataUri, previewBitmap = bmp))
+  }
+
+  suspend fun analyzeAndOptionalFixAsset(
+    context: Context,
+    category: OfficialStudioCategory,
+    name: String,
+    description: String,
+    currentStyle: String,
+    currentImageUrl: String,
+    applyAiFix: Boolean
+  ): Result<AiStudioAnalysisOutcome> = withContext(Dispatchers.IO) {
+    val bmp = decodeBitmapFromMediaUrl(context, currentImageUrl)
+    val report = aiService.analyzeAsset(category.name, name, description, currentStyle, bmp)
+      .getOrElse { return@withContext Result.failure(it) }
+    if (!applyAiFix) {
+      return@withContext Result.success(AiStudioAnalysisOutcome(report = report))
+    }
+    val fixInstruction = report.improvementPrompt.ifBlank {
+      "Refine contrast, glowing violet/cyan edge polish, and crisp centered framing for $name ($category)."
+    }
+    val fixedBmp = aiService.generateOrEditVisual(fixInstruction, bmp)
+      .getOrElse { return@withContext Result.failure(it) }
+    val fixedUri = aiService.encodeBitmapForCatalog(fixedBmp)
+    Result.success(
+      AiStudioAnalysisOutcome(
+        report = report,
+        fixedImageDataUri = fixedUri,
+        fixedBitmap = fixedBmp
+      )
+    )
+  }
+
+  suspend fun generateAiEmojiWithPreview(
+    context: Context,
+    prompt: String,
+    preferredCategory: String,
+    preferredAccess: String,
+    currentImageUrl: String = ""
+  ): Result<AiEmojiGeneratedDraft> = withContext(Dispatchers.IO) {
+    if (prompt.isBlank()) {
+      return@withContext Result.failure(IllegalArgumentException("Enter an AI emoji prompt first."))
+    }
+    val existingBmp = decodeBitmapFromMediaUrl(context, currentImageUrl)
+    val spec = aiService.generateEmojiSpec(prompt, preferredCategory, preferredAccess)
+      .getOrElse { return@withContext Result.failure(it) }
+    val stickerPrompt = "${spec.visualPrompt}. Cute expressive chubby kawaii voice-room sticker character, bold clean outlines, centered composition on solid dark navy #090D1F background, no text."
+    val bmp = aiService.generateOrEditVisual(stickerPrompt, existingBmp)
+      .getOrElse { return@withContext Result.failure(it) }
+    val dataUri = aiService.encodeBitmapForCatalog(bmp, maxDimPx = 384)
+    Result.success(AiEmojiGeneratedDraft(spec = spec, imageDataUri = dataUri, previewBitmap = bmp))
   }
 }

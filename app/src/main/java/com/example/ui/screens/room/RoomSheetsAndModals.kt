@@ -523,8 +523,10 @@ fun RoomChatHistorySheet(
   messages: List<RoomMessageEntity>,
   pinnedMessages: List<RoomMessageEntity>,
   canManageChat: Boolean,
+  canClearAllChat: Boolean = false,
   onUpdateChatControls: (enabled: Boolean, slowSec: Int, mode: String) -> Unit,
   onUnpin: (String) -> Unit,
+  onClearAllChat: () -> Unit = {},
   onDismiss: () -> Unit
 ) {
   val themeState = LocalLivoThemeState.current
@@ -535,6 +537,7 @@ fun RoomChatHistorySheet(
   var chatEnabled by remember { mutableStateOf(room.isChatEnabled) }
   var slowModeSec by remember { mutableStateOf(room.slowModeSeconds) }
   var chatMode by remember { mutableStateOf(room.chatRestriction) }
+  var showClearConfirm by remember { mutableStateOf(false) }
 
   val filtered = messages.filter {
     searchQuery.isBlank() ||
@@ -553,7 +556,25 @@ fun RoomChatHistorySheet(
         .heightIn(max = 580.dp)
         .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
-      Text("Chat History & Moderation Controls", color = primaryText, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier.fillMaxWidth()
+      ) {
+        Text("Chat History & Moderation Controls", color = primaryText, fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.weight(1f))
+        if (canClearAllChat) {
+          OutlinedButton(
+            onClick = { showClearConfirm = true },
+            border = BorderStroke(1.dp, LivoRose.copy(alpha = 0.7f)),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+            modifier = Modifier.heightIn(min = 48.dp).testTag("room_delete_all_chat_button")
+          ) {
+            Icon(Icons.Default.DeleteSweep, contentDescription = "Delete All Chat", tint = LivoRose, modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(4.dp))
+            Text("Delete All Chat", color = LivoRose, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+          }
+        }
+      }
 
       if (canManageChat) {
         Surface(shape = RoundedCornerShape(12.dp), color = themeState.cardColor, modifier = Modifier.fillMaxWidth()) {
@@ -646,5 +667,37 @@ fun RoomChatHistorySheet(
         }
       }
     }
+  }
+
+  if (showClearConfirm) {
+    AlertDialog(
+      onDismissRequest = { showClearConfirm = false },
+      containerColor = themeState.elevatedCardColor,
+      title = { Text("Delete All Room Chat?", color = primaryText, fontWeight = FontWeight.Bold) },
+      text = {
+        Text(
+          "This will permanently clear all chat messages in ${room.title} for every participant in the room.",
+          color = secondaryText,
+          fontSize = 13.sp
+        )
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            showClearConfirm = false
+            onClearAllChat()
+          },
+          colors = ButtonDefaults.buttonColors(containerColor = LivoRose),
+          modifier = Modifier.testTag("confirm_delete_all_chat_button")
+        ) {
+          Text("Delete All", color = Color.White, fontWeight = FontWeight.Bold)
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { showClearConfirm = false }) {
+          Text("Cancel", color = secondaryText)
+        }
+      }
+    )
   }
 }

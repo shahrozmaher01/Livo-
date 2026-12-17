@@ -663,20 +663,21 @@ class SuperAdminControlEngine(
       val target = userDao.getUserByLivoId(targetLivoId)
         ?: return@withContext Result.failure(IllegalArgumentException("User LIVO $targetLivoId not found"))
       if (grant) {
-        advDao.upsertMemberPermission(
-          RoomMemberPermissionEntity(
-            roomId = roomId,
-            userId = target.id,
-            userLivoId = target.livoId,
-            userName = target.nickname,
-            userAvatar = target.avatarUrl,
-            roomRole = RoomRoleType.MODERATOR.name,
-            permissionsCsv = RoomPermission.moderatorDefaultsCsv,
-            assignedById = actor.id
-          )
+        val perm = RoomMemberPermissionEntity(
+          roomId = roomId,
+          userId = target.id,
+          userLivoId = target.livoId,
+          userName = target.nickname,
+          userAvatar = target.avatarUrl,
+          roomRole = RoomRoleType.MODERATOR.name,
+          permissionsCsv = RoomPermission.moderatorDefaultsCsv,
+          assignedById = actor.id
         )
+        advDao.upsertMemberPermission(perm)
+        cloudWriters()?.syncRoomMemberPermission(perm)
       } else {
         advDao.deleteMemberPermission(roomId, target.id)
+        cloudWriters()?.deleteRoomMemberPermission(roomId, target.id)
       }
       writeAudit(
         actor = actor,

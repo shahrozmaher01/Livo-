@@ -65,7 +65,9 @@ data class UserEntity(
   val photoBase64: String = "",
   val ownedRoomId: String? = null,
   val dateOfBirth: String = "",
-  val showDobPublicly: Boolean = false
+  val showDobPublicly: Boolean = false,
+  val phoneNumber: String = "",
+  val phoneCountryCode: String = ""
 )
 
 fun UserEntity.isSuperOfficialAdmin(): Boolean =
@@ -447,9 +449,12 @@ data class NotificationEntity(
   val userId: String,
   val title: String,
   val content: String,
-  val type: String, // GIFT, FOLLOW, INVITE, SYSTEM, COIN, ADMIN
+  val type: String, // GIFT, FOLLOW, INVITE, SYSTEM, COIN, ADMIN, LIKE, COMMENT, REPLY, STORY_LIKE, STORY_COMMENT, WITHDRAWAL, AGENCY_INVITE, BD_INVITE
   val isRead: Boolean = false,
-  val timestamp: Long = System.currentTimeMillis()
+  val timestamp: Long = System.currentTimeMillis(),
+  val targetType: String = "", // REEL, STORY, COMMENT, INVITATION, WITHDRAWAL, ROOM, PROFILE
+  val targetId: String = "",
+  val secondaryId: String = ""
 )
 
 // ============================================================================
@@ -539,7 +544,18 @@ data class ReelCommentEntity(
   val content: String,
   val likesCount: Int = 0,
   val isLiked: Boolean = false,
-  val timestamp: Long = System.currentTimeMillis()
+  val timestamp: Long = System.currentTimeMillis(),
+  val parentCommentId: String = "",
+  val replyToUserId: String = "",
+  val replyToUserName: String = "",
+  val replyCount: Int = 0
+)
+
+@Entity(tableName = "reel_likes", primaryKeys = ["reelId", "userId"])
+data class ReelLikeEntity(
+  val reelId: String,
+  val userId: String,
+  val createdAt: Long = System.currentTimeMillis()
 )
 
 @Entity(tableName = "stories")
@@ -559,10 +575,18 @@ data class StoryEntity(
   val privacy: String = "PUBLIC", // PUBLIC, FRIENDS, PRIVATE
   val viewsCount: Int = 0,
   val reactionsCount: Int = 0,
+  val commentsCount: Int = 0,
   val isViewed: Boolean = false,
   val isMine: Boolean = false,
   val isDeleted: Boolean = false,
   val expiresAt: Long = System.currentTimeMillis() + 86_400_000L,
+  val createdAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "story_likes", primaryKeys = ["storyId", "userId"])
+data class StoryLikeEntity(
+  val storyId: String,
+  val userId: String,
   val createdAt: Long = System.currentTimeMillis()
 )
 
@@ -684,12 +708,19 @@ data class PayoutRequestEntity(
   val userAvatar: String = "",
   val diamondsAmount: Long,
   val payoutUsdAmount: Double,
-  val paymentMethod: String, // "BANK_TRANSFER", "PAYPAL", "USDT_TRC20", "UPI"
-  val accountDetails: String, // Bank info, PayPal email, or USDT address
-  val status: String = "PENDING", // PENDING, APPROVED, REJECTED
+  val paymentMethod: String, // "COIN_RESELLER", "BANK_TRANSFER", "PAYPAL", "USDT_TRC20", "UPI"
+  val accountDetails: String,
+  val status: String = "PENDING", // PENDING, ACCEPTED, REJECTED, PROCESSING, COMPLETED, CANCELLED, APPROVED
   val adminNote: String? = null,
   val processedAt: Long? = null,
-  val createdAt: Long = System.currentTimeMillis()
+  val createdAt: Long = System.currentTimeMillis(),
+  val resellerId: String = "",
+  val resellerUserId: String = "",
+  val resellerLivoId: Long = 0L,
+  val resellerName: String = "",
+  val exchangeRate: Double = 0.0,
+  val estimatedCashAmount: Double = 0.0,
+  val currencyCode: String = "USD"
 )
 
 // ============================================================================

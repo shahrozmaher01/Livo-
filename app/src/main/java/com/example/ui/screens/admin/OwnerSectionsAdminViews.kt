@@ -195,7 +195,7 @@ fun RoomManagementAdminView(repository: LivoRepository) {
           ) {
             Column {
               Text(r.title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-              Text("Room #${r.roomNumber} • Category: ${r.category.displayName}", color = Color(0xFF94A3B8), fontSize = 11.sp)
+              Text("Room #${r.roomNumber}", color = Color(0xFF94A3B8), fontSize = 11.sp)
               Text("Owner: ${r.ownerName} • Seats: ${r.seatCount}", color = Color(0xFF64748B), fontSize = 10.sp)
             }
 

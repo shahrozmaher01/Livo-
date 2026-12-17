@@ -2159,7 +2159,333 @@ test("RoomsHub, Synced Music, Panel Invitations, Agency Codes, and VIP Ceiling r
   );
 });
 
+// ============================================================================
+// 11. Room Animated Emoji Events Security Rules
+// ============================================================================
+test("Room emoji_events: senderUid parity, active room check, and expiration update", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const ts = pastDate(5000);
+  const roomId = "room_emoji_sec";
 
+  await assertSucceeds(
+    aliceDb.collection("rooms").doc(roomId).set({
+      roomNumber: 889900,
+      title: "Emoji Security Room",
+      ownerId: ALICE_UID,
+      ownerLivoId: 10002001,
+      ownerName: "AliceVoice",
+      category: "CHAT",
+      seatCount: 8,
+      isActive: true,
+      status: "ACTIVE",
+      listenersCount: 1,
+      occupiedSeatsCount: 0,
+      lastHeartbeatAt: Date.now(),
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
 
+  // Bob can send his own animated emoji event in active room
+  await assertSucceeds(
+    bobDb.collection("rooms").doc(roomId).collection("emoji_events").doc("ee_bob_1").set({
+      eventId: "ee_bob_1",
+      roomId,
+      userId: BOB_UID,
+      senderUid: BOB_UID,
+      seatIndex: 1,
+      seatId: "1",
+      emojiId: "cute_mochi_blossom",
+      animationUrl: "asset://emojis/love_float.json",
+      eventType: "SEAT_REACTION",
+      eventStatus: "ACTIVE",
+      timestampMillis: Date.now(),
+      durationMs: 2400,
+      duration: 2400,
+      createdAt: ts,
+    })
+  );
 
+  // Spoofing another user's senderUid is denied
+  await assertFails(
+    bobDb.collection("rooms").doc(roomId).collection("emoji_events").doc("ee_spoof").set({
+      eventId: "ee_spoof",
+      roomId,
+      userId: BOB_UID,
+      senderUid: ALICE_UID,
+      emojiId: "emoji_heart",
+      eventType: "ROOM_REACTION",
+      eventStatus: "ACTIVE",
+      timestampMillis: Date.now(),
+      duration: 2400,
+      createdAt: ts,
+    })
+  );
 
+  // Bob can update his own eventStatus to EXPIRED
+  await assertSucceeds(
+    bobDb.collection("rooms").doc(roomId).collection("emoji_events").doc("ee_bob_1").update({
+      eventStatus: "EXPIRED",
+    })
+  );
+});
+
+// ============================================================================
+// 12. Suite A-C Parity: Phone Lookup, Room Role Permissions, Clear All Chat,
+//     Reel/Story Likes & Owner Comment Deletion, Audio Media Assets, VIP/Level & AI Studio
+// ============================================================================
+test("Step 7 Parity: phone_auth_lookup, room role_permissions & clear_state, reel/story likes & comment delete, AUDIO media, VIP/Level & AI Studio assets", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: "alice@example.com", email_verified: true }).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID, { email: "bob@example.com", email_verified: true }).firestore();
+  const officialDb = testEnv.authenticatedContext(OFFICIAL_UID, { email: OFFICIAL_EMAIL, email_verified: true }).firestore();
+  const ts = pastDate(3000);
+
+  // 1. Phone Auth Lookup: owner write, single-doc pre-login get, list denied, impersonation denied
+  await assertSucceeds(
+    aliceDb.collection("phone_auth_lookup").doc("p_923001234567").set({
+      phoneE164: "+923001234567",
+      userId: ALICE_UID,
+      livoId: 10002001,
+      authEmail: "phone_923001234567@livo.app",
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(unauthDb.collection("phone_auth_lookup").doc("p_923001234567").get());
+  await assertFails(unauthDb.collection("phone_auth_lookup").get());
+  await assertFails(
+    bobDb.collection("phone_auth_lookup").doc("p_923001234568").set({
+      phoneE164: "+923001234568",
+      userId: ALICE_UID,
+      livoId: 10002001,
+      authEmail: "spoof@livo.app",
+      updatedAt: ts,
+    })
+  );
+
+  // 2. Room role_permissions + messages_meta/clear_state + moderator delete
+  const roomId = "room_parity_mod";
+  await assertSucceeds(
+    aliceDb.collection("rooms").doc(roomId).set({
+      roomNumber: 774411,
+      title: "Moderation Parity Room",
+      ownerId: ALICE_UID,
+      ownerLivoId: 10002001,
+      ownerName: "AliceVoice",
+      category: "CHAT",
+      seatCount: 8,
+      isActive: true,
+      status: "ACTIVE",
+      listenersCount: 2,
+      occupiedSeatsCount: 1,
+      lastHeartbeatAt: Date.now(),
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("rooms").doc(roomId).collection("messages").doc("msg_a1").set({
+      roomId,
+      senderId: ALICE_UID,
+      senderName: "AliceVoice",
+      messageType: "TEXT",
+      content: "Welcome!",
+      isPinned: false,
+      isDeleted: false,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  // Bob cannot clear chat or assign roles before becoming moderator
+  await assertFails(
+    bobDb.collection("rooms").doc(roomId).collection("messages_meta").doc("clear_state").set({
+      roomId,
+      clearedById: BOB_UID,
+      clearedAtMillis: Date.now(),
+      updatedAt: ts,
+    })
+  );
+  await assertFails(
+    bobDb.collection("rooms").doc(roomId).collection("role_permissions").doc(BOB_UID).set({
+      roomId,
+      userId: BOB_UID,
+      roomRole: "MODERATOR",
+      permissionsCsv: "DELETE_MESSAGES",
+      updatedAt: ts,
+    })
+  );
+  // Alice (room owner) grants Bob DELETE_MESSAGES permission
+  await assertSucceeds(
+    aliceDb.collection("rooms").doc(roomId).collection("role_permissions").doc(BOB_UID).set({
+      roomId,
+      userId: BOB_UID,
+      userLivoId: 10001002,
+      userName: "BobListener",
+      roomRole: "MODERATOR",
+      permissionsCsv: "DELETE_MESSAGES",
+      assignedById: ALICE_UID,
+      assignedAt: Date.now(),
+      updatedAt: ts,
+    })
+  );
+  // Now Bob can clear_state and delete messages in the room
+  await assertSucceeds(
+    bobDb.collection("rooms").doc(roomId).collection("messages_meta").doc("clear_state").set({
+      roomId,
+      clearedById: BOB_UID,
+      clearedAtMillis: Date.now(),
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("rooms").doc(roomId).collection("messages").doc("msg_a1").delete()
+  );
+
+  // 3. Reels comments (replies & reel creator deletion) + Reels/Stories Likes
+  const reelId = "reel_parity_1";
+  await assertSucceeds(
+    aliceDb.collection("reels").doc(reelId).set({
+      id: reelId,
+      creatorId: ALICE_UID,
+      creatorName: "AliceVoice",
+      caption: "Parity Reel",
+      privacy: "PUBLIC",
+      likesCount: 0,
+      commentsCount: 0,
+      sharesCount: 0,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("reels").doc(reelId).collection("comments").doc("c_bob").set({
+      reelId,
+      userId: BOB_UID,
+      userName: "BobListener",
+      content: "Nice reel!",
+      likesCount: 0,
+      replyCount: 0,
+      createdAt: ts,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("reels").doc(reelId).collection("comments").doc("c_bob").update({
+      replyCount: 1,
+      updatedAt: pastDate(500),
+    })
+  );
+  // Reel owner (Alice) can delete Bob's comment on her own reel
+  await assertSucceeds(
+    aliceDb.collection("reels").doc(reelId).collection("comments").doc("c_bob").delete()
+  );
+  await assertSucceeds(
+    bobDb.collection("reels").doc(reelId).collection("likes").doc(BOB_UID).set({
+      userId: BOB_UID,
+      reelId,
+      createdAt: ts,
+    })
+  );
+  await assertFails(
+    aliceDb.collection("reels").doc(reelId).collection("likes").doc(BOB_UID).set({
+      userId: BOB_UID,
+      reelId,
+      createdAt: ts,
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("stories").doc("story_parity_1").set({
+      userId: ALICE_UID,
+      userName: "AliceVoice",
+      mediaUrl: "livo-media://asset_1",
+      mediaType: "IMAGE",
+      privacy: "PUBLIC",
+      isDeleted: false,
+      expiresAtMillis: Date.now() + 86400000,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("stories").doc("story_parity_1").collection("likes").doc(BOB_UID).set({
+      userId: BOB_UID,
+      storyId: "story_parity_1",
+      createdAt: ts,
+    })
+  );
+
+  // 4. AUDIO media_assets (up to 60 chunks / 25MB)
+  await assertSucceeds(
+    aliceDb.collection("media_assets").doc("aud_room_1").set({
+      assetId: "aud_room_1",
+      ownerId: ALICE_UID,
+      mediaType: "AUDIO",
+      mimeType: "audio/mpeg",
+      totalChunks: 45,
+      totalBytes: 18000000,
+      durationSec: 180,
+      status: "READY",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // 5. AI Studio Entry Effect (inline base64 WEBP + DRAFT status + durationSec) & VIP / Level configs
+  await assertSucceeds(
+    officialDb.collection("entry_effects").doc("eff_ai_1").set({
+      effectId: "eff_ai_1",
+      name: "Phoenix AI Entry",
+      category: "VIP",
+      coinPrice: 5000,
+      isFree: false,
+      isVipOnly: true,
+      minVipLevel: 3,
+      durationSec: 5,
+      durationSeconds: 5,
+      durationDays: 30,
+      isEnabled: true,
+      mediaUrl: "data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=",
+      status: "DRAFT",
+      parentAssetId: "eff_parent_0",
+      aiPrompt: "Neon gold phoenix wings",
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    officialDb.collection("vip_levels").doc("vip_7").set({
+      level: 7,
+      name: "Emperor",
+      tagLabel: "VIP 7",
+      base30DayCoins: 500000,
+      isEnabled: true,
+      updatedAt: ts,
+    })
+  );
+  await assertFails(
+    bobDb.collection("vip_levels").doc("vip_7").set({
+      level: 7,
+      name: "Hacked",
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    officialDb.collection("level_tier_configs").doc("CHARM_100").set({
+      configId: "CHARM_100",
+      systemType: "CHARM",
+      level: 100,
+      requiredPoints: 10000000,
+      tierName: "Celestial",
+      updatedAt: ts,
+    })
+  );
+  await assertFails(
+    aliceDb.collection("level_tier_configs").doc("CHARM_100").set({
+      configId: "CHARM_100",
+      systemType: "CHARM",
+      level: 100,
+      requiredPoints: 1,
+      updatedAt: ts,
+    })
+  );
+});

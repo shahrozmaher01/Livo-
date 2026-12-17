@@ -28,15 +28,12 @@ import com.example.ui.theme.LivoViolet
 fun CountryPickerDialog(
   selectedCountryCode: String?,
   onSelectCountry: (LivoCountry) -> Unit,
-  onDismiss: () -> Unit
+  onDismiss: () -> Unit,
+  showDialCode: Boolean = false
 ) {
   var searchQuery by remember { mutableStateOf("") }
   val filtered = remember(searchQuery) {
-    val q = searchQuery.trim()
-    if (q.isBlank()) LivoCountries.ALL
-    else LivoCountries.ALL.filter {
-      it.name.contains(q, ignoreCase = true) || it.code.contains(q, ignoreCase = true)
-    }
+    LivoCountries.findByDialCodeOrQuery(searchQuery)
   }
 
   Dialog(
@@ -63,7 +60,7 @@ fun CountryPickerDialog(
           modifier = Modifier.fillMaxWidth()
         ) {
           Text(
-            "Select Country",
+            text = if (showDialCode) "Select Country Code" else "Select Country",
             color = MaterialTheme.colorScheme.onSurface,
             fontWeight = FontWeight.Bold,
             fontSize = 18.sp
@@ -80,7 +77,7 @@ fun CountryPickerDialog(
         OutlinedTextField(
           value = searchQuery,
           onValueChange = { searchQuery = it },
-          placeholder = { Text("Search country name or code...") },
+          placeholder = { Text("Search country, code, or +dial...") },
           leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
           singleLine = true,
           shape = RoundedCornerShape(14.dp),
@@ -136,8 +133,9 @@ fun CountryPickerDialog(
                     modifier = Modifier.weight(1f)
                   )
                   Text(
-                    country.code,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = if (showDialCode) "${country.dialCode} (${country.code})" else country.code,
+                    color = if (showDialCode) LivoViolet else MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = if (showDialCode) FontWeight.Bold else FontWeight.Normal,
                     fontSize = 12.sp
                   )
                   if (isSelected) {

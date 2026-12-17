@@ -144,8 +144,8 @@ fun RoomMusicPlayerSheet(
             onClick = { audioPickerLauncher.launch(arrayOf("audio/*")) },
             enabled = !isUploadingAudio,
             shape = RoundedCornerShape(10.dp),
-            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-            modifier = Modifier.heightIn(min = 40.dp).testTag("room_music_upload_audio_btn")
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+            modifier = Modifier.heightIn(min = 48.dp).testTag("room_music_upload_audio_btn")
           ) {
             Icon(Icons.Default.LibraryMusic, contentDescription = "Add Audio", tint = LivoCyanLight, modifier = Modifier.size(16.dp))
             Spacer(modifier = Modifier.width(4.dp))
@@ -202,7 +202,21 @@ fun RoomMusicPlayerSheet(
               if (isBuffering) {
                 Text("Buffering stream...", color = LivoGold, fontSize = 10.5.sp)
               } else if (!playbackError.isNullOrBlank()) {
-                Text(playbackError!!, color = LivoRose, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(playbackError!!, color = LivoRose, fontSize = 10.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+              }
+            }
+            if (canControl && activeTrack != null && musicState?.songId?.isNotBlank() == true) {
+              IconButton(
+                onClick = {
+                  scope.launch {
+                    musicEngine.removeTrack(room, activeTrack.songId).onSuccess {
+                      Toast.makeText(context, "Removed ${activeTrack.title}", Toast.LENGTH_SHORT).show()
+                    }
+                  }
+                },
+                modifier = Modifier.size(48.dp).testTag("remove_music_track_button")
+              ) {
+                Icon(Icons.Default.DeleteOutline, contentDescription = "Remove Track", tint = LivoRose)
               }
             }
           }
@@ -411,6 +425,18 @@ fun RoomMusicPlayerSheet(
                     ) {
                       Icon(Icons.Default.QueueMusic, contentDescription = "Add to Queue", tint = LivoCyanLight)
                     }
+                    IconButton(
+                      onClick = {
+                        scope.launch {
+                          musicEngine.removeTrack(room, track.songId).onSuccess {
+                            Toast.makeText(context, "Removed ${track.title}", Toast.LENGTH_SHORT).show()
+                          }
+                        }
+                      },
+                      modifier = Modifier.size(48.dp).testTag("remove_catalog_track_${track.songId}")
+                    ) {
+                      Icon(Icons.Default.DeleteOutline, contentDescription = "Remove Track", tint = LivoRose)
+                    }
                   }
                 }
               }
@@ -435,13 +461,27 @@ fun RoomMusicPlayerSheet(
                   ) {
                     Row(
                       verticalAlignment = Alignment.CenterVertically,
-                      modifier = Modifier.padding(12.dp)
+                      modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                     ) {
                       Text("#${idx + 1}", color = LivoGold, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                       Spacer(modifier = Modifier.width(10.dp))
                       Column(modifier = Modifier.weight(1f)) {
                         Text(track.title, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1)
                         Text(track.artistName, color = TextSecondary, fontSize = 11.sp, maxLines = 1)
+                      }
+                      if (canControl) {
+                        IconButton(
+                          onClick = {
+                            scope.launch {
+                              musicEngine.removeTrack(room, track.songId).onSuccess {
+                                Toast.makeText(context, "Removed from queue", Toast.LENGTH_SHORT).show()
+                              }
+                            }
+                          },
+                          modifier = Modifier.size(48.dp).testTag("remove_queue_track_${track.songId}")
+                        ) {
+                          Icon(Icons.Default.DeleteOutline, contentDescription = "Remove Track", tint = LivoRose)
+                        }
                       }
                     }
                   }

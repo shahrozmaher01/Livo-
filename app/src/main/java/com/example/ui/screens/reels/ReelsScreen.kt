@@ -50,7 +50,6 @@ import com.example.data.model.ReelCommentEntity
 import com.example.data.model.ReelEntity
 import com.example.data.model.StoryEntity
 import com.example.data.model.UserEntity
-import com.example.data.model.isSuperOfficialAdmin
 import com.example.data.repository.LivoRepository
 import com.example.ui.components.AvatarWithFrame
 import com.example.ui.components.LivoBrandLogo
@@ -67,6 +66,9 @@ import androidx.compose.ui.window.Dialog
 fun ReelsScreen(
   repository: LivoRepository,
   initialReelIndex: Int = 0,
+  initialReelId: String = "",
+  initialOpenComments: Boolean = false,
+  initialStoryId: String = "",
   onOpenSearch: () -> Unit = {},
   onOpenNotifications: () -> Unit = {},
   onOpenUserProfile: (UserEntity) -> Unit = {},
@@ -110,6 +112,29 @@ fun ReelsScreen(
   var activeStoryViewer by remember { mutableStateOf<StoryEntity?>(null) }
   var showAddStoryDialog by remember { mutableStateOf(false) }
   var showMediaSourceSheetForStory by remember { mutableStateOf<Boolean?>(null) } // true=Story, false=Reel
+
+  var handledDeepLinkKey by remember { mutableStateOf("") }
+  LaunchedEffect(initialReelId, initialOpenComments, initialStoryId, displayedReels.size, stories.size) {
+    val key = "$initialReelId|$initialOpenComments|$initialStoryId"
+    if (key.isNotBlank() && key != handledDeepLinkKey) {
+      if (initialReelId.isNotBlank()) {
+        val idx = displayedReels.indexOfFirst { it.id == initialReelId }
+        if (idx >= 0) {
+          handledDeepLinkKey = key
+          pagerState.scrollToPage(idx)
+          if (initialOpenComments) {
+            showCommentsSheet = true
+          }
+        }
+      } else if (initialStoryId.isNotBlank()) {
+        val story = stories.firstOrNull { it.id == initialStoryId }
+        if (story != null) {
+          handledDeepLinkKey = key
+          activeStoryViewer = story
+        }
+      }
+    }
+  }
 
   // Picked URIs & Pending Camera URIs
   var selectedReelUri by remember { mutableStateOf<Uri?>(null) }
@@ -783,6 +808,7 @@ fun ReelsScreen(
     if (showCommentsSheet && activeReel != null) {
       ReelCommentsBottomSheet(
         reelId = activeReel.id,
+        reelCreatorId = activeReel.creatorId,
         repository = repository,
         onDismiss = { showCommentsSheet = false }
       )
@@ -797,11 +823,11 @@ fun ReelsScreen(
       )
     }
 
-    // 3. More Options Bottom Sheet
+    // 3. More Options Bottom Sheet (strictly owner-only video deletion)
     if (showMoreOptionsSheet && activeReel != null) {
       ReelMoreOptionsBottomSheet(
         reel = activeReel,
-        canDelete = activeReel.creatorId == currentUser?.id || currentUser?.isSuperOfficialAdmin() == true,
+        canDelete = activeReel.creatorId == currentUser?.id,
         onRequestDelete = {
           showMoreOptionsSheet = false
           reelToDeleteConfirm = activeReel
@@ -1103,13 +1129,30 @@ private fun ActionColumnItem(
 @Composable
 private fun ReelCommentsBottomSheet(
   reelId: String,
+  reelCreatorId: String,
   repository: LivoRepository,
   onDismiss: () -> Unit
 ) {
+  val context = LocalContext.current
   val comments by repository.observeComments(reelId).collectAsState(initial = emptyList())
   val coroutineScope = rememberCoroutineScope()
   var newCommentText by remember { mutableStateOf("") }
+  var replyTarget by remember { mutableStateOf<ReelCommentEntity?>(null) }
   val currentUser by repository.currentUser.collectAsState()
+
+  val orderedComments = remember(comments) {
+    val topLevel = comments.filter { it.parentCommentId.isBlank() }
+    val repliesByParent = comments.filter { it.parentCommentId.isNotBlank() }.groupBy { it.parentCommentId }
+    buildList {
+      topLevel.forEach { parent ->
+        add(parent)
+        addAll(repliesByParent[parent.id].orEmpty())
+      }
+      val knownIds = topLevel.map { it.id }.toSet()
+      comments.filter { it.parentCommentId.isNotBlank() && it.parentCommentId !in knownIds }
+        .forEach { add(it) }
+    }
+  }
 
   ModalBottomSheet(
     onDismissRequest = onDismiss,
@@ -1120,7 +1163,7 @@ private fun ReelCommentsBottomSheet(
     Column(
       modifier = Modifier
         .fillMaxWidth()
-        .heightIn(max = 520.dp)
+        .heightIn(max = 540.dp)
         .imePadding()
         .navigationBarsPadding()
         .padding(horizontal = 16.dp, vertical = 8.dp)
@@ -1137,7 +1180,7 @@ private fun ReelCommentsBottomSheet(
           fontWeight = FontWeight.Bold,
           color = Color.White
         )
-        IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
+        IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
           Icon(Icons.Default.Close, contentDescription = "Close", tint = Color.Gray)
         }
       }
@@ -1145,7 +1188,7 @@ private fun ReelCommentsBottomSheet(
       HorizontalDivider(color = Color(0xFF282834), modifier = Modifier.padding(vertical = 8.dp))
 
       // Comments List
-      if (comments.isEmpty()) {
+      if (orderedComments.isEmpty()) {
         Box(
           contentAlignment = Alignment.Center,
           modifier = Modifier
@@ -1157,31 +1200,46 @@ private fun ReelCommentsBottomSheet(
       } else {
         LazyColumn(
           modifier = Modifier.weight(1f),
-          verticalArrangement = Arrangement.spacedBy(14.dp)
+          verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-          items(comments) { comment ->
+          items(orderedComments, key = { it.id }) { comment ->
+            val isReply = comment.parentCommentId.isNotBlank()
+            val canDeleteComment = comment.userId == currentUser?.id || reelCreatorId == currentUser?.id
             Row(
               verticalAlignment = Alignment.Top,
-              modifier = Modifier.fillMaxWidth()
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = if (isReply) 34.dp else 0.dp)
+                .testTag("reel_comment_row_${comment.id}")
             ) {
               AvatarWithFrame(
                 avatarUrl = comment.userAvatar,
-                size = 34.dp
+                size = if (isReply) 28.dp else 34.dp
               )
               Spacer(modifier = Modifier.width(10.dp))
               Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                   Text(
                     text = comment.userName,
                     color = Color.White,
                     fontWeight = FontWeight.Bold,
                     fontSize = 13.sp
                   )
-                  Spacer(modifier = Modifier.width(8.dp))
                   Text(
-                    text = "just now",
+                    text = formatRelativeCommentTime(comment.timestamp),
                     color = Color.Gray,
-                    fontSize = 11.sp
+                    fontSize = 10.5.sp
+                  )
+                }
+                if (comment.replyToUserName.isNotBlank()) {
+                  Text(
+                    text = "Replying to @${comment.replyToUserName}",
+                    color = Color(0xFF38BDF8),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium
                   )
                 }
                 Spacer(modifier = Modifier.height(2.dp))
@@ -1191,6 +1249,41 @@ private fun ReelCommentsBottomSheet(
                   fontSize = 13.sp,
                   lineHeight = 17.sp
                 )
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                  Text(
+                    text = "Reply",
+                    color = Color(0xFF94A3B8),
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                      .clickable { replyTarget = comment }
+                      .padding(vertical = 2.dp)
+                      .testTag("reply_comment_${comment.id}")
+                  )
+                  if (canDeleteComment) {
+                    Text(
+                      text = "Delete",
+                      color = Color(0xFFF43F5E),
+                      fontSize = 11.5.sp,
+                      fontWeight = FontWeight.SemiBold,
+                      modifier = Modifier
+                        .clickable {
+                          coroutineScope.launch {
+                            val res = repository.deleteComment(reelId, comment.id)
+                            res.onFailure { err ->
+                              Toast.makeText(context, err.message ?: "Cannot delete comment", Toast.LENGTH_SHORT).show()
+                            }
+                          }
+                        }
+                        .padding(vertical = 2.dp)
+                        .testTag("delete_comment_${comment.id}")
+                    )
+                  }
+                }
               }
 
               // Like comment
@@ -1199,11 +1292,11 @@ private fun ReelCommentsBottomSheet(
                   onClick = {
                     coroutineScope.launch { repository.toggleLikeComment(reelId, comment.id) }
                   },
-                  modifier = Modifier.size(24.dp)
+                  modifier = Modifier.size(48.dp)
                 ) {
                   Icon(
                     imageVector = if (comment.isLiked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                    contentDescription = null,
+                    contentDescription = "Like comment",
                     tint = if (comment.isLiked) Color(0xFFF43F5E) else Color.Gray,
                     modifier = Modifier.size(16.dp)
                   )
@@ -1213,6 +1306,33 @@ private fun ReelCommentsBottomSheet(
                 }
               }
             }
+          }
+        }
+      }
+
+      if (replyTarget != null) {
+        Surface(
+          shape = RoundedCornerShape(10.dp),
+          color = Color(0xFF1E2235),
+          modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+          ) {
+            Text(
+              text = "Replying to @${replyTarget!!.userName}",
+              color = Color(0xFF38BDF8),
+              fontSize = 12.sp,
+              fontWeight = FontWeight.SemiBold
+            )
+            Text(
+              text = "Cancel",
+              color = Color.Gray,
+              fontSize = 11.sp,
+              modifier = Modifier.clickable { replyTarget = null }
+            )
           }
         }
       }
@@ -1227,8 +1347,14 @@ private fun ReelCommentsBottomSheet(
         OutlinedTextField(
           value = newCommentText,
           onValueChange = { newCommentText = it },
-          placeholder = { Text("Add a comment...", color = Color.Gray, fontSize = 13.sp) },
-          singleLine = true,
+          placeholder = {
+            Text(
+              text = if (replyTarget != null) "Reply to @${replyTarget!!.userName}..." else "Add a comment...",
+              color = Color.Gray,
+              fontSize = 13.sp
+            )
+          },
+          maxLines = 3,
           shape = RoundedCornerShape(20.dp),
           colors = OutlinedTextFieldDefaults.colors(
             focusedContainerColor = Color(0xFF1E1E28),
@@ -1236,19 +1362,30 @@ private fun ReelCommentsBottomSheet(
             focusedBorderColor = Color(0xFFF5BA42),
             unfocusedBorderColor = Color(0xFF383846)
           ),
-          modifier = Modifier.weight(1f)
+          modifier = Modifier.weight(1f).testTag("reel_comment_input")
         )
         Spacer(modifier = Modifier.width(8.dp))
         IconButton(
           onClick = {
             if (newCommentText.isNotBlank()) {
+              val txt = newCommentText
+              val target = replyTarget
+              val rootParentId = target?.let { if (it.parentCommentId.isNotBlank()) it.parentCommentId else it.id } ?: ""
+              newCommentText = ""
+              replyTarget = null
               coroutineScope.launch {
-                repository.addComment(reelId, newCommentText)
-                newCommentText = ""
+                repository.addComment(
+                  reelId = reelId,
+                  content = txt,
+                  parentCommentId = rootParentId,
+                  replyToUserId = target?.userId.orEmpty(),
+                  replyToUserName = target?.userName.orEmpty()
+                )
               }
             }
           },
-          enabled = newCommentText.isNotBlank()
+          enabled = newCommentText.isNotBlank(),
+          modifier = Modifier.size(48.dp).testTag("reel_comment_send_button")
         ) {
           Icon(
             imageVector = Icons.AutoMirrored.Filled.Send,
@@ -1258,6 +1395,17 @@ private fun ReelCommentsBottomSheet(
         }
       }
     }
+  }
+}
+
+private fun formatRelativeCommentTime(timestampMs: Long): String {
+  if (timestampMs <= 0L) return "just now"
+  val diffSec = ((System.currentTimeMillis() - timestampMs) / 1000L).coerceAtLeast(0L)
+  return when {
+    diffSec < 60L -> "just now"
+    diffSec < 3600L -> "${diffSec / 60L}m"
+    diffSec < 86400L -> "${diffSec / 3600L}h"
+    else -> "${diffSec / 86400L}d"
   }
 }
 

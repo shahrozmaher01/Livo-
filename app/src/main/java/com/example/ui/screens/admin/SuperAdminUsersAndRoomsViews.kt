@@ -480,7 +480,7 @@ fun SuperAdminRoomManagementView(repository: LivoRepository) {
           Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.weight(1f)) {
               Text("${room.title} (#${room.roomNumber})", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-              Text("Owner: ${room.ownerName} (${room.ownerLivoId}) • ${room.category.displayName} • ${room.seatCount} seats", color = EnterpriseColors.TextMuted, fontSize = 11.sp)
+              Text("Owner: ${room.ownerName} (${room.ownerLivoId}) • ${room.seatCount} seats", color = EnterpriseColors.TextMuted, fontSize = 11.sp)
             }
             EnterpriseStatusPill(
               text = if (room.isActive && room.status == "ACTIVE") (if (room.isLocked) "LOCKED" else "ACTIVE") else "CLOSED",
@@ -563,10 +563,6 @@ fun SuperAdminRoomManagementView(repository: LivoRepository) {
             OutlinedTextField(value = announcement, onValueChange = { announcement = it }, label = { Text("Announcement") }, colors = enterpriseTextFieldColors(), modifier = Modifier.fillMaxWidth())
           }
           item {
-            Text("Category", color = EnterpriseColors.GoldBright, fontSize = 11.sp)
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-              items(RoomCategory.values()) { c -> FilterChip(selected = category == c, onClick = { category = c }, label = { Text(c.displayName, fontSize = 10.sp) }) }
-            }
             Text("Seats", color = EnterpriseColors.GoldBright, fontSize = 11.sp)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
               items(listOf(8, 9, 10, 12, 16, 20)) { s -> FilterChip(selected = seatCount == s, onClick = { seatCount = s }, label = { Text("$s", fontSize = 10.sp) }) }
@@ -607,9 +603,6 @@ fun SuperAdminRoomManagementView(repository: LivoRepository) {
             OutlinedTextField(value = announcement, onValueChange = { announcement = it }, label = { Text("Announcement") }, colors = enterpriseTextFieldColors(), modifier = Modifier.fillMaxWidth())
           }
           item {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-              items(RoomCategory.values()) { c -> FilterChip(selected = category == c, onClick = { category = c }, label = { Text(c.displayName, fontSize = 10.sp) }) }
-            }
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
               items(listOf("PUBLIC", "PASSWORD", "PRIVATE", "INVITE_ONLY")) { a -> FilterChip(selected = accessType == a, onClick = { accessType = a }, label = { Text(a, fontSize = 10.sp) }) }
             }

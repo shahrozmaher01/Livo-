@@ -47,6 +47,7 @@ fun RoomChatStream(
   usersById: Map<String, UserEntity> = emptyMap(),
   bubblesByUser: Map<String, ChatBubbleEntity> = emptyMap(),
   badgesByUser: Map<String, List<CustomBadgeEntity>> = emptyMap(),
+  customEmojisById: Map<String, CustomEmojiEntity> = emptyMap(),
   modifier: Modifier = Modifier,
   onMessageClick: (RoomMessageEntity) -> Unit,
   onSenderClick: (String) -> Unit,
@@ -167,32 +168,130 @@ fun RoomChatStream(
             }
           }
         }
-        "STICKER" -> {
+        "EMOJI", "STICKER" -> {
+          val senderBubble = msg.senderId?.let { bubblesByUser[it] }
+          val senderBadges = msg.senderId?.let { badgesByUser[it] }.orEmpty()
+          val senderLivoId = msg.senderLivoId ?: msg.senderId?.let { usersById[it]?.livoId }
+          val senderVipLevel = msg.senderId?.let { vipLevelsById[it] } ?: 0
+          val senderCpLevel = msg.senderId?.let { activeCpLevelsByUserId[it] }
+          val customEmoji = msg.stickerCode?.let { customEmojisById[it] }
+          val stickerItem = if (msg.messageType == "STICKER") {
+            RoomStickersCatalog.stickers.find { it.code == msg.stickerCode }
+          } else null
+          val resolvedSymbol = when {
+            customEmoji != null -> customEmoji.fallbackUnicode.ifBlank { msg.content }
+            stickerItem != null -> stickerItem.emoji
+            else -> msg.content
+          }
+
           Surface(
             shape = RoundedCornerShape(14.dp),
-            color = Color(0x88141830),
-            modifier = Modifier.clickable { onMessageClick(msg) }
+            color = senderBubble?.let { Color(it.bgColorHex) } ?: Color(0x88101428),
+            border = senderBubble?.let { BorderStroke(0.8.dp, Color(it.borderColorHex).copy(alpha = 0.7f)) },
+            modifier = Modifier
+              .fillMaxWidth(0.92f)
+              .clickable { onMessageClick(msg) }
+              .testTag("room_chat_emoji_msg_${msg.id}")
           ) {
             Row(
               verticalAlignment = Alignment.CenterVertically,
-              modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+              modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
             ) {
-              Text(
-                text = "${msg.senderName}:",
-                color = LivoCyanLight,
-                fontWeight = FontWeight.Bold,
-                fontSize = 12.sp,
-                modifier = Modifier.clickable {
-                  msg.senderId?.let(onSenderClick)
+              val avatarSrc = msg.senderAvatar.orEmpty().ifBlank {
+                msg.senderId?.let { usersById[it]?.avatarUrl }.orEmpty()
+              }
+              if (avatarSrc.isNotBlank()) {
+                LivoMediaImage(
+                  model = avatarSrc,
+                  contentDescription = msg.senderName,
+                  contentScale = ContentScale.Crop,
+                  modifier = Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .clickable { msg.senderId?.let(onSenderClick) }
+                )
+              } else {
+                Box(
+                  contentAlignment = Alignment.Center,
+                  modifier = Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(LivoViolet.copy(alpha = 0.35f))
+                    .clickable { msg.senderId?.let(onSenderClick) }
+                ) {
+                  Text(
+                    text = msg.senderName.take(1).uppercase(),
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.sp
+                  )
                 }
-              )
+              }
+
               Spacer(modifier = Modifier.width(8.dp))
-              val stickerEmoji = RoomStickersCatalog.stickers.find { it.code == msg.stickerCode }?.emoji ?: msg.content
-              Text(text = stickerEmoji, fontSize = 28.sp)
-              Spacer(modifier = Modifier.width(6.dp))
-              val label = RoomStickersCatalog.stickers.find { it.code == msg.stickerCode }?.label.orEmpty()
-              if (label.isNotBlank()) {
-                Text(label, color = TextSecondary, fontSize = 11.sp)
+
+              Column(modifier = Modifier.weight(1f)) {
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                  if (senderVipLevel > 0) VipBadgePill(vipLevel = senderVipLevel, compact = true)
+                  if (senderCpLevel != null && senderCpLevel >= 1) CpLevelBadge(cpLevel = senderCpLevel, compact = true)
+                  senderBadges.take(2).forEach { b -> Text(b.iconEmoji, fontSize = 10.sp) }
+                  Text(
+                    text = msg.senderName,
+                    color = vipNameColor(senderVipLevel, LivoGoldLight),
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.clickable { msg.senderId?.let(onSenderClick) }
+                  )
+                  if (senderLivoId != null && senderLivoId > 0L) {
+                    Text(
+                      text = "ID:$senderLivoId",
+                      color = LivoCyanLight.copy(alpha = 0.78f),
+                      fontSize = 9.sp,
+                      maxLines = 1
+                    )
+                  }
+                  Spacer(modifier = Modifier.weight(1f))
+                  Text(
+                    text = timeFmt.format(Date(msg.timestamp)),
+                    color = TextTertiary,
+                    fontSize = 9.sp
+                  )
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                  Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = Color(0x661E2442)
+                  ) {
+                    Box(
+                      contentAlignment = Alignment.Center,
+                      modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                      if (customEmoji != null && customEmoji.mediaUrl.isNotBlank()) {
+                        LivoMediaImage(
+                          model = customEmoji.mediaUrl,
+                          contentDescription = customEmoji.name,
+                          contentScale = ContentScale.Fit,
+                          modifier = Modifier.size(40.dp)
+                        )
+                      } else {
+                        Text(text = resolvedSymbol, fontSize = 32.sp)
+                      }
+                    }
+                  }
+                  val label = customEmoji?.name ?: stickerItem?.label.orEmpty()
+                  if (label.isNotBlank()) {
+                    Text(text = label, color = TextSecondary, fontSize = 11.sp)
+                  }
+                }
               }
             }
           }
@@ -371,17 +470,21 @@ fun RoomBottomControlBar(
   canChat: Boolean,
   chatDisabledHint: String?,
   customEmojis: List<CustomEmojiEntity> = emptyList(),
+  recentEmojiStats: List<EmojiUsageStatEntity> = emptyList(),
+  frequentEmojiStats: List<EmojiUsageStatEntity> = emptyList(),
   userVipLevel: Int = 0,
+  isMyReactionPlaying: Boolean = false,
   onToggleMic: () -> Unit,
   onToggleSpeakerMute: () -> Unit = {},
   onSendMessage: () -> Unit,
   onSendEmojiOrSticker: (emoji: String, isSticker: Boolean, stickerCode: String?) -> Unit,
+  onSelectBuiltInEmoji: (LivoBuiltInEmojiItem) -> Unit = {},
   onSelectCustomEmoji: (CustomEmojiEntity) -> Unit = {},
   onOpenGiftSheet: () -> Unit,
   onOpenGamesSheet: () -> Unit = {}
 ) {
   var showEmojiTray by remember { mutableStateOf(false) }
-  var selectedEmojiCat by remember { mutableStateOf("ALL") }
+  var openCuteShowcaseOnOpen by remember { mutableStateOf(false) }
 
   Column(
     modifier = Modifier
@@ -390,6 +493,40 @@ fun RoomBottomControlBar(
       .navigationBarsPadding()
       .imePadding()
   ) {
+    // Dedicated Quick Animated Emoji Button anchored above bottom bar (keeps chat input & controls unsqueezed)
+    if (!showEmojiTray) {
+      Row(
+        horizontalArrangement = Arrangement.End,
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(horizontal = 10.dp, vertical = 4.dp)
+      ) {
+        Surface(
+          shape = CircleShape,
+          color = Color(0xE6191E36),
+          border = BorderStroke(
+            1.2.dp,
+            if (isMyReactionPlaying) LivoCyanLight else LivoVioletLight.copy(alpha = 0.75f)
+          ),
+          modifier = Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .clickable {
+              openCuteShowcaseOnOpen = true
+              showEmojiTray = true
+            }
+            .testTag("room_animated_emoji_button")
+        ) {
+          Box(contentAlignment = Alignment.Center) {
+            CuteAnimatedCharacterSticker(
+              characterType = EmojiCharacterType.BLOSSOM_CAT_CLAP,
+              isCompactPreview = true,
+              modifier = Modifier.size(34.dp)
+            )
+          }
+        }
+      }
+    }
     // @Mention helper when user types "@"
     val showMentionStrip = messageInput.endsWith("@") && audienceForMention.isNotEmpty()
     AnimatedVisibility(visible = showMentionStrip) {
@@ -430,113 +567,30 @@ fun RoomBottomControlBar(
       }
     }
 
-    // Emoji & Sticker Picker Tray (including Custom Manager Emojis)
-    AnimatedVisibility(visible = showEmojiTray) {
-      val emojiCategories = remember {
-        listOf("ALL", "LOVE", "FUNNY", "HAPPY", "SAD", "ANGRY", "ANIMALS", "SPECIAL", "VIP", "ANIMATED")
-      }
-      val visibleCustomEmojis = remember(customEmojis, selectedEmojiCat) {
-        customEmojis.filter { e ->
-          e.isEnabled && (selectedEmojiCat == "ALL" || e.category.equals(selectedEmojiCat, ignoreCase = true))
-        }
-      }
-      Column(
-        modifier = Modifier
-          .fillMaxWidth()
-          .background(Color(0xFF0E1225))
-          .padding(horizontal = 12.dp, vertical = 8.dp)
-      ) {
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-          items(emojiCategories) { cat ->
-            FilterChip(
-              selected = selectedEmojiCat == cat,
-              onClick = { selectedEmojiCat = cat },
-              label = { Text(cat, fontSize = 10.sp) }
-            )
-          }
-        }
-        Spacer(modifier = Modifier.height(6.dp))
-        if (visibleCustomEmojis.isNotEmpty()) {
-          LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(visibleCustomEmojis, key = { it.emojiId }) { em ->
-              val lockedByVip = em.accessType == "VIP" && userVipLevel < em.minVipLevel.coerceAtLeast(1)
-              Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = if (lockedByVip) Color(0xFF1E1B2E) else DarkSurfaceCard,
-                border = if (em.accessType != "FREE") BorderStroke(0.7.dp, LivoGold.copy(alpha = 0.6f)) else null,
-                modifier = Modifier.clickable {
-                  onSelectCustomEmoji(em)
-                  if (!lockedByVip) showEmojiTray = false
-                }
-              ) {
-                Column(
-                  horizontalAlignment = Alignment.CenterHorizontally,
-                  modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                ) {
-                  if (em.mediaUrl.isNotBlank()) {
-                    LivoMediaImage(
-                      model = em.mediaUrl,
-                      contentDescription = em.name,
-                      modifier = Modifier.size(26.dp)
-                    )
-                  } else {
-                    Text(em.fallbackUnicode, fontSize = 22.sp)
-                  }
-                  if (em.accessType != "FREE") {
-                    Text(
-                      text = if (em.accessType == "VIP") "VIP" else "${em.coinPrice}🪙",
-                      color = LivoGoldLight,
-                      fontSize = 8.sp,
-                      fontWeight = FontWeight.Bold
-                    )
-                  }
-                }
-              }
-            }
-          }
-        } else {
-          LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val quickEmojis = listOf("❤️", "🔥", "👏", "😂", "🥳", "👑", "🎶", "✨", "🙌", "😍")
-            items(quickEmojis) { em ->
-              Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = DarkSurfaceCard,
-                modifier = Modifier.clickable {
-                  onSendEmojiOrSticker(em, false, null)
-                  showEmojiTray = false
-                }
-              ) {
-                Text(em, fontSize = 22.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
-              }
-            }
-          }
-        }
-        Spacer(modifier = Modifier.height(6.dp))
-        Text("Room Stickers", color = TextSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-        Spacer(modifier = Modifier.height(4.dp))
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          items(RoomStickersCatalog.stickers, key = { it.code }) { st ->
-            Surface(
-              shape = RoundedCornerShape(10.dp),
-              color = LivoViolet.copy(alpha = 0.22f),
-              border = BorderStroke(0.7.dp, LivoViolet.copy(alpha = 0.5f)),
-              modifier = Modifier.clickable {
-                onSendEmojiOrSticker(st.emoji, true, st.code)
-                showEmojiTray = false
-              }
-            ) {
-              Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-              ) {
-                Text(st.emoji, fontSize = 22.sp)
-                Text(st.label, color = Color.White, fontSize = 9.sp)
-              }
-            }
-          }
-        }
-      }
-    }
+    // Dark Animated Emoji & Reaction Picker Panel
+    RoomEmojiPickerPanel(
+      visible = showEmojiTray,
+      customEmojis = customEmojis,
+      recentStats = recentEmojiStats,
+      frequentStats = frequentEmojiStats,
+      userVipLevel = userVipLevel,
+      isMyReactionPlaying = isMyReactionPlaying,
+      initialCuteOnly = openCuteShowcaseOnOpen,
+      onSelectBuiltInEmoji = { item ->
+        onSelectBuiltInEmoji(item)
+        showEmojiTray = false
+      },
+      onSelectCustomEmoji = { ce ->
+        val lockedVip = ce.accessType == "VIP" && userVipLevel < ce.minVipLevel.coerceAtLeast(1)
+        onSelectCustomEmoji(ce)
+        if (!lockedVip) showEmojiTray = false
+      },
+      onSelectSticker = { st ->
+        onSendEmojiOrSticker(st.emoji, true, st.code)
+        showEmojiTray = false
+      },
+      onDismiss = { showEmojiTray = false }
+    )
 
     // Bottom Control Row (Mic, Speaker, Chat, Emoji/Sticker, Gift, Games, More)
     Row(
@@ -578,7 +632,7 @@ fun RoomBottomControlBar(
         )
       }
 
-      // Chat Input Field + Send
+      // Chat Input Field + Send (multiline, stays visible above keyboard)
       OutlinedTextField(
         value = messageInput,
         onValueChange = onMessageInputChange,
@@ -591,8 +645,9 @@ fun RoomBottomControlBar(
             overflow = TextOverflow.Ellipsis
           )
         },
-        singleLine = true,
-        shape = RoundedCornerShape(24.dp),
+        singleLine = false,
+        maxLines = 4,
+        shape = RoundedCornerShape(22.dp),
         trailingIcon = {
           if (messageInput.isNotBlank() && canChat) {
             IconButton(
@@ -616,13 +671,16 @@ fun RoomBottomControlBar(
         ),
         modifier = Modifier
           .weight(1f)
-          .heightIn(min = 48.dp)
+          .heightIn(min = 48.dp, max = 112.dp)
           .testTag("room_chat_input")
       )
 
       // Emoji & Sticker Button
       IconButton(
-        onClick = { showEmojiTray = !showEmojiTray },
+        onClick = {
+          openCuteShowcaseOnOpen = false
+          showEmojiTray = !showEmojiTray
+        },
         modifier = Modifier
           .size(48.dp)
           .clip(CircleShape)

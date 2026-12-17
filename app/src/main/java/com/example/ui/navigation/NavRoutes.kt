@@ -20,7 +20,20 @@ sealed class Screen(val route: String) {
   object Notifications : Screen("notifications")
   object EditProfile : Screen("edit_profile")
   object Rankings : Screen("rankings")
-  object Reels : Screen("reels")
+  object Reels : Screen("reels?reelId={reelId}&openComments={openComments}&storyId={storyId}") {
+    fun createRoute(
+      reelId: String = "",
+      openComments: Boolean = false,
+      storyId: String = ""
+    ): String {
+      val parts = buildList {
+        if (reelId.isNotBlank()) add("reelId=$reelId")
+        if (openComments) add("openComments=true")
+        if (storyId.isNotBlank()) add("storyId=$storyId")
+      }
+      return if (parts.isEmpty()) "reels" else "reels?${parts.joinToString("&")}"
+    }
+  }
   object VipCenter : Screen("vip_center")
   object CpDetails : Screen("cp_details")
   object ThemeSettings : Screen("theme_settings")

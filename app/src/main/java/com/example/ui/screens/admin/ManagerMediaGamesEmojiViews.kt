@@ -5,6 +5,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -18,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -26,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.*
 import com.example.data.repository.LivoRepository
+import com.example.data.repository.ManagerAssetsEngine
 import com.example.ui.components.LivoMediaImage
 import com.example.ui.screens.enterprise.*
 import kotlinx.coroutines.launch
@@ -62,12 +66,21 @@ fun ManagerOperationsStudioView(
   var gameEntryFee by remember { mutableStateOf("0") }
   var gameIconUrl by remember { mutableStateOf("") }
 
+  var editingEmojiId by remember { mutableStateOf<String?>(null) }
   var emojiName by remember { mutableStateOf("") }
-  var emojiCategory by remember { mutableStateOf("LOVE") }
+  var emojiCategory by remember { mutableStateOf("CUSTOM") }
   var emojiUnicode by remember { mutableStateOf("✨") }
   var emojiAccess by remember { mutableStateOf("FREE") }
   var emojiPrice by remember { mutableStateOf("0") }
+  var emojiMinVipLevel by remember { mutableStateOf(1) }
   var emojiUrl by remember { mutableStateOf("") }
+  var emojiMimeType by remember { mutableStateOf("image/png") }
+  var emojiIsAnimated by remember { mutableStateOf(false) }
+  var emojiFilterCat by remember { mutableStateOf("ALL") }
+  var aiEmojiPrompt by remember { mutableStateOf("") }
+  var isGeneratingAiEmoji by remember { mutableStateOf(false) }
+  var aiEmojiError by remember { mutableStateOf<String?>(null) }
+  var aiEmojiDraft by remember { mutableStateOf<ManagerAssetsEngine.AiEmojiGeneratedDraft?>(null) }
 
   var roleUserLivoId by remember { mutableStateOf("") }
   var roleName by remember { mutableStateOf("DECORATION_MANAGER") }
@@ -82,16 +95,27 @@ fun ManagerOperationsStudioView(
   val mediaPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
     if (uri != null) {
       scope.launch {
-        val hint = if (mediaCat == "VIDEO") "VIDEO" else "IMAGE"
-        val res = repository.managerAssets.uploadAssetFromUri(uri, mediaCat, mediaTitle.ifBlank { mediaCat }, hint)
-        res.onSuccess { (url, _) ->
-          when (selectedSubTab) {
-            0 -> mediaUrl = url
-            1 -> gameIconUrl = url
-            2 -> emojiUrl = url
-          }
-          Toast.makeText(context, "Media saved to Firestore!", Toast.LENGTH_SHORT).show()
-        }.onFailure { Toast.makeText(context, it.message ?: "Upload error", Toast.LENGTH_SHORT).show() }
+        if (selectedSubTab == 2) {
+          val res = repository.managerAssets.uploadEmojiAssetFromUri(uri, emojiName.ifBlank { emojiCategory })
+          res.onSuccess { (url, mime, _) ->
+            emojiUrl = url
+            emojiMimeType = mime
+            if (mime.equals("image/gif", ignoreCase = true) || mime.equals("image/webp", ignoreCase = true)) {
+              emojiIsAnimated = true
+            }
+            Toast.makeText(context, "Emoji asset uploaded!", Toast.LENGTH_SHORT).show()
+          }.onFailure { Toast.makeText(context, it.message ?: "Upload error", Toast.LENGTH_SHORT).show() }
+        } else {
+          val hint = if (mediaCat == "VIDEO") "VIDEO" else "IMAGE"
+          val res = repository.managerAssets.uploadAssetFromUri(uri, mediaCat, mediaTitle.ifBlank { mediaCat }, hint)
+          res.onSuccess { (url, _) ->
+            when (selectedSubTab) {
+              0 -> mediaUrl = url
+              1 -> gameIconUrl = url
+            }
+            Toast.makeText(context, "Media saved to Firestore!", Toast.LENGTH_SHORT).show()
+          }.onFailure { Toast.makeText(context, it.message ?: "Upload error", Toast.LENGTH_SHORT).show() }
+        }
       }
     }
   }
@@ -286,9 +310,26 @@ fun ManagerOperationsStudioView(
         item {
           Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = EnterpriseColors.SurfaceCard)) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(14.dp)) {
-              Text("Emoji & Sticker Pack Manager", color = EnterpriseColors.GoldBright, fontWeight = FontWeight.Bold)
+              Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                Text(
+                  text = if (editingEmojiId != null) "Edit Custom Emoji" else "Custom Emoji & Animated Asset Manager",
+                  color = EnterpriseColors.GoldBright,
+                  fontWeight = FontWeight.Bold
+                )
+                if (editingEmojiId != null) {
+                  TextButton(onClick = {
+                    editingEmojiId = null
+                    emojiName = ""
+                    emojiUrl = ""
+                    emojiUnicode = "✨"
+                    emojiPrice = "0"
+                    emojiIsAnimated = false
+                  }) { Text("Cancel Edit", color = EnterpriseColors.Crimson, fontSize = 11.sp) }
+                }
+              }
+
               LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(listOf("LOVE", "FUNNY", "HAPPY", "SAD", "ANGRY", "ANIMALS", "SPECIAL", "VIP", "ANIMATED")) { cat ->
+                items(EmojiCategory.adminCategories) { cat ->
                   FilterChip(selected = emojiCategory == cat, onClick = { emojiCategory = cat }, label = { Text(cat, fontSize = 10.sp) })
                 }
               }
@@ -297,53 +338,254 @@ fun ManagerOperationsStudioView(
                   FilterChip(selected = emojiAccess == acc, onClick = { emojiAccess = acc }, label = { Text(acc, fontSize = 10.sp) })
                 }
               }
-              Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = emojiName, onValueChange = { emojiName = it }, label = { Text("Emoji Name") }, colors = enterpriseTextFieldColors(), modifier = Modifier.weight(1f))
-                OutlinedTextField(value = emojiUnicode, onValueChange = { emojiUnicode = it }, label = { Text("Symbol") }, colors = enterpriseTextFieldColors(), modifier = Modifier.weight(0.45f))
-                OutlinedTextField(value = emojiPrice, onValueChange = { emojiPrice = it }, label = { Text("Coins") }, colors = enterpriseTextFieldColors(), modifier = Modifier.weight(0.55f))
+              if (emojiAccess == "VIP") {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                  items((1..7).toList()) { lvl ->
+                    FilterChip(
+                      selected = emojiMinVipLevel == lvl,
+                      onClick = { emojiMinVipLevel = lvl },
+                      label = { Text("VIP $lvl+", fontSize = 10.sp) }
+                    )
+                  }
+                }
               }
+              Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                  value = emojiName,
+                  onValueChange = { emojiName = it },
+                  label = { Text("Emoji Name") },
+                  colors = enterpriseTextFieldColors(),
+                  modifier = Modifier.weight(1f).testTag("admin_emoji_name_input")
+                )
+                OutlinedTextField(
+                  value = emojiUnicode,
+                  onValueChange = { emojiUnicode = it },
+                  label = { Text("Symbol") },
+                  colors = enterpriseTextFieldColors(),
+                  modifier = Modifier.weight(0.45f)
+                )
+                if (emojiAccess == "PAID") {
+                  OutlinedTextField(
+                    value = emojiPrice,
+                    onValueChange = { emojiPrice = it },
+                    label = { Text("Coins") },
+                    colors = enterpriseTextFieldColors(),
+                    modifier = Modifier.weight(0.55f)
+                  )
+                }
+              }
+
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+              ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                  if (emojiUrl.isNotBlank()) {
+                    LivoMediaImage(
+                      model = emojiUrl,
+                      contentDescription = emojiName,
+                      contentScale = ContentScale.Fit,
+                      modifier = Modifier.size(40.dp).clip(RoundedCornerShape(8.dp))
+                    )
+                  } else {
+                    Text(emojiUnicode.ifBlank { "✨" }, fontSize = 26.sp)
+                  }
+                  Column {
+                    Text(
+                      text = if (emojiUrl.isNotBlank()) "Custom image/GIF attached" else "Using Unicode / static fallback",
+                      color = EnterpriseColors.TextMain,
+                      fontSize = 11.5.sp,
+                      fontWeight = FontWeight.SemiBold
+                    )
+                    Text(emojiMimeType, color = EnterpriseColors.TextMuted, fontSize = 10.sp)
+                  }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                  Text("Animated", color = EnterpriseColors.TextMuted, fontSize = 11.sp)
+                  Spacer(modifier = Modifier.width(6.dp))
+                  Switch(checked = emojiIsAnimated, onCheckedChange = { emojiIsAnimated = it })
+                }
+              }
+
               Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
                   onClick = { mediaPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                   modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                ) { Text("Upload Icon", fontSize = 11.5.sp) }
+                ) { Text("Upload Image / GIF", fontSize = 11.5.sp) }
                 OutlinedButton(
                   onClick = { bulkEmojiPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                   modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                 ) { Text("Bulk Import", fontSize = 11.5.sp) }
               }
+
+              // AI-Powered Emoji Studio
+              Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = EnterpriseColors.SurfaceElevated.copy(alpha = 0.7f),
+                border = BorderStroke(0.9.dp, EnterpriseColors.Violet.copy(alpha = 0.55f)),
+                modifier = Modifier.fillMaxWidth().testTag("admin_ai_emoji_studio_card")
+              ) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                  Text("AI Emoji Sticker Studio (Gemini)", color = EnterpriseColors.Sky, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                  OutlinedTextField(
+                    value = aiEmojiPrompt,
+                    onValueChange = { aiEmojiPrompt = it },
+                    label = { Text("Describe the emoji reaction character") },
+                    placeholder = { Text("e.g. Chubby white cat hugging a glowing neon heart") },
+                    colors = enterpriseTextFieldColors(),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("admin_ai_emoji_prompt_input")
+                  )
+                  Button(
+                    onClick = {
+                      scope.launch {
+                        isGeneratingAiEmoji = true
+                        aiEmojiError = null
+                        val res = repository.managerAssets.generateAiEmojiWithPreview(
+                          context = context,
+                          prompt = aiEmojiPrompt,
+                          preferredCategory = emojiCategory,
+                          preferredAccess = emojiAccess,
+                          currentImageUrl = aiEmojiDraft?.imageDataUri ?: emojiUrl
+                        )
+                        isGeneratingAiEmoji = false
+                        res.onSuccess { aiEmojiDraft = it }.onFailure { aiEmojiError = it.message ?: "AI emoji generation failed" }
+                      }
+                    },
+                    enabled = !isGeneratingAiEmoji && aiEmojiPrompt.isNotBlank(),
+                    colors = ButtonDefaults.buttonColors(containerColor = EnterpriseColors.Violet, contentColor = Color.White),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("admin_generate_ai_emoji_button")
+                  ) {
+                    if (isGeneratingAiEmoji) {
+                      CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
+                      Spacer(modifier = Modifier.width(8.dp))
+                      Text("Generating Sticker...", fontSize = 12.sp)
+                    } else {
+                      Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                      Spacer(modifier = Modifier.width(6.dp))
+                      Text("Generate AI Emoji", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                  }
+                  aiEmojiError?.let { err ->
+                    Text(err, color = EnterpriseColors.Crimson, fontSize = 11.sp)
+                  }
+                  aiEmojiDraft?.let { draft ->
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                      Image(
+                        bitmap = draft.previewBitmap.asImageBitmap(),
+                        contentDescription = draft.spec.name,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.size(64.dp).clip(RoundedCornerShape(10.dp)).background(EnterpriseColors.SurfaceCard)
+                      )
+                      Column(modifier = Modifier.weight(1f)) {
+                        Text("${draft.spec.fallbackUnicode} ${draft.spec.name}", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                        Text("${draft.spec.category} • ${draft.spec.accessType}", color = EnterpriseColors.TextMuted, fontSize = 11.sp)
+                      }
+                      TextButton(
+                        onClick = {
+                          emojiName = draft.spec.name
+                          emojiCategory = draft.spec.category
+                          emojiUnicode = draft.spec.fallbackUnicode
+                          emojiAccess = draft.spec.accessType
+                          emojiPrice = draft.spec.recommendedCoins.toString()
+                          emojiUrl = draft.imageDataUri
+                          emojiMimeType = "image/webp"
+                          emojiIsAnimated = true
+                          aiEmojiDraft = null
+                        },
+                        modifier = Modifier.heightIn(min = 48.dp)
+                      ) {
+                        Text("Use in Pack", color = EnterpriseColors.Emerald, fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
+                      }
+                    }
+                  }
+                }
+              }
+
               Button(
                 onClick = {
-                  if (emojiName.isBlank()) return@Button
+                  if (emojiName.isBlank()) {
+                    Toast.makeText(context, "Enter an emoji name", Toast.LENGTH_SHORT).show()
+                    return@Button
+                  }
+                  val existing = editingEmojiId?.let { id -> emojis.firstOrNull { it.emojiId == id } }
                   scope.launch {
-                    val res = repository.managerAssets.saveCustomEmoji(
-                      CustomEmojiEntity(
-                        name = emojiName.trim(),
-                        category = emojiCategory,
-                        mediaUrl = emojiUrl,
-                        fallbackUnicode = emojiUnicode.ifBlank { "✨" },
-                        accessType = emojiAccess,
-                        coinPrice = if (emojiAccess == "PAID") emojiPrice.toLongOrNull() ?: 50L else 0L
-                      )
+                    val entity = (existing ?: CustomEmojiEntity(name = emojiName.trim())).copy(
+                      name = emojiName.trim(),
+                      category = emojiCategory,
+                      mediaUrl = emojiUrl,
+                      fallbackUnicode = emojiUnicode.ifBlank { "✨" },
+                      mimeType = emojiMimeType,
+                      isAnimated = emojiIsAnimated,
+                      accessType = emojiAccess,
+                      coinPrice = if (emojiAccess == "PAID") emojiPrice.toLongOrNull() ?: 50L else 0L,
+                      minVipLevel = if (emojiAccess == "VIP") emojiMinVipLevel else 0,
+                      aiPrompt = aiEmojiPrompt.trim(),
+                      createdBy = currentUser?.nickname ?: existing?.createdBy ?: "OFFICIAL"
                     )
+                    val res = repository.managerAssets.saveCustomEmoji(entity)
                     Toast.makeText(context, res.getOrDefault("Saved"), Toast.LENGTH_SHORT).show()
-                    emojiName = ""; emojiUrl = ""
+                    editingEmojiId = null
+                    emojiName = ""
+                    emojiUrl = ""
+                    emojiMimeType = "image/png"
+                    emojiIsAnimated = false
                   }
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = EnterpriseColors.GoldPrimary, contentColor = Color.Black),
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-              ) { Text("Save Emoji", fontWeight = FontWeight.Bold) }
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("admin_save_emoji_button")
+              ) {
+                Text(if (editingEmojiId != null) "Update Emoji" else "Save Emoji", fontWeight = FontWeight.Bold)
+              }
             }
           }
         }
-        items(emojis, key = { it.emojiId }) { e ->
+        item {
+          LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(listOf("ALL") + EmojiCategory.adminCategories) { cat ->
+              FilterChip(selected = emojiFilterCat == cat, onClick = { emojiFilterCat = cat }, label = { Text(cat, fontSize = 10.sp) })
+            }
+          }
+        }
+        val filteredAdminEmojis = emojis.filter { e ->
+          emojiFilterCat == "ALL" || e.category.equals(emojiFilterCat, ignoreCase = true)
+        }
+        items(filteredAdminEmojis, key = { it.emojiId }) { e ->
           Card(shape = RoundedCornerShape(12.dp), colors = CardDefaults.cardColors(containerColor = EnterpriseColors.SurfaceCard)) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(10.dp)) {
-              Text(e.fallbackUnicode, fontSize = 22.sp)
+              if (e.mediaUrl.isNotBlank()) {
+                LivoMediaImage(
+                  model = e.mediaUrl,
+                  contentDescription = e.name,
+                  contentScale = ContentScale.Fit,
+                  modifier = Modifier.size(34.dp).clip(RoundedCornerShape(6.dp))
+                )
+              } else {
+                Text(e.fallbackUnicode, fontSize = 24.sp)
+              }
               Spacer(modifier = Modifier.width(10.dp))
               Column(modifier = Modifier.weight(1f)) {
                 Text(e.name, color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                Text("${e.category} • ${e.accessType} • ${e.coinPrice}c", color = EnterpriseColors.TextMuted, fontSize = 11.sp)
+                Text(
+                  text = "${e.category} • ${e.accessType}${if (e.accessType == "PAID") " ${e.coinPrice}c" else ""}${if (e.isAnimated) " • Animated" else ""}",
+                  color = EnterpriseColors.TextMuted,
+                  fontSize = 11.sp
+                )
+              }
+              IconButton(onClick = {
+                editingEmojiId = e.emojiId
+                emojiName = e.name
+                emojiCategory = e.category
+                emojiUnicode = e.fallbackUnicode
+                emojiAccess = e.accessType
+                emojiPrice = e.coinPrice.toString()
+                emojiMinVipLevel = e.minVipLevel.coerceAtLeast(1)
+                emojiUrl = e.mediaUrl
+                emojiMimeType = e.mimeType
+                emojiIsAnimated = e.isAnimated
+              }) {
+                Icon(Icons.Default.Edit, contentDescription = "Edit Emoji", tint = EnterpriseColors.Sky)
               }
               Switch(checked = e.isEnabled, onCheckedChange = { scope.launch { repository.managerAssets.saveCustomEmoji(e.copy(isEnabled = it)) } })
               IconButton(onClick = { scope.launch { repository.managerAssets.deleteCustomEmoji(e.emojiId) } }) {

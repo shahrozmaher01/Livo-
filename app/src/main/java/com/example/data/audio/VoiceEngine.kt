@@ -308,7 +308,13 @@ class VoiceEngine(private val context: Context) {
     if (muted) {
       stopRecording()
       _speakingLevel.value = 0f
+      if (currentRoomId != null) {
+        setupAudioRouting()
+      }
     } else {
+      if (currentRoomId != null) {
+        setupAudioRouting()
+      }
       startRecording()
     }
   }
@@ -497,7 +503,7 @@ class VoiceEngine(private val context: Context) {
 
   private fun setupAudioRouting() {
     try {
-      audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
+      audioManager.mode = if (_isMuted.value) AudioManager.MODE_NORMAL else AudioManager.MODE_IN_COMMUNICATION
       @Suppress("DEPRECATION")
       audioManager.isSpeakerphoneOn = _isSpeakerOn.value
     } catch (e: Exception) {

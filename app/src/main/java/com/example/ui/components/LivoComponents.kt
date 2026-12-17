@@ -79,6 +79,44 @@ fun LivoMediaImage(
   }
 
   if (isBase64) {
+    val isBase64Animated = remember(source) {
+      source.startsWith("data:image/gif", ignoreCase = true) ||
+        source.startsWith("data:image/webp", ignoreCase = true)
+    }
+    if (isBase64Animated && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+      val animatedDrawable by produceState<android.graphics.drawable.Drawable?>(initialValue = null, key1 = source) {
+        value = withContext(Dispatchers.IO) {
+          runCatching {
+            val comma = source.indexOf(',')
+            val raw = if (comma > 0) android.util.Base64.decode(source.substring(comma + 1), android.util.Base64.DEFAULT) else ByteArray(0)
+            if (raw.isEmpty()) null
+            else android.graphics.ImageDecoder.decodeDrawable(android.graphics.ImageDecoder.createSource(java.nio.ByteBuffer.wrap(raw)))
+          }.getOrNull()
+        }
+      }
+      val drw = animatedDrawable
+      if (drw != null) {
+        androidx.compose.ui.viewinterop.AndroidView(
+          factory = { ctx ->
+            android.widget.ImageView(ctx).apply {
+              setBackgroundColor(android.graphics.Color.TRANSPARENT)
+              scaleType = if (contentScale == ContentScale.Fit) {
+                android.widget.ImageView.ScaleType.FIT_CENTER
+              } else {
+                android.widget.ImageView.ScaleType.CENTER_CROP
+              }
+            }
+          },
+          update = { iv ->
+            iv.setImageDrawable(drw)
+            (drw as? android.graphics.drawable.Animatable)?.start()
+          },
+          modifier = modifier
+        )
+        return
+      }
+    }
+
     val cached = remember(source) { LivoImageProcessor.peekCachedBase64Bitmap(source) }
     val bitmap by produceState<Bitmap?>(initialValue = cached, key1 = source) {
       if (value == null) {
@@ -112,21 +150,95 @@ fun LivoMediaImage(
       }
     }
   } else {
-    val resolvedModel: Any = remember(source, context) {
-      if (source.startsWith("livo-media://", ignoreCase = true)) {
-        val assetId = source.removePrefix("livo-media://").trim()
-        val mediaCacheDir = java.io.File(context.cacheDir, "livo_media")
-        val jpg = java.io.File(mediaCacheDir, "$assetId.jpg")
-        val mp4 = java.io.File(mediaCacheDir, "$assetId.mp4")
-        when {
-          jpg.exists() && jpg.length() > 0L -> jpg
-          mp4.exists() && mp4.length() > 0L -> mp4
-          else -> source
+    val isLocalAssetAnim = remember(source) {
+      (source.startsWith("asset://", ignoreCase = true) || source.startsWith("file:///android_asset/", ignoreCase = true)) &&
+        (source.endsWith(".webp", ignoreCase = true) || source.endsWith(".gif", ignoreCase = true))
+    }
+    if (isLocalAssetAnim && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+      val assetDrw by produceState<android.graphics.drawable.Drawable?>(initialValue = null, key1 = source) {
+        value = withContext(Dispatchers.IO) {
+          runCatching {
+            val path = source.removePrefix("asset://").removePrefix("file:///android_asset/")
+            android.graphics.ImageDecoder.decodeDrawable(android.graphics.ImageDecoder.createSource(context.assets, path))
+          }.getOrNull()
         }
-      } else {
-        source
+      }
+      val drw = assetDrw
+      if (drw != null) {
+        androidx.compose.ui.viewinterop.AndroidView(
+          factory = { ctx ->
+            android.widget.ImageView(ctx).apply {
+              setBackgroundColor(android.graphics.Color.TRANSPARENT)
+              scaleType = if (contentScale == ContentScale.Fit) {
+                android.widget.ImageView.ScaleType.FIT_CENTER
+              } else {
+                android.widget.ImageView.ScaleType.CENTER_CROP
+              }
+            }
+          },
+          update = { iv ->
+            iv.setImageDrawable(drw)
+            (drw as? android.graphics.drawable.Animatable)?.start()
+          },
+          modifier = modifier
+        )
+        return
       }
     }
+
+    val isLivoMedia = remember(source) { source.startsWith("livo-media://", ignoreCase = true) }
+    val cachedLocalFile = remember(source, context) {
+      if (isLivoMedia) {
+        val assetId = source.removePrefix("livo-media://").trim()
+        val mediaCacheDir = java.io.File(context.cacheDir, "livo_media")
+        listOf("gif", "webp", "png", "jpg", "mp4")
+          .map { ext -> java.io.File(mediaCacheDir, "$assetId.$ext") }
+          .firstOrNull { it.exists() && it.length() > 0L }
+      } else null
+    }
+    val downloadedFile by produceState<java.io.File?>(initialValue = cachedLocalFile, key1 = source) {
+      if (value == null && isLivoMedia) {
+        value = LivoCloudMediaManager.resolveCachedOrDownloadMediaFile(context, source)
+      }
+    }
+
+    val activeFile = downloadedFile ?: cachedLocalFile
+    val isAnimatedFile = remember(activeFile) {
+      val n = activeFile?.name?.lowercase().orEmpty()
+      n.endsWith(".gif") || n.endsWith(".webp")
+    }
+    if (activeFile != null && isAnimatedFile && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+      val animDrawable by produceState<android.graphics.drawable.Drawable?>(initialValue = null, key1 = activeFile) {
+        value = withContext(Dispatchers.IO) {
+          runCatching {
+            android.graphics.ImageDecoder.decodeDrawable(android.graphics.ImageDecoder.createSource(activeFile))
+          }.getOrNull()
+        }
+      }
+      val drw = animDrawable
+      if (drw != null) {
+        androidx.compose.ui.viewinterop.AndroidView(
+          factory = { ctx ->
+            android.widget.ImageView(ctx).apply {
+              setBackgroundColor(android.graphics.Color.TRANSPARENT)
+              scaleType = if (contentScale == ContentScale.Fit) {
+                android.widget.ImageView.ScaleType.FIT_CENTER
+              } else {
+                android.widget.ImageView.ScaleType.CENTER_CROP
+              }
+            }
+          },
+          update = { iv ->
+            iv.setImageDrawable(drw)
+            (drw as? android.graphics.drawable.Animatable)?.start()
+          },
+          modifier = modifier
+        )
+        return
+      }
+    }
+
+    val resolvedModel: Any = activeFile ?: source
     AsyncImage(
       model = resolvedModel,
       contentDescription = contentDescription,
@@ -665,7 +777,7 @@ fun RoomCard(
           .clip(RoundedCornerShape(14.dp))
       ) {
         LivoMediaImage(
-          model = room.coverBase64.ifBlank { room.dpBase64 }.ifBlank { room.coverUrl }.ifBlank { room.ownerAvatar },
+          model = room.dpBase64.ifBlank { room.coverUrl }.ifBlank { room.ownerAvatar },
           contentDescription = room.title,
           contentScale = ContentScale.Crop,
           modifier = Modifier.fillMaxSize()
@@ -710,19 +822,6 @@ fun RoomCard(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f, fill = false)
           )
-          Spacer(modifier = Modifier.width(6.dp))
-          Surface(
-            shape = RoundedCornerShape(6.dp),
-            color = LivoViolet.copy(alpha = 0.2f)
-          ) {
-            Text(
-              text = room.category.displayName,
-              color = LivoVioletLight,
-              fontSize = 10.sp,
-              fontWeight = FontWeight.SemiBold,
-              modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-            )
-          }
           if (room.isLocked || room.accessType != RoomAccessType.PUBLIC.name) {
             Spacer(modifier = Modifier.width(5.dp))
             Surface(

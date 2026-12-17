@@ -3,16 +3,16 @@ package com.example.data.repository
 import android.app.Activity
 import android.content.Context
 import android.os.Build
-import android.util.Base64
+import androidx.credentials.CredentialManager
 import com.example.data.local.LivoDatabase
 import com.example.data.model.*
-import com.example.data.remote.cloud.FirestoreAuthManager
-import com.example.data.remote.cloud.LivoCloudWriters
 import com.example.data.remote.cloud.*
 import com.google.firebase.FirebaseException
 import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseAuthUserCollisionException
 import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.PhoneAuthCredential
 import com.google.firebase.auth.PhoneAuthOptions
 import com.google.firebase.auth.PhoneAuthProvider
@@ -24,16 +24,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
-import org.json.JSONObject
-import java.security.SecureRandom
 import java.util.UUID
 import java.util.concurrent.TimeUnit
-import javax.crypto.SecretKeyFactory
-import javax.crypto.spec.PBEKeySpec
 
 class MultiAuthEngine(
   private val context: Context,
@@ -44,12 +36,6 @@ class MultiAuthEngine(
 ) {
   private val dao = database.platformUpgradeDao()
   private val prefs = context.getSharedPreferences("livo_multi_auth_prefs", Context.MODE_PRIVATE)
-  private val httpClient: OkHttpClient by lazy {
-    OkHttpClient.Builder()
-      .connectTimeout(15, TimeUnit.SECONDS)
-      .readTimeout(20, TimeUnit.SECONDS)
-      .build()
-  }
 
   private val _activeLocalSessionUserId = MutableStateFlow<String?>(
     prefs.getString("active_local_user_id", null)
@@ -63,9 +49,10 @@ class MultiAuthEngine(
 
   private var lastVerificationId: String? = null
   private var lastOtpSentAtMillis: Long = 0L
+  private var pendingOtpPhoneE164: String = ""
 
   fun observeAuthSettings(): Flow<AuthSystemSettingsEntity> =
-    dao.observeAuthSettings().map { it ?: AuthSystemSettingsEntity() }
+    dao.observeAuthSettings().map { it ?: AuthSystemSettingsEntity(enableGmailCode = false) }
 
   fun observeUserAuthMethods(userId: String): Flow<List<UserAuthMethodEntity>> =
     dao.observeAuthMethodsForUser(userId)
@@ -77,46 +64,99 @@ class MultiAuthEngine(
   fun observeLoginAuditLogs(): Flow<List<LoginAuditLogEntity>> = dao.observeLoginAuditLogs()
 
   suspend fun ensureSeeded() = withContext(Dispatchers.IO) {
-    if (dao.getAuthSettings() == null) {
-      dao.upsertAuthSettings(AuthSystemSettingsEntity())
+    val current = dao.getAuthSettings()
+    if (current == null) {
+      dao.upsertAuthSettings(AuthSystemSettingsEntity(enableGmailCode = false))
+    } else if (current.enableGmailCode) {
+      dao.upsertAuthSettings(current.copy(enableGmailCode = false))
     }
   }
 
-  private fun hashPassword(rawPassword: String, saltBase64: String? = null): Pair<String, String> {
-    val saltBytes = if (saltBase64.isNullOrBlank()) {
-      ByteArray(16).also { SecureRandom().nextBytes(it) }
-    } else {
-      Base64.decode(saltBase64, Base64.NO_WRAP)
+  fun validatePasswordStrength(password: String): String? {
+    if (password.length < 8) return "Password must be at least 8 characters."
+    if (!password.any { it.isLetter() }) return "Password must contain at least one letter."
+    if (!password.any { it.isDigit() || !it.isLetterOrDigit() }) {
+      return "Password must contain at least one number or symbol."
     }
-    val spec = PBEKeySpec(rawPassword.toCharArray(), saltBytes, 65536, 256)
-    val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
-    val hash = factory.generateSecret(spec).encoded
-    return Base64.encodeToString(saltBytes, Base64.NO_WRAP) to Base64.encodeToString(hash, Base64.NO_WRAP)
+    return null
   }
 
-  private fun constantTimeEquals(a: String, b: String): Boolean {
-    if (a.length != b.length) return false
-    var diff = 0
-    for (i in a.indices) diff = diff or (a[i].code xor b[i].code)
-    return diff == 0
+  private fun syntheticAuthEmailForPhone(phoneE164: String): String {
+    val digits = phoneE164.filter { it.isDigit() }
+    return "phone.$digits@auth.livo.internal"
+  }
+
+  private fun resolveFirebasePasswordEmail(fbUser: FirebaseUser, user: UserEntity): String? {
+    val fromProvider = fbUser.providerData
+      .firstOrNull { it.providerId == EmailAuthProvider.PROVIDER_ID && !it.email.isNullOrBlank() }
+      ?.email?.trim()?.lowercase()
+    if (!fromProvider.isNullOrBlank()) return fromProvider
+
+    val fbEmail = fbUser.email?.trim()?.lowercase()?.takeIf { it.isNotBlank() && !it.endsWith("@livo.user") }
+    if (!fbEmail.isNullOrBlank()) return fbEmail
+
+    val userEmail = user.email.trim().lowercase().takeIf { it.isNotBlank() && !it.endsWith("@livo.user") }
+    if (!userEmail.isNullOrBlank()) return userEmail
+
+    val phoneE164 = (fbUser.phoneNumber ?: user.phoneNumber).trim()
+    if (LivoCountries.isValidE164(phoneE164)) return syntheticAuthEmailForPhone(phoneE164)
+
+    return null
+  }
+
+  fun hasFirebasePasswordProvider(): Boolean {
+    val fbUser = FirestoreAuthManager.currentFirebaseUserOrNull(context) ?: return false
+    return fbUser.providerData.any { it.providerId == EmailAuthProvider.PROVIDER_ID }
+  }
+
+  fun hasFirebaseGoogleProvider(): Boolean {
+    val fbUser = FirestoreAuthManager.currentFirebaseUserOrNull(context) ?: return false
+    return fbUser.providerData.any { it.providerId == GoogleAuthProvider.PROVIDER_ID }
+  }
+
+  fun hasFirebasePhoneProvider(): Boolean {
+    val fbUser = FirestoreAuthManager.currentFirebaseUserOrNull(context) ?: return false
+    return fbUser.providerData.any { it.providerId == PhoneAuthProvider.PROVIDER_ID } ||
+      !fbUser.phoneNumber.isNullOrBlank()
   }
 
   suspend fun bindGoogleSessionRecord(user: UserEntity) = withContext(Dispatchers.IO) {
-    val existing = dao.findAuthMethod("GOOGLE", user.email.lowercase())
-    if (existing == null) {
-      val method = UserAuthMethodEntity(
-        userId = user.id,
-        livoId = user.livoId,
-        methodType = "GOOGLE",
-        identifier = user.email.lowercase(),
-        isVerified = true,
-        isEnabled = true
-      )
-      dao.upsertAuthMethod(method)
-      cloudWriters().syncUserAuthMethod(method)
+    val fbUser = FirestoreAuthManager.currentFirebaseUserOrNull(context)
+    if (fbUser != null && fbUser.providerData.any { it.providerId == GoogleAuthProvider.PROVIDER_ID }) {
+      val cleanEmail = (fbUser.email ?: user.email).trim().lowercase()
+      if (cleanEmail.isNotBlank() && !cleanEmail.endsWith("@auth.livo.internal")) {
+        val existing = dao.findAuthMethod("GOOGLE", cleanEmail)
+        if (existing == null) {
+          val method = UserAuthMethodEntity(
+            userId = user.id,
+            livoId = user.livoId,
+            methodType = "GOOGLE",
+            identifier = cleanEmail,
+            isVerified = true,
+            isEnabled = true
+          )
+          dao.upsertAuthMethod(method)
+          cloudWriters().syncUserAuthMethod(method)
+        }
+      }
     }
-    recordActiveSession(user.id, "GOOGLE")
-    logAttempt(user.id, user.email, "GOOGLE", "SUCCESS", "Google Sign-In verified")
+    if (user.phoneNumber.isNotBlank() && LivoCountries.isValidE164(user.phoneNumber)) {
+      val existingPhone = dao.findAuthMethod("MOBILE_OTP", user.phoneNumber)
+      if (existingPhone == null) {
+        val method = UserAuthMethodEntity(
+          userId = user.id,
+          livoId = user.livoId,
+          methodType = "MOBILE_OTP",
+          identifier = user.phoneNumber,
+          isVerified = true,
+          isEnabled = true
+        )
+        dao.upsertAuthMethod(method)
+        cloudWriters().syncUserAuthMethod(method)
+      }
+    }
+    recordActiveSession(user.id, if (hasFirebaseGoogleProvider()) "GOOGLE" else "PHONE")
+    logAttempt(user.id, user.email.ifBlank { user.phoneNumber }, "AUTH", "SUCCESS", "Session verified")
   }
 
   suspend fun registerWithEmailPassword(email: String, password: String): Result<String> = withContext(Dispatchers.IO) {
@@ -128,8 +168,8 @@ class MultiAuthEngine(
     if (!android.util.Patterns.EMAIL_ADDRESS.matcher(cleanEmail).matches()) {
       return@withContext Result.failure(IllegalArgumentException("Enter a valid email address."))
     }
-    if (password.length < 8) {
-      return@withContext Result.failure(IllegalArgumentException("Password must be at least 8 characters."))
+    validatePasswordStrength(password)?.let {
+      return@withContext Result.failure(IllegalArgumentException(it))
     }
     if (!FirestoreAuthManager.isFirebaseInitialized(context)) {
       return@withContext Result.failure(IllegalStateException("Firebase Auth is not initialized."))
@@ -225,6 +265,77 @@ class MultiAuthEngine(
     }
   }
 
+  suspend fun isPhoneAlreadyRegistered(phoneE164: String, excludeUserId: String? = null): Boolean =
+    withContext(Dispatchers.IO) {
+      if (!LivoCountries.isValidE164(phoneE164)) return@withContext false
+      val local = database.userDao().getUserByPhoneNumber(phoneE164)
+      if (local != null && local.id != excludeUserId) return@withContext true
+      val cloudLookup = cloudWriters().lookupPhoneAuth(phoneE164)
+      if (cloudLookup != null && cloudLookup.first.isNotBlank() && cloudLookup.first != excludeUserId) {
+        return@withContext true
+      }
+      false
+    }
+
+  suspend fun loginWithPhoneAndPassword(
+    country: LivoCountry,
+    nationalPhone: String,
+    password: String
+  ): Result<FirebaseUser> = withContext(Dispatchers.IO) {
+    val e164 = LivoCountries.normalizeE164(country.dialCode, nationalPhone)
+    if (!LivoCountries.isValidE164(e164)) {
+      return@withContext Result.failure(IllegalArgumentException("Enter a valid phone number."))
+    }
+    if (password.isBlank()) {
+      return@withContext Result.failure(IllegalArgumentException("Enter your password."))
+    }
+    if (!FirestoreAuthManager.isFirebaseInitialized(context)) {
+      return@withContext Result.failure(IllegalStateException("Firebase Auth is not initialized."))
+    }
+
+    val now = System.currentTimeMillis()
+    val lockKey = "phone_lock_${e164.filter { it.isDigit() }}"
+    val failsKey = "phone_fails_${e164.filter { it.isDigit() }}"
+    val lockUntil = prefs.getLong(lockKey, 0L)
+    if (lockUntil > now) {
+      val mins = ((lockUntil - now) / 60_000L).coerceAtLeast(1L)
+      return@withContext Result.failure(IllegalStateException("Too many attempts. Try again in $mins minute(s)."))
+    }
+
+    var resolvedEmail: String? = cloudWriters().lookupPhoneAuth(e164)?.second?.takeIf { it.isNotBlank() }
+    if (resolvedEmail == null) {
+      val local = database.userDao().getUserByPhoneNumber(e164)
+      resolvedEmail = local?.email?.takeIf { it.isNotBlank() && !it.endsWith("@livo.user") }
+        ?: if (local != null) syntheticAuthEmailForPhone(e164) else null
+    }
+    if (resolvedEmail == null) {
+      resolvedEmail = syntheticAuthEmailForPhone(e164)
+    }
+
+    return@withContext try {
+      val auth = FirebaseAuth.getInstance()
+      val res = auth.signInWithEmailAndPassword(resolvedEmail, password).await()
+      val fbUser = res.user ?: throw IllegalStateException("Firebase Auth returned no user.")
+      prefs.edit().remove(failsKey).remove(lockKey).apply()
+      logAttempt(fbUser.uid, e164, "MOBILE_PASSWORD", "SUCCESS", "Phone + Password verified")
+      Result.success(fbUser)
+    } catch (e: Exception) {
+      val fails = prefs.getInt(failsKey, 0) + 1
+      val editor = prefs.edit().putInt(failsKey, fails)
+      if (fails >= 5) {
+        editor.putLong(lockKey, now + 15 * 60_000L)
+      }
+      editor.apply()
+      logAttempt("", e164, "MOBILE_PASSWORD", "FAILED", e.message ?: "Phone login failed")
+      Result.failure(
+        IllegalStateException(
+          "Phone login failed: check your number and password, or reset via Forgot Password.",
+          e
+        )
+      )
+    }
+  }
+
   suspend fun loginWithLivoIdAndPassword(livoIdInput: String, password: String): Result<FirebaseUser> =
     withContext(Dispatchers.IO) {
       val cleanId = livoIdInput.trim()
@@ -269,7 +380,7 @@ class MultiAuthEngine(
       if (resolvedEmail.isNullOrBlank()) {
         logAttempt("", cleanId, "LIVO_ID_PASSWORD", "FAILED", "Livo ID lookup not found")
         return@withContext Result.failure(
-          IllegalStateException("Livo ID $numericId was not found or has no email/password linked.")
+          IllegalStateException("Livo ID $numericId was not found or has no password linked.")
         )
       }
 
@@ -290,259 +401,183 @@ class MultiAuthEngine(
         logAttempt("", cleanId, "LIVO_ID_PASSWORD", "FAILED", e.message ?: "Wrong password")
         Result.failure(
           IllegalStateException(
-            "Livo ID sign-in failed: ${e.message ?: "Incorrect password or password not yet linked in Account Security."}",
+            "Livo ID sign-in failed: incorrect password or password not yet set in Account Security.",
             e
           )
         )
       }
     }
 
-  suspend fun setOrUpdatePasswordCredential(
-    methodType: String, // LIVO_ID_PASSWORD, GMAIL_PASSWORD, MOBILE_PASSWORD
-    identifier: String,
-    newPassword: String
+  suspend fun changeOrSetFirebasePassword(
+    currentPassword: String?,
+    newPassword: String,
+    confirmPassword: String
   ): Result<String> = withContext(Dispatchers.IO) {
     val user = getCurrentUser() ?: return@withContext Result.failure(IllegalStateException("Not logged in"))
-    if (newPassword.length < 8) {
-      return@withContext Result.failure(IllegalArgumentException("Password must be at least 8 characters"))
-    }
-    val cleanId = if (methodType == "LIVO_ID_PASSWORD") user.livoId.toString() else identifier.trim().lowercase()
-    if (cleanId.isBlank()) {
-      return@withContext Result.failure(IllegalArgumentException("Identifier is required"))
-    }
-    val (salt, hash) = hashPassword(newPassword)
-    val existing = dao.findAuthMethod(methodType, cleanId)
-    if (existing != null && existing.userId != user.id) {
-      return@withContext Result.failure(IllegalStateException("This identifier is already linked to another account."))
-    }
-
-    // Also link or update Firebase EmailAuthProvider credential so Livo ID + Password works on all devices
     val fbUser = FirestoreAuthManager.currentFirebaseUserOrNull(context)
-    val authEmail = fbUser?.email?.trim()?.takeIf { it.isNotBlank() } ?: user.email.takeIf { !it.endsWith("@livo.user") }
-    if (fbUser != null && !authEmail.isNullOrBlank()) {
-      val hasPasswordProvider = fbUser.providerData.any { it.providerId == EmailAuthProvider.PROVIDER_ID }
-      runCatching {
-        if (hasPasswordProvider) {
-          fbUser.updatePassword(newPassword).await()
-        } else {
-          val cred = EmailAuthProvider.getCredential(authEmail, newPassword)
-          fbUser.linkWithCredential(cred).await()
-        }
-      }
-      cloudWriters().syncLivoIdAuthLookup(user.livoId, user.id, authEmail)
+      ?: return@withContext Result.failure(IllegalStateException("Firebase session required."))
+    if (newPassword != confirmPassword) {
+      return@withContext Result.failure(IllegalArgumentException("New passwords do not match."))
+    }
+    validatePasswordStrength(newPassword)?.let {
+      return@withContext Result.failure(IllegalArgumentException(it))
     }
 
-    val updated = (existing ?: UserAuthMethodEntity(
-      userId = user.id,
-      livoId = user.livoId,
-      methodType = methodType,
-      identifier = cleanId,
-      isVerified = true
-    )).copy(
-      passwordSalt = salt,
-      passwordHash = hash,
-      isVerified = true,
-      isEnabled = true,
-      failedAttempts = 0,
-      lockedUntilMillis = 0L,
-      updatedAt = System.currentTimeMillis()
-    )
-    dao.upsertAuthMethod(updated)
-    cloudWriters().syncUserAuthMethod(updated)
-    logAttempt(user.id, cleanId, methodType, "CREDENTIAL_UPDATED", "Password credential configured")
-    Result.success("Credential updated successfully")
-  }
-
-  suspend fun loginWithPasswordMethod(
-    methodType: String, // LIVO_ID_PASSWORD, GMAIL_PASSWORD, MOBILE_PASSWORD
-    identifier: String,
-    password: String
-  ): Result<UserEntity> = withContext(Dispatchers.IO) {
-    ensureSeeded()
-    val settings = dao.getAuthSettings() ?: AuthSystemSettingsEntity()
-    val enabled = when (methodType) {
-      "GMAIL_PASSWORD" -> settings.enableGmailPassword
-      "MOBILE_PASSWORD" -> settings.enableMobilePassword
-      "LIVO_ID_PASSWORD" -> settings.enableLivoIdPassword
-      else -> false
-    }
-    if (!enabled) {
-      return@withContext Result.failure(IllegalStateException("This login method is currently disabled by Official."))
-    }
-    val cleanId = identifier.trim().lowercase()
-    if (cleanId.isBlank() || password.isBlank()) {
-      return@withContext Result.failure(IllegalArgumentException("Please enter credentials."))
-    }
-
-    val record = if (methodType == "LIVO_ID_PASSWORD") {
-      val numericId = cleanId.toLongOrNull()
-        ?: return@withContext Result.failure(IllegalArgumentException("Enter a valid numeric Livo ID"))
-      dao.findAuthMethodByLivoId(numericId, methodType)
-    } else {
-      dao.findAuthMethod(methodType, cleanId)
-    }
-
-    if (record == null || record.passwordHash.isBlank()) {
-      logAttempt("", cleanId, methodType, "FAILED", "No linked password credential")
-      return@withContext Result.failure(
-        IllegalStateException("No password linked for '$cleanId'. Sign in with Google first and set a password in Account Security.")
+    val authEmail = resolveFirebasePasswordEmail(fbUser, user)
+      ?: return@withContext Result.failure(
+        IllegalStateException("Link a Google account or Phone number before setting a password.")
       )
-    }
-    if (!record.isEnabled) {
-      return@withContext Result.failure(IllegalStateException("This login method is disabled."))
-    }
-    val now = System.currentTimeMillis()
-    if (record.lockedUntilMillis > now) {
-      val minsLeft = ((record.lockedUntilMillis - now) / 60_000L).coerceAtLeast(1L)
-      logAttempt(record.userId, cleanId, methodType, "LOCKED", "Account temporarily locked")
-      return@withContext Result.failure(IllegalStateException("Too many attempts. Try again in $minsLeft minute(s)."))
-    }
 
-    val (_, computedHash) = hashPassword(password, record.passwordSalt)
-    if (!constantTimeEquals(computedHash, record.passwordHash)) {
-      val attempts = record.failedAttempts + 1
-      val lockUntil = if (attempts >= settings.maxLoginAttempts) {
-        now + settings.lockoutMinutes * 60_000L
-      } else 0L
-      dao.upsertAuthMethod(record.copy(failedAttempts = attempts, lockedUntilMillis = lockUntil, updatedAt = now))
-      logAttempt(record.userId, cleanId, methodType, "FAILED", "Wrong password ($attempts/${settings.maxLoginAttempts})")
-      return@withContext Result.failure(IllegalArgumentException("Incorrect password."))
-    }
-
-    val user = database.userDao().getUserById(record.userId)
-      ?: return@withContext Result.failure(IllegalStateException("User profile not found on this device. Use Google Sign-In to sync."))
-    if (user.isBanned) {
-      return@withContext Result.failure(IllegalStateException("Account suspended: ${user.banReason ?: "Policy violation"}"))
-    }
-
-    val currentFb = FirestoreAuthManager.currentFirebaseUserOrNull(context)
-    if (currentFb != null && currentFb.uid != user.id) {
-      runCatching { FirebaseAuth.getInstance().signOut() }
-    }
-    dao.upsertAuthMethod(record.copy(failedAttempts = 0, lockedUntilMillis = 0L, updatedAt = now))
-    val sess = recordActiveSession(user.id, methodType)
-    _activeLocalSessionUserId.value = user.id
-    prefs.edit().putString("active_local_user_id", user.id).putString("active_session_id", sess.sessionId).apply()
-    onLocalUserAuthenticated(user)
-    logAttempt(user.id, cleanId, methodType, "SUCCESS", "Password login verified")
-    Result.success(user)
-  }
-
-  suspend fun requestEmailOtp(email: String): Result<String> = withContext(Dispatchers.IO) {
-    ensureSeeded()
-    val cleanEmail = email.trim().lowercase()
-    if (!android.util.Patterns.EMAIL_ADDRESS.matcher(cleanEmail).matches()) {
-      return@withContext Result.failure(IllegalArgumentException("Enter a valid email address."))
-    }
-    val settings = dao.getAuthSettings() ?: AuthSystemSettingsEntity()
-    if (!settings.enableGmailCode) {
-      return@withContext Result.failure(IllegalStateException("Email verification code login is disabled by Official."))
-    }
-    val now = System.currentTimeMillis()
-    val cooldownMs = settings.otpCooldownSeconds.coerceIn(15, 300) * 1000L
-    val lastForEmail = prefs.getLong("otp_sent_at_$cleanEmail", 0L)
-    if (now - lastForEmail < cooldownMs) {
-      val secs = ((cooldownMs - (now - lastForEmail)) / 1000L).coerceAtLeast(1L)
-      return@withContext Result.failure(IllegalStateException("Please wait ${secs}s before requesting another code."))
-    }
-    val lockUntil = prefs.getLong("otp_lock_$cleanEmail", 0L)
-    if (lockUntil > now) {
-      val mins = ((lockUntil - now) / 60_000L).coerceAtLeast(1L)
-      return@withContext Result.failure(IllegalStateException("Too many failed attempts. Try again in $mins minute(s)."))
-    }
-
-    val webhook = settings.otpWebhookUrl.trim()
-    if (webhook.isBlank() || !webhook.startsWith("https://")) {
-      return@withContext Result.failure(
-        IllegalStateException("Email OTP delivery backend is not configured yet (missing HTTPS OTP service URL). Please configure it in Auth Settings or use Google / Email & Password login.")
-      )
-    }
-    val bodyJson = JSONObject().apply {
-      put("action", "SEND_OTP")
-      put("channel", "GMAIL_CODE")
-      put("target", cleanEmail)
-      put("expirySeconds", settings.otpExpirySeconds)
-    }.toString()
-    return@withContext runCatching {
-      val req = Request.Builder()
-        .url(webhook)
-        .post(bodyJson.toRequestBody("application/json".toMediaType()))
-        .build()
-      httpClient.newCall(req).execute().use { resp ->
-        if (!resp.isSuccessful) throw IllegalStateException("Email OTP service returned HTTP ${resp.code}")
-        lastOtpSentAtMillis = System.currentTimeMillis()
-        prefs.edit()
-          .putLong("otp_sent_at_$cleanEmail", lastOtpSentAtMillis)
-          .putLong("otp_expires_at_$cleanEmail", lastOtpSentAtMillis + settings.otpExpirySeconds * 1000L)
-          .apply()
-        logAttempt("", cleanEmail, "EMAIL_OTP", "CODE_SENT", "Email OTP dispatched")
-        "Verification code sent to $cleanEmail (valid ${settings.otpExpirySeconds / 60} min)."
-      }
-    }
-  }
-
-  suspend fun verifyEmailOtp(email: String, code: String): Result<FirebaseUser> = withContext(Dispatchers.IO) {
-    ensureSeeded()
-    val cleanEmail = email.trim().lowercase()
-    val cleanCode = code.trim()
-    if (!android.util.Patterns.EMAIL_ADDRESS.matcher(cleanEmail).matches()) {
-      return@withContext Result.failure(IllegalArgumentException("Enter a valid email address."))
-    }
-    if (cleanCode.length < 4) {
-      return@withContext Result.failure(IllegalArgumentException("Enter the verification code sent to your email."))
-    }
-    val settings = dao.getAuthSettings() ?: AuthSystemSettingsEntity()
-    val now = System.currentTimeMillis()
-    val lockUntil = prefs.getLong("otp_lock_$cleanEmail", 0L)
-    if (lockUntil > now) {
-      val mins = ((lockUntil - now) / 60_000L).coerceAtLeast(1L)
-      return@withContext Result.failure(IllegalStateException("Too many attempts. Try again in $mins minute(s)."))
-    }
-    val expiresAt = prefs.getLong("otp_expires_at_$cleanEmail", 0L)
-    if (expiresAt > 0L && now > expiresAt) {
-      return@withContext Result.failure(IllegalStateException("Verification code expired. Please tap Resend."))
-    }
-    val webhook = settings.otpWebhookUrl.trim()
-    if (webhook.isBlank() || !webhook.startsWith("https://")) {
-      return@withContext Result.failure(IllegalStateException("Email OTP verification backend is not configured."))
-    }
-
-    val bodyJson = JSONObject().apply {
-      put("action", "VERIFY_OTP")
-      put("channel", "GMAIL_CODE")
-      put("target", cleanEmail)
-      put("code", cleanCode)
-    }.toString()
-
+    val hasPw = fbUser.providerData.any { it.providerId == EmailAuthProvider.PROVIDER_ID }
     return@withContext try {
-      val req = Request.Builder()
-        .url(webhook)
-        .post(bodyJson.toRequestBody("application/json".toMediaType()))
-        .build()
-      val customToken = httpClient.newCall(req).execute().use { resp ->
-        val raw = resp.body?.string().orEmpty()
-        if (!resp.isSuccessful) throw IllegalStateException("Invalid or expired code (HTTP ${resp.code}).")
-        val json = runCatching { JSONObject(raw) }.getOrNull()
-        val token = json?.optString("customToken").orEmpty()
-        if (token.isBlank()) {
-          throw IllegalStateException("OTP server did not return a Firebase sign-in token.")
+      if (hasPw) {
+        val cur = currentPassword.orEmpty()
+        if (cur.isBlank()) {
+          return@withContext Result.failure(IllegalArgumentException("Enter your current password."))
         }
-        token
+        val reauthCred = EmailAuthProvider.getCredential(authEmail, cur)
+        fbUser.reauthenticate(reauthCred).await()
+        fbUser.updatePassword(newPassword).await()
+      } else {
+        val linkCred = EmailAuthProvider.getCredential(authEmail, newPassword)
+        fbUser.linkWithCredential(linkCred).await()
       }
-      val authRes = FirebaseAuth.getInstance().signInWithCustomToken(customToken).await()
-      val fbUser = authRes.user ?: throw IllegalStateException("Firebase sign-in failed after OTP verification.")
-      prefs.edit().remove("otp_fails_$cleanEmail").remove("otp_lock_$cleanEmail").apply()
-      logAttempt(fbUser.uid, cleanEmail, "EMAIL_OTP", "SUCCESS", "Email OTP verified")
-      Result.success(fbUser)
+
+      if (user.livoId >= 100000L) {
+        cloudWriters().syncLivoIdAuthLookup(user.livoId, user.id, authEmail)
+      }
+      val phoneE164 = (fbUser.phoneNumber ?: user.phoneNumber).trim()
+      if (LivoCountries.isValidE164(phoneE164)) {
+        cloudWriters().syncPhoneAuthLookup(phoneE164, user.id, user.livoId, authEmail)
+      }
+
+      val method = UserAuthMethodEntity(
+        userId = user.id,
+        livoId = user.livoId,
+        methodType = if (LivoCountries.isValidE164(phoneE164)) "MOBILE_PASSWORD" else "LIVO_ID_PASSWORD",
+        identifier = if (LivoCountries.isValidE164(phoneE164)) phoneE164 else user.livoId.toString(),
+        passwordSalt = "",
+        passwordHash = "FIREBASE_AUTH_MANAGED",
+        isVerified = true,
+        isEnabled = true
+      )
+      dao.upsertAuthMethod(method)
+      cloudWriters().syncUserAuthMethod(method)
+
+      val notif = NotificationEntity(
+        userId = user.id,
+        title = "Password Updated",
+        content = if (hasPw) "Your Livo account password was changed successfully." else "Your Livo account password has been set.",
+        type = "SYSTEM",
+        targetType = "SECURITY",
+        targetId = user.id
+      )
+      database.socialDao().insertNotification(notif)
+      cloudWriters().syncNotification(notif)
+      logAttempt(user.id, authEmail, "PASSWORD_CHANGE", "SUCCESS", "Firebase Auth password updated")
+      Result.success(if (hasPw) "Password changed successfully." else "Password set successfully.")
+    } catch (e: FirebaseAuthUserCollisionException) {
+      Result.failure(IllegalStateException("Email/credential collision detected. Cannot merge accounts.", e))
     } catch (e: Exception) {
-      val fails = prefs.getInt("otp_fails_$cleanEmail", 0) + 1
-      val ed = prefs.edit().putInt("otp_fails_$cleanEmail", fails)
-      if (fails >= settings.maxLoginAttempts) {
-        ed.putLong("otp_lock_$cleanEmail", now + settings.lockoutMinutes * 60_000L)
+      logAttempt(user.id, authEmail, "PASSWORD_CHANGE", "FAILED", e.message ?: "Update failed")
+      Result.failure(IllegalStateException(e.message ?: "Unable to update password.", e))
+    }
+  }
+
+  suspend fun linkGoogleToCurrentAccount(credentialManager: CredentialManager): Result<String> =
+    withContext(Dispatchers.IO) {
+      val user = getCurrentUser() ?: return@withContext Result.failure(IllegalStateException("Not logged in"))
+      val fbUser = FirestoreAuthManager.currentFirebaseUserOrNull(context)
+        ?: return@withContext Result.failure(IllegalStateException("Firebase session required."))
+      if (hasFirebaseGoogleProvider()) {
+        return@withContext Result.success("Google account is already linked.")
       }
-      ed.apply()
-      logAttempt("", cleanEmail, "EMAIL_OTP", "FAILED", e.message ?: "OTP verification failed")
-      Result.failure(IllegalStateException(e.message ?: "Verification failed.", e))
+      val cred = FirestoreAuthManager.getGoogleCredentialForLinking(context, credentialManager)
+        .getOrElse { return@withContext Result.failure(it) }
+      return@withContext try {
+        val res = fbUser.linkWithCredential(cred).await()
+        val linkedUser = res.user ?: fbUser
+        val linkedEmail = linkedUser.email?.trim()?.lowercase().orEmpty()
+        val updated = user.copy(
+          email = linkedEmail.ifBlank { user.email },
+          googleSubId = linkedUser.uid
+        )
+        database.userDao().updateUser(updated)
+        cloudWriters().updateUserProfiles(updated)
+        if (linkedEmail.isNotBlank()) {
+          cloudWriters().syncLivoIdAuthLookup(updated.livoId, updated.id, linkedEmail)
+        }
+        onLocalUserAuthenticated(updated)
+        val method = UserAuthMethodEntity(
+          userId = updated.id,
+          livoId = updated.livoId,
+          methodType = "GOOGLE",
+          identifier = linkedEmail.ifBlank { updated.id },
+          isVerified = true,
+          isEnabled = true
+        )
+        dao.upsertAuthMethod(method)
+        cloudWriters().syncUserAuthMethod(method)
+        logAttempt(updated.id, linkedEmail, "LINK_GOOGLE", "SUCCESS", "Google account linked to same UID")
+        Result.success("Google account linked safely to your Livo ID ${updated.livoId}.")
+      } catch (e: FirebaseAuthUserCollisionException) {
+        logAttempt(user.id, user.email, "LINK_GOOGLE", "COLLISION", "Blocked silent merge")
+        Result.failure(
+          IllegalStateException("This Google account is already linked to another Livo account. Silent merging is blocked.")
+        )
+      } catch (e: Exception) {
+        Result.failure(IllegalStateException(e.message ?: "Could not link Google account.", e))
+      }
+    }
+
+  suspend fun verifyAndLinkPhoneToCurrentAccount(
+    code: String,
+    country: LivoCountry,
+    nationalPhone: String
+  ): Result<String> = withContext(Dispatchers.IO) {
+    val user = getCurrentUser() ?: return@withContext Result.failure(IllegalStateException("Not logged in"))
+    val fbUser = FirestoreAuthManager.currentFirebaseUserOrNull(context)
+      ?: return@withContext Result.failure(IllegalStateException("Firebase session required."))
+    val vid = lastVerificationId
+      ?: return@withContext Result.failure(IllegalStateException("Request an OTP code first."))
+    if (code.trim().length < 6) {
+      return@withContext Result.failure(IllegalArgumentException("Enter the 6-digit OTP code."))
+    }
+    val e164 = LivoCountries.normalizeE164(country.dialCode, nationalPhone)
+    if (!LivoCountries.isValidE164(e164)) {
+      return@withContext Result.failure(IllegalArgumentException("Invalid phone number format."))
+    }
+    if (isPhoneAlreadyRegistered(e164, excludeUserId = user.id)) {
+      return@withContext Result.failure(IllegalStateException("This phone number is already registered to another account."))
+    }
+    return@withContext try {
+      val cred = PhoneAuthProvider.getCredential(vid, code.trim())
+      fbUser.linkWithCredential(cred).await()
+      val updated = user.copy(phoneNumber = e164, phoneCountryCode = country.code)
+      database.userDao().updateUser(updated)
+      cloudWriters().updateUserProfiles(updated)
+      val authEmail = resolveFirebasePasswordEmail(fbUser, updated) ?: syntheticAuthEmailForPhone(e164)
+      cloudWriters().syncPhoneAuthLookup(e164, updated.id, updated.livoId, authEmail)
+      onLocalUserAuthenticated(updated)
+      val method = UserAuthMethodEntity(
+        userId = updated.id,
+        livoId = updated.livoId,
+        methodType = "MOBILE_OTP",
+        identifier = e164,
+        isVerified = true,
+        isEnabled = true
+      )
+      dao.upsertAuthMethod(method)
+      cloudWriters().syncUserAuthMethod(method)
+      logAttempt(updated.id, e164, "LINK_PHONE", "SUCCESS", "Phone linked to same UID")
+      Result.success("Phone number $e164 linked to your Livo account.")
+    } catch (e: FirebaseAuthUserCollisionException) {
+      logAttempt(user.id, e164, "LINK_PHONE", "COLLISION", "Blocked silent merge")
+      Result.failure(
+        IllegalStateException("This phone number is already linked to another Livo account. Silent merging is blocked.")
+      )
+    } catch (e: Exception) {
+      Result.failure(IllegalStateException(e.message ?: "Could not verify/link phone number.", e))
     }
   }
 
@@ -550,23 +585,26 @@ class MultiAuthEngine(
     activity: Activity,
     phoneNumberE164: String,
     onCodeSent: (String) -> Unit,
-    onAutoVerified: (UserEntity?) -> Unit,
-    onError: (String) -> Unit
+    onAutoVerified: (FirebaseUser?) -> Unit,
+    onError: (String) -> Unit,
+    linkMode: Boolean = false
   ) {
     val cleanPhone = phoneNumberE164.trim()
-    if (!cleanPhone.startsWith("+") || cleanPhone.length < 8) {
-      onError("Enter phone number in E.164 format (e.g. +923001234567)")
+    if (!LivoCountries.isValidE164(cleanPhone)) {
+      onError("Enter a valid international phone number.")
       return
     }
     val now = System.currentTimeMillis()
     if (now - lastOtpSentAtMillis < 45_000L) {
-      onError("Please wait before requesting another OTP.")
+      val remain = ((45_000L - (now - lastOtpSentAtMillis)) / 1000L).coerceAtLeast(1L)
+      onError("Please wait ${remain}s before requesting another OTP.")
       return
     }
     if (!FirestoreAuthManager.isFirebaseInitialized(context)) {
       onError("Firebase Auth is not initialized in this environment.")
       return
     }
+    pendingOtpPhoneE164 = cleanPhone
     val auth = FirebaseAuth.getInstance()
     val options = PhoneAuthOptions.newBuilder(auth)
       .setPhoneNumber(cleanPhone)
@@ -574,13 +612,20 @@ class MultiAuthEngine(
       .setActivity(activity)
       .setCallbacks(object : PhoneAuthProvider.OnVerificationStateChangedCallbacks() {
         override fun onVerificationCompleted(credential: PhoneAuthCredential) {
-          auth.signInWithCredential(credential)
-            .addOnSuccessListener { onAutoVerified(null) }
-            .addOnFailureListener { e ->
-              val diag = FirestoreAuthManager.formatDiagnostic("PhoneAuth.onVerificationCompleted", e)
-              android.util.Log.e("Auth", diag, e)
-              onError(diag)
-            }
+          val cur = auth.currentUser
+          if (linkMode && cur != null) {
+            cur.linkWithCredential(credential)
+              .addOnSuccessListener { res -> onAutoVerified(res.user) }
+              .addOnFailureListener { e -> onError(e.message ?: "Phone linking failed.") }
+          } else {
+            auth.signInWithCredential(credential)
+              .addOnSuccessListener { res -> onAutoVerified(res.user) }
+              .addOnFailureListener { e ->
+                val diag = FirestoreAuthManager.formatDiagnostic("PhoneAuth.onVerificationCompleted", e)
+                android.util.Log.e("Auth", diag, e)
+                onError(diag)
+              }
+          }
         }
 
         override fun onVerificationFailed(e: FirebaseException) {
@@ -599,27 +644,67 @@ class MultiAuthEngine(
     PhoneAuthProvider.verifyPhoneNumber(options)
   }
 
-  suspend fun verifyFirebasePhoneOtp(code: String): Result<Unit> = withContext(Dispatchers.IO) {
+  suspend fun verifyFirebasePhoneOtp(code: String): Result<FirebaseUser> = withContext(Dispatchers.IO) {
     val vid = lastVerificationId
       ?: return@withContext Result.failure(IllegalStateException("Request an OTP code first."))
-    if (code.length < 6) {
+    if (code.trim().length < 6) {
       return@withContext Result.failure(IllegalArgumentException("Enter the 6-digit OTP code."))
     }
     return@withContext try {
       val cred = PhoneAuthProvider.getCredential(vid, code.trim())
-      FirebaseAuth.getInstance().signInWithCredential(cred).await()
-      logAttempt(FirebaseAuth.getInstance().currentUser?.uid.orEmpty(), "PHONE", "MOBILE_OTP", "SUCCESS", "Phone OTP verified")
-      Result.success(Unit)
+      val res = FirebaseAuth.getInstance().signInWithCredential(cred).await()
+      val fbUser = res.user ?: throw IllegalStateException("Phone sign-in returned no Firebase user.")
+      logAttempt(fbUser.uid, pendingOtpPhoneE164.ifBlank { "PHONE" }, "MOBILE_OTP", "SUCCESS", "Phone OTP verified")
+      Result.success(fbUser)
     } catch (e: Exception) {
-      logAttempt("", "PHONE", "MOBILE_OTP", "FAILED", e.message ?: "Invalid OTP")
-      Result.failure(e)
+      logAttempt("", pendingOtpPhoneE164.ifBlank { "PHONE" }, "MOBILE_OTP", "FAILED", e.message ?: "Invalid OTP")
+      Result.failure(IllegalStateException(e.message ?: "Invalid or expired OTP code.", e))
     }
   }
 
-  suspend fun requestWebhookOtp(
-    channel: String, // WHATSAPP_OTP or GMAIL_CODE
-    target: String
-  ): Result<String> = requestEmailOtp(target)
+  suspend fun completePhoneForgotPassword(
+    country: LivoCountry,
+    otpCode: String,
+    newPassword: String,
+    confirmPassword: String
+  ): Result<String> = withContext(Dispatchers.IO) {
+    if (newPassword != confirmPassword) {
+      return@withContext Result.failure(IllegalArgumentException("Passwords do not match."))
+    }
+    validatePasswordStrength(newPassword)?.let {
+      return@withContext Result.failure(IllegalArgumentException(it))
+    }
+    val fbUser = verifyFirebasePhoneOtp(otpCode).getOrElse {
+      return@withContext Result.failure(it)
+    }
+    val phoneE164 = fbUser.phoneNumber?.takeIf { it.isNotBlank() } ?: pendingOtpPhoneE164
+    val existingLocal = database.userDao().getUserById(fbUser.uid)
+    val authEmail = fbUser.providerData
+      .firstOrNull { it.providerId == EmailAuthProvider.PROVIDER_ID && !it.email.isNullOrBlank() }
+      ?.email?.trim()?.lowercase()
+      ?: fbUser.email?.trim()?.lowercase()?.takeIf { it.isNotBlank() && !it.endsWith("@livo.user") }
+      ?: existingLocal?.email?.trim()?.lowercase()?.takeIf { it.isNotBlank() && !it.endsWith("@livo.user") }
+      ?: syntheticAuthEmailForPhone(phoneE164)
+
+    val hasPw = fbUser.providerData.any { it.providerId == EmailAuthProvider.PROVIDER_ID }
+    return@withContext try {
+      if (hasPw) {
+        fbUser.updatePassword(newPassword).await()
+      } else {
+        fbUser.linkWithCredential(EmailAuthProvider.getCredential(authEmail, newPassword)).await()
+      }
+      if (LivoCountries.isValidE164(phoneE164)) {
+        val digits = phoneE164.filter { it.isDigit() }
+        prefs.edit().remove("phone_fails_$digits").remove("phone_lock_$digits").apply()
+        cloudWriters().syncPhoneAuthLookup(phoneE164, fbUser.uid, existingLocal?.livoId ?: 0L, authEmail)
+      }
+      FirebaseAuth.getInstance().signOut()
+      logAttempt(fbUser.uid, phoneE164, "FORGOT_PASSWORD_PHONE", "SUCCESS", "Password reset via phone OTP")
+      Result.success("Password reset successfully! Sign in with your phone and new password.")
+    } catch (e: Exception) {
+      Result.failure(IllegalStateException(e.message ?: "Failed to reset password.", e))
+    }
+  }
 
   suspend fun recordActiveSession(userId: String, authMethod: String): UserAuthSessionEntity {
     val existingId = _activeSessionId.value
@@ -670,7 +755,7 @@ class MultiAuthEngine(
     if (actor.role != UserRole.OFFICIAL && actor.role != UserRole.SUPER_ADMIN) {
       return@withContext Result.failure(IllegalStateException("Only Official Owner can update auth policy."))
     }
-    val updated = settings.copy(updatedBy = actor.nickname, updatedAt = System.currentTimeMillis())
+    val updated = settings.copy(enableGmailCode = false, updatedBy = actor.nickname, updatedAt = System.currentTimeMillis())
     dao.upsertAuthSettings(updated)
     cloudWriters().syncAuthSettings(updated)
     Result.success("Authentication settings updated")

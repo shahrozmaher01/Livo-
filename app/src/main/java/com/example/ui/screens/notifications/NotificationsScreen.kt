@@ -20,6 +20,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import com.example.data.model.NotificationEntity
 import com.example.data.model.PanelInvitationEntity
 import com.example.data.model.PanelType
 import com.example.data.repository.LivoRepository
@@ -32,6 +35,7 @@ import java.util.*
 @Composable
 fun NotificationsScreen(
   repository: LivoRepository,
+  onNotificationClick: (NotificationEntity) -> Unit = {},
   onBackClick: () -> Unit
 ) {
   val context = LocalContext.current
@@ -128,34 +132,58 @@ fun NotificationsScreen(
           }
 
           items(notifications, key = { it.id }) { notif ->
+            val hasDeepLink = notif.targetType.isNotBlank() && notif.targetId.isNotBlank()
             Card(
               shape = RoundedCornerShape(14.dp),
               colors = CardDefaults.cardColors(containerColor = themeState.cardColor),
-              modifier = Modifier.fillMaxWidth()
+              modifier = Modifier
+                .fillMaxWidth()
+                .then(
+                  if (hasDeepLink) {
+                    Modifier.clickable { onNotificationClick(notif) }
+                  } else {
+                    Modifier
+                  }
+                )
+                .testTag("notification_card_${notif.id}")
             ) {
-              Column(modifier = Modifier.padding(14.dp)) {
-                Row(
-                  horizontalArrangement = Arrangement.SpaceBetween,
-                  modifier = Modifier.fillMaxWidth()
-                ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().padding(14.dp)
+              ) {
+                Column(modifier = Modifier.weight(1f)) {
+                  Row(
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                  ) {
+                    Text(
+                      text = notif.title,
+                      color = primaryText,
+                      fontWeight = FontWeight.Bold,
+                      fontSize = 14.sp,
+                      modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                      text = dateFormat.format(Date(notif.timestamp)),
+                      color = secondaryText,
+                      fontSize = 11.sp
+                    )
+                  }
+                  Spacer(modifier = Modifier.height(4.dp))
                   Text(
-                    text = notif.title,
-                    color = primaryText,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 14.sp
-                  )
-                  Text(
-                    text = dateFormat.format(Date(notif.timestamp)),
+                    text = notif.content,
                     color = secondaryText,
-                    fontSize = 11.sp
+                    fontSize = 13.sp
                   )
                 }
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                  text = notif.content,
-                  color = secondaryText,
-                  fontSize = 13.sp
-                )
+                if (hasDeepLink) {
+                  Spacer(modifier = Modifier.width(8.dp))
+                  Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = "Open notification target",
+                    tint = LivoCyan
+                  )
+                }
               }
             }
           }

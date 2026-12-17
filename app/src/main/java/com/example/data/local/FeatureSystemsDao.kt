@@ -31,6 +31,21 @@ interface MediaStoriesDao {
   @Query("SELECT * FROM story_interactions WHERE storyId = :storyId ORDER BY createdAt DESC")
   fun observeStoryInteractions(storyId: String): Flow<List<StoryInteractionEntity>>
 
+  @Query("SELECT * FROM story_likes WHERE storyId = :storyId AND userId = :userId LIMIT 1")
+  suspend fun getStoryLike(storyId: String, userId: String): StoryLikeEntity?
+
+  @Query("SELECT * FROM story_likes WHERE userId = :userId")
+  fun observeUserStoryLikes(userId: String): Flow<List<StoryLikeEntity>>
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insertStoryLike(like: StoryLikeEntity)
+
+  @Query("DELETE FROM story_likes WHERE storyId = :storyId AND userId = :userId")
+  suspend fun deleteStoryLike(storyId: String, userId: String)
+
+  @Query("SELECT COUNT(*) FROM story_likes WHERE storyId = :storyId")
+  suspend fun countStoryLikes(storyId: String): Int
+
   @Query("SELECT * FROM story_config WHERE id = 'current' LIMIT 1")
   fun observeStoryConfig(): Flow<StorySystemConfigEntity?>
 
@@ -56,14 +71,41 @@ interface MediaStoriesDao {
   @Query("DELETE FROM reels WHERE id = :reelId")
   suspend fun deleteReel(reelId: String)
 
-  @Query("SELECT * FROM reel_comments WHERE reelId = :reelId ORDER BY timestamp DESC")
+  @Query("SELECT * FROM reel_likes WHERE reelId = :reelId AND userId = :userId LIMIT 1")
+  suspend fun getReelLike(reelId: String, userId: String): ReelLikeEntity?
+
+  @Query("SELECT * FROM reel_likes WHERE userId = :userId")
+  fun observeUserReelLikes(userId: String): Flow<List<ReelLikeEntity>>
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insertReelLike(like: ReelLikeEntity)
+
+  @Query("DELETE FROM reel_likes WHERE reelId = :reelId AND userId = :userId")
+  suspend fun deleteReelLike(reelId: String, userId: String)
+
+  @Query("SELECT COUNT(*) FROM reel_likes WHERE reelId = :reelId")
+  suspend fun countReelLikes(reelId: String): Int
+
+  @Query("SELECT * FROM reel_comments WHERE reelId = :reelId ORDER BY timestamp ASC")
   fun observeReelComments(reelId: String): Flow<List<ReelCommentEntity>>
+
+  @Query("SELECT * FROM reel_comments WHERE reelId = :reelId ORDER BY timestamp ASC")
+  suspend fun getReelComments(reelId: String): List<ReelCommentEntity>
 
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun insertReelComment(comment: ReelCommentEntity)
 
   @Query("SELECT * FROM reel_comments WHERE id = :commentId LIMIT 1")
   suspend fun getReelCommentById(commentId: String): ReelCommentEntity?
+
+  @Query("DELETE FROM reel_comments WHERE id = :commentId OR parentCommentId = :commentId")
+  suspend fun deleteReelCommentAndReplies(commentId: String)
+
+  @Query("DELETE FROM reel_comments WHERE reelId = :reelId")
+  suspend fun deleteAllCommentsForReel(reelId: String)
+
+  @Query("DELETE FROM reel_likes WHERE reelId = :reelId")
+  suspend fun deleteAllLikesForReel(reelId: String)
 }
 
 @Dao

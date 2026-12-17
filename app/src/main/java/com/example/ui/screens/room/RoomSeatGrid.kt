@@ -29,6 +29,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.example.data.model.*
 import com.example.ui.components.CpLevelBadge
 import com.example.ui.components.LivoMediaImage
@@ -48,6 +49,8 @@ fun RoomSeatsSection(
   soundWavesByUser: Map<String, SoundWaveEntity> = emptyMap(),
   customFramesById: Map<String, CustomFrameEntity> = emptyMap(),
   badgesByUser: Map<String, List<CustomBadgeEntity>> = emptyMap(),
+  seatEmojiReactions: Map<Int, RoomEmojiEventEntity> = emptyMap(),
+  userEmojiReactions: Map<String, RoomEmojiEventEntity> = emptyMap(),
   currentUserId: String?,
   speakingLevel: Float,
   isCurrentUserMuted: Boolean,
@@ -61,7 +64,7 @@ fun RoomSeatsSection(
   BoxWithConstraints(
     modifier = Modifier
       .fillMaxWidth()
-      .padding(horizontal = 12.dp, vertical = 4.dp)
+      .padding(horizontal = 12.dp, vertical = 2.dp)
   ) {
     val compactMode = rowCount >= 5 || maxWidth < 340.dp
     val rowHeight = when (rowCount) {
@@ -71,11 +74,13 @@ fun RoomSeatsSection(
       else -> 68.dp
     }
     val rowSpacing = if (rowCount >= 4) 6.dp else 10.dp
-    val gridHeight = (rowHeight * rowCount) + (rowSpacing * (rowCount - 1).coerceAtLeast(0)) + 4.dp
+    val topEmojiClearance = 40.dp
+    val gridHeight = (rowHeight * rowCount) + (rowSpacing * (rowCount - 1).coerceAtLeast(0)) + 4.dp + topEmojiClearance
     val avatarBoxSize = if (compactMode) 48.dp else 60.dp
 
     LazyVerticalGrid(
       columns = GridCells.Fixed(4),
+      contentPadding = PaddingValues(top = topEmojiClearance, bottom = 4.dp),
       horizontalArrangement = Arrangement.spacedBy(8.dp),
       verticalArrangement = Arrangement.spacedBy(rowSpacing),
       modifier = Modifier
@@ -113,6 +118,10 @@ fun RoomSeatsSection(
         val soundWave = occupantId?.let { soundWavesByUser[it] }
         val userBadges = occupantId?.let { badgesByUser[it] }.orEmpty()
 
+        val activeReactionForOccupant = occupantId?.let { uid ->
+          userEmojiReactions[uid] ?: seatEmojiReactions[seat.seatIndex]?.takeIf { it.userId == uid }
+        }
+
         VoiceSeatCard(
           seat = seat,
           resolvedName = resolvedName,
@@ -126,6 +135,7 @@ fun RoomSeatsSection(
           customFrame = customFrame,
           soundWave = soundWave,
           userBadges = userBadges,
+          activeReaction = activeReactionForOccupant,
           isMuted = effectiveMuted,
           isSpeaking = activeSpeaking,
           avatarContainerSize = avatarBoxSize,
@@ -150,6 +160,7 @@ private fun VoiceSeatCard(
   customFrame: CustomFrameEntity? = null,
   soundWave: SoundWaveEntity? = null,
   userBadges: List<CustomBadgeEntity> = emptyList(),
+  activeReaction: RoomEmojiEventEntity? = null,
   isMuted: Boolean,
   isSpeaking: Boolean,
   avatarContainerSize: androidx.compose.ui.unit.Dp = 60.dp,
@@ -247,28 +258,16 @@ private fun VoiceSeatCard(
           }
         }
 
-        // Staff / Owner Badge
-        val badgeText = when {
-          isOwner -> "Owner"
-          staffRole == RoomRoleType.SUPER_ADMIN -> "S.Admin"
-          staffRole == RoomRoleType.ADMIN -> "Admin"
-          staffRole == RoomRoleType.MODERATOR -> "Mod"
-          else -> null
-        }
-        if (badgeText != null) {
-          Surface(
-            shape = RoundedCornerShape(6.dp),
-            color = if (isOwner) LivoGold else LivoViolet,
-            modifier = Modifier.align(Alignment.TopCenter)
-          ) {
-            Text(
-              text = badgeText,
-              color = if (isOwner) Color.Black else Color.White,
-              fontSize = 8.sp,
-              fontWeight = FontWeight.ExtraBold,
-              modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
-            )
-          }
+        if (activeReaction != null && activeReaction.userId == seat.userId) {
+          LargeAnimatedEmojiReactionView(
+            event = activeReaction,
+            size = (avatarContainerSize - 2.dp).coerceAtLeast(48.dp),
+            modifier = Modifier
+              .align(Alignment.TopCenter)
+              .offset(y = (-44).dp)
+              .zIndex(30f)
+              .testTag("seat_emoji_reaction_${seat.seatIndex}")
+          )
         }
       } else {
         // Empty Seat
@@ -328,36 +327,6 @@ private fun VoiceSeatCard(
             .padding(horizontal = 2.dp)
             .testTag("room_seat_name_${seat.seatIndex}")
         )
-      }
-      if (vipLevel in 1..7 || (activeCpLevel != null && activeCpLevel >= 1) || userBadges.isNotEmpty()) {
-        Spacer(modifier = Modifier.height(2.dp))
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
-          modifier = Modifier.fillMaxWidth()
-        ) {
-          if (vipLevel in 1..7) {
-            VipBadgePill(
-              vipLevel = vipLevel,
-              compact = true,
-              modifier = Modifier.testTag("room_seat_vip_${seat.seatIndex}")
-            )
-          }
-          if (activeCpLevel != null && activeCpLevel >= 1) {
-            CpLevelBadge(cpLevel = activeCpLevel, compact = true)
-          }
-          userBadges.take(2).forEach { badge ->
-            if (badge.imageUrl.isNotBlank()) {
-              LivoMediaImage(
-                model = badge.imageUrl,
-                contentDescription = badge.name,
-                modifier = Modifier.size(12.dp).clip(CircleShape)
-              )
-            } else {
-              Text(badge.iconEmoji, fontSize = 9.sp)
-            }
-          }
-        }
       }
     } else {
       Text(

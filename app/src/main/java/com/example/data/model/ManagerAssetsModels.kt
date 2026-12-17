@@ -29,7 +29,10 @@ data class CustomFrameEntity(
   val availableFromMillis: Long = 0L,
   val availableUntilMillis: Long = 0L,
   val createdBy: String = "OFFICIAL",
-  val updatedAt: Long = System.currentTimeMillis()
+  val updatedAt: Long = System.currentTimeMillis(),
+  val status: String = "PUBLISHED",
+  val parentAssetId: String = "",
+  val aiPrompt: String = ""
 )
 
 @Entity(tableName = "chat_bubbles")
@@ -51,7 +54,10 @@ data class ChatBubbleEntity(
   val isEnabled: Boolean = true,
   val sortOrder: Int = 1,
   val createdBy: String = "OFFICIAL",
-  val updatedAt: Long = System.currentTimeMillis()
+  val updatedAt: Long = System.currentTimeMillis(),
+  val status: String = "PUBLISHED",
+  val parentAssetId: String = "",
+  val aiPrompt: String = ""
 )
 
 @Entity(tableName = "sound_waves")
@@ -69,7 +75,10 @@ data class SoundWaveEntity(
   val isEnabled: Boolean = true,
   val sortOrder: Int = 1,
   val createdBy: String = "OFFICIAL",
-  val updatedAt: Long = System.currentTimeMillis()
+  val updatedAt: Long = System.currentTimeMillis(),
+  val status: String = "PUBLISHED",
+  val parentAssetId: String = "",
+  val aiPrompt: String = ""
 )
 
 @Entity(tableName = "custom_badges")
@@ -88,7 +97,10 @@ data class CustomBadgeEntity(
   val isEnabled: Boolean = true,
   val sortOrder: Int = 1,
   val createdBy: String = "OFFICIAL",
-  val updatedAt: Long = System.currentTimeMillis()
+  val updatedAt: Long = System.currentTimeMillis(),
+  val status: String = "PUBLISHED",
+  val parentAssetId: String = "",
+  val aiPrompt: String = ""
 )
 
 @Entity(tableName = "user_badge_assignments", primaryKeys = ["userId", "badgeId"])
@@ -128,7 +140,10 @@ data class ManagedMediaEntity(
   val uploadedBy: String,
   val uploadedByName: String = "",
   val createdAt: Long = System.currentTimeMillis(),
-  val updatedAt: Long = System.currentTimeMillis()
+  val updatedAt: Long = System.currentTimeMillis(),
+  val status: String = "PUBLISHED",
+  val parentAssetId: String = "",
+  val aiPrompt: String = ""
 )
 
 @Entity(tableName = "game_modules")
@@ -168,7 +183,10 @@ data class CustomEmojiEntity(
   val isEnabled: Boolean = true,
   val sortOrder: Int = 1,
   val createdBy: String = "OFFICIAL",
-  val updatedAt: Long = System.currentTimeMillis()
+  val updatedAt: Long = System.currentTimeMillis(),
+  val status: String = "PUBLISHED",
+  val parentAssetId: String = "",
+  val aiPrompt: String = ""
 )
 
 @Entity(tableName = "manager_role_permissions")
@@ -222,5 +240,20 @@ data class EntryEffectEntity(
   val isEnabled: Boolean = true,
   val sortOrder: Int = 1,
   val createdBy: String = "OFFICIAL",
-  val updatedAt: Long = System.currentTimeMillis()
+  val updatedAt: Long = System.currentTimeMillis(),
+  val category: String = "GENERAL",
+  val videoUrl: String = "",
+  val soundUrl: String = "",
+  val backgroundUrl: String = "",
+  val speedMultiplier: Float = 1.0f,
+  val displayPosition: String = "BELOW_SEATS",
+  val isVipOnly: Boolean = false,
+  val minVipLevel: Int = 0,
+  val durationDays: Int = -1,
+  val availableFromMillis: Long = 0L,
+  val availableUntilMillis: Long = 0L,
+  val status: String = "PUBLISHED",
+  val parentAssetId: String = "",
+  val aiPrompt: String = "",
+  val aiAnalysis: String = ""
 )

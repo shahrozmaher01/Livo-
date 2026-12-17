@@ -49,6 +49,7 @@ fun RoomMoreOptionsSheet(
   canManageNotices: Boolean,
   canMuteAll: Boolean = isOwner,
   canLockSeats: Boolean = isOwner,
+  canDeleteMessages: Boolean = isOwner,
   repository: LivoRepository,
   onSelectOption: (String) -> Unit,
   onDismiss: () -> Unit
@@ -58,7 +59,7 @@ fun RoomMoreOptionsSheet(
   val primaryText = MaterialTheme.colorScheme.onSurface
   val secondaryText = MaterialTheme.colorScheme.onSurfaceVariant
 
-  val options = remember(isOwner, canEditSettings, canManageNotices, canMuteAll, canLockSeats) {
+  val options = remember(isOwner, canEditSettings, canManageNotices, canMuteAll, canLockSeats, canDeleteMessages) {
     buildList {
       add(QuickOptionItem("INFO", "Room Info", Icons.Default.Info, LivoCyan))
       add(QuickOptionItem("MEMBERS", "Audience", Icons.Default.Groups, SpeakingGreen))
@@ -83,6 +84,9 @@ fun RoomMoreOptionsSheet(
       }
       add(QuickOptionItem("ANNOUNCEMENTS", "Notices", Icons.Default.Campaign, LivoGold))
       add(QuickOptionItem("CHAT_HISTORY", "Chat & Rules", Icons.Default.Forum, LivoVioletLight))
+      if (canDeleteMessages) {
+        add(QuickOptionItem("CLEAR_CHAT", "Clear Chat", Icons.Default.DeleteSweep, LivoRose))
+      }
       add(QuickOptionItem("RANKINGS", "Rankings", Icons.Default.EmojiEvents, LivoGold))
       add(QuickOptionItem("GIFT_HISTORY", "Gift History", Icons.Default.CardGiftcard, LivoRose))
       add(QuickOptionItem("BACKPACK", "Backpack", Icons.Default.Backpack, Color(0xFF10B981)))
@@ -117,7 +121,7 @@ fun RoomMoreOptionsSheet(
             fontSize = 17.sp
           )
           Text(
-            text = "ID: ${room.roomNumber} • ${room.listenersCount} online • ${room.category.displayName}",
+            text = "ID: ${room.roomNumber} • ${room.listenersCount} online",
             color = secondaryText,
             fontSize = 11.sp
           )
@@ -205,7 +209,7 @@ fun RoomInfoDialog(
       Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("Room ID: ${room.roomNumber} • ${room.listenersCount} Online", color = LivoCyan, fontWeight = FontWeight.Bold, fontSize = 13.sp)
         Text("Host: ${room.ownerName} (LIVO ID: ${room.ownerLivoId})", color = primaryText, fontSize = 12.sp)
-        Text("Category: ${room.category.displayName} • Layout: ${room.seatCount} Seats", color = secondaryText, fontSize = 12.sp)
+        Text("Layout: ${room.seatCount} Seats", color = secondaryText, fontSize = 12.sp)
         Text("Popularity: ${room.popularityScore} • Room Level: ${room.roomLevel}", color = LivoGold, fontSize = 12.sp)
         Text("Access: ${room.accessType}", color = secondaryText, fontSize = 12.sp)
         Text("Notice: ${room.announcement.ifBlank { "Welcome to My Room" }}", color = primaryText, fontSize = 12.sp)

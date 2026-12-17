@@ -15,6 +15,85 @@
       },
       "required": ["userId", "role", "hierarchyLevel", "createdAt", "updatedAt"]
     },
+    "PhoneAuthLookup": {
+      "title": "PhoneAuthLookup",
+      "description": "Phone E.164 to account UID/email lookup document keyed by p_<digits>.",
+      "type": "object",
+      "properties": {
+        "phoneE164": { "type": "string" },
+        "userId": { "type": "string" },
+        "livoId": { "type": "integer" },
+        "authEmail": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["phoneE164", "userId", "updatedAt"]
+    },
+    "RoomRolePermission": {
+      "title": "RoomRolePermission",
+      "description": "Per-room staff role and permission CSV assigned by room owner or admin.",
+      "type": "object",
+      "properties": {
+        "roomId": { "type": "string" },
+        "userId": { "type": "string" },
+        "roomRole": { "type": "string" },
+        "permissionsCsv": { "type": "string" },
+        "assignedById": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["roomId", "userId", "roomRole", "permissionsCsv", "updatedAt"]
+    },
+    "RoomMessagesMeta": {
+      "title": "RoomMessagesMeta",
+      "description": "Metadata state for room-wide chat clears.",
+      "type": "object",
+      "properties": {
+        "roomId": { "type": "string" },
+        "clearedById": { "type": "string" },
+        "clearedAtMillis": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["roomId", "clearedAtMillis", "updatedAt"]
+    },
+    "MediaLike": {
+      "title": "MediaLike",
+      "description": "Per-user like record for Reels and Stories.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "reelId": { "type": "string" },
+        "storyId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "createdAt"]
+    },
+    "VipLevelConfig": {
+      "title": "VipLevelConfig",
+      "description": "Dynamic VIP level 1-7 configuration.",
+      "type": "object",
+      "properties": {
+        "level": { "type": "integer" },
+        "name": { "type": "string" },
+        "tagLabel": { "type": "string" },
+        "base30DayCoins": { "type": "integer" },
+        "isEnabled": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["level", "name", "updatedAt"]
+    },
+    "LevelTierConfig": {
+      "title": "LevelTierConfig",
+      "description": "100-level Charm or Wealth tier threshold and reward configuration.",
+      "type": "object",
+      "properties": {
+        "configId": { "type": "string" },
+        "systemType": { "type": "string" },
+        "level": { "type": "integer" },
+        "requiredPoints": { "type": "integer" },
+        "tierName": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["configId", "systemType", "level", "requiredPoints", "updatedAt"]
+    },
     "UserAccountPrivate": {
       "title": "UserAccountPrivate",
       "description": "Private user account document containing PII (email, googleSubId) accessible only to owner and admins.",
@@ -1401,6 +1480,34 @@
     "/vip_ceiling_overrides/{userId}": {
       "schema": "AdminPermission",
       "description": "Super Official Admin VIP level 1-7 ceiling overrides per admin."
+    },
+    "/phone_auth_lookup/{phoneDoc}": {
+      "schema": "PhoneAuthLookup",
+      "description": "Unique E.164 phone lookup index for Phone Password login."
+    },
+    "/rooms/{roomId}/role_permissions/{targetUid}": {
+      "schema": "RoomRolePermission",
+      "description": "Room moderator/admin staff permissions synced across participants."
+    },
+    "/rooms/{roomId}/messages_meta/{docId}": {
+      "schema": "RoomMessagesMeta",
+      "description": "Room chat clear metadata state."
+    },
+    "/reels/{reelId}/likes/{userId}": {
+      "schema": "MediaLike",
+      "description": "User likes on published reels."
+    },
+    "/stories/{storyId}/likes/{userId}": {
+      "schema": "MediaLike",
+      "description": "User likes on published stories."
+    },
+    "/vip_levels/{levelId}": {
+      "schema": "VipLevelConfig",
+      "description": "Official-managed VIP 1-7 tier configs."
+    },
+    "/level_tier_configs/{configId}": {
+      "schema": "LevelTierConfig",
+      "description": "Official-managed 100-level Charm & Wealth tier configs."
     }
   }
 }

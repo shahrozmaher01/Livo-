@@ -163,7 +163,7 @@ fun OwnerAuthSecurityAdminView(repository: LivoRepository) {
       EnterpriseSectionBanner(
         title = "Auth & Session Security Control",
         subtitle = "Toggle login methods, configure OTP & lockout policy, manage webhook gateways, and revoke sessions.",
-        badgeText = "7 METHODS",
+        badgeText = "6 METHODS",
         icon = Icons.Default.Security
       )
     }
@@ -177,9 +177,6 @@ fun OwnerAuthSecurityAdminView(repository: LivoRepository) {
           }
           AuthMethodToggleRow("Gmail + Password", settings.enableGmailPassword) { v ->
             scope.launch { repository.multiAuth.saveAuthSettings(settings.copy(enableGmailPassword = v)) }
-          }
-          AuthMethodToggleRow("Gmail Verification Code", settings.enableGmailCode) { v ->
-            scope.launch { repository.multiAuth.saveAuthSettings(settings.copy(enableGmailCode = v)) }
           }
           AuthMethodToggleRow("Mobile + Password", settings.enableMobilePassword) { v ->
             scope.launch { repository.multiAuth.saveAuthSettings(settings.copy(enableMobilePassword = v)) }

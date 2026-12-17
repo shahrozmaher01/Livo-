@@ -31,6 +31,8 @@ class LivoCloudSyncEngine(
   private val onIncomingGiftClaimed: suspend (GiftTransactionEntity) -> Unit = {},
   private val onActiveRoomSynced: (RoomEntity) -> Unit = {},
   private val onRoomGiftEventReceived: (RoomGiftAnimationEvent) -> Unit = {},
+  private val onRoomEmojiEventReceived: (RoomEmojiEventEntity) -> Unit = {},
+  private val onParticipantLeftRoom: (String, String) -> Unit = { _, _ -> },
   internal val onOutgoingCoupleRequestAccepted: suspend (CoupleRequestEntity) -> Unit = {}
 ) {
   companion object {
@@ -266,7 +268,9 @@ class LivoCloudSyncEngine(
             isVerified = parsed.isVerified || isOfficial,
             profileCompleted = parsed.profileCompleted || isOfficial,
             isOnline = true,
-            googleSubId = uid
+            googleSubId = if (firebaseUser.providerData.any { it.providerId == "google.com" }) uid else parsed.googleSubId,
+            phoneNumber = parsed.phoneNumber.ifBlank { firebaseUser.phoneNumber.orEmpty() },
+            phoneCountryCode = parsed.phoneCountryCode
           )
           database.userDao().insertUser(updated)
           if (!publicSnap.exists()) {
@@ -370,7 +374,11 @@ class LivoCloudSyncEngine(
     val existingReal = existingNickname?.trim()?.takeIf { !it.isPlaceholderNickname() }
     val firebaseName = firebaseUser.displayName?.trim()?.takeIf { !it.isPlaceholderNickname() }
     val emailHandle = email.substringBefore("@").trim()
-      .takeIf { it.isNotBlank() && !email.endsWith("@livo.user", ignoreCase = true) }
+      .takeIf {
+        it.isNotBlank() &&
+          !email.endsWith("@livo.user", ignoreCase = true) &&
+          !email.endsWith("@auth.livo.internal", ignoreCase = true)
+      }
     val phoneLabel = firebaseUser.phoneNumber?.trim()?.takeIf { it.isNotBlank() }
     return existingReal
       ?: firebaseName
@@ -443,8 +451,10 @@ class LivoCloudSyncEngine(
       isVerified = isOfficial || (legacyLocal?.isVerified ?: false),
       suspendedUntilMillis = legacyLocal?.suspendedUntilMillis ?: 0L,
       banReason = legacyLocal?.banReason,
-      googleSubId = uid,
-      createdAt = legacyLocal?.createdAt ?: System.currentTimeMillis()
+      googleSubId = if (firebaseUser.providerData.any { it.providerId == "google.com" }) uid else legacyLocal?.googleSubId,
+      createdAt = legacyLocal?.createdAt ?: System.currentTimeMillis(),
+      phoneNumber = firebaseUser.phoneNumber?.takeIf { it.isNotBlank() } ?: legacyLocal?.phoneNumber.orEmpty(),
+      phoneCountryCode = legacyLocal?.phoneCountryCode.orEmpty()
     )
   }
 
@@ -707,6 +717,9 @@ class LivoCloudSyncEngine(
                   title = d["title"].asStr("Notice"),
                   content = d["content"].asStr(""),
                   type = d["type"].asStr("SYSTEM"),
+                  targetType = d["targetType"].asStr(""),
+                  targetId = d["targetId"].asStr(""),
+                  secondaryId = d["secondaryId"].asStr(""),
                   isRead = d["isRead"].asBool(false),
                   timestamp = doc.timestampMillis("createdAt")
                 )
@@ -1045,7 +1058,22 @@ class LivoCloudSyncEngine(
           }
       }
 
-      // 18. Payout Requests
+      // 17b. Reseller Profiles (Directory & Live Rates)
+      activeRegistrations += firestore.collection("reseller_profiles")
+        .addSnapshotListener { snaps, err ->
+          if (err != null) {
+            handleFirestoreError(err, OperationType.LIST, "reseller_profiles")
+            return@addSnapshotListener
+          }
+          if (activeSyncUid != uid || snaps == null) return@addSnapshotListener
+          syncScope.launch {
+            snaps.documents.forEach { doc ->
+              FirestoreMappers.resellerFromDoc(doc)?.let { database.enterpriseDao().upsertResellerProfile(it) }
+            }
+          }
+        }
+
+      // 18. Payout Requests (Own + Reseller-targeted)
       val payoutQuery = if (isOfficial) {
         firestore.collection("payout_requests")
       } else {
@@ -1062,6 +1090,22 @@ class LivoCloudSyncEngine(
             FirestoreMappers.payoutFromDoc(doc)?.let { database.walletDao().insertPayoutRequest(it) }
           }
         }
+      }
+      if (!isOfficial) {
+        activeRegistrations += firestore.collection("payout_requests")
+          .whereEqualTo("resellerUserId", uid)
+          .addSnapshotListener { snaps, err ->
+            if (err != null) {
+              handleFirestoreError(err, OperationType.LIST, "payout_requests(reseller)")
+              return@addSnapshotListener
+            }
+            if (activeSyncUid != uid || snaps == null) return@addSnapshotListener
+            syncScope.launch {
+              snaps.documents.forEach { doc ->
+                FirestoreMappers.payoutFromDoc(doc)?.let { database.walletDao().insertPayoutRequest(it) }
+              }
+            }
+          }
       }
       // 19. Stories (Public/Friends active stories + Own stories + Story Config)
       activeRegistrations += firestore.collection("stories")
@@ -1507,6 +1551,10 @@ class LivoCloudSyncEngine(
             userName = d["userName"].asStr("User"),
             userAvatar = d["userAvatar"].asStr(""),
             content = d["content"].asStr(""),
+            parentCommentId = d["parentCommentId"].asStr(""),
+            replyToUserId = d["replyToUserId"].asStr(""),
+            replyToUserName = d["replyToUserName"].asStr(""),
+            replyCount = d["replyCount"].asInt(0),
             likesCount = d["likesCount"].asInt(0),
             timestamp = doc.timestampMillis("createdAt")
           )
@@ -1709,12 +1757,28 @@ class LivoCloudSyncEngine(
             localParticipants.forEach { local ->
               if (local.userId !in cloudUserIds) {
                 database.roomDao().removeParticipant(roomId, local.userId)
+                onParticipantLeftRoom(roomId, local.userId)
               }
             }
           }
         }
 
-      // 4. Room Messages
+      // 4. Room Messages + Clear State Sync
+      val clearedAtTracker = java.util.concurrent.atomic.AtomicLong(0L)
+      roomDetailRegistrations += roomRef.collection("messages_meta").document("clear_state")
+        .addSnapshotListener { snap, err ->
+          if (err != null) {
+            handleFirestoreError(err, OperationType.GET, "${roomRef.path}/messages_meta/clear_state")
+            return@addSnapshotListener
+          }
+          if (activeRoomSyncId != roomId || activeSyncUid != uid || snap == null || !snap.exists()) return@addSnapshotListener
+          val clearedAt = snap.data?.get("clearedAtMillis").asLong(0L)
+          if (clearedAt > clearedAtTracker.get()) {
+            clearedAtTracker.set(clearedAt)
+            syncScope.launch { database.roomDao().clearAllRoomMessages(roomId) }
+          }
+        }
+
       roomDetailRegistrations += roomRef.collection("messages")
         .whereEqualTo("roomId", roomId)
         .addSnapshotListener { snaps, err ->
@@ -1724,8 +1788,57 @@ class LivoCloudSyncEngine(
           }
           if (activeRoomSyncId != roomId || activeSyncUid != uid || snaps == null) return@addSnapshotListener
           syncScope.launch {
+            val minClearedAt = clearedAtTracker.get()
+            snaps.documentChanges.forEach { change ->
+              if (change.type == com.google.firebase.firestore.DocumentChange.Type.REMOVED) {
+                database.roomAdvancedDao().softDeleteMessage(change.document.id)
+              }
+            }
             snaps.documents.forEach { doc ->
-              FirestoreMappers.roomMessageFromDoc(doc)?.let { database.roomDao().insertRoomMessage(it) }
+              FirestoreMappers.roomMessageFromDoc(doc)?.let { msg ->
+                if (minClearedAt <= 0L || msg.timestamp > minClearedAt) {
+                  database.roomDao().insertRoomMessage(msg)
+                }
+              }
+            }
+          }
+        }
+
+      // 4b. Room Staff Roles & Permissions
+      roomDetailRegistrations += roomRef.collection("role_permissions")
+        .whereEqualTo("roomId", roomId)
+        .addSnapshotListener { snaps, err ->
+          if (err != null) {
+            handleFirestoreError(err, OperationType.LIST, "${roomRef.path}/role_permissions")
+            return@addSnapshotListener
+          }
+          if (activeRoomSyncId != roomId || activeSyncUid != uid || snaps == null) return@addSnapshotListener
+          syncScope.launch {
+            val cloudIds = mutableSetOf<String>()
+            snaps.documents.forEach { doc ->
+              val d = doc.data ?: return@forEach
+              val targetUid = d["userId"].asStr(doc.id)
+              if (targetUid.isBlank()) return@forEach
+              cloudIds += targetUid
+              database.roomAdvancedDao().upsertMemberPermission(
+                RoomMemberPermissionEntity(
+                  roomId = d["roomId"].asStr(roomId),
+                  userId = targetUid,
+                  userLivoId = d["userLivoId"].asLong(0L),
+                  userName = d["userName"].asStr(""),
+                  userAvatar = d["userAvatar"].asStr(""),
+                  roomRole = d["roomRole"].asStr(RoomRoleType.MODERATOR.name),
+                  permissionsCsv = d["permissionsCsv"].asStr(""),
+                  assignedById = d["assignedById"].asStr(""),
+                  assignedAt = d["assignedAt"].asLong(System.currentTimeMillis())
+                )
+              )
+            }
+            val localPerms = database.roomAdvancedDao().getRoomMemberPermissions(roomId)
+            localPerms.forEach { lp ->
+              if (lp.userId !in cloudIds) {
+                database.roomAdvancedDao().deleteMemberPermission(roomId, lp.userId)
+              }
             }
           }
         }
@@ -1768,6 +1881,27 @@ class LivoCloudSyncEngine(
 
       // 7. Synchronized Room Music Player State
       attachRoomMusicListenerLocked(roomRef, roomId)
+
+      // 8. Synchronized Room Emoji Reaction Events
+      roomDetailRegistrations += roomRef.collection("emoji_events")
+        .whereEqualTo("roomId", roomId)
+        .addSnapshotListener { snaps, err ->
+          if (err != null) {
+            handleFirestoreError(err, OperationType.LIST, "${roomRef.path}/emoji_events")
+            return@addSnapshotListener
+          }
+          if (activeRoomSyncId != roomId || activeSyncUid != uid || snaps == null) return@addSnapshotListener
+          val nowMs = System.currentTimeMillis()
+          snaps.documentChanges.forEach { change ->
+            if (change.type == com.google.firebase.firestore.DocumentChange.Type.ADDED) {
+              val ev = FirestoreMappers.roomEmojiEventFromDoc(change.document) ?: return@forEach
+              val isRecentEnough = ev.timestamp >= joinWindowStart || (nowMs - ev.timestamp) <= (ev.durationMs + 8_000L)
+              if (ev.eventStatus == "ACTIVE" && isRecentEnough) {
+                onRoomEmojiEventReceived(ev)
+              }
+            }
+          }
+        }
     }
   }
 

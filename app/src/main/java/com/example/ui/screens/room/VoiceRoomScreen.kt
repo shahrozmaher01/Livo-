@@ -34,6 +34,7 @@ import com.example.ui.components.CpLevelUpOverlay
 import com.example.ui.components.ImageCropDialog
 import com.example.ui.components.VipEntryBannerOverlay
 import com.example.ui.theme.DarkBackground
+import com.example.ui.theme.LivoRose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -119,6 +120,27 @@ fun VoiceRoomScreen(
   val allEquippedDecor by repository.managerAssets.observeAllEquippedDecorations().collectAsState(initial = emptyList())
   val allBadgeAssigns by repository.managerAssets.observeAllBadgeAssignments().collectAsState(initial = emptyList())
   val customEmojis by repository.managerAssets.observeEnabledCustomEmojis().collectAsState(initial = emptyList())
+  val allCustomEmojis by repository.managerAssets.observeAllCustomEmojis().collectAsState(initial = emptyList())
+  val customEmojisById = remember(allCustomEmojis) { allCustomEmojis.associateBy { it.emojiId } }
+  val recentEmojiStats by remember(userId) {
+    repository.emojiEngine.observeRecentEmojiStats(userId)
+  }.collectAsState(initial = emptyList())
+  val frequentEmojiStats by remember(userId) {
+    repository.emojiEngine.observeFrequentEmojiStats(userId)
+  }.collectAsState(initial = emptyList())
+  val seatEmojiReactions by remember(roomId) {
+    repository.emojiEngine.observeActiveSeatReactions(roomId)
+  }.collectAsState(initial = emptyMap())
+  val userEmojiReactions by remember(roomId) {
+    repository.emojiEngine.observeActiveUserReactions(roomId)
+  }.collectAsState(initial = emptyMap())
+  val audienceEmojiReactions by remember(roomId) {
+    repository.emojiEngine.observeActiveAudienceReactions(roomId)
+  }.collectAsState(initial = emptyList())
+  val seatedUserIds = remember(seats) { seats.mapNotNull { it.userId }.toSet() }
+  val unseatedAudienceReactions = remember(audienceEmojiReactions, seatedUserIds) {
+    audienceEmojiReactions.filter { it.userId !in seatedUserIds }
+  }
 
   val framesById = remember(allFrames) { allFrames.associateBy { it.frameId } }
   val entryEffectsById = remember(allEntryEffects) { allEntryEffects.associateBy { it.effectId } }
@@ -158,6 +180,7 @@ fun VoiceRoomScreen(
   var showUnfollowConfirmDialog by remember { mutableStateOf(false) }
   var showGreedyCatOverlay by remember { mutableStateOf(false) }
   var activeGreedyCatSessionId by remember { mutableStateOf<String?>(null) }
+  var showClearChatConfirmDialog by remember { mutableStateOf(false) }
   var pendingRoomAvatarCropUri by remember { mutableStateOf<Uri?>(null) }
   var pendingWallpaperCropUri by remember { mutableStateOf<Uri?>(null) }
   val chatListState = rememberLazyListState()
@@ -448,8 +471,6 @@ fun VoiceRoomScreen(
           onOpenMoreOptions = { activeSheet = RoomModalSheet.MORE_OPTIONS }
         )
 
-        RoomCoverBanner(room = currentRoom)
-
         RoomSeatsSection(
           room = currentRoom,
           seats = seats,
@@ -460,11 +481,30 @@ fun VoiceRoomScreen(
           soundWavesByUser = wavesByUser,
           customFramesById = framesById,
           badgesByUser = badgesByUser,
+          seatEmojiReactions = seatEmojiReactions,
+          userEmojiReactions = userEmojiReactions,
           currentUserId = userId,
           speakingLevel = speakingLevel,
           isCurrentUserMuted = isMuted,
           onSeatClick = { selectedSeat = it }
         )
+
+        activeEntryEffect?.let { entry ->
+          Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 12.dp, vertical = 4.dp)
+          ) {
+            RoomEntryEffectOverlay(
+              userName = entry.userName,
+              avatarUrl = entry.avatarUrl,
+              effect = entry.effect,
+              visible = true,
+              onFinished = { activeEntryEffect = null }
+            )
+          }
+        }
 
         RoomAnnouncementAndInviteBanners(
           room = currentRoom,
@@ -495,6 +535,7 @@ fun VoiceRoomScreen(
           usersById = usersById,
           bubblesByUser = bubblesByUser,
           badgesByUser = badgesByUser,
+          customEmojisById = customEmojisById,
           modifier = Modifier.weight(1f),
           onMessageClick = { selectedMessageMenu = it },
           onSenderClick = { senderId ->
@@ -522,7 +563,10 @@ fun VoiceRoomScreen(
           canChat = canUserChat,
           chatDisabledHint = chatHint,
           customEmojis = customEmojis,
+          recentEmojiStats = recentEmojiStats,
+          frequentEmojiStats = frequentEmojiStats,
           userVipLevel = activeMyVipLevel,
+          isMyReactionPlaying = userId in userEmojiReactions,
           onToggleMic = { handleToggleMic() },
           onToggleSpeakerMute = { repository.voiceEngine.toggleSpeakerMute() },
           onSendMessage = {
@@ -552,6 +596,16 @@ fun VoiceRoomScreen(
           },
           onSendEmojiOrSticker = { emoji, isSticker, stickerCode ->
             scope.launch {
+              if (!isSticker) {
+                val matched = LivoEmojiCatalog.findByIdOrSymbol(stickerCode, emoji)
+                if (matched != null) {
+                  val res = repository.emojiEngine.sendBuiltInEmoji(roomId, matched)
+                  if (res.isFailure) {
+                    Toast.makeText(context, res.exceptionOrNull()?.message ?: "Chat restricted", Toast.LENGTH_SHORT).show()
+                  }
+                  return@launch
+                }
+              }
               val res = repository.roomEngine.sendRoomChatMessage(
                 roomId = roomId,
                 content = emoji,
@@ -563,20 +617,19 @@ fun VoiceRoomScreen(
               }
             }
           },
-          onSelectCustomEmoji = { ce ->
+          onSelectBuiltInEmoji = { item ->
             scope.launch {
-              if (ce.accessType == "VIP" && activeMyVipLevel < ce.minVipLevel.coerceAtLeast(1)) {
-                Toast.makeText(context, "Requires VIP ${ce.minVipLevel.coerceAtLeast(1)}", Toast.LENGTH_SHORT).show()
-                return@launch
-              }
-              val res = repository.roomEngine.sendRoomChatMessage(
-                roomId = roomId,
-                content = "${ce.fallbackUnicode} ${ce.name}",
-                messageType = "EMOJI",
-                stickerCode = ce.emojiId
-              )
+              val res = repository.emojiEngine.sendBuiltInEmoji(roomId, item)
               if (res.isFailure) {
                 Toast.makeText(context, res.exceptionOrNull()?.message ?: "Chat restricted", Toast.LENGTH_SHORT).show()
+              }
+            }
+          },
+          onSelectCustomEmoji = { ce ->
+            scope.launch {
+              val res = repository.emojiEngine.sendCustomEmoji(roomId, ce, activeMyVipLevel)
+              if (res.isFailure) {
+                Toast.makeText(context, res.exceptionOrNull()?.message ?: "Unable to send emoji", Toast.LENGTH_SHORT).show()
               }
             }
           },
@@ -598,6 +651,7 @@ fun VoiceRoomScreen(
           .padding(top = 64.dp)
       ) {
         RoomGiftAnimationBanner(bannerText = latestGiftBanner)
+        FloatingAudienceEmojiReactionsRow(reactions = unseatedAudienceReactions)
 
         liveGreedyCatSession?.takeIf { !showGreedyCatOverlay }?.let { activeCat ->
           val activePlayers = remember(activeCat.playersJson) {
@@ -633,16 +687,6 @@ fun VoiceRoomScreen(
               )
             }
           }
-        }
-
-        activeEntryEffect?.let { entry ->
-          RoomEntryEffectOverlay(
-            userName = entry.userName,
-            avatarUrl = entry.avatarUrl,
-            effect = entry.effect,
-            visible = true,
-            onFinished = { activeEntryEffect = null }
-          )
         }
 
         if (activeMyVipLevel > 0) {
@@ -708,22 +752,22 @@ fun VoiceRoomScreen(
     )
   }
 
-  // Image Cropper for Room Cover (16:9 -> Base64 < 250 KB, Owner/Admin only)
+  // Image Cropper for Room Background Wallpaper (9:16 portrait wallpaper with live preview)
   pendingWallpaperCropUri?.let { srcUri ->
     ImageCropDialog(
       sourceUri = srcUri,
-      title = "Crop Room Cover (16:9)",
+      title = "Crop & Preview Wallpaper",
       isCircularPreview = false,
-      aspectRatio = 16f / 9f,
+      aspectRatio = 9f / 16f,
       onCropped = { croppedUri ->
         pendingWallpaperCropUri = null
         val r = currentRoom ?: return@ImageCropDialog
         scope.launch {
           val uploadRes = repository.updateRoomCoverImage(r.id, croppedUri)
           uploadRes.onSuccess {
-            Toast.makeText(context, "Room cover updated", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "Room wallpaper updated", Toast.LENGTH_SHORT).show()
           }.onFailure { err ->
-            Toast.makeText(context, err.message ?: "Room cover update failed", Toast.LENGTH_LONG).show()
+            Toast.makeText(context, err.message ?: "Room wallpaper update failed", Toast.LENGTH_LONG).show()
           }
         }
       },
@@ -902,7 +946,7 @@ fun VoiceRoomScreen(
         if (isOwner || isPlatformAdmin) {
           wallpaperPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
         } else {
-          Toast.makeText(context, "Only the room owner or an admin can change the Room Cover.", Toast.LENGTH_SHORT).show()
+          Toast.makeText(context, "Only the room owner or an admin can change the Room Wallpaper.", Toast.LENGTH_SHORT).show()
         }
       },
       onDismiss = { activeSheet = RoomModalSheet.NONE }
@@ -928,10 +972,21 @@ fun VoiceRoomScreen(
       messages = messages,
       pinnedMessages = pinnedMessages,
       canManageChat = canManageChat,
+      canClearAllChat = isOwner || isPlatformAdmin || RoomPermission.DELETE_MESSAGES in myPermissions,
       onUpdateChatControls = { enabled, slowSec, mode ->
         scope.launch { repository.roomEngine.updateChatControls(roomId, enabled, slowSec, mode) }
       },
       onUnpin = { msgId -> scope.launch { repository.roomEngine.togglePinRoomMessage(roomId, msgId) } },
+      onClearAllChat = {
+        scope.launch {
+          val res = repository.roomEngine.clearAllRoomChat(roomId)
+          Toast.makeText(
+            context,
+            res.fold({ "All room chat messages deleted" }, { it.message ?: "Unable to clear chat" }),
+            Toast.LENGTH_SHORT
+          ).show()
+        }
+      },
       onDismiss = { activeSheet = RoomModalSheet.NONE }
     )
     RoomModalSheet.SAFETY_APPEALS -> RoomSafetyAndAppealsSheet(
@@ -948,6 +1003,7 @@ fun VoiceRoomScreen(
       canManageNotices = canManageNotices,
       canMuteAll = canMuteAll,
       canLockSeats = canLockSeats,
+      canDeleteMessages = isOwner || isPlatformAdmin || RoomPermission.DELETE_MESSAGES in myPermissions,
       repository = repository,
       onSelectOption = { opt ->
         activeSheet = when (opt) {
@@ -958,6 +1014,10 @@ fun VoiceRoomScreen(
           "GIFT_HISTORY" -> RoomModalSheet.GIFT_HISTORY
           "AUDIO" -> RoomModalSheet.AUDIO_SETTINGS
           "CHAT_HISTORY" -> RoomModalSheet.CHAT_HISTORY
+          "CLEAR_CHAT" -> {
+            showClearChatConfirmDialog = true
+            RoomModalSheet.NONE
+          }
           "EVENTS" -> RoomModalSheet.EVENTS
           "BACKPACK" -> RoomModalSheet.BACKPACK_ONLY
           "ANNOUNCEMENTS" -> RoomModalSheet.ANNOUNCEMENTS
@@ -1045,6 +1105,45 @@ fun VoiceRoomScreen(
       onDismiss = { activeSheet = RoomModalSheet.NONE }
     )
     RoomModalSheet.NONE -> Unit
+  }
+
+  if (showClearChatConfirmDialog) {
+    AlertDialog(
+      onDismissRequest = { showClearChatConfirmDialog = false },
+      containerColor = Color(0xFF12182D),
+      title = { Text("Delete All Room Chat?", color = Color.White, fontWeight = FontWeight.Bold) },
+      text = {
+        Text(
+          "This will clear all chat messages in ${room.title} for every participant in the room.",
+          color = Color(0xFFCBD5E1),
+          fontSize = 13.sp
+        )
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            showClearChatConfirmDialog = false
+            scope.launch {
+              val res = repository.roomEngine.clearAllRoomChat(roomId)
+              Toast.makeText(
+                context,
+                res.fold({ "All room chat deleted" }, { it.message ?: "Unable to clear chat" }),
+                Toast.LENGTH_SHORT
+              ).show()
+            }
+          },
+          colors = ButtonDefaults.buttonColors(containerColor = LivoRose),
+          modifier = Modifier.testTag("confirm_clear_room_chat_button")
+        ) {
+          Text("Delete All", color = Color.White, fontWeight = FontWeight.Bold)
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { showClearChatConfirmDialog = false }) {
+          Text("Cancel", color = Color(0xFF94A3B8))
+        }
+      }
+    )
   }
 
   if (showUnfollowConfirmDialog) {

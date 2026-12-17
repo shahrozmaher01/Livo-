@@ -281,6 +281,8 @@ fun StoryViewerDialog(
   var replyText by remember { mutableStateOf("") }
   var showInteractionsSheet by remember { mutableStateOf(false) }
   val interactions by repository.observeStoryInteractions(activeStory.id).collectAsState(initial = emptyList())
+  val likedStoryIds by repository.observeLikedStoryIds().collectAsState(initial = emptySet())
+  val isStoryLiked = activeStory.id in likedStoryIds
 
   LaunchedEffect(activeStory.id) {
     repository.markStoryViewed(activeStory.id)
@@ -312,6 +314,7 @@ fun StoryViewerDialog(
         .fillMaxSize()
         .background(Color.Black)
         .systemBarsPadding()
+        .imePadding()
     ) {
       // Tap / Hold navigation overlay
       LivoMediaPlayerSurface(
@@ -353,7 +356,7 @@ fun StoryViewerDialog(
       Box(
         modifier = Modifier
           .fillMaxWidth()
-          .height(210.dp)
+          .height(230.dp)
           .align(Alignment.BottomCenter)
           .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xDD000000))))
       )
@@ -432,7 +435,7 @@ fun StoryViewerDialog(
             if (activeStory.mediaType.equals("VIDEO", ignoreCase = true)) {
               IconButton(
                 onClick = { isMuted = !isMuted },
-                modifier = Modifier.size(44.dp).testTag("story_mute_button")
+                modifier = Modifier.size(48.dp).testTag("story_mute_button")
               ) {
                 Icon(
                   imageVector = if (isMuted) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
@@ -457,14 +460,14 @@ fun StoryViewerDialog(
                     }
                   }
                 },
-                modifier = Modifier.size(44.dp).testTag("story_delete_button")
+                modifier = Modifier.size(48.dp).testTag("story_delete_button")
               ) {
                 Icon(Icons.Default.DeleteOutline, contentDescription = "Delete Story", tint = LivoRose)
               }
             }
             IconButton(
               onClick = onDismiss,
-              modifier = Modifier.size(44.dp).testTag("story_close_button")
+              modifier = Modifier.size(48.dp).testTag("story_close_button")
             ) {
               Icon(Icons.Default.Close, contentDescription = "Close Story", tint = Color.White)
             }
@@ -472,7 +475,7 @@ fun StoryViewerDialog(
         }
       }
 
-      // Bottom Caption, Reactions, Viewers Pill & Reply Bar
+      // Bottom Caption, Reactions, Like, Activity Pill & Comment Bar
       Column(
         verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier
@@ -499,30 +502,85 @@ fun StoryViewerDialog(
           horizontalArrangement = Arrangement.SpaceBetween,
           modifier = Modifier.fillMaxWidth()
         ) {
-          Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = Color.White.copy(alpha = 0.14f),
-            modifier = Modifier
-              .clickable { showInteractionsSheet = true }
-              .testTag("story_viewers_pill")
-          ) {
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+          Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Surface(
+              shape = RoundedCornerShape(20.dp),
+              color = Color.White.copy(alpha = 0.14f),
+              modifier = Modifier
+                .clickable { showInteractionsSheet = true }
+                .testTag("story_viewers_pill")
             ) {
-              Icon(Icons.Default.Visibility, contentDescription = "Viewers", tint = Color.White, modifier = Modifier.size(15.dp))
-              Spacer(modifier = Modifier.width(5.dp))
-              Text(
-                text = "${maxOf(activeStory.viewsCount, interactions.count { it.interactionType == "VIEW" })} views",
-                color = Color.White,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold
-              )
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+              ) {
+                Icon(Icons.Default.Visibility, contentDescription = "Viewers", tint = Color.White, modifier = Modifier.size(15.dp))
+                Spacer(modifier = Modifier.width(5.dp))
+                Text(
+                  text = "${maxOf(activeStory.viewsCount, interactions.count { it.interactionType == "VIEW" })} views",
+                  color = Color.White,
+                  fontSize = 11.sp,
+                  fontWeight = FontWeight.SemiBold
+                )
+              }
+            }
+
+            Surface(
+              shape = RoundedCornerShape(20.dp),
+              color = Color.White.copy(alpha = 0.14f),
+              modifier = Modifier
+                .clickable { showInteractionsSheet = true }
+                .testTag("story_comments_pill")
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+              ) {
+                Icon(Icons.Default.ChatBubbleOutline, contentDescription = "Comments", tint = Color.White, modifier = Modifier.size(14.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                val cCount = maxOf(activeStory.commentsCount, interactions.count { it.interactionType == "COMMENT" || it.interactionType == "REPLY" })
+                Text(
+                  text = "$cCount",
+                  color = Color.White,
+                  fontSize = 11.sp,
+                  fontWeight = FontWeight.SemiBold
+                )
+              }
             }
           }
 
-          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("❤️", "🔥", "👏", "😍", "😂").forEach { emoji ->
+          Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Surface(
+              shape = RoundedCornerShape(20.dp),
+              color = if (isStoryLiked) Color(0xFFF43F5E).copy(alpha = 0.25f) else Color.White.copy(alpha = 0.14f),
+              border = if (isStoryLiked) BorderStroke(1.dp, Color(0xFFF43F5E)) else null,
+              modifier = Modifier
+                .clickable {
+                  scope.launch { repository.toggleLikeStory(activeStory.id) }
+                }
+                .testTag("story_like_button")
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+              ) {
+                Icon(
+                  imageVector = if (isStoryLiked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                  contentDescription = "Like Story",
+                  tint = if (isStoryLiked) Color(0xFFF43F5E) else Color.White,
+                  modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                  text = "${activeStory.reactionsCount}",
+                  color = Color.White,
+                  fontSize = 11.sp,
+                  fontWeight = FontWeight.Bold
+                )
+              }
+            }
+
+            listOf("🔥", "👏", "😍").forEach { emoji ->
               Surface(
                 shape = CircleShape,
                 color = Color.White.copy(alpha = 0.14f),
@@ -543,58 +601,57 @@ fun StoryViewerDialog(
           }
         }
 
-        if (activeStory.userId != currentUser?.id) {
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth()
-          ) {
-            OutlinedTextField(
-              value = replyText,
-              onValueChange = { replyText = it },
-              placeholder = { Text("Reply to ${activeStory.userName}...", color = Color.LightGray, fontSize = 13.sp) },
-              singleLine = true,
-              shape = RoundedCornerShape(22.dp),
-              colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = Color.White.copy(alpha = 0.12f),
-                unfocusedContainerColor = Color.White.copy(alpha = 0.10f),
-                focusedBorderColor = LivoGold,
-                unfocusedBorderColor = Color.White.copy(alpha = 0.25f),
-                focusedTextColor = Color.White,
-                unfocusedTextColor = Color.White
-              ),
-              modifier = Modifier.weight(1f)
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            IconButton(
-              onClick = {
-                if (replyText.isNotBlank()) {
-                  val txt = replyText.trim()
-                  replyText = ""
-                  scope.launch {
-                    repository.recordStoryInteraction(activeStory.id, "REPLY", txt)
-                    Toast.makeText(context, "Reply sent!", Toast.LENGTH_SHORT).show()
-                  }
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          OutlinedTextField(
+            value = replyText,
+            onValueChange = { replyText = it },
+            placeholder = { Text("Comment on ${activeStory.userName}'s story...", color = Color.LightGray, fontSize = 13.sp) },
+            singleLine = true,
+            shape = RoundedCornerShape(22.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+              focusedContainerColor = Color.White.copy(alpha = 0.12f),
+              unfocusedContainerColor = Color.White.copy(alpha = 0.10f),
+              focusedBorderColor = LivoGold,
+              unfocusedBorderColor = Color.White.copy(alpha = 0.25f),
+              focusedTextColor = Color.White,
+              unfocusedTextColor = Color.White
+            ),
+            modifier = Modifier.weight(1f).testTag("story_comment_input")
+          )
+          Spacer(modifier = Modifier.width(8.dp))
+          IconButton(
+            onClick = {
+              if (replyText.isNotBlank()) {
+                val txt = replyText.trim()
+                replyText = ""
+                scope.launch {
+                  repository.recordStoryInteraction(activeStory.id, "COMMENT", txt)
+                  Toast.makeText(context, "Comment posted!", Toast.LENGTH_SHORT).show()
                 }
-              },
-              enabled = replyText.isNotBlank(),
-              modifier = Modifier
-                .size(48.dp)
-                .clip(CircleShape)
-                .background(if (replyText.isNotBlank()) LivoGold else Color.White.copy(alpha = 0.15f))
-                .testTag("story_reply_send_button")
-            ) {
-              Icon(
-                imageVector = Icons.AutoMirrored.Filled.Send,
-                contentDescription = "Send Reply",
-                tint = if (replyText.isNotBlank()) Color.Black else Color.Gray
-              )
-            }
+              }
+            },
+            enabled = replyText.isNotBlank(),
+            modifier = Modifier
+              .size(48.dp)
+              .clip(CircleShape)
+              .background(if (replyText.isNotBlank()) LivoGold else Color.White.copy(alpha = 0.15f))
+              .testTag("story_reply_send_button")
+          ) {
+            Icon(
+              imageVector = Icons.AutoMirrored.Filled.Send,
+              contentDescription = "Post Comment",
+              tint = if (replyText.isNotBlank()) Color.Black else Color.Gray
+            )
           }
         }
       }
     }
 
     if (showInteractionsSheet) {
+      var sheetComment by remember { mutableStateOf("") }
       ModalBottomSheet(
         onDismissRequest = { showInteractionsSheet = false },
         containerColor = DarkSurfaceElevated,
@@ -603,22 +660,27 @@ fun StoryViewerDialog(
         Column(
           modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 200.dp, max = 420.dp)
+            .heightIn(min = 240.dp, max = 460.dp)
+            .imePadding()
+            .navigationBarsPadding()
             .padding(horizontal = 16.dp, vertical = 10.dp)
         ) {
           Text(
-            text = "Story Activity (${interactions.size})",
+            text = "Story Likes, Comments & Views (${interactions.size})",
             color = Color.White,
             fontWeight = FontWeight.Bold,
             fontSize = 16.sp
           )
           Spacer(modifier = Modifier.height(10.dp))
           if (interactions.isEmpty()) {
-            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth().height(120.dp)) {
-              Text("No viewers or reactions recorded yet.", color = TextTertiary, fontSize = 13.sp)
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.weight(1f).fillMaxWidth()) {
+              Text("No activity recorded yet.", color = TextTertiary, fontSize = 13.sp)
             }
           } else {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            LazyColumn(
+              verticalArrangement = Arrangement.spacedBy(10.dp),
+              modifier = Modifier.weight(1f)
+            ) {
               items(interactions, key = { it.id }) { item ->
                 Row(
                   verticalAlignment = Alignment.CenterVertically,
@@ -629,14 +691,54 @@ fun StoryViewerDialog(
                   Column(modifier = Modifier.weight(1f)) {
                     Text(item.actorName, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     val label = when (item.interactionType) {
+                      "LIKE" -> "Liked story ❤️"
                       "REACTION" -> "Reacted ${item.payload}"
-                      "REPLY" -> "Replied: ${item.payload}"
+                      "COMMENT" -> item.payload
+                      "REPLY" -> "Reply: ${item.payload}"
                       else -> "Viewed story"
                     }
-                    Text(label, color = if (item.interactionType == "VIEW") TextTertiary else LivoGold, fontSize = 11.sp)
+                    Text(
+                      text = label,
+                      color = when (item.interactionType) {
+                        "VIEW" -> TextTertiary
+                        "COMMENT", "REPLY" -> Color.White
+                        else -> LivoGold
+                      },
+                      fontSize = 12.sp
+                    )
+                  }
+                  if (item.interactionType == "COMMENT" || item.interactionType == "REPLY") {
+                    TextButton(onClick = { sheetComment = "@${item.actorName} " }) {
+                      Text("Reply", color = LivoCyan, fontSize = 11.sp)
+                    }
                   }
                 }
               }
+            }
+          }
+          Spacer(modifier = Modifier.height(8.dp))
+          Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            OutlinedTextField(
+              value = sheetComment,
+              onValueChange = { sheetComment = it },
+              placeholder = { Text("Write a comment or reply...", fontSize = 12.sp) },
+              singleLine = true,
+              modifier = Modifier.weight(1f)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            IconButton(
+              onClick = {
+                val txt = sheetComment.trim()
+                if (txt.isNotBlank()) {
+                  val type = if (txt.startsWith("@")) "REPLY" else "COMMENT"
+                  sheetComment = ""
+                  scope.launch { repository.recordStoryInteraction(activeStory.id, type, txt) }
+                }
+              },
+              enabled = sheetComment.isNotBlank(),
+              modifier = Modifier.size(48.dp)
+            ) {
+              Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send", tint = LivoGold)
             }
           }
         }

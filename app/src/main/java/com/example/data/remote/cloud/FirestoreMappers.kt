@@ -66,6 +66,8 @@ object FirestoreMappers {
       "ownedRoomId" to user.ownedRoomId?.take(128),
       "dateOfBirth" to user.dateOfBirth.take(32),
       "showDobPublicly" to user.showDobPublicly,
+      "phoneNumber" to user.phoneNumber.take(32),
+      "phoneCountryCode" to user.phoneCountryCode.take(16),
       "createdAt" to FieldValue.serverTimestamp(),
       "updatedAt" to FieldValue.serverTimestamp()
     )
@@ -160,7 +162,9 @@ object FirestoreMappers {
       photoBase64 = photoBase64,
       ownedRoomId = d["ownedRoomId"].asNullableStr(),
       dateOfBirth = d["dateOfBirth"].asStr(""),
-      showDobPublicly = d["showDobPublicly"].asBool(false)
+      showDobPublicly = d["showDobPublicly"].asBool(false),
+      phoneNumber = d["phoneNumber"].asStr(""),
+      phoneCountryCode = d["phoneCountryCode"].asStr("")
     )
   }
 
@@ -383,6 +387,11 @@ object FirestoreMappers {
       "content" to msg.content.take(1000).ifBlank { " " },
       "giftIcon" to msg.giftIcon?.take(32),
       "giftQuantity" to msg.giftQuantity.coerceAtLeast(0),
+      "replyToMessageId" to msg.replyToMessageId?.take(128),
+      "replyToSenderName" to msg.replyToSenderName?.take(80),
+      "replyToPreview" to msg.replyToPreview?.take(120),
+      "mentionedUserId" to msg.mentionedUserId?.take(128),
+      "stickerCode" to msg.stickerCode?.take(128),
       "isPinned" to msg.isPinned,
       "isDeleted" to msg.isDeleted,
       "createdAt" to FieldValue.serverTimestamp(),
@@ -408,6 +417,11 @@ object FirestoreMappers {
       giftIcon = d["giftIcon"].asNullableStr(),
       giftQuantity = d["giftQuantity"].asInt(0),
       timestamp = doc.timestampMillis("createdAt"),
+      replyToMessageId = d["replyToMessageId"].asNullableStr(),
+      replyToSenderName = d["replyToSenderName"].asNullableStr(),
+      replyToPreview = d["replyToPreview"].asNullableStr(),
+      mentionedUserId = d["mentionedUserId"].asNullableStr(),
+      stickerCode = d["stickerCode"].asNullableStr(),
       isPinned = d["isPinned"].asBool(false),
       isDeleted = d["isDeleted"].asBool(false)
     )
@@ -746,12 +760,21 @@ object FirestoreMappers {
       "userId" to req.userId,
       "userLivoId" to req.userLivoId,
       "userName" to req.userName.take(80),
+      "userAvatar" to req.userAvatar.take(MAX_MEDIA_STR_LEN),
       "diamondsAmount" to req.diamondsAmount.coerceAtLeast(1L),
       "payoutUsdAmount" to req.payoutUsdAmount,
       "paymentMethod" to req.paymentMethod.take(60),
       "accountDetails" to req.accountDetails.take(240),
       "status" to req.status,
       "adminNote" to req.adminNote?.take(300),
+      "processedAt" to req.processedAt,
+      "resellerId" to req.resellerId.take(80),
+      "resellerUserId" to req.resellerUserId.take(128),
+      "resellerLivoId" to req.resellerLivoId,
+      "resellerName" to req.resellerName.take(80),
+      "exchangeRate" to req.exchangeRate,
+      "estimatedCashAmount" to req.estimatedCashAmount,
+      "currencyCode" to req.currencyCode.take(16).ifBlank { "USD" },
       "createdAt" to FieldValue.serverTimestamp(),
       "updatedAt" to FieldValue.serverTimestamp()
     )
@@ -769,13 +792,89 @@ object FirestoreMappers {
       userId = userId,
       userLivoId = d["userLivoId"].asLong(0L),
       userName = d["userName"].asStr(""),
+      userAvatar = d["userAvatar"].asStr(""),
       diamondsAmount = d["diamondsAmount"].asLong(0L),
       payoutUsdAmount = d["payoutUsdAmount"].asDouble(0.0),
       paymentMethod = d["paymentMethod"].asStr(""),
       accountDetails = d["accountDetails"].asStr(""),
       status = d["status"].asStr("PENDING"),
       adminNote = d["adminNote"].asNullableStr(),
-      createdAt = doc.timestampMillis("createdAt")
+      processedAt = (d["processedAt"] as? Number)?.toLong(),
+      createdAt = doc.timestampMillis("createdAt"),
+      resellerId = d["resellerId"].asStr(""),
+      resellerUserId = d["resellerUserId"].asStr(""),
+      resellerLivoId = d["resellerLivoId"].asLong(0L),
+      resellerName = d["resellerName"].asStr(""),
+      exchangeRate = d["exchangeRate"].asDouble(0.0),
+      estimatedCashAmount = d["estimatedCashAmount"].asDouble(0.0),
+      currencyCode = d["currencyCode"].asStr("USD")
+    )
+  }
+
+  fun resellerToMap(r: ResellerProfileEntity): Map<String, Any> {
+    val map = mutableMapOf<String, Any?>(
+      "resellerId" to r.resellerId,
+      "userId" to r.userId,
+      "userLivoId" to r.userLivoId,
+      "name" to r.name.take(80),
+      "panelId" to r.panelId.take(128),
+      "isSuperReseller" to r.isSuperReseller,
+      "parentResellerUserId" to r.parentResellerUserId,
+      "assignedAdminUserId" to r.assignedAdminUserId,
+      "status" to r.status,
+      "assignedCoinLimit" to r.assignedCoinLimit.coerceAtLeast(0L),
+      "availableCoinInventory" to r.availableCoinInventory.coerceAtLeast(0L),
+      "totalDistributedCoins" to r.totalDistributedCoins.coerceAtLeast(0L),
+      "successfulOrders" to r.successfulOrders.coerceAtLeast(0),
+      "pendingOrders" to r.pendingOrders.coerceAtLeast(0),
+      "failedOrders" to r.failedOrders.coerceAtLeast(0),
+      "reversedOrders" to r.reversedOrders.coerceAtLeast(0),
+      "avatarUrl" to r.avatarUrl.take(MAX_MEDIA_STR_LEN),
+      "contactInfo" to r.contactInfo.take(200),
+      "paymentMethods" to r.paymentMethods.take(240),
+      "exchangeRatePer10kDiamonds" to r.exchangeRatePer10kDiamonds.coerceAtLeast(0.0),
+      "currencyCode" to r.currencyCode.take(16).ifBlank { "USD" },
+      "minWithdrawalDiamonds" to r.minWithdrawalDiamonds.coerceAtLeast(1000L),
+      "maxWithdrawalDiamonds" to r.maxWithdrawalDiamonds.coerceAtLeast(1000L),
+      "isOnline" to r.isOnline,
+      "createdAt" to r.createdAt,
+      "updatedAt" to FieldValue.serverTimestamp()
+    )
+    @Suppress("UNCHECKED_CAST")
+    return map.filterValues { it != null } as Map<String, Any>
+  }
+
+  fun resellerFromDoc(doc: DocumentSnapshot): ResellerProfileEntity? {
+    val d = doc.data ?: return null
+    val resellerId = d["resellerId"].asStr(doc.id)
+    val userId = d["userId"].asStr()
+    if (resellerId.isBlank() || userId.isBlank()) return null
+    return ResellerProfileEntity(
+      resellerId = resellerId,
+      userId = userId,
+      userLivoId = d["userLivoId"].asLong(0L),
+      name = d["name"].asStr("Reseller"),
+      panelId = d["panelId"].asStr(""),
+      isSuperReseller = d["isSuperReseller"].asBool(false),
+      parentResellerUserId = d["parentResellerUserId"].asNullableStr(),
+      assignedAdminUserId = d["assignedAdminUserId"].asNullableStr(),
+      status = d["status"].asStr("ACTIVE"),
+      assignedCoinLimit = d["assignedCoinLimit"].asLong(0L),
+      availableCoinInventory = d["availableCoinInventory"].asLong(0L),
+      totalDistributedCoins = d["totalDistributedCoins"].asLong(0L),
+      successfulOrders = d["successfulOrders"].asInt(0),
+      pendingOrders = d["pendingOrders"].asInt(0),
+      failedOrders = d["failedOrders"].asInt(0),
+      reversedOrders = d["reversedOrders"].asInt(0),
+      createdAt = d["createdAt"].asLong(doc.timestampMillis("createdAt")),
+      avatarUrl = d["avatarUrl"].asStr(""),
+      contactInfo = d["contactInfo"].asStr(""),
+      paymentMethods = d["paymentMethods"].asStr(""),
+      exchangeRatePer10kDiamonds = d["exchangeRatePer10kDiamonds"].asDouble(0.02),
+      currencyCode = d["currencyCode"].asStr("USD"),
+      minWithdrawalDiamonds = d["minWithdrawalDiamonds"].asLong(50000L),
+      maxWithdrawalDiamonds = d["maxWithdrawalDiamonds"].asLong(10000000L),
+      isOnline = d["isOnline"].asBool(true)
     )
   }
 
@@ -796,6 +895,7 @@ object FirestoreMappers {
     "privacy" to if (story.privacy in listOf("PUBLIC", "FRIENDS", "PRIVATE")) story.privacy else "PUBLIC",
     "viewsCount" to story.viewsCount.coerceAtLeast(0),
     "reactionsCount" to story.reactionsCount.coerceAtLeast(0),
+    "commentsCount" to story.commentsCount.coerceAtLeast(0),
     "isDeleted" to story.isDeleted,
     "expiresAtMillis" to story.expiresAt,
     "createdAt" to FieldValue.serverTimestamp(),
@@ -823,6 +923,7 @@ object FirestoreMappers {
       privacy = d["privacy"].asStr("PUBLIC"),
       viewsCount = d["viewsCount"].asInt(0),
       reactionsCount = d["reactionsCount"].asInt(0),
+      commentsCount = d["commentsCount"].asInt(0),
       isViewed = false,
       isMine = false,
       isDeleted = d["isDeleted"].asBool(false),
@@ -977,6 +1078,40 @@ object FirestoreMappers {
       durationSec = d["durationSec"].asInt(3),
       isLucky = d["isLucky"].asBool(false),
       timestamp = doc.timestampMillis("createdAt")
+    )
+  }
+
+  fun roomEmojiEventFromDoc(doc: DocumentSnapshot): RoomEmojiEventEntity? {
+    val d = doc.data ?: return null
+    val roomId = d["roomId"].asStr()
+    val userId = d["senderUid"].asStr("").ifBlank { d["userId"].asStr() }
+    val emojiId = d["emojiId"].asStr()
+    if (roomId.isBlank() || userId.isBlank() || emojiId.isBlank()) return null
+    val mediaUrl = d["mediaUrl"].asStr("")
+    val animationUrl = d["animationUrl"].asStr("").ifBlank { mediaUrl }
+    val seatIdx = d["seatIndex"].asInt(d["seatId"].asStr("-1").toIntOrNull() ?: -1)
+    val duration = d["durationMs"].asLong(d["duration"].asLong(2400L))
+    val serverCreatedAt = doc.timestampMillis("createdAt", 0L)
+    val resolvedTimestamp = if (serverCreatedAt > 0L) serverCreatedAt else d["timestampMillis"].asLong(System.currentTimeMillis())
+    return RoomEmojiEventEntity(
+      eventId = d["eventId"].asStr(doc.id),
+      roomId = roomId,
+      userId = userId,
+      userName = d["userName"].asStr("Member"),
+      userAvatar = d["userAvatar"].asStr(""),
+      seatIndex = seatIdx,
+      emojiId = emojiId,
+      emojiSymbol = d["emojiSymbol"].asStr("✨"),
+      emojiName = d["emojiName"].asStr("Emoji"),
+      mediaUrl = mediaUrl,
+      animationUrl = animationUrl,
+      mimeType = d["mimeType"].asStr("image/png"),
+      isAnimated = d["isAnimated"].asBool(true),
+      animationStyle = d["animationStyle"].asStr(EmojiAnimationStyle.SPRING_POP.name),
+      eventType = d["eventType"].asStr("ROOM_REACTION"),
+      eventStatus = d["eventStatus"].asStr("ACTIVE"),
+      timestamp = resolvedTimestamp,
+      durationMs = duration
     )
   }
 }

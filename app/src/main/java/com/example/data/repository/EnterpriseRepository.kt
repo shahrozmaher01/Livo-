@@ -382,30 +382,32 @@ class EnterpriseManagementEngine(
       }
       PanelType.COIN_RESELLER, PanelType.SUPER_COIN_RESELLER -> {
         val existingReseller = enterpriseDao.getResellerByUserId(targetUser.id)
-        if (existingReseller == null) {
-          enterpriseDao.upsertResellerProfile(
-            ResellerProfileEntity(
-              resellerId = "RSL-${targetUser.livoId}",
-              userId = targetUser.id,
-              userLivoId = targetUser.livoId,
-              name = targetUser.nickname,
-              panelId = panelId,
-              isSuperReseller = panelType == PanelType.SUPER_COIN_RESELLER,
-              parentResellerUserId = if (actorPanel.panelType == PanelType.SUPER_COIN_RESELLER.name) actor.id else null,
-              assignedAdminUserId = actor.id,
-              status = "ACTIVE",
-              assignedCoinLimit = coinInventoryLimit
-            )
+        val rslRecord = if (existingReseller == null) {
+          ResellerProfileEntity(
+            resellerId = "RSL-${targetUser.livoId}",
+            userId = targetUser.id,
+            userLivoId = targetUser.livoId,
+            name = targetUser.nickname,
+            panelId = panelId,
+            isSuperReseller = panelType == PanelType.SUPER_COIN_RESELLER,
+            parentResellerUserId = if (actorPanel.panelType == PanelType.SUPER_COIN_RESELLER.name) actor.id else null,
+            assignedAdminUserId = actor.id,
+            status = "ACTIVE",
+            assignedCoinLimit = coinInventoryLimit,
+            avatarUrl = targetUser.photoBase64.ifBlank { targetUser.avatarUrl },
+            paymentMethods = "Bank Transfer, USDT, Mobile Wallet"
           )
         } else {
-          enterpriseDao.upsertResellerProfile(
-            existingReseller.copy(
-              isSuperReseller = panelType == PanelType.SUPER_COIN_RESELLER,
-              assignedCoinLimit = coinInventoryLimit,
-              status = "ACTIVE"
-            )
+          existingReseller.copy(
+            isSuperReseller = panelType == PanelType.SUPER_COIN_RESELLER,
+            assignedCoinLimit = coinInventoryLimit,
+            status = "ACTIVE",
+            avatarUrl = existingReseller.avatarUrl.ifBlank { targetUser.photoBase64.ifBlank { targetUser.avatarUrl } },
+            paymentMethods = existingReseller.paymentMethods.ifBlank { "Bank Transfer, USDT, Mobile Wallet" }
           )
         }
+        enterpriseDao.upsertResellerProfile(rslRecord)
+        cloudWriters()?.syncResellerProfile(rslRecord)
       }
       PanelType.HOSTING -> {
         if (enterpriseDao.getHostByUserId(targetUser.id) == null) {
@@ -2947,14 +2949,18 @@ class EnterpriseManagementEngine(
           userLivoId = actor.livoId,
           name = actor.nickname,
           panelId = activatedPanel.panelId,
-          assignedAdminUserId = inv.senderUserId
+          assignedAdminUserId = inv.senderUserId,
+          avatarUrl = actor.photoBase64.ifBlank { actor.avatarUrl },
+          paymentMethods = "Bank Transfer, USDT, Mobile Wallet"
         )).copy(
           panelId = activatedPanel.panelId,
           isSuperReseller = panelType == PanelType.SUPER_COIN_RESELLER,
           assignedCoinLimit = inv.coinAllocationLimit,
-          status = "ACTIVE"
+          status = "ACTIVE",
+          avatarUrl = actor.photoBase64.ifBlank { actor.avatarUrl }
         )
         enterpriseDao.upsertResellerProfile(rsl)
+        cloudWriters()?.syncResellerProfile(rsl)
       }
       PanelType.MANAGER -> {
         database.platformUpgradeDao().upsertManagerPermission(
@@ -3206,6 +3212,42 @@ class EnterpriseManagementEngine(
       netMarginUsd = (grossUsd - paidPayoutUsd).coerceAtLeast(0.0),
       coinsPerUsdRate = coinsPerUsd
     )
+  }
+
+  suspend fun updateResellerWithdrawalConfig(
+    resellerId: String,
+    contactInfo: String,
+    paymentMethods: String,
+    exchangeRatePer10kDiamonds: Double,
+    currencyCode: String,
+    minWithdrawalDiamonds: Long,
+    maxWithdrawalDiamonds: Long,
+    isOnline: Boolean
+  ): Result<ResellerProfileEntity> = withContext(Dispatchers.IO) {
+    val actor = getCurrentUser() ?: return@withContext Result.failure(IllegalStateException("Authentication required."))
+    val existing = enterpriseDao.getResellerById(resellerId) ?: enterpriseDao.getResellerByUserId(actor.id)
+      ?: return@withContext Result.failure(IllegalArgumentException("Reseller profile not found."))
+    if (existing.userId != actor.id && !actor.isSuperOfficialAdmin()) {
+      return@withContext Result.failure(IllegalStateException("Not authorized to update this reseller profile."))
+    }
+    if (exchangeRatePer10kDiamonds <= 0.0) {
+      return@withContext Result.failure(IllegalArgumentException("Exchange rate must be greater than zero."))
+    }
+    if (minWithdrawalDiamonds < 1000L || maxWithdrawalDiamonds < minWithdrawalDiamonds) {
+      return@withContext Result.failure(IllegalArgumentException("Minimum must be at least 1,000 diamonds and <= maximum."))
+    }
+    val updated = existing.copy(
+      contactInfo = contactInfo.trim().take(200),
+      paymentMethods = paymentMethods.trim().ifBlank { "Bank Transfer, USDT" }.take(240),
+      exchangeRatePer10kDiamonds = exchangeRatePer10kDiamonds,
+      currencyCode = currencyCode.trim().uppercase().ifBlank { "USD" }.take(8),
+      minWithdrawalDiamonds = minWithdrawalDiamonds,
+      maxWithdrawalDiamonds = maxWithdrawalDiamonds,
+      isOnline = isOnline
+    )
+    enterpriseDao.upsertResellerProfile(updated)
+    cloudWriters()?.syncResellerProfile(updated)
+    Result.success(updated)
   }
 
   private suspend fun recordAudit(

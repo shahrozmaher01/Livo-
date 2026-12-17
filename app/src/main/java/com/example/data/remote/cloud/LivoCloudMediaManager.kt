@@ -57,13 +57,83 @@ class LivoCloudMediaManager(
   companion object {
     private const val TAG = "LivoMediaManager"
     private const val CHUNK_RAW_BYTES = 420 * 1024 // ~560 KB Base64 (< 750 KB security rule ceiling)
-    private const val MAX_CHUNKS = 36 // ~15 MB max encoded
+    private const val MAX_CHUNKS = 55 // ~23 MB max encoded
     private val ALLOWED_IMAGE_MIME = setOf(
       "image/jpeg", "image/jpg", "image/png", "image/webp", "image/heic", "image/heif", "image/gif"
     )
     private val ALLOWED_VIDEO_MIME = setOf(
       "video/mp4", "video/3gpp", "video/webm", "video/quicktime", "video/x-matroska", "video/mpeg"
     )
+    private val sharedResolveMutex = Mutex()
+
+    suspend fun resolveCachedOrDownloadMediaFile(context: Context, mediaUrl: String): File? =
+      withContext(Dispatchers.IO) {
+        if (!mediaUrl.startsWith("livo-media://", ignoreCase = true)) return@withContext null
+        val assetId = mediaUrl.removePrefix("livo-media://").trim()
+        if (assetId.isBlank()) return@withContext null
+        val dir = File(context.cacheDir, "livo_media").apply { mkdirs() }
+        val exts = listOf("gif", "webp", "png", "jpg", "mp4")
+        for (ext in exts) {
+          val f = File(dir, "$assetId.$ext")
+          if (f.exists() && f.length() > 0L) return@withContext f
+        }
+        val firestore = runCatching {
+          if (!FirestoreAuthManager.isFirebaseInitialized(context)) return@runCatching null
+          val dbId = runCatching { context.getString(com.example.R.string.firestore_database_id).trim() }.getOrDefault("")
+          val projId = runCatching { com.google.firebase.FirebaseApp.getInstance().options.projectId.orEmpty() }.getOrDefault("")
+          val useDefault = dbId.isBlank() || dbId.equals("(default)", ignoreCase = true) ||
+            (projId == "livo-d83b1" && dbId.startsWith("ai-studio-"))
+          if (useDefault) FirebaseFirestore.getInstance() else FirebaseFirestore.getInstance(dbId)
+        }.getOrNull() ?: return@withContext null
+
+        sharedResolveMutex.lock()
+        try {
+          for (ext in exts) {
+            val f = File(dir, "$assetId.$ext")
+            if (f.exists() && f.length() > 0L) return@withContext f
+          }
+          val assetSnap = firestore.collection("media_assets").document(assetId).get().await()
+          if (!assetSnap.exists()) return@withContext null
+          val assetType = assetSnap.getString("mediaType").orEmpty()
+          val assetMime = assetSnap.getString("mimeType").orEmpty().lowercase()
+          val resolvedExt = when {
+            assetType.equals("AUDIO", ignoreCase = true) -> assetMime.substringAfterLast('/', "mp3").ifBlank { "mp3" }
+            assetType.equals("VIDEO", ignoreCase = true) -> "mp4"
+            assetMime == "image/gif" -> "gif"
+            assetMime == "image/webp" -> "webp"
+            assetMime == "image/png" -> "png"
+            else -> "jpg"
+          }
+          val finalTarget = File(dir, "$assetId.$resolvedExt")
+          if (finalTarget.exists() && finalTarget.length() > 0L) return@withContext finalTarget
+
+          val chunksSnap = firestore.collection("media_assets").document(assetId)
+            .collection("chunks")
+            .whereEqualTo("assetId", assetId)
+            .get()
+            .await()
+          val ordered = chunksSnap.documents.mapNotNull { doc ->
+            val idx = (doc.get("index") as? Number)?.toInt() ?: doc.id.toIntOrNull() ?: return@mapNotNull null
+            val b64 = doc.getString("data") ?: return@mapNotNull null
+            idx to b64
+          }.sortedBy { it.first }
+          if (ordered.isEmpty()) return@withContext null
+
+          val tmpFile = File(dir, "$assetId.$resolvedExt.tmp")
+          FileOutputStream(tmpFile).use { fos ->
+            ordered.forEach { (_, b64) -> fos.write(Base64.decode(b64, Base64.DEFAULT)) }
+          }
+          tmpFile.renameTo(finalTarget)
+          finalTarget
+        } catch (e: CancellationException) {
+          throw e
+        } catch (e: Exception) {
+          Log.w(TAG, "resolveCachedOrDownloadMediaFile($assetId) failed: ${e.message}")
+          null
+        } finally {
+          sharedResolveMutex.unlock()
+        }
+      }
   }
 
   private val _uploadProgress = MutableStateFlow<Map<String, MediaUploadProgress>>(emptyMap())
@@ -655,29 +725,41 @@ class LivoCloudMediaManager(
       val assetId = mediaUrl.removePrefix("livo-media://").trim()
       if (assetId.isBlank()) return@withContext null
 
-      val ext = if (mediaTypeHint.equals("IMAGE", ignoreCase = true)) "jpg" else "mp4"
-      val localTarget = File(cacheDir, "$assetId.$ext")
-      if (localTarget.exists() && localTarget.length() > 0L) {
-        return@withContext localTarget
+      val candidateExts = if (mediaTypeHint.equals("IMAGE", ignoreCase = true)) {
+        listOf("gif", "webp", "png", "jpg", "mp4")
+      } else {
+        listOf("mp4", "gif", "webp", "png", "jpg")
       }
-
-      // Check alternate extension in cache
-      val altExt = if (ext == "mp4") "jpg" else "mp4"
-      val altTarget = File(cacheDir, "$assetId.$altExt")
-      if (altTarget.exists() && altTarget.length() > 0L) {
-        return@withContext altTarget
+      for (candidateExt in candidateExts) {
+        val candidateFile = File(cacheDir, "$assetId.$candidateExt")
+        if (candidateFile.exists() && candidateFile.length() > 0L) {
+          return@withContext candidateFile
+        }
       }
 
       val firestore = firestoreProvider() ?: return@withContext null
       try {
         uploadMutex.lock()
         // Re-check cache after lock
-        if (localTarget.exists() && localTarget.length() > 0L) return@withContext localTarget
+        for (candidateExt in candidateExts) {
+          val candidateFile = File(cacheDir, "$assetId.$candidateExt")
+          if (candidateFile.exists() && candidateFile.length() > 0L) {
+            return@withContext candidateFile
+          }
+        }
 
         val assetSnap = firestore.collection("media_assets").document(assetId).get().await()
         if (!assetSnap.exists()) return@withContext null
         val assetType = assetSnap.getString("mediaType") ?: mediaTypeHint
-        val resolvedExt = if (assetType.equals("IMAGE", ignoreCase = true)) "jpg" else "mp4"
+        val assetMime = assetSnap.getString("mimeType").orEmpty().lowercase()
+        val resolvedExt = when {
+          assetType.equals("VIDEO", ignoreCase = true) -> "mp4"
+          assetMime == "image/gif" -> "gif"
+          assetMime == "image/webp" -> "webp"
+          assetMime == "image/png" -> "png"
+          assetType.equals("IMAGE", ignoreCase = true) -> "jpg"
+          else -> "mp4"
+        }
         val finalTarget = File(cacheDir, "$assetId.$resolvedExt")
         if (finalTarget.exists() && finalTarget.length() > 0L) return@withContext finalTarget
 

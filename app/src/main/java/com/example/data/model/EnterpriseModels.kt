@@ -221,7 +221,15 @@ data class ResellerProfileEntity(
   val pendingOrders: Int = 0,
   val failedOrders: Int = 0,
   val reversedOrders: Int = 0,
-  val createdAt: Long = System.currentTimeMillis()
+  val createdAt: Long = System.currentTimeMillis(),
+  val avatarUrl: String = "",
+  val contactInfo: String = "",
+  val paymentMethods: String = "",
+  val exchangeRatePer10kDiamonds: Double = 0.02,
+  val currencyCode: String = "USD",
+  val minWithdrawalDiamonds: Long = 50000L,
+  val maxWithdrawalDiamonds: Long = 10000000L,
+  val isOnline: Boolean = true
 )
 
 // ============================================================================

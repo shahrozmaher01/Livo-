@@ -42,7 +42,7 @@ fun RoomTopHeader(
   onOpenMoreOptions: () -> Unit
 ) {
   val themeAccent = Color(RoomThemePreset.fromId(room?.themeId).accentArgb)
-  val avatarSrc = room?.dpBase64?.ifBlank { room.coverBase64 }?.ifBlank { room.coverUrl }?.ifBlank { room.ownerAvatar }.orEmpty()
+  val avatarSrc = room?.dpBase64?.ifBlank { room.coverUrl }?.ifBlank { room.ownerAvatar }.orEmpty()
 
   Row(
     verticalAlignment = Alignment.CenterVertically,

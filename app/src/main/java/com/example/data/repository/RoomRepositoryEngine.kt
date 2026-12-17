@@ -137,18 +137,18 @@ class RoomRepositoryEngine(
       permissions.joinToString(",") { it.name }
     }
 
-    advDao.upsertMemberPermission(
-      RoomMemberPermissionEntity(
-        roomId = roomId,
-        userId = target.id,
-        userLivoId = target.livoId,
-        userName = target.nickname,
-        userAvatar = target.avatarUrl,
-        roomRole = roomRole.name,
-        permissionsCsv = csv,
-        assignedById = actor.id
-      )
+    val entity = RoomMemberPermissionEntity(
+      roomId = roomId,
+      userId = target.id,
+      userLivoId = target.livoId,
+      userName = target.nickname,
+      userAvatar = target.avatarUrl,
+      roomRole = roomRole.name,
+      permissionsCsv = csv,
+      assignedById = actor.id
     )
+    advDao.upsertMemberPermission(entity)
+    cloudWriters()?.syncRoomMemberPermission(entity)
 
     writeAudit(
       actor = actor,
@@ -168,6 +168,7 @@ class RoomRepositoryEngine(
       return@withContext Result.failure(IllegalStateException("Only room owner can revoke admin/moderator roles"))
     }
     advDao.deleteMemberPermission(roomId, targetUserId)
+    cloudWriters()?.deleteRoomMemberPermission(roomId, targetUserId)
     writeAudit(
       actor = actor,
       action = "ROOM_REVOKE_ROLE",
@@ -922,6 +923,29 @@ class RoomRepositoryEngine(
       )
     }
     Result.success("Message removed")
+  }
+
+  suspend fun clearAllRoomChat(roomId: String): Result<Unit> = withContext(Dispatchers.IO) {
+    val actor = getCurrentUser() ?: return@withContext Result.failure(IllegalStateException("Not logged in"))
+    val room = roomDao.getRoomById(roomId) ?: return@withContext Result.failure(IllegalArgumentException("Room not found"))
+    val isAuthorized = room.ownerId == actor.id ||
+      actor.role == UserRole.OFFICIAL ||
+      actor.role == UserRole.SUPER_ADMIN ||
+      hasPermission(roomId, actor.id, RoomPermission.DELETE_MESSAGES)
+    if (!isAuthorized) {
+      return@withContext Result.failure(IllegalStateException("No permission to delete all room chat messages"))
+    }
+    val clearedAt = System.currentTimeMillis()
+    roomDao.clearAllRoomMessages(roomId)
+    val cloudRes = cloudWriters()?.clearAllRoomMessages(roomId, actor.id, clearedAt) ?: Result.success(Unit)
+    writeAudit(
+      actor = actor,
+      action = "DELETE_ALL_ROOM_CHAT",
+      targetId = roomId,
+      roomId = roomId,
+      details = "Cleared all chat messages in ${room.title} (#${room.roomNumber})"
+    )
+    cloudRes.map { Unit }
   }
 
   suspend fun togglePinRoomMessage(roomId: String, messageId: String): Result<Boolean> = withContext(Dispatchers.IO) {

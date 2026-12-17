@@ -52,13 +52,7 @@ fun RoomGamesSheet(
 
   val categories = remember {
     listOf(
-      "ALL" to "All Games",
-      "POPULAR" to "Popular",
-      "MULTIPLAYER" to "Multiplayer",
-      "TEAM" to "Team",
-      "TWO_PLAYER" to "2 Players",
-      "ROOM_CHALLENGES" to "Challenges",
-      "ARCADE_WEB" to "Arcade & HTML5",
+      "ALL" to "Games",
       "HISTORY" to "History",
       "RANKINGS" to "Rankings"
     )
@@ -209,11 +203,8 @@ fun RoomGamesSheet(
             }
           }
           else -> {
-            val filteredGames = games.filter { g ->
-              g.isAvailableInVoiceRoom &&
-                (selectedTab == "ALL" || g.category.equals(selectedTab, ignoreCase = true))
-            }
-            if (selectedTab in listOf("ALL", "ARCADE_WEB") && managerModules.isNotEmpty()) {
+            val filteredGames = games.filter { it.isAvailableInVoiceRoom }
+            if (managerModules.isNotEmpty()) {
               items(managerModules, key = { "mgr_${it.gameId}" }) { mod ->
                 val canLaunch = settings.isGamesMasterEnabled && room.areGamesEnabled && mod.isEnabled
                 Surface(
@@ -239,7 +230,7 @@ fun RoomGamesSheet(
                         Text(mod.description, color = secondaryText, fontSize = 11.sp)
                       }
                       Text(
-                        text = "${mod.category} • Free Casual Play",
+                        text = "Free Casual Play",
                         color = LivoCyan,
                         fontSize = 10.sp
                       )

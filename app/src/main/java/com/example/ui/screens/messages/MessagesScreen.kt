@@ -42,6 +42,9 @@ import androidx.compose.ui.window.Dialog
 import androidx.core.content.ContextCompat
 import com.example.data.media.LivoImageProcessor
 import com.example.data.model.ConversationEntity
+import com.example.data.model.NotificationEntity
+import com.example.data.model.PanelInvitationEntity
+import com.example.data.model.PanelType
 import com.example.data.model.PrivateMessageEntity
 import com.example.data.model.UserEntity
 import com.example.data.repository.LivoRepository
@@ -59,14 +62,29 @@ import java.util.*
 @Composable
 fun MessagesScreen(
   repository: LivoRepository,
-  onOpenChat: (String) -> Unit
+  onOpenChat: (String) -> Unit,
+  onNotificationClick: (NotificationEntity) -> Unit = {}
 ) {
+  val context = LocalContext.current
+  val coroutineScope = rememberCoroutineScope()
   val currentUser by repository.currentUser.collectAsState()
+  val userId = currentUser?.id.orEmpty()
   val conversations by repository.observeConversations().collectAsState(initial = emptyList())
   val mutualFriends by repository.observeMutualFriends().collectAsState(initial = emptyList())
+  val allUsers by repository.observeAllUsers().collectAsState(initial = emptyList())
+  val notifications by repository.observeNotifications(userId).collectAsState(initial = emptyList())
+  val incomingInvitations by repository.enterprise.observeIncomingInvitations(userId)
+    .collectAsState(initial = emptyList())
+  val pendingInvitations = remember(incomingInvitations) {
+    incomingInvitations.filter { it.status == "PENDING" }
+  }
+  val unreadNotifCount = remember(notifications, pendingInvitations) {
+    notifications.count { !it.isRead } + pendingInvitations.size
+  }
 
   var searchQuery by remember { mutableStateOf("") }
   var showNewMessageDialog by remember { mutableStateOf(false) }
+  var showNotificationsDialog by remember { mutableStateOf(false) }
   var filterUnreadOnly by remember { mutableStateOf(false) }
 
   val themeState = LocalLivoThemeState.current
@@ -165,30 +183,61 @@ fun MessagesScreen(
               modifier = Modifier.height(34.dp)
             )
 
-            IconButton(
-              onClick = { showNewMessageDialog = true },
-              modifier = Modifier
-                .size(48.dp)
-                .clip(CircleShape)
-                .background(
-                  Brush.linearGradient(
-                    listOf(
-                      Color(0xFF9333EA),
-                      Color(0xFFEC4899)
+              IconButton(
+                onClick = { showNotificationsDialog = true },
+                modifier = Modifier
+                  .size(48.dp)
+                  .clip(CircleShape)
+                  .background(themeState.cardColor)
+                  .border(1.dp, if (unreadNotifCount > 0) LivoCyan else themeState.borderColor, CircleShape)
+                  .testTag("chat_notifications_button")
+              ) {
+                BadgedBox(
+                  badge = {
+                    if (unreadNotifCount > 0) {
+                      Badge(containerColor = Color(0xFFEF4444), contentColor = Color.White) {
+                        Text(
+                          text = if (unreadNotifCount > 99) "99+" else "$unreadNotifCount",
+                          fontSize = 9.sp,
+                          fontWeight = FontWeight.Bold
+                        )
+                      }
+                    }
+                  }
+                ) {
+                  Icon(
+                    imageVector = Icons.Default.Notifications,
+                    contentDescription = "System Notifications & Invitations",
+                    tint = if (unreadNotifCount > 0) LivoCyan else primaryText,
+                    modifier = Modifier.size(21.dp)
+                  )
+                }
+              }
+
+              IconButton(
+                onClick = { showNewMessageDialog = true },
+                modifier = Modifier
+                  .size(48.dp)
+                  .clip(CircleShape)
+                  .background(
+                    Brush.linearGradient(
+                      listOf(
+                        Color(0xFF9333EA),
+                        Color(0xFFEC4899)
+                      )
                     )
                   )
+                  .testTag("messages_new_chat_button")
+              ) {
+                Icon(
+                  imageVector = Icons.Default.Edit,
+                  contentDescription = "New Friend Chat",
+                  tint = Color.White,
+                  modifier = Modifier.size(20.dp)
                 )
-                .testTag("messages_new_chat_button")
-            ) {
-              Icon(
-                imageVector = Icons.Default.Edit,
-                contentDescription = "New Friend Chat",
-                tint = Color.White,
-                modifier = Modifier.size(20.dp)
-              )
+              }
             }
           }
-        }
 
         Box(
           modifier = Modifier
@@ -538,6 +587,264 @@ fun MessagesScreen(
       },
       confirmButton = {}
     )
+  }
+
+  if (showNotificationsDialog) {
+    val userById = remember(allUsers) { allUsers.associateBy { it.id } }
+    val dateFormat = remember { SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()) }
+    var processingInviteIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+
+    LaunchedEffect(showNotificationsDialog, userId) {
+      if (userId.isNotBlank()) {
+        repository.markNotificationsRead(userId)
+      }
+    }
+
+    Dialog(onDismissRequest = { showNotificationsDialog = false }) {
+      Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = themeState.cardColor,
+        border = BorderStroke(1.dp, themeState.borderColor),
+        modifier = Modifier
+          .fillMaxWidth()
+          .heightIn(min = 280.dp, max = 560.dp)
+          .testTag("chat_notifications_sheet")
+      ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth()
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = "Notifications & Invites",
+                color = primaryText,
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 18.sp
+              )
+              Text(
+                text = "${pendingInvitations.size} pending invitations • ${notifications.size} alerts",
+                color = secondaryText,
+                fontSize = 11.sp
+              )
+            }
+            if (notifications.any { !it.isRead }) {
+              TextButton(
+                onClick = {
+                  if (userId.isNotBlank()) {
+                    coroutineScope.launch { repository.markNotificationsRead(userId) }
+                  }
+                },
+                modifier = Modifier.heightIn(min = 48.dp)
+              ) {
+                Text("Mark read", color = LivoCyan, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+              }
+            }
+            IconButton(
+              onClick = { showNotificationsDialog = false },
+              modifier = Modifier.size(48.dp)
+            ) {
+              Icon(Icons.Default.Close, contentDescription = "Close notifications", tint = primaryText)
+            }
+          }
+
+          HorizontalDivider(color = themeState.borderColor, modifier = Modifier.padding(vertical = 8.dp))
+
+          if (pendingInvitations.isEmpty() && notifications.isEmpty()) {
+            Box(
+              contentAlignment = Alignment.Center,
+              modifier = Modifier.fillMaxWidth().weight(1f, fill = false).padding(vertical = 40.dp)
+            ) {
+              Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Default.NotificationsNone, contentDescription = null, tint = AccentPurple, modifier = Modifier.size(40.dp))
+                Text("No system notifications yet", color = primaryText, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                Text(
+                  "Agency & BD invitations, gift/coin updates, frames, and official notices will appear here.",
+                  color = secondaryText,
+                  fontSize = 12.sp,
+                  textAlign = TextAlign.Center
+                )
+              }
+            }
+          } else {
+            LazyColumn(
+              verticalArrangement = Arrangement.spacedBy(10.dp),
+              modifier = Modifier.fillMaxWidth().weight(1f, fill = false)
+            ) {
+              if (pendingInvitations.isNotEmpty()) {
+                item {
+                  Text(
+                    text = "Agency & BD Invitations (${pendingInvitations.size})",
+                    color = LivoGold,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 13.sp
+                  )
+                }
+                items(pendingInvitations, key = { "inv_${it.invitationId}" }) { inv ->
+                  val sender = userById[inv.senderUserId]
+                  val senderAvatar = sender?.photoBase64?.ifBlank { sender.avatarUrl }.orEmpty()
+                  val panelTitle = remember(inv.panelType) {
+                    runCatching { PanelType.valueOf(inv.panelType).displayName }.getOrElse { inv.panelType }
+                  }
+                  val isBusy = inv.invitationId in processingInviteIds
+
+                  Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = themeState.elevatedCardColor),
+                    border = BorderStroke(1.dp, LivoGold.copy(alpha = 0.55f)),
+                    modifier = Modifier.fillMaxWidth().testTag("chat_invite_card_${inv.invitationId}")
+                  ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(12.dp)) {
+                      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Box(
+                          contentAlignment = Alignment.Center,
+                          modifier = Modifier.size(42.dp).clip(CircleShape).background(themeState.cardColor)
+                        ) {
+                          if (senderAvatar.isNotBlank()) {
+                            LivoMediaImage(
+                              model = senderAvatar,
+                              contentDescription = inv.senderName,
+                              contentScale = ContentScale.Crop,
+                              modifier = Modifier.fillMaxSize()
+                            )
+                          } else {
+                            Icon(Icons.Default.Person, contentDescription = null, tint = LivoGold, modifier = Modifier.size(22.dp))
+                          }
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                          Text(
+                            text = "$panelTitle Invitation",
+                            color = primaryText,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp
+                          )
+                          Text(
+                            text = "From: ${inv.senderName} (ID: ${inv.senderLivoId})",
+                            color = LivoCyan,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold
+                          )
+                          if (inv.agencyName.isNotBlank()) {
+                            Text(
+                              text = "Agency: ${inv.agencyName}${if (inv.agencyCode.isNotBlank()) " (#${inv.agencyCode})" else ""}",
+                              color = LivoGold,
+                              fontSize = 11.sp
+                            )
+                          }
+                        }
+                      }
+
+                      if (inv.note.isNotBlank()) {
+                        Text(inv.note, color = secondaryText, fontSize = 12.sp)
+                      }
+
+                      Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(
+                          enabled = !isBusy,
+                          onClick = {
+                            processingInviteIds = processingInviteIds + inv.invitationId
+                            coroutineScope.launch {
+                              val res = repository.enterprise.respondToPanelInvitation(inv.invitationId, accept = false)
+                              processingInviteIds = processingInviteIds - inv.invitationId
+                              Toast.makeText(context, res.fold({ it }, { it.message ?: "Failed" }), Toast.LENGTH_SHORT).show()
+                            }
+                          },
+                          border = BorderStroke(1.dp, Color(0xFFEF4444).copy(alpha = 0.65f)),
+                          modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                        ) {
+                          Text("Reject", color = Color(0xFFEF4444), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        }
+                        Button(
+                          enabled = !isBusy,
+                          onClick = {
+                            processingInviteIds = processingInviteIds + inv.invitationId
+                            coroutineScope.launch {
+                              val res = repository.enterprise.respondToPanelInvitation(inv.invitationId, accept = true)
+                              processingInviteIds = processingInviteIds - inv.invitationId
+                              Toast.makeText(context, res.fold({ it }, { it.message ?: "Failed" }), Toast.LENGTH_LONG).show()
+                            }
+                          },
+                          colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981)),
+                          modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                        ) {
+                          Text(if (isBusy) "..." else "Accept", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+
+              if (notifications.isNotEmpty()) {
+                item {
+                  Text(
+                    text = "System Notifications (${notifications.size})",
+                    color = LivoCyan,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(top = 4.dp)
+                  )
+                }
+                items(notifications.take(40), key = { "notif_${it.id}" }) { notif ->
+                  val hasLink = notif.targetType.isNotBlank() && notif.targetId.isNotBlank()
+                  Card(
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = themeState.elevatedCardColor),
+                    border = BorderStroke(0.7.dp, if (!notif.isRead) LivoCyan.copy(alpha = 0.5f) else themeState.borderColor),
+                    modifier = Modifier
+                      .fillMaxWidth()
+                      .then(
+                        if (hasLink) {
+                          Modifier.clickable {
+                            showNotificationsDialog = false
+                            onNotificationClick(notif)
+                          }
+                        } else Modifier
+                      )
+                  ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(12.dp)) {
+                      Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth()
+                      ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                          Surface(shape = RoundedCornerShape(6.dp), color = AccentPurple.copy(alpha = 0.18f)) {
+                            Text(
+                              text = notif.type.ifBlank { "SYSTEM" },
+                              color = AccentPurple,
+                              fontSize = 9.sp,
+                              fontWeight = FontWeight.Bold,
+                              modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                          }
+                          Spacer(modifier = Modifier.width(6.dp))
+                          Text(
+                            text = notif.title,
+                            color = primaryText,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                          )
+                        }
+                        Text(
+                          text = dateFormat.format(Date(notif.timestamp)),
+                          color = secondaryText,
+                          fontSize = 10.sp
+                        )
+                      }
+                      Text(notif.content, color = secondaryText, fontSize = 12.sp)
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
   }
 }
 

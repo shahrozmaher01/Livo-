@@ -1,7 +1,9 @@
 package com.example
 
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -30,13 +32,58 @@ import com.example.ui.theme.LivoThemedBackgroundContainer
 import com.example.ui.theme.MyApplicationTheme
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
+import com.google.firebase.appcheck.appCheck
+import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory
+import com.google.firebase.appcheck.recaptcha.RecaptchaAppCheckProviderFactory
 import kotlinx.coroutines.delay
+
+fun configureAppCheck(context: Context, intent: Intent? = null) {
+  try {
+    if (FirebaseApp.getApps(context).isEmpty()) {
+      FirebaseApp.initializeApp(context) ?: return
+    }
+    val appCheck = Firebase.appCheck
+    if (BuildConfig.DEBUG) {
+      intent?.getStringExtra("FIREBASE_APPCHECK_DEBUG_TOKEN")?.let { token ->
+        if (token.isNotBlank()) {
+          val key = FirebaseApp.getInstance().persistenceKey
+          context.getSharedPreferences(
+            "com.google.firebase.appcheck.debug.store.$key",
+            Context.MODE_PRIVATE
+          )
+            .edit()
+            .putString("com.google.firebase.appcheck.debug.DEBUG_SECRET", token)
+            .commit()
+        }
+      }
+      appCheck.installAppCheckProviderFactory(DebugAppCheckProviderFactory.getInstance())
+    } else {
+      val siteKeyId = context.resources.getIdentifier(
+        "recaptcha_site_key",
+        "string",
+        context.packageName
+      )
+      if (siteKeyId != 0) {
+        appCheck.installAppCheckProviderFactory(
+          RecaptchaAppCheckProviderFactory.getInstance(context.getString(siteKeyId))
+        )
+      } else {
+        Log.e("AppCheck", "Missing recaptcha_site_key string resource for release App Check")
+      }
+    }
+  } catch (e: Exception) {
+    Log.w("AppCheck", "AppCheck configuration skipped: ${e.message}")
+  }
+}
 
 class MainActivity : ComponentActivity() {
   private var deepLinkRoomNumber by mutableStateOf<Long?>(null)
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    configureAppCheck(this, intent)
     enableEdgeToEdge()
     deepLinkRoomNumber = extractDeepLinkRoomNumber(intent)
     val app = application as LivoApplication

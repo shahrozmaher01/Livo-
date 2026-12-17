@@ -400,4 +400,37 @@ object FirestoreAuthManager {
       }
     }
   }
+
+  suspend fun getGoogleCredentialForLinking(
+    context: Context,
+    credentialManager: CredentialManager
+  ): Result<com.google.firebase.auth.AuthCredential> {
+    val clientId = resolveDefaultWebClientId(context)
+    if (clientId.isBlank()) {
+      return Result.failure(IllegalStateException("Google Sign-In client ID is not configured."))
+    }
+    val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
+    val request = GetCredentialRequest.Builder()
+      .addCredentialOption(signInOption)
+      .build()
+    return try {
+      val activityContext: Context = context.unwrapActivity() ?: context
+      val response = credentialManager.getCredential(activityContext, request)
+      val cred = response.credential
+      if (cred !is CustomCredential || cred.type != TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+        return Result.failure(IllegalStateException("Unexpected credential returned from Google."))
+      }
+      val idToken = GoogleIdTokenCredential.createFrom(cred.data).idToken
+      if (idToken.isBlank()) {
+        return Result.failure(IllegalStateException("Google ID token was blank."))
+      }
+      Result.success(GoogleAuthProvider.getCredential(idToken, null))
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: GetCredentialCancellationException) {
+      Result.failure(IllegalStateException("Google linking cancelled."))
+    } catch (e: Exception) {
+      Result.failure(e)
+    }
+  }
 }

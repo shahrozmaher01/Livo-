@@ -2,6 +2,7 @@ package com.example.ui.screens.room
 
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -14,7 +15,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -23,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.*
 import com.example.data.repository.LivoRepository
+import com.example.ui.components.LivoMediaImage
 import com.example.ui.theme.*
 import kotlinx.coroutines.launch
 
@@ -95,19 +99,6 @@ fun RoomOwnerControlPanelSheet(
           maxLines = 2,
           modifier = Modifier.fillMaxWidth()
         )
-      }
-
-      item {
-        Text("Room Category", color = secondaryText, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-          items(RoomCategory.entries) { cat ->
-            FilterChip(
-              selected = selectedCategory == cat,
-              onClick = { selectedCategory = cat },
-              label = { Text(cat.displayName, fontSize = 11.sp) }
-            )
-          }
-        }
       }
 
       item {
@@ -209,10 +200,43 @@ fun RoomOwnerControlPanelSheet(
       // Media Upload Buttons (PickVisualMedia) — strictly Room Owner or Platform Admin
       if (isOwner) {
         item {
+          val activeWallpaper = room.backgroundUrl.ifBlank { room.coverBase64 }
+          Text("Room Avatar & Background Wallpaper", color = secondaryText, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+          Spacer(modifier = Modifier.height(6.dp))
+          if (activeWallpaper.isNotBlank()) {
+            Box(
+              modifier = Modifier
+                .fillMaxWidth()
+                .height(110.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .border(1.dp, LivoCyan.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+            ) {
+              LivoMediaImage(
+                model = activeWallpaper,
+                contentDescription = "Current Room Wallpaper",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+              )
+              Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = Color(0xBB090D1F),
+                modifier = Modifier.align(Alignment.BottomStart).padding(8.dp)
+              ) {
+                Text(
+                  text = "Active Room Wallpaper",
+                  color = LivoCyanLight,
+                  fontSize = 10.sp,
+                  fontWeight = FontWeight.Bold,
+                  modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                )
+              }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+          }
           Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             OutlinedButton(
               onClick = onPickRoomAvatar,
-              modifier = Modifier.weight(1f).testTag("room_dp_upload_button")
+              modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("room_dp_upload_button")
             ) {
               Icon(Icons.Default.PhotoCamera, contentDescription = null, modifier = Modifier.size(16.dp))
               Spacer(modifier = Modifier.width(6.dp))
@@ -220,14 +244,14 @@ fun RoomOwnerControlPanelSheet(
             }
             OutlinedButton(
               onClick = onPickRoomWallpaper,
-              modifier = Modifier.weight(1f).testTag("room_cover_upload_button")
+              modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("room_wallpaper_upload_button")
             ) {
               Icon(Icons.Default.Wallpaper, contentDescription = null, modifier = Modifier.size(16.dp))
               Spacer(modifier = Modifier.width(6.dp))
-              Text("Room Cover (16:9)", fontSize = 11.sp)
+              Text(if (activeWallpaper.isNotBlank()) "Change Wallpaper" else "Set Wallpaper", fontSize = 11.sp)
             }
           }
-          if (room.backgroundUrl.isNotBlank() || room.coverBase64.isNotBlank()) {
+          if (activeWallpaper.isNotBlank()) {
             Spacer(modifier = Modifier.height(6.dp))
             OutlinedButton(
               onClick = {
@@ -237,7 +261,7 @@ fun RoomOwnerControlPanelSheet(
                 }
               },
               border = BorderStroke(1.dp, LivoRose.copy(alpha = 0.6f)),
-              modifier = Modifier.fillMaxWidth().testTag("remove_room_wallpaper_button")
+              modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("remove_room_wallpaper_button")
             ) {
               Icon(Icons.Default.HideImage, contentDescription = "Remove Wallpaper", tint = LivoRose, modifier = Modifier.size(16.dp))
               Spacer(modifier = Modifier.width(6.dp))

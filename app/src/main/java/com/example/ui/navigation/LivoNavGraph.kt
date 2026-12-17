@@ -375,6 +375,17 @@ fun LivoNavGraph(
           onOpenGreedyCat = { navController.navigate(Screen.GreedyCatLobby.route) },
           onOpenUserProfile = { user -> inspectedUser = user },
           onOpenChat = { peerId -> navController.navigate(Screen.ChatDetail.createRoute(peerId)) },
+          onNotificationClick = { notif ->
+            when (notif.targetType) {
+              "REEL" -> navController.navigate(Screen.Reels.createRoute(reelId = notif.targetId))
+              "REEL_COMMENT" -> navController.navigate(Screen.Reels.createRoute(reelId = notif.targetId, openComments = true))
+              "STORY" -> navController.navigate(Screen.Reels.createRoute(storyId = notif.targetId))
+              "WITHDRAWAL" -> navController.navigate(Screen.Wallet.route)
+              "ROOM" -> if (notif.targetId.isNotBlank()) navController.navigate(Screen.VoiceRoom.createRoute(notif.targetId))
+              "AGENCY", "PANEL_INVITATION" -> navController.navigate(Screen.Agency.route)
+              "SECURITY" -> navController.navigate(Screen.AccountSecurity.route)
+            }
+          },
           onLogout = {
             coroutineScope.launch {
               inspectedUser = null
@@ -485,6 +496,17 @@ fun LivoNavGraph(
       composable(Screen.Notifications.route) {
         NotificationsScreen(
           repository = repository,
+          onNotificationClick = { notif ->
+            when (notif.targetType) {
+              "REEL" -> navController.navigate(Screen.Reels.createRoute(reelId = notif.targetId))
+              "REEL_COMMENT" -> navController.navigate(Screen.Reels.createRoute(reelId = notif.targetId, openComments = true))
+              "STORY" -> navController.navigate(Screen.Reels.createRoute(storyId = notif.targetId))
+              "WITHDRAWAL" -> navController.navigate(Screen.Wallet.route)
+              "ROOM" -> if (notif.targetId.isNotBlank()) navController.navigate(Screen.VoiceRoom.createRoute(notif.targetId))
+              "AGENCY", "PANEL_INVITATION" -> navController.navigate(Screen.Agency.route)
+              "SECURITY" -> navController.navigate(Screen.AccountSecurity.route)
+            }
+          },
           onBackClick = { navController.popBackStack() }
         )
       }
@@ -499,9 +521,22 @@ fun LivoNavGraph(
       }
 
       // 13. LIVO Video Feed Screen
-      composable(Screen.Reels.route) {
+      composable(
+        route = Screen.Reels.route,
+        arguments = listOf(
+          navArgument("reelId") { type = NavType.StringType; defaultValue = "" },
+          navArgument("openComments") { type = NavType.BoolType; defaultValue = false },
+          navArgument("storyId") { type = NavType.StringType; defaultValue = "" }
+        )
+      ) { backStackEntry ->
+        val reelIdArg = backStackEntry.arguments?.getString("reelId").orEmpty()
+        val openCommentsArg = backStackEntry.arguments?.getBoolean("openComments") ?: false
+        val storyIdArg = backStackEntry.arguments?.getString("storyId").orEmpty()
         ReelsScreen(
           repository = repository,
+          initialReelId = reelIdArg,
+          initialOpenComments = openCommentsArg,
+          initialStoryId = storyIdArg,
           onOpenSearch = { navController.navigate(Screen.Search.route) },
           onOpenNotifications = { navController.navigate(Screen.Notifications.route) },
           onOpenUserProfile = { user -> inspectedUser = user },
@@ -736,6 +771,7 @@ fun MainTabContainer(
   onOpenLanguageSettings: () -> Unit = {},
   onOpenAccountSecurity: () -> Unit = {},
   onOpenGreedyCat: () -> Unit = {},
+  onNotificationClick: (com.example.data.model.NotificationEntity) -> Unit = {},
   onOpenUserProfile: (UserEntity) -> Unit,
   onOpenChat: (String) -> Unit,
   onLogout: () -> Unit
@@ -920,7 +956,8 @@ fun MainTabContainer(
         BottomTab.CHAT -> {
           MessagesScreen(
             repository = repository,
-            onOpenChat = onOpenChat
+            onOpenChat = onOpenChat,
+            onNotificationClick = onNotificationClick
           )
         }
         BottomTab.ME -> {

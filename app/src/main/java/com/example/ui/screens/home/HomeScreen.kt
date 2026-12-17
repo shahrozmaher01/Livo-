@@ -95,34 +95,12 @@ fun HomeScreen(
     allUsers.associateBy { it.id }
   }
 
-  var selectedCategory by remember { mutableStateOf("All") }
   var showCreateRoomDialog by remember { mutableStateOf(false) }
-  var showAllRoomsDialog by remember { mutableStateOf(false) }
   var selectedBannerDetails by remember { mutableStateOf<HomeBannerEntity?>(null) }
 
-  val filteredRooms = remember(activeRooms, selectedCategory, ownerCountryById) {
-    val liveOnly = activeRooms.filter {
+  val filteredRooms = remember(activeRooms) {
+    activeRooms.filter {
       it.isActive && it.status.equals("ACTIVE", ignoreCase = true) && it.listenersCount >= 1
-    }
-    when (selectedCategory) {
-      "All" -> liveOnly
-      "Pakistan" -> liveOnly.filter {
-        ownerCountryById[it.ownerId].equals("PK", ignoreCase = true) ||
-          it.title.contains("Pakistan", ignoreCase = true)
-      }
-      "India" -> liveOnly.filter {
-        ownerCountryById[it.ownerId].equals("IN", ignoreCase = true) ||
-          it.title.contains("India", ignoreCase = true)
-      }
-      "Bangladesh" -> liveOnly.filter {
-        ownerCountryById[it.ownerId].equals("BD", ignoreCase = true) ||
-          it.title.contains("Bangladesh", ignoreCase = true)
-      }
-      "Nepal" -> liveOnly.filter {
-        ownerCountryById[it.ownerId].equals("NP", ignoreCase = true) ||
-          it.title.contains("Nepal", ignoreCase = true)
-      }
-      else -> liveOnly.filter { it.category.displayName == selectedCategory }
     }
   }
 
@@ -383,182 +361,7 @@ fun HomeScreen(
         }
       }
 
-      // 5. Top Categories Header
-      item {
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.SpaceBetween,
-          modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 8.dp)
-        ) {
-          Text(
-            text = "Top Categories",
-            color = MaterialTheme.colorScheme.onBackground,
-            fontWeight = FontWeight.Bold,
-            fontSize = 16.sp
-          )
-
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.clickable { showAllRoomsDialog = true }
-          ) {
-            Text(
-              text = "More",
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-              fontSize = 13.sp
-            )
-            Spacer(modifier = Modifier.width(2.dp))
-            Text(
-              text = ">",
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-              fontSize = 12.sp
-            )
-          }
-        }
-      }
-
-      // 6. Top Categories Chips (Two-row layout as in screenshot)
-      item {
-        Column(
-          verticalArrangement = Arrangement.spacedBy(8.dp),
-          modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp)
-        ) {
-          // Row 1: All, Pakistan, India
-          Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxWidth()
-          ) {
-            CategoryChip(
-              title = "All",
-              emoji = "🔥",
-              isSelected = selectedCategory == "All",
-              modifier = Modifier.weight(1.1f),
-              onClick = { selectedCategory = "All" }
-            )
-            CategoryChip(
-              title = "Pakistan",
-              emoji = "🇵🇰",
-              isSelected = selectedCategory == "Pakistan",
-              modifier = Modifier.weight(1.3f),
-              onClick = { selectedCategory = "Pakistan" }
-            )
-            CategoryChip(
-              title = "India",
-              emoji = "🇮🇳",
-              isSelected = selectedCategory == "India",
-              modifier = Modifier.weight(1.2f),
-              onClick = { selectedCategory = "India" }
-            )
-          }
-
-          // Row 2: Bangladesh, Nepal
-          Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxWidth()
-          ) {
-            CategoryChip(
-              title = "Bangladesh",
-              emoji = "🇧🇩",
-              isSelected = selectedCategory == "Bangladesh",
-              modifier = Modifier.weight(1.4f),
-              onClick = { selectedCategory = "Bangladesh" }
-            )
-            CategoryChip(
-              title = "Nepal",
-              emoji = "🇳🇵",
-              isSelected = selectedCategory == "Nepal",
-              modifier = Modifier.weight(1.2f),
-              onClick = { selectedCategory = "Nepal" }
-            )
-            Spacer(modifier = Modifier.weight(1.2f))
-          }
-        }
-      }
-
-
-
-      // 7. Greedy Cat Mini-Game Lobby Entry Card (Official-controlled visibility)
-      if (gamesGlobalSettings.isGamesMasterEnabled &&
-        (greedyCatConfig?.isEnabledByOfficial != false) &&
-        (greedyCatConfig?.isAvailableInLobby != false)
-      ) {
-        item {
-          Card(
-            shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = Color(0xFF1F163D)),
-            border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.65f)),
-            modifier = Modifier
-              .fillMaxWidth()
-              .padding(horizontal = 16.dp, vertical = 10.dp)
-              .clickable { onOpenGreedyCat() }
-              .testTag("home_greedy_cat_entry_card")
-          ) {
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.SpaceBetween,
-              modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp)
-            ) {
-              Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                Box(
-                  contentAlignment = Alignment.Center,
-                  modifier = Modifier
-                    .size(46.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(Brush.linearGradient(listOf(Color(0xFF7C3AED), Color(0xFFF59E0B))))
-                ) {
-                  val customIcon = greedyCatConfig?.iconUrl.orEmpty()
-                  if (customIcon.isNotBlank()) {
-                    LivoMediaImage(
-                      model = customIcon,
-                      contentDescription = greedyCatConfig?.name ?: "Greedy Cat",
-                      contentScale = ContentScale.Crop,
-                      modifier = Modifier.fillMaxSize()
-                    )
-                  } else {
-                    Text(greedyCatConfig?.iconEmoji ?: "🐱", fontSize = 24.sp)
-                  }
-                }
-                Spacer(modifier = Modifier.width(12.dp))
-                Column {
-                  Text(
-                    text = greedyCatConfig?.name ?: "Greedy Cat",
-                    color = Color(0xFFFDE047),
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 15.sp
-                  )
-                  Text(
-                    text = "Feed the cat & climb Daily/Weekly ranks • $greedyCatOnlineCount Online",
-                    color = Color(0xFFE2E8F0),
-                    fontSize = 11.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                  )
-                }
-              }
-              Spacer(modifier = Modifier.width(8.dp))
-              Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = Color(0xFFFACC15)
-              ) {
-                Text(
-                  text = "Play",
-                  color = Color(0xFF451A03),
-                  fontWeight = FontWeight.ExtraBold,
-                  fontSize = 12.sp,
-                  modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-                )
-              }
-            }
-          }
-        }
-      }
-
-      // 8. Active Voice Rooms List (Strictly real rooms created by authenticated users)
+      // 5. Active Voice Rooms List (Strictly real rooms created by authenticated users)
       item {
         Row(
           verticalAlignment = Alignment.CenterVertically,
@@ -673,25 +476,13 @@ fun HomeScreen(
               )
               Spacer(modifier = Modifier.height(6.dp))
               Text(
-                text = if (selectedCategory == "All") {
-                  "Only rooms created by real users appear here. Start your own live room now!"
-                } else {
-                  "No active rooms in $selectedCategory right now."
-                },
+                text = "Only rooms created by real users appear here. Start your own live room now!",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 13.sp,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
               )
               Spacer(modifier = Modifier.height(18.dp))
               Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (selectedCategory != "All") {
-                  OutlinedButton(
-                    onClick = { selectedCategory = "All" },
-                    shape = RoundedCornerShape(14.dp)
-                  ) {
-                    Text("Show All", color = GoldAccent, fontWeight = FontWeight.SemiBold)
-                  }
-                }
                 Button(
                   onClick = { showCreateRoomDialog = true },
                   shape = RoundedCornerShape(14.dp),
@@ -830,55 +621,6 @@ fun HomeScreen(
         }
       )
     }
-
-    // All Rooms / More Categories Dialog
-    if (showAllRoomsDialog) {
-      AlertDialog(
-        onDismissRequest = { showAllRoomsDialog = false },
-        containerColor = DarkCardBg,
-        title = {
-          Text("All Voice Categories", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
-        },
-        text = {
-          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            RoomCategory.values().forEach { cat ->
-              val emoji = when (cat) {
-                RoomCategory.CHAT -> "💬"
-                RoomCategory.MUSIC -> "🎵"
-                RoomCategory.GAMING -> "🎮"
-                RoomCategory.KARAOKE -> "🎤"
-                RoomCategory.DATING -> "💖"
-                RoomCategory.RADIO -> "📻"
-              }
-              Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = themeState.elevatedCardColor,
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .clickable {
-                    selectedCategory = cat.displayName
-                    showAllRoomsDialog = false
-                  }
-              ) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(12.dp)) {
-                  Text(emoji, fontSize = 20.sp)
-                  Spacer(modifier = Modifier.width(10.dp))
-                  Column {
-                    Text(cat.displayName, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                    Text("Browse active rooms", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
-                  }
-                }
-              }
-            }
-          }
-        },
-        confirmButton = {
-          TextButton(onClick = { showAllRoomsDialog = false }) {
-            Text("Close", color = GoldAccent)
-          }
-        }
-      )
-    }
   }
 }
 
@@ -890,7 +632,7 @@ private fun LiveVoiceRoomCard(
   onClick: () -> Unit,
   modifier: Modifier = Modifier
 ) {
-  val coverSrc = room.dpBase64.ifBlank { room.coverBase64 }.ifBlank { room.coverUrl }.ifBlank { ownerAvatar }
+  val coverSrc = room.dpBase64.ifBlank { room.coverUrl }.ifBlank { ownerAvatar }
   Card(
     shape = RoundedCornerShape(18.dp),
     colors = CardDefaults.cardColors(containerColor = Color(0xFF0E1428)),
@@ -1183,46 +925,6 @@ private fun RankUserPodiumItem(
   }
 }
 
-@Composable
-private fun CategoryChip(
-  title: String,
-  emoji: String,
-  isSelected: Boolean,
-  modifier: Modifier = Modifier,
-  onClick: () -> Unit
-) {
-  val themeState = LocalLivoThemeState.current
-  Surface(
-    shape = RoundedCornerShape(14.dp),
-    color = if (isSelected) Color(0xFFE5A93C).copy(alpha = 0.18f) else themeState.cardColor,
-    border = BorderStroke(
-      width = if (isSelected) 1.2.dp else 0.8.dp,
-      color = if (isSelected) Color(0xFFE5A93C) else themeState.borderColor
-    ),
-    modifier = modifier
-      .height(38.dp)
-      .clickable(onClick = onClick)
-  ) {
-    Row(
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.Center,
-      modifier = Modifier
-        .fillMaxSize()
-        .padding(horizontal = 10.dp)
-    ) {
-      Text(text = emoji, fontSize = 13.sp)
-      Spacer(modifier = Modifier.width(6.dp))
-      Text(
-        text = title,
-        color = if (isSelected) Color(0xFFE5A93C) else MaterialTheme.colorScheme.onSurface,
-        fontSize = 12.sp,
-        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-        maxLines = 1
-      )
-    }
-  }
-}
-
 
 
 private fun formatReelCount(count: Long): String {
@@ -1243,7 +945,6 @@ fun CreateRoomDialog(
   val themeState = LocalLivoThemeState.current
   var title by remember { mutableStateOf("") }
   var announcement by remember { mutableStateOf("") }
-  var selectedCategory by remember { mutableStateOf(RoomCategory.CHAT) }
   var rawImageUri by remember { mutableStateOf<Uri?>(null) }
   var croppedCoverUri by remember { mutableStateOf<Uri?>(null) }
   var localError by remember { mutableStateOf<String?>(null) }
@@ -1353,22 +1054,6 @@ fun CreateRoomDialog(
             .fillMaxWidth()
             .testTag("create_room_announcement_input")
         )
-        Text("Room Category", color = MaterialTheme.colorScheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-          items(RoomCategory.values()) { cat ->
-            FilterChip(
-              selected = selectedCategory == cat,
-              onClick = { if (!isSubmitting) selectedCategory = cat },
-              label = { Text(cat.displayName, fontSize = 11.sp) },
-              colors = FilterChipDefaults.filterChipColors(
-                selectedContainerColor = Color(0xFFF5BA42),
-                selectedLabelColor = Color.Black,
-                containerColor = themeState.cardColor,
-                labelColor = MaterialTheme.colorScheme.onSurface
-              )
-            )
-          }
-        }
         val activeError = localError ?: errorMessage
         if (!activeError.isNullOrBlank()) {
           Text(
@@ -1388,7 +1073,7 @@ fun CreateRoomDialog(
             croppedCoverUri == null -> localError = "Please select and crop a Room DP."
             else -> {
               localError = null
-              onCreate(title.trim(), announcement.trim(), selectedCategory, croppedCoverUri!!)
+              onCreate(title.trim(), announcement.trim(), RoomCategory.CHAT, croppedCoverUri!!)
             }
           }
         },

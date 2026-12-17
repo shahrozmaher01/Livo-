@@ -445,6 +445,54 @@ fun ProfileScreen(
                 modifier = Modifier.size(13.dp)
               )
             }
+
+            if (myBadgeAssignments.isNotEmpty()) {
+              Spacer(modifier = Modifier.height(6.dp))
+              val badgeMap = remember(allCustomBadges) { allCustomBadges.associateBy { it.badgeId } }
+              LazyRow(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .testTag("profile_user_id_badges_row")
+              ) {
+                items(myBadgeAssignments, key = { it.badgeId }) { assign ->
+                  val b = badgeMap[assign.badgeId]
+                  if (b != null) {
+                    Surface(
+                      shape = RoundedCornerShape(10.dp),
+                      color = elevatedBg,
+                      border = BorderStroke(0.8.dp, LivoGold.copy(alpha = 0.55f))
+                    ) {
+                      Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                      ) {
+                        if (b.imageUrl.isNotBlank()) {
+                          LivoMediaImage(
+                            model = b.imageUrl,
+                            contentDescription = b.name,
+                            modifier = Modifier
+                              .size(16.dp)
+                              .clip(CircleShape)
+                          )
+                        } else {
+                          Text(b.iconEmoji, fontSize = 12.sp)
+                        }
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                          text = b.name,
+                          color = textPrimaryColor,
+                          fontSize = 10.5.sp,
+                          fontWeight = FontWeight.SemiBold,
+                          maxLines = 1
+                        )
+                      }
+                    }
+                  }
+                }
+              }
+            }
           }
         }
 
@@ -670,35 +718,6 @@ fun ProfileScreen(
                 }
               }
               Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Open CP Space", tint = LivoRose)
-            }
-          }
-
-          if (myBadgeAssignments.isNotEmpty()) {
-            val badgeMap = allCustomBadges.associateBy { it.badgeId }
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-              items(myBadgeAssignments, key = { it.badgeId }) { assign ->
-                val b = badgeMap[assign.badgeId]
-                if (b != null) {
-                  Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = elevatedBg,
-                    border = BorderStroke(0.8.dp, LivoGold.copy(alpha = 0.5f))
-                  ) {
-                    Row(
-                      verticalAlignment = Alignment.CenterVertically,
-                      modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                    ) {
-                      if (b.imageUrl.isNotBlank()) {
-                        LivoMediaImage(model = b.imageUrl, contentDescription = b.name, modifier = Modifier.size(18.dp).clip(CircleShape))
-                      } else {
-                        Text(b.iconEmoji, fontSize = 14.sp)
-                      }
-                      Spacer(modifier = Modifier.width(6.dp))
-                      Text(b.name, color = textPrimaryColor, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                  }
-                }
-              }
             }
           }
         }

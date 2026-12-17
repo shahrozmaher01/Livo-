@@ -154,3 +154,28 @@ interface EnterpriseUpgradeDao {
   @Query("DELETE FROM vip_ceiling_overrides WHERE userId = :userId")
   suspend fun deleteVipOverride(userId: String)
 }
+
+@Dao
+interface EmojiDao {
+  @Query("SELECT * FROM emoji_usage_stats WHERE userId = :userId ORDER BY lastUsedAt DESC LIMIT 30")
+  fun observeRecentEmojiStats(userId: String): Flow<List<EmojiUsageStatEntity>>
+
+  @Query("SELECT * FROM emoji_usage_stats WHERE userId = :userId ORDER BY useCount DESC, lastUsedAt DESC LIMIT 30")
+  fun observeFrequentEmojiStats(userId: String): Flow<List<EmojiUsageStatEntity>>
+
+  @Query("SELECT * FROM emoji_usage_stats WHERE userId = :userId AND emojiId = :emojiId LIMIT 1")
+  suspend fun getEmojiUsageStat(userId: String, emojiId: String): EmojiUsageStatEntity?
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun upsertEmojiUsageStat(stat: EmojiUsageStatEntity)
+
+  @Query("SELECT * FROM custom_emojis WHERE emojiId = :emojiId LIMIT 1")
+  suspend fun getCustomEmojiById(emojiId: String): CustomEmojiEntity?
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insertRoomEmojiEvent(event: RoomEmojiEventEntity)
+
+  @Query("SELECT * FROM room_emoji_events WHERE roomId = :roomId ORDER BY timestamp DESC LIMIT 50")
+  fun observeRecentRoomEmojiEvents(roomId: String): Flow<List<RoomEmojiEventEntity>>
+}
+

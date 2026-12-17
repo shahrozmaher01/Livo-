@@ -90,6 +90,8 @@ class LivoCloudWriters(
           "ownedRoomId" to user.ownedRoomId?.take(128),
           "dateOfBirth" to user.dateOfBirth.take(32),
           "showDobPublicly" to user.showDobPublicly,
+          "phoneNumber" to user.phoneNumber.take(32),
+          "phoneCountryCode" to user.phoneCountryCode.take(16),
           "updatedAt" to FieldValue.serverTimestamp()
         )
         if (isAdminActor) {
@@ -183,6 +185,64 @@ class LivoCloudWriters(
     }
   }
 
+  fun phoneLookupDocId(phoneE164: String): String {
+    val digits = phoneE164.filter { it.isDigit() }
+    return if (digits.isBlank()) "phone_invalid" else "p_$digits"
+  }
+
+  suspend fun syncPhoneAuthLookup(
+    phoneE164: String,
+    userId: String,
+    livoId: Long,
+    authEmail: String
+  ): Result<Unit> {
+    val firestore = db() ?: return Result.success(Unit)
+    val uid = authUid() ?: return Result.success(Unit)
+    if (uid != sanitizeDocId(userId) && !isOfficialAuthEmail()) return Result.success(Unit)
+    if (!LivoCountries.isValidE164(phoneE164)) {
+      return Result.failure(IllegalArgumentException("Invalid phone format"))
+    }
+    val docId = phoneLookupDocId(phoneE164)
+    val ref = firestore.collection("phone_auth_lookup").document(docId)
+    return try {
+      val existing = ref.get().await()
+      val existingOwner = existing.getString("userId")
+      if (existing.exists() && !existingOwner.isNullOrBlank() && existingOwner != sanitizeDocId(userId)) {
+        return Result.failure(IllegalStateException("This phone number is already registered to another account."))
+      }
+      ref.set(
+        mapOf(
+          "phoneE164" to phoneE164.trim(),
+          "userId" to sanitizeDocId(userId),
+          "livoId" to livoId,
+          "authEmail" to authEmail.trim().lowercase(),
+          "updatedAt" to FieldValue.serverTimestamp()
+        )
+      ).await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.WRITE, ref.path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun lookupPhoneAuth(phoneE164: String): Pair<String, String>? {
+    val firestore = db() ?: return null
+    if (!LivoCountries.isValidE164(phoneE164)) return null
+    val ref = firestore.collection("phone_auth_lookup").document(phoneLookupDocId(phoneE164))
+    return try {
+      val snap = ref.get().await()
+      if (!snap.exists()) return null
+      val userId = snap.getString("userId").orEmpty()
+      val authEmail = snap.getString("authEmail").orEmpty()
+      if (userId.isBlank()) null else (userId to authEmail)
+    } catch (_: Exception) {
+      null
+    }
+  }
+
   suspend fun syncBdProfile(bd: BdProfileEntity): Result<Unit> {
     val firestore = db() ?: return Result.success(Unit)
     authUid() ?: return Result.success(Unit)
@@ -202,6 +262,21 @@ class LivoCloudWriters(
           "updatedAt" to FieldValue.serverTimestamp()
         )
       ).await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.WRITE, ref.path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun syncResellerProfile(reseller: ResellerProfileEntity): Result<Unit> {
+    val firestore = db() ?: return Result.success(Unit)
+    authUid() ?: return Result.success(Unit)
+    val ref = firestore.collection("reseller_profiles").document(sanitizeDocId(reseller.resellerId))
+    return try {
+      ref.set(FirestoreMappers.resellerToMap(reseller)).await()
       Result.success(Unit)
     } catch (e: CancellationException) {
       throw e
@@ -375,6 +450,9 @@ class LivoCloudWriters(
       "title" to notif.title.take(120).ifBlank { "Livo Notice" },
       "content" to notif.content.take(500).ifBlank { " " },
       "type" to notif.type.take(32).ifBlank { "SYSTEM" },
+      "targetType" to notif.targetType.take(40),
+      "targetId" to notif.targetId.take(128),
+      "secondaryId" to notif.secondaryId.take(128),
       "isRead" to notif.isRead,
       "createdAt" to FieldValue.serverTimestamp()
     )
@@ -686,6 +764,83 @@ class LivoCloudWriters(
     }
   }
 
+  suspend fun syncRoomMemberPermission(perm: RoomMemberPermissionEntity): Result<Unit> {
+    val firestore = db() ?: return Result.success(Unit)
+    authUid() ?: return Result.success(Unit)
+    val roomId = sanitizeDocId(perm.roomId)
+    val targetUid = sanitizeDocId(perm.userId)
+    val ref = firestore.collection("rooms").document(roomId)
+      .collection("role_permissions").document(targetUid)
+    return try {
+      ref.set(
+        mapOf(
+          "roomId" to perm.roomId,
+          "userId" to perm.userId,
+          "userLivoId" to perm.userLivoId,
+          "userName" to perm.userName.take(80),
+          "userAvatar" to perm.userAvatar.take(240_000),
+          "roomRole" to perm.roomRole,
+          "permissionsCsv" to perm.permissionsCsv.take(600),
+          "assignedById" to perm.assignedById,
+          "assignedAt" to perm.assignedAt,
+          "updatedAt" to FieldValue.serverTimestamp()
+        )
+      ).await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.WRITE, ref.path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun deleteRoomMemberPermission(roomId: String, targetUserId: String): Result<Unit> {
+    val firestore = db() ?: return Result.success(Unit)
+    authUid() ?: return Result.success(Unit)
+    val ref = firestore.collection("rooms").document(sanitizeDocId(roomId))
+      .collection("role_permissions").document(sanitizeDocId(targetUserId))
+    return try {
+      ref.delete().await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.DELETE, ref.path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun clearAllRoomMessages(roomId: String, clearedById: String, clearedAtMillis: Long): Result<Unit> {
+    val firestore = db() ?: return Result.success(Unit)
+    val uid = authUid() ?: return Result.success(Unit)
+    val rId = sanitizeDocId(roomId)
+    val roomRef = firestore.collection("rooms").document(rId)
+    return try {
+      roomRef.collection("messages_meta").document("clear_state")
+        .set(
+          mapOf(
+            "roomId" to roomId,
+            "clearedById" to clearedById.ifBlank { uid },
+            "clearedAtMillis" to clearedAtMillis,
+            "updatedAt" to FieldValue.serverTimestamp()
+          )
+        ).await()
+      val msgSnaps = roomRef.collection("messages").get().await()
+      msgSnaps.documents.chunked(400).forEach { chunk ->
+        val batch = firestore.batch()
+        chunk.forEach { doc -> batch.delete(doc.reference) }
+        batch.commit().await()
+      }
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.DELETE, "${roomRef.path}/messages")
+      Result.failure(e)
+    }
+  }
+
   // =========================================================================
   // Gift Ledger & Verified Room Activity Logs
   // =========================================================================
@@ -928,17 +1083,77 @@ class LivoCloudWriters(
     }
   }
 
-  suspend fun deleteReelFromCloud(reelId: String): Result<Unit> {
+  suspend fun deleteReelFromCloud(
+    reelId: String,
+    videoUri: String = "",
+    mediaAssetId: String = ""
+  ): Result<Unit> {
     val firestore = db() ?: return Result.success(Unit)
     authUid() ?: return Result.success(Unit)
-    val ref = firestore.collection("reels").document(sanitizeDocId(reelId))
+    val safeReelId = sanitizeDocId(reelId)
+    val ref = firestore.collection("reels").document(safeReelId)
     return try {
+      // Best-effort cleanup of reel comments & likes subcollections
+      runCatching {
+        val comments = ref.collection("comments").get().await()
+        comments.documents.chunked(200).forEach { chunk ->
+          val batch = firestore.batch()
+          chunk.forEach { batch.delete(it.reference) }
+          batch.commit().await()
+        }
+      }
+      runCatching {
+        val likes = ref.collection("likes").get().await()
+        likes.documents.chunked(200).forEach { chunk ->
+          val batch = firestore.batch()
+          chunk.forEach { batch.delete(it.reference) }
+          batch.commit().await()
+        }
+      }
       ref.delete().await()
+
+      // Best-effort cleanup of backing media_assets chunks and Firebase Storage object
+      val resolvedAssetId = mediaAssetId.ifBlank {
+        if (videoUri.startsWith("livo-media://")) videoUri.removePrefix("livo-media://").trim() else ""
+      }
+      if (resolvedAssetId.isNotBlank()) {
+        runCatching {
+          val assetRef = firestore.collection("media_assets").document(sanitizeDocId(resolvedAssetId))
+          val chunks = assetRef.collection("chunks").get().await()
+          chunks.documents.chunked(200).forEach { chunk ->
+            val batch = firestore.batch()
+            chunk.forEach { batch.delete(it.reference) }
+            batch.commit().await()
+          }
+          assetRef.delete().await()
+        }
+      }
       Result.success(Unit)
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
       handleFirestoreError(e, OperationType.DELETE, ref.path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun syncReelLike(reelId: String, userId: String, liked: Boolean): Result<Unit> {
+    val firestore = db() ?: return Result.success(Unit)
+    val uid = authUid() ?: return Result.success(Unit)
+    if (uid != userId) return Result.success(Unit)
+    val likeRef = firestore.collection("reels").document(sanitizeDocId(reelId))
+      .collection("likes").document(sanitizeDocId(userId))
+    return try {
+      if (liked) {
+        likeRef.set(mapOf("userId" to userId, "reelId" to reelId, "createdAt" to FieldValue.serverTimestamp())).await()
+      } else {
+        likeRef.delete().await()
+      }
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.WRITE, likeRef.path)
       Result.failure(e)
     }
   }
@@ -1185,7 +1400,8 @@ class LivoCloudWriters(
   suspend fun syncPayoutRequest(req: PayoutRequestEntity): Result<Unit> {
     val firestore = db() ?: return Result.success(Unit)
     val uid = authUid() ?: return Result.success(Unit)
-    if (req.userId != uid && !isOfficialAuthEmail()) return Result.success(Unit)
+    val canAccess = req.userId == uid || (req.resellerUserId.isNotBlank() && req.resellerUserId == uid) || isOfficialAuthEmail()
+    if (!canAccess) return Result.success(Unit)
 
     val docId = sanitizeDocId(req.requestId.ifBlank { req.id })
     val ref = firestore.collection("payout_requests").document(docId)
@@ -1197,6 +1413,7 @@ class LivoCloudWriters(
         val updates = mutableMapOf<String, Any?>(
           "status" to req.status,
           "adminNote" to req.adminNote?.take(300),
+          "processedAt" to req.processedAt,
           "updatedAt" to FieldValue.serverTimestamp()
         )
         @Suppress("UNCHECKED_CAST")
@@ -1265,13 +1482,41 @@ class LivoCloudWriters(
       ).await()
       val updates = mutableMapOf<String, Any>("updatedAt" to FieldValue.serverTimestamp())
       if (interaction.interactionType == "VIEW") updates["viewsCount"] = FieldValue.increment(1L)
-      if (interaction.interactionType == "REACTION") updates["reactionsCount"] = FieldValue.increment(1L)
+      if (interaction.interactionType == "REACTION" || interaction.interactionType == "LIKE") {
+        updates["reactionsCount"] = FieldValue.increment(1L)
+      }
+      if (interaction.interactionType == "COMMENT" || interaction.interactionType == "REPLY") {
+        updates["commentsCount"] = FieldValue.increment(1L)
+      }
       storyRef.update(updates).await()
       Result.success(Unit)
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
       handleFirestoreError(e, OperationType.WRITE, intRef.path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun syncStoryLike(storyId: String, userId: String, liked: Boolean): Result<Unit> {
+    val firestore = db() ?: return Result.success(Unit)
+    val uid = authUid() ?: return Result.success(Unit)
+    if (uid != userId) return Result.success(Unit)
+    val storyRef = firestore.collection("stories").document(sanitizeDocId(storyId))
+    val likeRef = storyRef.collection("likes").document(sanitizeDocId(userId))
+    return try {
+      if (liked) {
+        likeRef.set(mapOf("userId" to userId, "storyId" to storyId, "createdAt" to FieldValue.serverTimestamp())).await()
+        runCatching { storyRef.update("reactionsCount", FieldValue.increment(1L)).await() }
+      } else {
+        likeRef.delete().await()
+        runCatching { storyRef.update("reactionsCount", FieldValue.increment(-1L)).await() }
+      }
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.WRITE, likeRef.path)
       Result.failure(e)
     }
   }
@@ -1305,8 +1550,8 @@ class LivoCloudWriters(
   suspend fun publishReelComment(comment: ReelCommentEntity): Result<Unit> {
     val firestore = db() ?: return Result.success(Unit)
     authUid() ?: return Result.success(Unit)
-    val ref = firestore.collection("reels").document(sanitizeDocId(comment.reelId))
-      .collection("comments").document(sanitizeDocId(comment.id))
+    val reelRef = firestore.collection("reels").document(sanitizeDocId(comment.reelId))
+    val ref = reelRef.collection("comments").document(sanitizeDocId(comment.id))
     return try {
       ref.set(
         mapOf(
@@ -1315,15 +1560,55 @@ class LivoCloudWriters(
           "userName" to comment.userName.take(80),
           "userAvatar" to comment.userAvatar.take(1000),
           "content" to comment.content.take(500),
+          "parentCommentId" to comment.parentCommentId.take(128),
+          "replyToUserId" to comment.replyToUserId.take(128),
+          "replyToUserName" to comment.replyToUserName.take(80),
+          "replyCount" to comment.replyCount,
           "likesCount" to comment.likesCount,
           "createdAt" to FieldValue.serverTimestamp()
         )
       ).await()
+      if (comment.parentCommentId.isNotBlank()) {
+        runCatching {
+          reelRef.collection("comments").document(sanitizeDocId(comment.parentCommentId))
+            .update("replyCount", FieldValue.increment(1L)).await()
+        }
+      }
       Result.success(Unit)
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
       handleFirestoreError(e, OperationType.CREATE, ref.path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun deleteReelCommentFromCloud(
+    reelId: String,
+    commentId: String,
+    parentCommentId: String = ""
+  ): Result<Unit> {
+    val firestore = db() ?: return Result.success(Unit)
+    authUid() ?: return Result.success(Unit)
+    val commentsRef = firestore.collection("reels").document(sanitizeDocId(reelId)).collection("comments")
+    val ref = commentsRef.document(sanitizeDocId(commentId))
+    return try {
+      runCatching {
+        val replies = commentsRef.whereEqualTo("parentCommentId", commentId).get().await()
+        replies.documents.forEach { it.reference.delete().await() }
+      }
+      ref.delete().await()
+      if (parentCommentId.isNotBlank()) {
+        runCatching {
+          commentsRef.document(sanitizeDocId(parentCommentId))
+            .update("replyCount", FieldValue.increment(-1L)).await()
+        }
+      }
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.DELETE, ref.path)
       Result.failure(e)
     }
   }
