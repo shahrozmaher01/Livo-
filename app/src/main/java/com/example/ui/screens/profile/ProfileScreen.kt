@@ -43,6 +43,9 @@ import com.example.R
 import com.example.data.model.*
 import com.example.data.repository.LivoRepository
 import com.example.data.repository.ManagerAssetsEngine.StoreCategory
+import com.example.data.repository.equipChatBubble
+import com.example.data.repository.observeAdminBadgeConfig
+import com.example.data.repository.observeAllProfileCards
 import com.example.ui.screens.reels.LivoMediaThumbnailImage
 import com.example.ui.components.*
 import com.example.ui.localization.livoStr
@@ -118,6 +121,32 @@ fun ProfileScreen(
   val userDecorations by repository.managerAssets
     .observeUserDecorations(userId)
     .collectAsState(initial = emptyList())
+  val adminBadgeCfg by repository.managerAssets
+    .observeAdminBadgeConfig()
+    .collectAsState(initial = AdminBadgeConfigEntity())
+  val allProfileCards by repository.managerAssets
+    .observeAllProfileCards()
+    .collectAsState(initial = emptyList())
+  val allBubbles by repository.managerAssets
+    .observeAllBubbles()
+    .collectAsState(initial = emptyList())
+  val cpLevelDesign by remember(activeCouple?.coupleLevel) {
+    repository.cp.observeCpLevelDesign(activeCouple?.coupleLevel ?: 1)
+  }.collectAsState(initial = null)
+  val allCpHearts by repository.cp.observeAllCpHearts().collectAsState(initial = emptyList())
+
+  val equippedProfileCard = remember(allProfileCards, currentUser?.equippedProfileCardId) {
+    val cardId = currentUser?.equippedProfileCardId.orEmpty()
+    if (cardId.isBlank()) null else allProfileCards.firstOrNull { it.cardId == cardId }
+  }
+  val selectedCpHeart = remember(allCpHearts, cpLevelDesign, activeCouple?.coupleLevel) {
+    val level = activeCouple?.coupleLevel ?: 1
+    val designHeartId = cpLevelDesign?.heartId.orEmpty()
+    if (designHeartId.isNotBlank()) allCpHearts.firstOrNull { it.heartId == designHeartId }
+    else allCpHearts.firstOrNull { h ->
+      h.isEnabled && h.assignedLevelsCsv.split(",").any { it.trim().toIntOrNull() == level }
+    }
+  }
 
   // Interactive Sheets & Dialog States
   var showEditProfileDialog by remember { mutableStateOf(false) }
@@ -125,6 +154,7 @@ fun ProfileScreen(
   var showCreateRoomDialog by remember { mutableStateOf(false) }
   var showBadgeCenterSheet by remember { mutableStateOf(false) }
   var showStoreSheet by remember { mutableStateOf(false) }
+  var showMyBubblesSheet by remember { mutableStateOf(false) }
   var showFeedbackDialog by remember { mutableStateOf(false) }
   var showSettingsSheet by remember { mutableStateOf(false) }
   var showProfileStoryViewer by remember { mutableStateOf(false) }
@@ -212,129 +242,153 @@ fun ProfileScreen(
         .fillMaxSize()
         .statusBarsPadding()
     ) {
-      // User Profile Header (clean spacing, no top LIVO admin portal / PANEL PORTAL)
+      // User Profile Header (wrapped in equipped ProfileCard decoration if active)
       item {
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp)
+        ProfileCardDecorationOverlay(
+          card = equippedProfileCard,
+          modifier = Modifier.padding(horizontal = if (equippedProfileCard != null) 14.dp else 0.dp)
         ) {
-          val hasActiveStory = myStories.isNotEmpty()
-          val storyRingModifier = if (hasActiveStory) {
-            Modifier
-              .size(92.dp)
-              .clip(CircleShape)
-              .background(
-                Brush.sweepGradient(
-                  listOf(LivoGold, LivoRose, Color(0xFF9333EA), Color(0xFF38BDF8), LivoGold)
-                )
-              )
-              .padding(3.dp)
-          } else {
-            Modifier.size(86.dp)
-          }
-          Box(
-            contentAlignment = Alignment.BottomEnd,
-            modifier = Modifier.size(92.dp)
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 16.dp, vertical = if (equippedProfileCard != null) 14.dp else 0.dp)
           ) {
+            val hasActiveStory = myStories.isNotEmpty()
+            val storyRingModifier = if (hasActiveStory) {
+              Modifier
+                .size(92.dp)
+                .clip(CircleShape)
+                .background(
+                  Brush.sweepGradient(
+                    listOf(LivoGold, LivoRose, Color(0xFF9333EA), Color(0xFF38BDF8), LivoGold)
+                  )
+                )
+                .padding(3.dp)
+            } else {
+              Modifier.size(86.dp)
+            }
             Box(
-              modifier = storyRingModifier
-                .clickable(enabled = !isUploadingAvatar) {
-                  if (hasActiveStory) {
-                    showProfileStoryViewer = true
-                  } else {
+              contentAlignment = Alignment.BottomEnd,
+              modifier = Modifier.size(94.dp)
+            ) {
+              Box(
+                modifier = storyRingModifier
+                  .align(Alignment.Center)
+                  .clickable(enabled = !isUploadingAvatar) {
+                    if (hasActiveStory) {
+                      showProfileStoryViewer = true
+                    } else {
+                      photoPickerLauncher.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                      )
+                    }
+                  }
+                  .testTag("profile_avatar_story_ring"),
+                contentAlignment = Alignment.Center
+              ) {
+                UserAvatar(
+                  photoUrl = currentUser?.avatarUrl,
+                  frameUrl = currentUser?.activeFrameUrl,
+                  equippedFrameId = currentUser?.equippedFrameId ?: "frame_none",
+                  size = 84.dp
+                )
+                if (isUploadingAvatar) {
+                  Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                      .size(84.dp)
+                      .clip(CircleShape)
+                      .background(Color.Black.copy(alpha = 0.55f))
+                  ) {
+                    CircularProgressIndicator(color = LivoGold, strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
+                  }
+                }
+              }
+
+              if (activeCouple != null && activeCouple!!.status.equals("ACTIVE", true)) {
+                CompactCpProfileBadge(
+                  relationship = activeCouple,
+                  levelDesign = cpLevelDesign,
+                  onClick = onOpenCpDetails,
+                  modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .offset(y = 6.dp)
+                )
+              }
+
+              Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                  .offset(x = 2.dp, y = 2.dp)
+                  .size(26.dp)
+                  .clip(CircleShape)
+                  .background(elevatedBg)
+                  .border(1.5.dp, Color(0xFF38BDF8), CircleShape)
+                  .clickable(enabled = !isUploadingAvatar) {
                     photoPickerLauncher.launch(
                       PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                     )
                   }
-                }
-                .testTag("profile_avatar_story_ring"),
-              contentAlignment = Alignment.Center
-            ) {
-              VipFrameAvatar(
-                avatarUrl = currentUser?.avatarUrl ?: "",
-                vipLevel = activeVipLevel,
-                fallbackFrameId = currentUser?.equippedFrameId ?: "frame_none",
-                size = 84.dp
-              )
-              if (isUploadingAvatar) {
-                Box(
-                  contentAlignment = Alignment.Center,
-                  modifier = Modifier
-                    .size(84.dp)
-                    .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.55f))
-                ) {
-                  CircularProgressIndicator(color = LivoGold, strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
-                }
-              }
-            }
-
-            Box(
-              contentAlignment = Alignment.Center,
-              modifier = Modifier
-                .offset(x = 2.dp, y = 2.dp)
-                .size(26.dp)
-                .clip(CircleShape)
-                .background(elevatedBg)
-                .border(1.5.dp, Color(0xFF38BDF8), CircleShape)
-                .clickable(enabled = !isUploadingAvatar) {
-                  photoPickerLauncher.launch(
-                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                  )
-                }
-            ) {
-              Icon(
-                imageVector = Icons.Default.Edit,
-                contentDescription = "Change Avatar",
-                tint = textPrimaryColor,
-                modifier = Modifier.size(13.dp)
-              )
-            }
-          }
-
-          Spacer(modifier = Modifier.width(14.dp))
-
-          Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.Center
-          ) {
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.SpaceBetween,
-              modifier = Modifier.fillMaxWidth()
-            ) {
-              Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f, fill = false)
-              ) {
-                Text(
-                  text = currentUser?.nickname.orEmpty(),
-                  color = vipNameColor(activeVipLevel, textPrimaryColor),
-                  fontSize = 18.sp,
-                  fontWeight = FontWeight.ExtraBold,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis
-                )
-                if (activeVipLevel > 0) {
-                  Spacer(modifier = Modifier.width(6.dp))
-                  VipBadgePill(vipLevel = activeVipLevel, compact = true)
-                }
-              }
-
-              IconButton(
-                onClick = { showEditProfileDialog = true },
-                modifier = Modifier.size(34.dp)
               ) {
                 Icon(
                   imageVector = Icons.Default.Edit,
-                  contentDescription = "Edit Profile",
+                  contentDescription = "Change Avatar",
                   tint = textPrimaryColor,
-                  modifier = Modifier.size(17.dp)
+                  modifier = Modifier.size(13.dp)
                 )
               }
             }
+
+            Spacer(modifier = Modifier.width(14.dp))
+
+            Column(
+              modifier = Modifier.weight(1f),
+              verticalArrangement = Arrangement.Center
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+              ) {
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  modifier = Modifier.weight(1f, fill = false)
+                ) {
+                  Text(
+                    text = currentUser?.nickname.orEmpty(),
+                    color = vipNameColor(activeVipLevel, textPrimaryColor),
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                  )
+                  if (adminBadgeCfg.showInProfile && currentUser != null) {
+                    Spacer(modifier = Modifier.width(5.dp))
+                    AdminBadge(
+                      role = currentUser!!.role,
+                      badgeConfig = adminBadgeCfg,
+                      size = 20.dp
+                    )
+                  }
+                  if (activeVipLevel > 0) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    VipBadgePill(vipLevel = activeVipLevel, compact = true)
+                  }
+                }
+
+                IconButton(
+                  onClick = { showEditProfileDialog = true },
+                  modifier = Modifier.size(34.dp)
+                ) {
+                  Icon(
+                    imageVector = Icons.Default.Edit,
+                    contentDescription = "Edit Profile",
+                    tint = textPrimaryColor,
+                    modifier = Modifier.size(17.dp)
+                  )
+                }
+              }
 
             if (countryDisplay.isNotBlank()) {
               Spacer(modifier = Modifier.height(3.dp))
@@ -494,6 +548,7 @@ fun ProfileScreen(
               }
             }
           }
+        }
         }
 
         // Gender, DOB, Mutual Friends, Agency & Decorations Strip
@@ -674,6 +729,14 @@ fun ProfileScreen(
             .fillMaxWidth()
             .padding(horizontal = 14.dp)
         ) {
+          if (activeCouple != null && activeCouple!!.status.equals("ACTIVE", true)) {
+            FullCpRelationshipCard(
+              relationship = activeCouple,
+              levelDesign = cpLevelDesign,
+              customHeart = selectedCpHeart,
+              onClick = onOpenCpDetails
+            )
+          }
           Card(
             shape = RoundedCornerShape(16.dp),
             colors = CardDefaults.cardColors(containerColor = cardBg),
@@ -880,6 +943,15 @@ fun ProfileScreen(
               iconColor = Color(0xFF38BDF8),
               title = "Backpack",
               onClick = onOpenBackpack
+            )
+
+            HorizontalDivider(color = borderColor, thickness = 0.7.dp)
+
+            MenuItemRow(
+              icon = Icons.Default.ChatBubble,
+              iconColor = LivoCyan,
+              title = "My Bubbles",
+              onClick = { showMyBubblesSheet = true }
             )
 
             HorizontalDivider(color = borderColor, thickness = 0.7.dp)
@@ -1781,6 +1853,89 @@ fun ProfileScreen(
         }
 
         Spacer(modifier = Modifier.height(16.dp))
+      }
+    }
+  }
+
+  if (showMyBubblesSheet) {
+    val ownedBubbleIds = remember(userDecorations, nowMillis) {
+      userDecorations.filter { it.assetType == "BUBBLE" && (it.expiresAt <= 0L || it.expiresAt > nowMillis) }
+        .map { it.assetId }
+        .toSet()
+    }
+    val availableBubbles = remember(allBubbles, ownedBubbleIds) {
+      allBubbles.filter { it.isEnabled && (it.isFree || it.bubbleId in ownedBubbleIds) }
+    }
+    ModalBottomSheet(
+      onDismissRequest = { showMyBubblesSheet = false },
+      containerColor = elevatedBg
+    ) {
+      Column(
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier
+          .fillMaxWidth()
+          .heightIn(max = 520.dp)
+          .padding(horizontal = 18.dp, vertical = 12.dp)
+      ) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Text("My Chat Bubbles", color = textPrimaryColor, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+          TextButton(onClick = {
+            coroutineScope.launch {
+              repository.managerAssets.equipChatBubble("")
+              Toast.makeText(context, "Reset to default bubble", Toast.LENGTH_SHORT).show()
+            }
+          }) { Text("Reset Default", color = LivoCyan) }
+        }
+        if (availableBubbles.isEmpty()) {
+          Text(
+            "No custom bubbles unlocked yet. Claim or buy one from the Livo Store!",
+            color = textSecondaryColor,
+            fontSize = 12.5.sp
+          )
+        } else {
+          LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(availableBubbles, key = { it.bubbleId }) { bubble ->
+              val isEquipped = currentUser?.chatBubbleId == bubble.bubbleId
+              Card(
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = cardBg),
+                border = BorderStroke(if (isEquipped) 1.5.dp else 0.8.dp, if (isEquipped) SpeakingGreen else borderColor),
+                modifier = Modifier.fillMaxWidth()
+              ) {
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  modifier = Modifier.padding(12.dp)
+                ) {
+                  Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
+                    Text(bubble.name, color = textPrimaryColor, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+                    NinePatchChatBubble(bubble = bubble) { txtCol ->
+                      Text("Hello Livo!", color = txtCol, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    }
+                  }
+                  Spacer(modifier = Modifier.width(10.dp))
+                  Button(
+                    onClick = {
+                      coroutineScope.launch {
+                        val res = repository.managerAssets.equipChatBubble(if (isEquipped) "" else bubble.bubbleId)
+                        Toast.makeText(context, res.fold({ it }, { it.message ?: "Failed" }), Toast.LENGTH_SHORT).show()
+                      }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = if (isEquipped) SpeakingGreen else LivoViolet),
+                    modifier = Modifier.heightIn(min = 48.dp)
+                  ) {
+                    Text(if (isEquipped) "Equipped" else "Equip", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                  }
+                }
+              }
+            }
+          }
+        }
+        Spacer(modifier = Modifier.height(12.dp))
       }
     }
   }

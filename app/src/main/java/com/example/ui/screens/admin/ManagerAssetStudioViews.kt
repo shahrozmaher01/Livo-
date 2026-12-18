@@ -32,6 +32,12 @@ import com.example.data.model.*
 import com.example.data.repository.LivoRepository
 import com.example.data.repository.ManagerAssetsEngine
 import com.example.data.repository.ManagerAssetsEngine.OfficialStudioCategory
+import com.example.data.repository.deleteFloatingScreen
+import com.example.data.repository.deleteProfileCard
+import com.example.data.repository.observeAllFloatingScreens
+import com.example.data.repository.observeAllProfileCards
+import com.example.data.repository.saveFloatingScreen
+import com.example.data.repository.saveProfileCard
 import com.example.ui.components.LivoMediaImage
 import com.example.ui.screens.enterprise.*
 import kotlinx.coroutines.launch
@@ -84,6 +90,8 @@ fun ManagerAssetStudioView(
   val authThemes = remember(managedMedia) { managedMedia.filter { it.category.equals("AUTH_THEME", ignoreCase = true) } }
   val gifts by repository.managerAssets.observeStudioGifts().collectAsState(initial = emptyList())
   val banners by repository.managerAssets.observeStudioBanners().collectAsState(initial = emptyList())
+  val profileCards by repository.managerAssets.observeAllProfileCards().collectAsState(initial = emptyList())
+  val floatingScreens by repository.managerAssets.observeAllFloatingScreens().collectAsState(initial = emptyList())
   val allUsers by repository.observeAllUsers().collectAsState(initial = emptyList())
 
   var statusFilter by remember { mutableStateOf("ALL") } // ALL, PUBLISHED, DRAFT, ACTIVE, INACTIVE
@@ -115,6 +123,13 @@ fun ManagerAssetStudioView(
   var effectVideoUrl by remember { mutableStateOf("") }
   var effectSoundUrl by remember { mutableStateOf("") }
   var effectBgUrl by remember { mutableStateOf("") }
+  var entryBannerImgUrl by remember { mutableStateOf("") }
+  var entryCloudinaryVideoUrl by remember { mutableStateOf("") }
+  var bubbleStretchLeft by remember { mutableStateOf(0.25f) }
+  var bubbleStretchTop by remember { mutableStateOf(0.25f) }
+  var bubbleStretchRight by remember { mutableStateOf(0.75f) }
+  var bubbleStretchBottom by remember { mutableStateOf(0.75f) }
+  var bubbleTextTheme by remember { mutableStateOf("LIGHT") }
   var wavePattern by remember { mutableStateOf("NEON_PULSE") }
   var badgeRarity by remember { mutableStateOf("RARE") }
   var badgeTier by remember { mutableStateOf("VIP") }
@@ -225,7 +240,7 @@ fun ManagerAssetStudioView(
     val actorName = currentUser?.nickname ?: "OFFICIAL"
 
     val res: Result<String> = when (selectedCategory) {
-      OfficialStudioCategory.ENTRY_EFFECT -> repository.managerAssets.saveEntryEffect(
+      OfficialStudioCategory.ENTRY_EFFECT, OfficialStudioCategory.ENTRY_BANNER -> repository.managerAssets.saveEntryEffect(
         (resolvedId?.let { id -> entryEffects.firstOrNull { it.effectId == id } } ?: EntryEffectEntity(name = assetName.trim())).copy(
           name = assetName.trim(),
           description = assetDesc.trim(),
@@ -233,6 +248,8 @@ fun ManagerAssetStudioView(
           videoUrl = effectVideoUrl,
           soundUrl = effectSoundUrl,
           backgroundUrl = effectBgUrl,
+          entryBannerImageUrl = entryBannerImgUrl,
+          entryEffectVideoUrl = entryCloudinaryVideoUrl,
           animationStyle = effectStyle,
           speedMultiplier = effectSpeed,
           displayPosition = effectPosition,
@@ -317,6 +334,11 @@ fun ManagerAssetStudioView(
           isAnimated = isAnimated,
           borderColorHex = primaryColorHex,
           bgColorHex = secondaryColorHex,
+          stretchLeft = bubbleStretchLeft,
+          stretchTop = bubbleStretchTop,
+          stretchRight = bubbleStretchRight,
+          stretchBottom = bubbleStretchBottom,
+          textTheme = bubbleTextTheme,
           coinPrice = price,
           isFree = isFree,
           isVipOnly = isVipOnly,
@@ -329,6 +351,46 @@ fun ManagerAssetStudioView(
           createdBy = actorName
         )
       )
+      OfficialStudioCategory.PROFILE_CARD, OfficialStudioCategory.CARD_DECORATION -> repository.managerAssets.saveProfileCard(
+        (resolvedId?.let { id -> profileCards.firstOrNull { it.cardId == id } } ?: ProfileCardEntity(name = assetName.trim())).copy(
+          name = assetName.trim(),
+          description = assetDesc.trim(),
+          mediaUrl = uploadedMediaUrl,
+          primaryColorHex = primaryColorHex,
+          secondaryColorHex = secondaryColorHex,
+          borderColorHex = primaryColorHex,
+          isAnimated = isAnimated,
+          coinPrice = price,
+          isFree = isFree,
+          isVipOnly = isVipOnly,
+          durationDays = days,
+          isEnabled = forceEnabled,
+          sortOrder = order,
+          status = targetStatus,
+          createdBy = actorName
+        )
+      )
+      OfficialStudioCategory.FLOATING_SCREEN -> repository.managerAssets.saveFloatingScreen(
+        (resolvedId?.let { id -> floatingScreens.firstOrNull { it.screenId == id } } ?: FloatingScreenEntity(name = assetName.trim())).copy(
+          name = assetName.trim(),
+          description = assetDesc.trim(),
+          mediaUrl = uploadedMediaUrl,
+          videoUrl = entryCloudinaryVideoUrl.ifBlank { effectVideoUrl },
+          animationStyle = effectStyle,
+          primaryColorHex = primaryColorHex,
+          secondaryColorHex = secondaryColorHex,
+          durationSec = effectDurationSec.coerceIn(2, 8),
+          coinPrice = price,
+          isFree = isFree,
+          isVipOnly = isVipOnly,
+          durationDays = days,
+          isEnabled = forceEnabled,
+          sortOrder = order,
+          status = targetStatus,
+          createdBy = actorName
+        )
+      )
+      OfficialStudioCategory.ADMIN_BADGE -> Result.success("Use Admin Badge Config panel below")
       OfficialStudioCategory.SOUND_WAVE -> repository.managerAssets.saveSoundWave(
         (resolvedId?.let { id -> waves.firstOrNull { it.waveId == id } } ?: SoundWaveEntity(name = assetName.trim())).copy(
           name = assetName.trim(),
@@ -467,17 +529,17 @@ fun ManagerAssetStudioView(
   }
 
   val catalogRows = remember(
-    selectedCategory, entryEffects, frames, avatarDecors, badges, bubbles, waves, vipLevels, charmTiers, authThemes, gifts, banners, statusFilter
+    selectedCategory, entryEffects, frames, avatarDecors, badges, bubbles, waves, vipLevels, charmTiers, authThemes, gifts, banners, profileCards, floatingScreens, statusFilter
   ) {
     val raw: List<UnifiedStudioRow> = when (selectedCategory) {
-      OfficialStudioCategory.ENTRY_EFFECT -> entryEffects.map { e ->
+      OfficialStudioCategory.ENTRY_EFFECT, OfficialStudioCategory.ENTRY_BANNER -> entryEffects.map { e ->
         UnifiedStudioRow(
           id = e.effectId, title = e.name,
           subtitle = "${e.animationStyle} • ${e.durationSec}s • ${if (e.isFree) "Free" else "${e.coinPrice}c"}",
-          mediaUrl = e.mediaUrl, fallback = "👑", status = e.status, isEnabled = e.isEnabled,
+          mediaUrl = e.mediaUrl.ifBlank { e.entryBannerImageUrl }, fallback = "👑", status = e.status, isEnabled = e.isEnabled,
           parentAssetId = e.parentAssetId, durationDays = e.durationDays, animationStyle = e.animationStyle,
           primaryColorHex = e.primaryColorHex, secondaryColorHex = e.secondaryColorHex, durationSec = e.durationSec,
-          videoUrl = e.videoUrl, soundUrl = e.soundUrl, backgroundUrl = e.backgroundUrl, assignType = "ENTRY_EFFECT"
+          videoUrl = e.entryEffectVideoUrl.ifBlank { e.videoUrl }, soundUrl = e.soundUrl, backgroundUrl = e.backgroundUrl, assignType = "ENTRY_EFFECT"
         )
       }
       OfficialStudioCategory.FRAME -> frames.map { f ->
@@ -489,8 +551,15 @@ fun ManagerAssetStudioView(
       OfficialStudioCategory.BADGE -> badges.map { b ->
         UnifiedStudioRow(b.badgeId, "${b.iconEmoji} ${b.name}", "${b.rarity} • ${b.badgeTierType}", b.imageUrl, b.iconEmoji, b.status, b.isEnabled, b.parentAssetId, b.durationDays, assignType = "BADGE")
       }
+      OfficialStudioCategory.ADMIN_BADGE -> emptyList()
       OfficialStudioCategory.BUBBLE -> bubbles.map { b ->
-        UnifiedStudioRow(b.bubbleId, b.name, "Bubble • ${if (b.isFree) "Free" else "${b.coinPrice}c"}", b.mediaUrl, "💬", b.status, b.isEnabled, b.parentAssetId, b.durationDays, assignType = "BUBBLE")
+        UnifiedStudioRow(b.bubbleId, b.name, "Bubble (${b.textTheme}) • ${if (b.isFree) "Free" else "${b.coinPrice}c"}", b.mediaUrl, "💬", b.status, b.isEnabled, b.parentAssetId, b.durationDays, assignType = "BUBBLE")
+      }
+      OfficialStudioCategory.PROFILE_CARD, OfficialStudioCategory.CARD_DECORATION -> profileCards.map { c ->
+        UnifiedStudioRow(c.cardId, c.name, "Profile Card • ${if (c.isFree) "Free" else "${c.coinPrice}c"}", c.mediaUrl, "🪪", c.status, c.isEnabled, "", c.durationDays, primaryColorHex = c.primaryColorHex, secondaryColorHex = c.secondaryColorHex, assignType = "PROFILE_CARD")
+      }
+      OfficialStudioCategory.FLOATING_SCREEN -> floatingScreens.map { s ->
+        UnifiedStudioRow(s.screenId, s.name, "Floating Screen • ${s.durationSec}s • ${if (s.isFree) "Free" else "${s.coinPrice}c"}", s.mediaUrl, "🎇", s.status, s.isEnabled, "", s.durationDays, animationStyle = s.animationStyle, primaryColorHex = s.primaryColorHex, secondaryColorHex = s.secondaryColorHex, durationSec = s.durationSec, videoUrl = s.videoUrl, assignType = "FLOATING_SCREEN")
       }
       OfficialStudioCategory.SOUND_WAVE -> waves.map { w ->
         UnifiedStudioRow(w.waveId, w.name, "${w.animationPattern} • ${if (w.isFree) "Free" else "${w.coinPrice}c"}", w.mediaUrl, "〰️", w.status, w.isEnabled, w.parentAssetId, w.durationDays, assignType = "SOUND_WAVE")
@@ -787,7 +856,7 @@ fun ManagerAssetStudioView(
               }
             }
 
-            if (selectedCategory == OfficialStudioCategory.ENTRY_EFFECT) {
+            if (selectedCategory == OfficialStudioCategory.ENTRY_EFFECT || selectedCategory == OfficialStudioCategory.ENTRY_BANNER || selectedCategory == OfficialStudioCategory.FLOATING_SCREEN) {
               EntryEffectStudioControls(
                 animationStyle = effectStyle,
                 onStyleChange = { effectStyle = it },
@@ -805,6 +874,30 @@ fun ManagerAssetStudioView(
                 onClearVideo = { effectVideoUrl = "" },
                 onClearAudio = { effectSoundUrl = "" },
                 onClearBackground = { effectBgUrl = "" }
+              )
+              CloudinaryEntryVideoControls(
+                entryBannerUrl = entryBannerImgUrl,
+                entryEffectVideoUrl = entryCloudinaryVideoUrl,
+                onBannerUrlChange = { entryBannerImgUrl = it },
+                onVideoUrlChange = { entryCloudinaryVideoUrl = it }
+              )
+            } else if (selectedCategory == OfficialStudioCategory.BUBBLE) {
+              BubbleNinePatchStudioControls(
+                stretchLeft = bubbleStretchLeft,
+                stretchTop = bubbleStretchTop,
+                stretchRight = bubbleStretchRight,
+                stretchBottom = bubbleStretchBottom,
+                textTheme = bubbleTextTheme,
+                mediaUrl = uploadedMediaUrl,
+                primaryColorHex = primaryColorHex,
+                secondaryColorHex = secondaryColorHex,
+                onStretchChange = { l, t, r, b ->
+                  bubbleStretchLeft = l
+                  bubbleStretchTop = t
+                  bubbleStretchRight = r
+                  bubbleStretchBottom = b
+                },
+                onTextThemeChange = { bubbleTextTheme = it }
               )
             } else if (selectedCategory == OfficialStudioCategory.FRAME) {
               LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -881,13 +974,16 @@ fun ManagerAssetStudioView(
     }
 
     item {
-      OutlinedTextField(
-        value = assignTargetLivoId,
-        onValueChange = { assignTargetLivoId = it },
-        label = { Text("Assign to User Livo ID (optional)") },
-        colors = enterpriseTextFieldColors(),
-        singleLine = true,
-        modifier = Modifier.fillMaxWidth()
+      if (selectedCategory == OfficialStudioCategory.ADMIN_BADGE) {
+        AdminBadgeConfigStudioSection(repository = repository)
+      }
+      UserCosmeticAssignByLivoSection(
+        repository = repository,
+        livoIdInput = assignTargetLivoId,
+        onLivoIdChange = { assignTargetLivoId = it },
+        selectedType = selectedCategory.name,
+        selectedAssetId = editingId.orEmpty(),
+        durationDays = assetDurationDays.toIntOrNull() ?: -1
       )
     }
 
@@ -923,17 +1019,19 @@ fun ManagerAssetStudioView(
               onCheckedChange = { enabled ->
                 scope.launch {
                   when (selectedCategory) {
-                    OfficialStudioCategory.ENTRY_EFFECT -> entryEffects.firstOrNull { it.effectId == row.id }?.let { repository.managerAssets.saveEntryEffect(it.copy(isEnabled = enabled, status = if (enabled) "PUBLISHED" else it.status)) }
-                    OfficialStudioCategory.FRAME -> frames.firstOrNull { it.frameId == row.id }?.let { repository.managerAssets.saveFrame(it.copy(isEnabled = enabled)) }
-                    OfficialStudioCategory.AVATAR_DECORATION -> avatarDecors.firstOrNull { it.frameId == row.id }?.let { repository.managerAssets.saveFrame(it.copy(isEnabled = enabled)) }
-                    OfficialStudioCategory.BADGE -> badges.firstOrNull { it.badgeId == row.id }?.let { repository.managerAssets.saveBadge(it.copy(isEnabled = enabled)) }
-                    OfficialStudioCategory.BUBBLE -> bubbles.firstOrNull { it.bubbleId == row.id }?.let { repository.managerAssets.saveBubble(it.copy(isEnabled = enabled)) }
-                    OfficialStudioCategory.SOUND_WAVE -> waves.firstOrNull { it.waveId == row.id }?.let { repository.managerAssets.saveSoundWave(it.copy(isEnabled = enabled)) }
-                    OfficialStudioCategory.VIP_RANK -> vipLevels.firstOrNull { "vip_${it.level}" == row.id }?.let { repository.managerAssets.saveStudioVipLevel(it.copy(isEnabled = enabled)) }
-                    OfficialStudioCategory.AUTH_THEME -> authThemes.firstOrNull { it.mediaId == row.id }?.let { repository.managerAssets.saveManagedMedia(it.copy(isEnabled = enabled)) }
-                    OfficialStudioCategory.GIFT -> gifts.firstOrNull { it.id == row.id }?.let { repository.managerAssets.saveStudioGift(it.copy(isAvailable = enabled)) }
-                    OfficialStudioCategory.BANNER -> banners.firstOrNull { it.id == row.id }?.let { repository.managerAssets.saveStudioBanner(it.copy(isEnabled = enabled)) }
-                    else -> Unit
+                      OfficialStudioCategory.ENTRY_EFFECT, OfficialStudioCategory.ENTRY_BANNER -> entryEffects.firstOrNull { it.effectId == row.id }?.let { repository.managerAssets.saveEntryEffect(it.copy(isEnabled = enabled, status = if (enabled) "PUBLISHED" else it.status)) }
+                      OfficialStudioCategory.FRAME -> frames.firstOrNull { it.frameId == row.id }?.let { repository.managerAssets.saveFrame(it.copy(isEnabled = enabled)) }
+                      OfficialStudioCategory.AVATAR_DECORATION -> avatarDecors.firstOrNull { it.frameId == row.id }?.let { repository.managerAssets.saveFrame(it.copy(isEnabled = enabled)) }
+                      OfficialStudioCategory.BADGE -> badges.firstOrNull { it.badgeId == row.id }?.let { repository.managerAssets.saveBadge(it.copy(isEnabled = enabled)) }
+                      OfficialStudioCategory.BUBBLE -> bubbles.firstOrNull { it.bubbleId == row.id }?.let { repository.managerAssets.saveBubble(it.copy(isEnabled = enabled)) }
+                      OfficialStudioCategory.PROFILE_CARD, OfficialStudioCategory.CARD_DECORATION -> profileCards.firstOrNull { it.cardId == row.id }?.let { repository.managerAssets.saveProfileCard(it.copy(isEnabled = enabled)) }
+                      OfficialStudioCategory.FLOATING_SCREEN -> floatingScreens.firstOrNull { it.screenId == row.id }?.let { repository.managerAssets.saveFloatingScreen(it.copy(isEnabled = enabled)) }
+                      OfficialStudioCategory.SOUND_WAVE -> waves.firstOrNull { it.waveId == row.id }?.let { repository.managerAssets.saveSoundWave(it.copy(isEnabled = enabled)) }
+                      OfficialStudioCategory.VIP_RANK -> vipLevels.firstOrNull { "vip_${it.level}" == row.id }?.let { repository.managerAssets.saveStudioVipLevel(it.copy(isEnabled = enabled)) }
+                      OfficialStudioCategory.AUTH_THEME -> authThemes.firstOrNull { it.mediaId == row.id }?.let { repository.managerAssets.saveManagedMedia(it.copy(isEnabled = enabled)) }
+                      OfficialStudioCategory.GIFT -> gifts.firstOrNull { it.id == row.id }?.let { repository.managerAssets.saveStudioGift(it.copy(isAvailable = enabled)) }
+                      OfficialStudioCategory.BANNER -> banners.firstOrNull { it.id == row.id }?.let { repository.managerAssets.saveStudioBanner(it.copy(isEnabled = enabled)) }
+                      else -> Unit
                   }
                 }
               }
@@ -984,10 +1082,12 @@ fun ManagerAssetStudioView(
                 onClick = {
                   scope.launch {
                     when (selectedCategory) {
-                      OfficialStudioCategory.ENTRY_EFFECT -> repository.managerAssets.deleteEntryEffect(row.id)
+                      OfficialStudioCategory.ENTRY_EFFECT, OfficialStudioCategory.ENTRY_BANNER -> repository.managerAssets.deleteEntryEffect(row.id)
                       OfficialStudioCategory.FRAME, OfficialStudioCategory.AVATAR_DECORATION -> repository.managerAssets.deleteFrame(row.id)
                       OfficialStudioCategory.BADGE -> repository.managerAssets.deleteBadge(row.id)
                       OfficialStudioCategory.BUBBLE -> repository.managerAssets.deleteBubble(row.id)
+                      OfficialStudioCategory.PROFILE_CARD, OfficialStudioCategory.CARD_DECORATION -> repository.managerAssets.deleteProfileCard(row.id)
+                      OfficialStudioCategory.FLOATING_SCREEN -> repository.managerAssets.deleteFloatingScreen(row.id)
                       OfficialStudioCategory.SOUND_WAVE -> repository.managerAssets.deleteSoundWave(row.id)
                       OfficialStudioCategory.AUTH_THEME -> repository.managerAssets.deleteManagedMedia(row.id)
                       OfficialStudioCategory.GIFT -> repository.managerAssets.deleteStudioGift(row.id)

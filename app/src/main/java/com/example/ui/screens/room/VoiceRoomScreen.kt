@@ -30,8 +30,12 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.example.data.model.*
 import com.example.data.repository.LivoRepository
+import com.example.data.repository.observeAdminBadgeConfig
+import com.example.data.repository.observeAllFloatingScreens
 import com.example.ui.components.CpLevelUpOverlay
+import com.example.ui.components.EntryBannerOverlay
 import com.example.ui.components.ImageCropDialog
+import com.example.ui.components.Media3VideoOverlay
 import com.example.ui.components.VipEntryBannerOverlay
 import com.example.ui.theme.DarkBackground
 import com.example.ui.theme.LivoRose
@@ -121,6 +125,9 @@ fun VoiceRoomScreen(
   val allBadgeAssigns by repository.managerAssets.observeAllBadgeAssignments().collectAsState(initial = emptyList())
   val customEmojis by repository.managerAssets.observeEnabledCustomEmojis().collectAsState(initial = emptyList())
   val allCustomEmojis by repository.managerAssets.observeAllCustomEmojis().collectAsState(initial = emptyList())
+  val adminBadgeCfg by repository.managerAssets.observeAdminBadgeConfig().collectAsState(initial = AdminBadgeConfigEntity())
+  val allFloatingScreens by repository.managerAssets.observeAllFloatingScreens().collectAsState(initial = emptyList())
+  val floatingScreensById = remember(allFloatingScreens) { allFloatingScreens.associateBy { it.screenId } }
   val customEmojisById = remember(allCustomEmojis) { allCustomEmojis.associateBy { it.emojiId } }
   val recentEmojiStats by remember(userId) {
     repository.emojiEngine.observeRecentEmojiStats(userId)
@@ -144,11 +151,15 @@ fun VoiceRoomScreen(
 
   val framesById = remember(allFrames) { allFrames.associateBy { it.frameId } }
   val entryEffectsById = remember(allEntryEffects) { allEntryEffects.associateBy { it.effectId } }
-  val bubblesByUser = remember(allBubbles, allEquippedDecor) {
+  val bubblesByUser = remember(allBubbles, allEquippedDecor, allUsers) {
     val mapById = allBubbles.associateBy { it.bubbleId }
-    allEquippedDecor.filter { it.assetType == "BUBBLE" && it.isEquipped }
+    val fromDecor = allEquippedDecor.filter { it.assetType == "BUBBLE" && it.isEquipped }
       .mapNotNull { dec -> mapById[dec.assetId]?.let { dec.userId to it } }
       .toMap()
+    val fromUserField = allUsers.mapNotNull { u ->
+      u.chatBubbleId.takeIf { it.isNotBlank() }?.let { bid -> mapById[bid]?.let { u.id to it } }
+    }.toMap()
+    fromDecor + fromUserField
   }
   val wavesByUser = remember(allSoundWaves, allEquippedDecor) {
     val mapById = allSoundWaves.associateBy { it.waveId }
@@ -228,6 +239,8 @@ fun VoiceRoomScreen(
 
   var showEntryBanner by remember(roomId) { mutableStateOf(false) }
   var activeEntryEffect by remember(roomId) { mutableStateOf<ActiveRoomEntryEffect?>(null) }
+  var activeRoomEntryBanner by remember(roomId) { mutableStateOf<RoomEntryEvent?>(null) }
+  var activeRoomEntryVideo by remember(roomId) { mutableStateOf<RoomEntryEvent?>(null) }
   val announcedEntryUsers = remember(roomId) { mutableStateListOf<String>() }
   val cpLevelUpEvent by repository.cp.levelUpEvents.collectAsState(initial = null)
   var dismissedLevelUp by remember { mutableStateOf<CpLevelUpEvent?>(null) }
@@ -237,6 +250,17 @@ fun VoiceRoomScreen(
     repository.giftEngine.roomGiftAnimations.collect { evt ->
       if (evt.roomId == roomId) {
         activeGiftAnimation = evt
+      }
+    }
+  }
+
+  LaunchedEffect(roomId) {
+    repository.roomEntryEvents.collect { evt ->
+      if (evt.roomId == roomId) {
+        activeRoomEntryBanner = evt
+        if (evt.videoUrl.isNotBlank()) {
+          activeRoomEntryVideo = evt
+        }
       }
     }
   }
@@ -481,6 +505,7 @@ fun VoiceRoomScreen(
           soundWavesByUser = wavesByUser,
           customFramesById = framesById,
           badgesByUser = badgesByUser,
+          adminBadgeConfig = adminBadgeCfg,
           seatEmojiReactions = seatEmojiReactions,
           userEmojiReactions = userEmojiReactions,
           currentUserId = userId,
@@ -536,6 +561,7 @@ fun VoiceRoomScreen(
           bubblesByUser = bubblesByUser,
           badgesByUser = badgesByUser,
           customEmojisById = customEmojisById,
+          adminBadgeConfig = adminBadgeCfg,
           modifier = Modifier.weight(1f),
           onMessageClick = { selectedMessageMenu = it },
           onSenderClick = { senderId ->
@@ -696,6 +722,27 @@ fun VoiceRoomScreen(
             avatarUrl = currentUser?.avatarUrl.orEmpty(),
             visible = showEntryBanner,
             onFinished = { showEntryBanner = false }
+          )
+        }
+
+        activeRoomEntryBanner?.let { bannerEvent ->
+          EntryBannerOverlay(
+            event = bannerEvent,
+            onFinished = { activeRoomEntryBanner = null }
+          )
+        }
+      }
+
+      activeRoomEntryVideo?.let { vidEvent ->
+        if (vidEvent.videoUrl.isNotBlank()) {
+          Media3VideoOverlay(
+            videoSourceUrl = vidEvent.videoUrl,
+            cacheKey = "entry_video_${vidEvent.userId}_${vidEvent.eventId}",
+            mutedByDefault = true,
+            showMuteToggle = true,
+            maxDurationMs = (vidEvent.durationSec.coerceIn(2, 8) * 1000L),
+            modifier = Modifier.fillMaxSize(),
+            onFinished = { activeRoomEntryVideo = null }
           )
         }
       }
@@ -1194,8 +1241,12 @@ fun VoiceRoomScreen(
     )
   }
 
+  val activeGiftFloatingScreen = activeGiftAnimation?.senderId?.let { senderId ->
+    usersById[senderId]?.equippedFloatingScreenId?.takeIf { it.isNotBlank() }?.let { floatingScreensById[it] }
+  }
   RoomFullScreenGiftAnimationOverlay(
     event = activeGiftAnimation,
+    floatingScreen = activeGiftFloatingScreen,
     onFinished = { activeGiftAnimation = null }
   )
 

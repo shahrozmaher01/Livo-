@@ -151,6 +151,48 @@ interface GrowthAndBannerDao {
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun upsertCpSystemConfig(config: CpSystemConfigEntity)
 
+  @Query("SELECT * FROM cp_level_designs ORDER BY level ASC")
+  fun observeAllCpLevelDesigns(): Flow<List<CpLevelDesignEntity>>
+
+  @Query("SELECT * FROM cp_level_designs WHERE level = :level LIMIT 1")
+  fun observeCpLevelDesign(level: Int): Flow<CpLevelDesignEntity?>
+
+  @Query("SELECT * FROM cp_level_designs WHERE level = :level LIMIT 1")
+  suspend fun getCpLevelDesign(level: Int): CpLevelDesignEntity?
+
+  @Query("SELECT * FROM cp_level_designs ORDER BY level ASC")
+  suspend fun getAllCpLevelDesigns(): List<CpLevelDesignEntity>
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun upsertCpLevelDesign(design: CpLevelDesignEntity)
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insertCpLevelDesigns(designs: List<CpLevelDesignEntity>)
+
+  @Query("SELECT * FROM cp_hearts ORDER BY updatedAt DESC")
+  fun observeAllCpHearts(): Flow<List<CpHeartEntity>>
+
+  @Query("SELECT * FROM cp_hearts WHERE heartId = :heartId LIMIT 1")
+  suspend fun getCpHeartById(heartId: String): CpHeartEntity?
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun upsertCpHeart(heart: CpHeartEntity)
+
+  @Query("DELETE FROM cp_hearts WHERE heartId = :heartId")
+  suspend fun deleteCpHeart(heartId: String)
+
+  @Query("SELECT * FROM cp_card_designs ORDER BY updatedAt DESC")
+  fun observeAllCpCardDesigns(): Flow<List<CpCardDesignEntity>>
+
+  @Query("SELECT * FROM cp_card_designs WHERE designId = :designId LIMIT 1")
+  suspend fun getCpCardDesign(designId: String): CpCardDesignEntity?
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun upsertCpCardDesign(design: CpCardDesignEntity)
+
+  @Query("DELETE FROM cp_card_designs WHERE designId = :designId")
+  suspend fun deleteCpCardDesign(designId: String)
+
   // ============================================================================
   // Dynamic Home Banners & Permissions DAO
   // ============================================================================

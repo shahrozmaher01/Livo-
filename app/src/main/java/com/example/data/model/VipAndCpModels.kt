@@ -196,6 +196,82 @@ data class CpLevelUpEvent(
   val timestamp: Long = System.currentTimeMillis()
 )
 
+@Entity(tableName = "cp_level_designs")
+data class CpLevelDesignEntity(
+  @PrimaryKey val level: Int, // 1..10 independent per-level design
+  val levelTitle: String = "Soulmates Lv.1",
+  val primaryColorHex: Long = 0xFFD97706L,
+  val secondaryColorHex: Long = 0xFF7C3AEDL,
+  val borderColorHex: Long = 0xFFFACC15L,
+  val heartColorHex: Long = 0xFFF43F5EL,
+  val glowColorHex: Long = 0xFFFDE68AL,
+  val textColorHex: Long = 0xFFFFFFFFL,
+  val backgroundColorHex: Long = 0xFF1F1638L,
+  val gradientStartHex: Long = 0xFF2D1B4EL,
+  val gradientEndHex: Long = 0xFF1A1030L,
+  val backgroundImageUrl: String = "",
+  val frameImageUrl: String = "",
+  val leftFrameUrl: String = "",
+  val rightFrameUrl: String = "",
+  val heartId: String = "",
+  val heartScale: Float = 1.0f,
+  val heartOffsetY: Float = 0f,
+  val heartGlowEnabled: Boolean = true,
+  val animationStyle: String = "SPARKLE_GLOW", // NONE, SPARKLE_GLOW, PULSE_AURA, GOLDEN_SHIMMER, FLOATING_HEARTS
+  val sparkleEnabled: Boolean = true,
+  val showDurationBadge: Boolean = true,
+  val durationLabelPrefix: String = "",
+  val durationLabelSuffix: String = "Days",
+  val compactBadgeEnabled: Boolean = true,
+  val compactBadgeStyle: String = "GOLD_PILL", // GOLD_PILL, HEART_CREST, ROYAL_RIBBON
+  val badgeIconUrl: String = "",
+  val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "cp_hearts")
+data class CpHeartEntity(
+  @PrimaryKey val heartId: String = "cp_hrt_${UUID.randomUUID().toString().take(10)}",
+  val name: String,
+  val description: String = "",
+  val mediaUrl: String = "", // transparent PNG / animated GIF / WebP data URI or HTTPS URL
+  val mimeType: String = "image/png",
+  val isAnimated: Boolean = false,
+  val defaultScale: Float = 1.0f,
+  val defaultOffsetY: Float = 0f,
+  val glowColorHex: Long = 0xFFF43F5EL,
+  val glowEnabled: Boolean = true,
+  val animationStyle: String = "HEARTBEAT_GLOW",
+  val assignedLevelsCsv: String = "",
+  val isEnabled: Boolean = true,
+  val createdBy: String = "OFFICIAL",
+  val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "cp_card_designs")
+data class CpCardDesignEntity(
+  @PrimaryKey val designId: String = "cp_des_${UUID.randomUUID().toString().take(10)}",
+  val name: String,
+  val targetLevel: Int = 1,
+  val status: String = "DRAFT", // DRAFT or PUBLISHED (AI designs start as DRAFT until explicit publish)
+  val primaryColorHex: Long = 0xFFD97706L,
+  val secondaryColorHex: Long = 0xFF7C3AEDL,
+  val borderColorHex: Long = 0xFFFACC15L,
+  val heartColorHex: Long = 0xFFF43F5EL,
+  val glowColorHex: Long = 0xFFFDE68AL,
+  val textColorHex: Long = 0xFFFFFFFFL,
+  val backgroundColorHex: Long = 0xFF1F1638L,
+  val gradientStartHex: Long = 0xFF2D1B4EL,
+  val gradientEndHex: Long = 0xFF1A1030L,
+  val backgroundImageUrl: String = "",
+  val frameImageUrl: String = "",
+  val heartId: String = "",
+  val animationStyle: String = "SPARKLE_GLOW",
+  val aiPrompt: String = "",
+  val aiSummary: String = "",
+  val createdBy: String = "OFFICIAL",
+  val updatedAt: Long = System.currentTimeMillis()
+)
+
 // ============================================================================
 // 3. Dynamic Home Banner System & Permission Control
 // ============================================================================

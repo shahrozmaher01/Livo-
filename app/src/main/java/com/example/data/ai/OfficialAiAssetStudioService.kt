@@ -59,6 +59,23 @@ data class AiAssetAnalysisReport(
   val improvementPrompt: String
 )
 
+data class AiCpDesignInstructions(
+  val name: String,
+  val levelTitle: String,
+  val primaryColorHex: Long,
+  val secondaryColorHex: Long,
+  val borderColorHex: Long,
+  val heartColorHex: Long,
+  val glowColorHex: Long,
+  val textColorHex: Long,
+  val backgroundColorHex: Long,
+  val gradientStartHex: Long,
+  val gradientEndHex: Long,
+  val animationStyle: String,
+  val heartStyleNotes: String,
+  val summary: String
+)
+
 class OfficialAiAssetStudioService {
   companion object {
     private const val TAG = "OfficialAiStudio"
@@ -141,6 +158,30 @@ class OfficialAiAssetStudioService {
     )
   }
 
+  private val cpDesignSchema by lazy {
+    Schema.obj(
+      properties = mapOf(
+        "name" to Schema.string(description = "Short CP card theme title, 2-4 words"),
+        "levelTitle" to Schema.string(description = "Level title label e.g. Eternal Flame Lv.2"),
+        "primaryColorHex" to Schema.string(description = "#RRGGBB primary accent hex"),
+        "secondaryColorHex" to Schema.string(description = "#RRGGBB secondary accent hex"),
+        "borderColorHex" to Schema.string(description = "#RRGGBB golden or metallic border hex"),
+        "heartColorHex" to Schema.string(description = "#RRGGBB center heart hex"),
+        "glowColorHex" to Schema.string(description = "#RRGGBB halo glow hex"),
+        "textColorHex" to Schema.string(description = "#RRGGBB readable foreground text hex"),
+        "backgroundColorHex" to Schema.string(description = "#RRGGBB card base fill hex"),
+        "gradientStartHex" to Schema.string(description = "#RRGGBB gradient start hex"),
+        "gradientEndHex" to Schema.string(description = "#RRGGBB gradient end hex"),
+        "animationStyle" to Schema.enumeration(
+          values = listOf("NONE", "SPARKLE_GLOW", "PULSE_AURA", "GOLDEN_SHIMMER", "FLOATING_HEARTS"),
+          description = "CP card animation style"
+        ),
+        "heartStyleNotes" to Schema.string(description = "Visual note for the center heart emblem"),
+        "summary" to Schema.string(description = "Brief explanation of design choices")
+      )
+    )
+  }
+
   private fun structuredModel(modelName: String, level: ThinkingLevel, schema: Schema): GenerativeModel =
     Firebase.ai.generativeModel(
       modelName = modelName,
@@ -162,6 +203,9 @@ class OfficialAiAssetStudioService {
 
   private val primaryAnalysisModel by lazy { structuredModel(PRIMARY_MODEL, ThinkingLevel.LOW, analysisSchema) }
   private val fallbackAnalysisModel by lazy { structuredModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL, analysisSchema) }
+
+  private val primaryCpModel by lazy { structuredModel(PRIMARY_MODEL, ThinkingLevel.LOW, cpDesignSchema) }
+  private val fallbackCpModel by lazy { structuredModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL, cpDesignSchema) }
 
   private val imageGenerationModel by lazy {
     Firebase.ai.generativeModel(
@@ -421,6 +465,109 @@ class OfficialAiAssetStudioService {
     if (scaled !== bitmap) scaled.recycle()
     val b64 = Base64.encodeToString(outBytes, Base64.NO_WRAP)
     return "data:image/webp;base64,$b64"
+  }
+
+  suspend fun analyzeCpReferenceImage(bitmap: Bitmap): Result<AiCpDesignInstructions> = withContext(Dispatchers.IO) {
+    try {
+      val promptContent = content {
+        image(bitmap)
+        text(
+          "Analyze this CP Relationship Card reference image for Livo Voice Chat. " +
+            "Extract a harmonious royal color palette (primary, secondary, golden border, heart, glow, text, background, gradientStart, gradientEnd), " +
+            "a matching animationStyle, and crisp styling summary."
+        )
+      }
+      val rawJson = runWithFallback(primaryCpModel, fallbackCpModel) { model ->
+        val sb = StringBuilder()
+        model.generateContentStream(promptContent).collect { chunk -> sb.append(chunk.text.orEmpty()) }
+        sb.toString()
+      }
+      if (rawJson.isBlank()) {
+        return@withContext Result.failure(IllegalStateException("AI returned an empty CP reference analysis."))
+      }
+      val json = JSONObject(rawJson)
+      Result.success(
+        AiCpDesignInstructions(
+          name = json.optString("name").trim().ifBlank { "Royal CP Palette" }.take(64),
+          levelTitle = json.optString("levelTitle").trim().ifBlank { "Royal Soulmates" }.take(64),
+          primaryColorHex = parseHexColor(json.optString("primaryColorHex"), 0xFFD97706L),
+          secondaryColorHex = parseHexColor(json.optString("secondaryColorHex"), 0xFF7C3AEDL),
+          borderColorHex = parseHexColor(json.optString("borderColorHex"), 0xFFFACC15L),
+          heartColorHex = parseHexColor(json.optString("heartColorHex"), 0xFFF43F5EL),
+          glowColorHex = parseHexColor(json.optString("glowColorHex"), 0xFFFDE68AL),
+          textColorHex = parseHexColor(json.optString("textColorHex"), 0xFFFFFFFFL),
+          backgroundColorHex = parseHexColor(json.optString("backgroundColorHex"), 0xFF1F1638L),
+          gradientStartHex = parseHexColor(json.optString("gradientStartHex"), 0xFF2D1B4EL),
+          gradientEndHex = parseHexColor(json.optString("gradientEndHex"), 0xFF1A1030L),
+          animationStyle = json.optString("animationStyle").trim().ifBlank { "SPARKLE_GLOW" },
+          heartStyleNotes = json.optString("heartStyleNotes").trim(),
+          summary = json.optString("summary").trim().ifBlank { "Analyzed CP reference design." }
+        )
+      )
+    } catch (e: TimeoutCancellationException) {
+      Result.failure(IllegalStateException("CP reference analysis timed out."))
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      Result.failure(IllegalStateException(e.localizedMessage ?: "CP reference analysis failed."))
+    }
+  }
+
+  suspend fun generateCpDesignInstructions(
+    prompt: String,
+    targetLevel: Int,
+    currentDesign: com.example.data.model.CpLevelDesignEntity,
+    updateColors: Boolean = true,
+    updateAnimation: Boolean = true,
+    updateHeartStyle: Boolean = true
+  ): Result<AiCpDesignInstructions> = withContext(Dispatchers.IO) {
+    if (prompt.isBlank()) {
+      return@withContext Result.failure(IllegalArgumentException("Enter a CP design prompt first."))
+    }
+    try {
+      val sysPrompt = buildString {
+        appendLine("You are designing a DRAFT CP Relationship Card configuration for Livo Lv.$targetLevel.")
+        appendLine("User Instruction: ${prompt.trim()}")
+        appendLine("Modify ONLY requested aspects:")
+        appendLine("- updateColors=$updateColors")
+        appendLine("- updateAnimation=$updateAnimation")
+        appendLine("- updateHeartStyle=$updateHeartStyle")
+        appendLine("Keep existing palette values intact when updateColors=false.")
+      }
+      val rawJson = runWithFallback(primaryCpModel, fallbackCpModel) { model ->
+        val sb = StringBuilder()
+        model.generateContentStream(sysPrompt).collect { chunk -> sb.append(chunk.text.orEmpty()) }
+        sb.toString()
+      }
+      if (rawJson.isBlank()) {
+        return@withContext Result.failure(IllegalStateException("AI returned an empty CP design draft."))
+      }
+      val json = JSONObject(rawJson)
+      Result.success(
+        AiCpDesignInstructions(
+          name = json.optString("name").trim().ifBlank { "AI Lv.$targetLevel Draft" }.take(64),
+          levelTitle = json.optString("levelTitle").trim().ifBlank { currentDesign.levelTitle }.take(64),
+          primaryColorHex = if (updateColors) parseHexColor(json.optString("primaryColorHex"), currentDesign.primaryColorHex) else currentDesign.primaryColorHex,
+          secondaryColorHex = if (updateColors) parseHexColor(json.optString("secondaryColorHex"), currentDesign.secondaryColorHex) else currentDesign.secondaryColorHex,
+          borderColorHex = if (updateColors) parseHexColor(json.optString("borderColorHex"), currentDesign.borderColorHex) else currentDesign.borderColorHex,
+          heartColorHex = if (updateColors || updateHeartStyle) parseHexColor(json.optString("heartColorHex"), currentDesign.heartColorHex) else currentDesign.heartColorHex,
+          glowColorHex = if (updateColors) parseHexColor(json.optString("glowColorHex"), currentDesign.glowColorHex) else currentDesign.glowColorHex,
+          textColorHex = if (updateColors) parseHexColor(json.optString("textColorHex"), currentDesign.textColorHex) else currentDesign.textColorHex,
+          backgroundColorHex = if (updateColors) parseHexColor(json.optString("backgroundColorHex"), currentDesign.backgroundColorHex) else currentDesign.backgroundColorHex,
+          gradientStartHex = if (updateColors) parseHexColor(json.optString("gradientStartHex"), currentDesign.gradientStartHex) else currentDesign.gradientStartHex,
+          gradientEndHex = if (updateColors) parseHexColor(json.optString("gradientEndHex"), currentDesign.gradientEndHex) else currentDesign.gradientEndHex,
+          animationStyle = if (updateAnimation) json.optString("animationStyle").trim().ifBlank { currentDesign.animationStyle } else currentDesign.animationStyle,
+          heartStyleNotes = if (updateHeartStyle) json.optString("heartStyleNotes").trim() else "",
+          summary = json.optString("summary").trim().ifBlank { "Draft generated for Lv.$targetLevel (unpublished)." }
+        )
+      )
+    } catch (e: TimeoutCancellationException) {
+      Result.failure(IllegalStateException("AI CP design generation timed out."))
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      Result.failure(IllegalStateException(e.localizedMessage ?: "AI CP design generation failed."))
+    }
   }
 
   private fun parseHexColor(raw: String?, fallback: Long): Long {

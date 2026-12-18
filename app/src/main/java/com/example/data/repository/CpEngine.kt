@@ -7,6 +7,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.withContext
 
+import com.example.data.remote.cloud.syncCpCardDesign
+import com.example.data.remote.cloud.syncCpHeart
+import com.example.data.remote.cloud.syncCpLevelDesign
+import com.example.data.remote.cloud.deleteAssetDoc
+
 class CpEngine(
   private val database: LivoDatabase,
   private val getCurrentUser: () -> UserEntity?,
@@ -35,6 +40,28 @@ class CpEngine(
     }
     if (dao.getCpSystemConfig() == null) {
       dao.upsertCpSystemConfig(CpSystemConfigEntity())
+    }
+    val existingDesigns = dao.getAllCpLevelDesigns()
+    val existingByLevel = existingDesigns.associateBy { it.level }
+    val missing = (1..10).filter { it !in existingByLevel }.map { lvl ->
+      val style = CpCatalog.styleFor(lvl)
+      CpLevelDesignEntity(
+        level = lvl,
+        levelTitle = "${style.title} Lv.$lvl",
+        primaryColorHex = style.primaryHex,
+        secondaryColorHex = style.secondaryHex,
+        borderColorHex = if (lvl >= 7) 0xFFFACC15L else style.primaryHex,
+        heartColorHex = 0xFFF43F5EL,
+        glowColorHex = style.secondaryHex,
+        textColorHex = 0xFFFFFFFFL,
+        backgroundColorHex = 0xFF1F1638L,
+        gradientStartHex = style.primaryHex,
+        gradientEndHex = 0xFF130B24L,
+        animationStyle = if (lvl >= 5) "GOLDEN_SHIMMER" else "SPARKLE_GLOW"
+      )
+    }
+    if (missing.isNotEmpty()) {
+      dao.insertCpLevelDesigns(missing)
     }
   }
 
@@ -409,5 +436,156 @@ class CpEngine(
     )
     cloudWriters()?.syncCpProfile(updated)
     Result.success(updated)
+  }
+
+  // ============================================================================
+  // CP Relationship Card Studio (Per-Level Designs, Hearts, AI Drafts)
+  // ============================================================================
+  fun observeAllCpLevelDesigns(): Flow<List<CpLevelDesignEntity>> = dao.observeAllCpLevelDesigns()
+  fun observeCpLevelDesign(level: Int): Flow<CpLevelDesignEntity?> = dao.observeCpLevelDesign(level.coerceIn(1, 10))
+  fun observeAllCpHearts(): Flow<List<CpHeartEntity>> = dao.observeAllCpHearts()
+  fun observeAllCpCardDesigns(): Flow<List<CpCardDesignEntity>> = dao.observeAllCpCardDesigns()
+
+  suspend fun saveCpLevelDesign(design: CpLevelDesignEntity): Result<String> = withContext(Dispatchers.IO) {
+    ensureDefaultsSeeded()
+    val lvl = design.level.coerceIn(1, 10)
+    val clean = design.copy(level = lvl, updatedAt = System.currentTimeMillis())
+    dao.upsertCpLevelDesign(clean)
+    cloudWriters()?.syncCpLevelDesign(clean)
+    Result.success("Saved CP Lv.$lvl card design")
+  }
+
+  suspend fun saveCpHeart(heart: CpHeartEntity): Result<String> = withContext(Dispatchers.IO) {
+    val clean = heart.copy(
+      name = heart.name.trim().ifBlank { "CP Heart" },
+      updatedAt = System.currentTimeMillis()
+    )
+    dao.upsertCpHeart(clean)
+    cloudWriters()?.syncCpHeart(clean)
+    Result.success("Saved CP heart '${clean.name}'")
+  }
+
+  suspend fun assignHeartToLevel(
+    heartId: String,
+    level: Int,
+    scale: Float = 1.0f,
+    offsetY: Float = 0f,
+    glowEnabled: Boolean = true
+  ): Result<String> = withContext(Dispatchers.IO) {
+    ensureDefaultsSeeded()
+    val lvl = level.coerceIn(1, 10)
+    val existing = dao.getCpLevelDesign(lvl) ?: CpLevelDesignEntity(level = lvl)
+    val updated = existing.copy(
+      heartId = heartId,
+      heartScale = scale.coerceIn(0.4f, 2.2f),
+      heartOffsetY = offsetY.coerceIn(-80f, 80f),
+      heartGlowEnabled = glowEnabled,
+      updatedAt = System.currentTimeMillis()
+    )
+    dao.upsertCpLevelDesign(updated)
+    cloudWriters()?.syncCpLevelDesign(updated)
+
+    dao.getCpHeartById(heartId)?.let { heart ->
+      val levels = heart.assignedLevelsCsv.split(",")
+        .mapNotNull { it.trim().toIntOrNull() }
+        .toMutableSet()
+      levels += lvl
+      val updatedHeart = heart.copy(
+        assignedLevelsCsv = levels.sorted().joinToString(","),
+        updatedAt = System.currentTimeMillis()
+      )
+      dao.upsertCpHeart(updatedHeart)
+      cloudWriters()?.syncCpHeart(updatedHeart)
+    }
+    Result.success("Assigned heart to CP Lv.$lvl")
+  }
+
+  suspend fun removeHeartFromLevel(level: Int): Result<String> = withContext(Dispatchers.IO) {
+    val lvl = level.coerceIn(1, 10)
+    val existing = dao.getCpLevelDesign(lvl) ?: return@withContext Result.success("No design for Lv.$lvl")
+    val oldHeartId = existing.heartId
+    val updated = existing.copy(heartId = "", updatedAt = System.currentTimeMillis())
+    dao.upsertCpLevelDesign(updated)
+    cloudWriters()?.syncCpLevelDesign(updated)
+    if (oldHeartId.isNotBlank()) {
+      dao.getCpHeartById(oldHeartId)?.let { heart ->
+        val levels = heart.assignedLevelsCsv.split(",")
+          .mapNotNull { it.trim().toIntOrNull() }
+          .filter { it != lvl }
+        val updatedHeart = heart.copy(
+          assignedLevelsCsv = levels.sorted().joinToString(","),
+          updatedAt = System.currentTimeMillis()
+        )
+        dao.upsertCpHeart(updatedHeart)
+        cloudWriters()?.syncCpHeart(updatedHeart)
+      }
+    }
+    Result.success("Removed custom heart from CP Lv.$lvl")
+  }
+
+  suspend fun deleteCpHeart(heartId: String): Result<String> = withContext(Dispatchers.IO) {
+    dao.getAllCpLevelDesigns().filter { it.heartId == heartId }.forEach { d ->
+      val cleared = d.copy(heartId = "", updatedAt = System.currentTimeMillis())
+      dao.upsertCpLevelDesign(cleared)
+      cloudWriters()?.syncCpLevelDesign(cleared)
+    }
+    dao.deleteCpHeart(heartId)
+    cloudWriters()?.deleteAssetDoc("cp_hearts", heartId)
+    Result.success("CP Heart deleted")
+  }
+
+  /**
+   * AI and studio drafts ALWAYS persist as DRAFT and never overwrite active cp_level_designs
+   * until publishCpDesignToLevel() is explicitly called by an admin.
+   */
+  suspend fun saveCpCardDesignDraft(draft: CpCardDesignEntity): Result<String> = withContext(Dispatchers.IO) {
+    val clean = draft.copy(
+      targetLevel = draft.targetLevel.coerceIn(1, 10),
+      status = "DRAFT",
+      updatedAt = System.currentTimeMillis()
+    )
+    dao.upsertCpCardDesign(clean)
+    cloudWriters()?.syncCpCardDesign(clean)
+    Result.success("Saved draft '${clean.name}' for Lv.${clean.targetLevel}")
+  }
+
+  suspend fun publishCpDesignToLevel(designId: String, targetLevel: Int): Result<String> = withContext(Dispatchers.IO) {
+    ensureDefaultsSeeded()
+    val lvl = targetLevel.coerceIn(1, 10)
+    val draft = dao.getCpCardDesign(designId)
+      ?: return@withContext Result.failure(IllegalArgumentException("CP design draft not found"))
+    val now = System.currentTimeMillis()
+    val publishedDraft = draft.copy(targetLevel = lvl, status = "PUBLISHED", updatedAt = now)
+    dao.upsertCpCardDesign(publishedDraft)
+    cloudWriters()?.syncCpCardDesign(publishedDraft)
+
+    val existingLevel = dao.getCpLevelDesign(lvl) ?: CpLevelDesignEntity(level = lvl)
+    val updatedLevel = existingLevel.copy(
+      level = lvl,
+      levelTitle = draft.name.ifBlank { existingLevel.levelTitle },
+      primaryColorHex = draft.primaryColorHex,
+      secondaryColorHex = draft.secondaryColorHex,
+      borderColorHex = draft.borderColorHex,
+      heartColorHex = draft.heartColorHex,
+      glowColorHex = draft.glowColorHex,
+      textColorHex = draft.textColorHex,
+      backgroundColorHex = draft.backgroundColorHex,
+      gradientStartHex = draft.gradientStartHex,
+      gradientEndHex = draft.gradientEndHex,
+      backgroundImageUrl = draft.backgroundImageUrl.ifBlank { existingLevel.backgroundImageUrl },
+      frameImageUrl = draft.frameImageUrl.ifBlank { existingLevel.frameImageUrl },
+      heartId = draft.heartId.ifBlank { existingLevel.heartId },
+      animationStyle = draft.animationStyle,
+      updatedAt = now
+    )
+    dao.upsertCpLevelDesign(updatedLevel)
+    cloudWriters()?.syncCpLevelDesign(updatedLevel)
+    Result.success("Published '${draft.name}' to CP Lv.$lvl")
+  }
+
+  suspend fun deleteCpCardDesign(designId: String): Result<String> = withContext(Dispatchers.IO) {
+    dao.deleteCpCardDesign(designId)
+    cloudWriters()?.deleteAssetDoc("cp_card_designs", designId)
+    Result.success("Draft deleted")
   }
 }

@@ -29,8 +29,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.*
+import com.example.ui.components.AdminBadge
 import com.example.ui.components.CpLevelBadge
 import com.example.ui.components.LivoMediaImage
+import com.example.ui.components.NinePatchChatBubble
+import com.example.ui.components.UserAvatar
 import com.example.ui.components.VipBadgePill
 import com.example.ui.components.vipNameColor
 import com.example.ui.theme.*
@@ -48,6 +51,7 @@ fun RoomChatStream(
   bubblesByUser: Map<String, ChatBubbleEntity> = emptyMap(),
   badgesByUser: Map<String, List<CustomBadgeEntity>> = emptyMap(),
   customEmojisById: Map<String, CustomEmojiEntity> = emptyMap(),
+  adminBadgeConfig: AdminBadgeConfigEntity? = null,
   modifier: Modifier = Modifier,
   onMessageClick: (RoomMessageEntity) -> Unit,
   onSenderClick: (String) -> Unit,
@@ -197,36 +201,15 @@ fun RoomChatStream(
               verticalAlignment = Alignment.CenterVertically,
               modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
             ) {
-              val avatarSrc = msg.senderAvatar.orEmpty().ifBlank {
-                msg.senderId?.let { usersById[it]?.avatarUrl }.orEmpty()
-              }
-              if (avatarSrc.isNotBlank()) {
-                LivoMediaImage(
-                  model = avatarSrc,
-                  contentDescription = msg.senderName,
-                  contentScale = ContentScale.Crop,
-                  modifier = Modifier
-                    .size(28.dp)
-                    .clip(CircleShape)
-                    .clickable { msg.senderId?.let(onSenderClick) }
-                )
-              } else {
-                Box(
-                  contentAlignment = Alignment.Center,
-                  modifier = Modifier
-                    .size(28.dp)
-                    .clip(CircleShape)
-                    .background(LivoViolet.copy(alpha = 0.35f))
-                    .clickable { msg.senderId?.let(onSenderClick) }
-                ) {
-                  Text(
-                    text = msg.senderName.take(1).uppercase(),
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 11.sp
-                  )
-                }
-              }
+              val senderUser = msg.senderId?.let { usersById[it] }
+              val avatarSrc = msg.senderAvatar.orEmpty().ifBlank { senderUser?.avatarUrl.orEmpty() }
+              UserAvatar(
+                photoUrl = avatarSrc,
+                frameUrl = senderUser?.activeFrameUrl,
+                equippedFrameId = senderUser?.equippedFrameId,
+                size = 28.dp,
+                onClick = { msg.senderId?.let(onSenderClick) }
+              )
 
               Spacer(modifier = Modifier.width(8.dp))
 
@@ -238,6 +221,9 @@ fun RoomChatStream(
                   if (senderVipLevel > 0) VipBadgePill(vipLevel = senderVipLevel, compact = true)
                   if (senderCpLevel != null && senderCpLevel >= 1) CpLevelBadge(cpLevel = senderCpLevel, compact = true)
                   senderBadges.take(2).forEach { b -> Text(b.iconEmoji, fontSize = 10.sp) }
+                  if (adminBadgeConfig?.showInChat != false && senderUser != null) {
+                    AdminBadge(role = senderUser.role, badgeConfig = adminBadgeConfig, size = 15.dp)
+                  }
                   Text(
                     text = msg.senderName,
                     color = vipNameColor(senderVipLevel, LivoGoldLight),
@@ -297,63 +283,30 @@ fun RoomChatStream(
           }
         }
         else -> {
+          val senderUser = msg.senderId?.let { usersById[it] }
           val senderBubble = msg.senderId?.let { bubblesByUser[it] }
           val senderBadges = msg.senderId?.let { badgesByUser[it] }.orEmpty()
-          val senderLivoId = msg.senderLivoId ?: msg.senderId?.let { usersById[it]?.livoId }
-          val bubbleBg = when {
-            msg.isPinned -> Color(0x88241C4A)
-            senderBubble != null -> Color(senderBubble.bgColorHex)
-            else -> Color(0x880B0E1E)
-          }
-          val bubbleBorder = when {
-            msg.isPinned -> BorderStroke(0.7.dp, LivoVioletLight)
-            senderBubble != null -> BorderStroke(0.8.dp, Color(senderBubble.borderColorHex).copy(alpha = 0.7f))
-            else -> null
-          }
-          val textTint = senderBubble?.let { Color(it.textColorHex) } ?: Color.White
+          val senderLivoId = msg.senderLivoId ?: senderUser?.livoId
+          val avatarSrc = msg.senderAvatar.orEmpty().ifBlank { senderUser?.avatarUrl.orEmpty() }
+          val senderVipLevel = msg.senderId?.let { vipLevelsById[it] } ?: 0
+          val senderCpLevel = msg.senderId?.let { activeCpLevelsByUserId[it] }
 
-          Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = bubbleBg,
-            border = bubbleBorder,
+          NinePatchChatBubble(
+            bubble = if (msg.isPinned) null else senderBubble,
+            fallbackBgColor = if (msg.isPinned) Color(0x88241C4A) else Color(0x880B0E1E),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 7.dp),
             modifier = Modifier
               .fillMaxWidth(0.95f)
               .clickable { onMessageClick(msg) }
-          ) {
-            Row(
-              verticalAlignment = Alignment.Top,
-              modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
-            ) {
-              val avatarSrc = msg.senderAvatar.orEmpty().ifBlank {
-                msg.senderId?.let { usersById[it]?.avatarUrl }.orEmpty()
-              }
-              if (avatarSrc.isNotBlank()) {
-                LivoMediaImage(
-                  model = avatarSrc,
-                  contentDescription = msg.senderName,
-                  contentScale = ContentScale.Crop,
-                  modifier = Modifier
-                    .size(28.dp)
-                    .clip(CircleShape)
-                    .clickable { msg.senderId?.let(onSenderClick) }
-                )
-              } else {
-                Box(
-                  contentAlignment = Alignment.Center,
-                  modifier = Modifier
-                    .size(28.dp)
-                    .clip(CircleShape)
-                    .background(LivoViolet.copy(alpha = 0.35f))
-                    .clickable { msg.senderId?.let(onSenderClick) }
-                ) {
-                  Text(
-                    text = msg.senderName.take(1).uppercase(),
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 11.sp
-                  )
-                }
-              }
+          ) { resolvedTextTint ->
+            Row(verticalAlignment = Alignment.Top) {
+              UserAvatar(
+                photoUrl = avatarSrc,
+                frameUrl = senderUser?.activeFrameUrl,
+                equippedFrameId = senderUser?.equippedFrameId,
+                size = 28.dp,
+                onClick = { msg.senderId?.let(onSenderClick) }
+              )
 
               Spacer(modifier = Modifier.width(8.dp))
 
@@ -375,8 +328,6 @@ fun RoomChatStream(
                     )
                   }
                 }
-                val senderVipLevel = msg.senderId?.let { vipLevelsById[it] } ?: 0
-                val senderCpLevel = msg.senderId?.let { activeCpLevelsByUserId[it] }
                 Row(
                   verticalAlignment = Alignment.CenterVertically,
                   horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -392,6 +343,9 @@ fun RoomChatStream(
                   }
                   senderBadges.take(2).forEach { b ->
                     Text(b.iconEmoji, fontSize = 10.sp)
+                  }
+                  if (adminBadgeConfig?.showInChat != false && senderUser != null) {
+                    AdminBadge(role = senderUser.role, badgeConfig = adminBadgeConfig, size = 15.dp)
                   }
                   Text(
                     text = msg.senderName,
@@ -421,7 +375,7 @@ fun RoomChatStream(
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
                   text = msg.content,
-                  color = textTint,
+                  color = resolvedTextTint,
                   fontSize = 12.sp,
                   lineHeight = 16.sp
                 )

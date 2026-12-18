@@ -31,10 +31,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.example.data.model.*
+import com.example.ui.components.AdminBadge
 import com.example.ui.components.CpLevelBadge
 import com.example.ui.components.LivoMediaImage
+import com.example.ui.components.UserAvatar
 import com.example.ui.components.VipBadgePill
-import com.example.ui.components.VipFrameAvatar
+import com.example.ui.components.isAdminBadgeEligible
 import com.example.ui.components.vipNameColor
 import com.example.ui.theme.*
 
@@ -49,6 +51,7 @@ fun RoomSeatsSection(
   soundWavesByUser: Map<String, SoundWaveEntity> = emptyMap(),
   customFramesById: Map<String, CustomFrameEntity> = emptyMap(),
   badgesByUser: Map<String, List<CustomBadgeEntity>> = emptyMap(),
+  adminBadgeConfig: AdminBadgeConfigEntity? = null,
   seatEmojiReactions: Map<Int, RoomEmojiEventEntity> = emptyMap(),
   userEmojiReactions: Map<String, RoomEmojiEventEntity> = emptyMap(),
   currentUserId: String?,
@@ -115,6 +118,9 @@ fun RoomSeatsSection(
         val vipLevel = occupantId?.let { vipLevelsById[it] } ?: 0
         val activeCpLevel = occupantId?.let { activeCpLevelsByUserId[it] }
         val customFrame = resolvedFrameId?.let { customFramesById[it] }
+        val resolvedFrameUrl = liveUser?.activeFrameUrl?.takeIf { it.isNotBlank() }
+          ?: customFrame?.mediaUrl.orEmpty()
+        val occupantRole = liveUser?.role ?: UserRole.USER
         val soundWave = occupantId?.let { soundWavesByUser[it] }
         val userBadges = occupantId?.let { badgesByUser[it] }.orEmpty()
 
@@ -127,6 +133,9 @@ fun RoomSeatsSection(
           resolvedName = resolvedName,
           resolvedAvatar = resolvedAvatar,
           resolvedFrameId = resolvedFrameId,
+          resolvedFrameUrl = resolvedFrameUrl,
+          occupantRole = occupantRole,
+          adminBadgeConfig = adminBadgeConfig,
           seatStyle = seatStyle,
           isOwner = occupantId != null && occupantId == room?.ownerId,
           staffRole = staffRole,
@@ -152,6 +161,9 @@ private fun VoiceSeatCard(
   resolvedName: String,
   resolvedAvatar: String,
   resolvedFrameId: String?,
+  resolvedFrameUrl: String = "",
+  occupantRole: UserRole = UserRole.USER,
+  adminBadgeConfig: AdminBadgeConfigEntity? = null,
   seatStyle: RoomSeatStyle,
   isOwner: Boolean,
   staffRole: RoomRoleType?,
@@ -225,18 +237,20 @@ private fun VoiceSeatCard(
             )
           }
         }
-        VipFrameAvatar(
-          avatarUrl = resolvedAvatar,
-          vipLevel = vipLevel,
-          fallbackFrameId = resolvedFrameId,
+        UserAvatar(
+          photoUrl = resolvedAvatar,
+          frameUrl = resolvedFrameUrl,
+          equippedFrameId = resolvedFrameId,
           size = 48.dp,
           isSpeaking = isSpeaking
         )
-        if (customFrame != null && customFrame.mediaUrl.isNotBlank()) {
-          LivoMediaImage(
-            model = customFrame.mediaUrl,
-            contentDescription = customFrame.name,
-            modifier = Modifier.size(56.dp)
+
+        if (adminBadgeConfig?.showInRooms != false && isAdminBadgeEligible(occupantRole)) {
+          AdminBadge(
+            role = occupantRole,
+            badgeConfig = adminBadgeConfig,
+            size = 16.dp,
+            modifier = Modifier.align(Alignment.TopEnd)
           )
         }
 

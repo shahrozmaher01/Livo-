@@ -44,6 +44,11 @@ class LivoRepository(
   private val _accountSyncState = MutableStateFlow<AccountSyncState>(AccountSyncState.Idle)
   val accountSyncState: StateFlow<AccountSyncState> = _accountSyncState.asStateFlow()
 
+  private val _roomEntryEvents = MutableSharedFlow<RoomEntryEvent>(extraBufferCapacity = 16)
+  val roomEntryEvents: SharedFlow<RoomEntryEvent> = _roomEntryEvents.asSharedFlow()
+
+  private val entryCooldownMap = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
   val cloudSyncEngine: LivoCloudSyncEngine by lazy {
     LivoCloudSyncEngine(
       context = context,
@@ -90,6 +95,9 @@ class LivoRepository(
       },
       onRoomEmojiEventReceived = { event ->
         emojiEngine.onIncomingCloudEmojiEvent(event)
+      },
+      onRoomEntryEventReceived = { event ->
+        _roomEntryEvents.tryEmit(event)
       },
       onParticipantLeftRoom = { roomId, leftUserId ->
         emojiEngine.clearUserReactions(roomId, leftUserId)
@@ -1273,12 +1281,59 @@ class LivoRepository(
     startHeartbeat(roomId, user.id)
     roomEngine.syncRoomCounts(roomId)
     recordRecentRoomVisit(updatedRoom)
+    publishRoomEntryEventIfEligible(roomId)
 
     if (existingParticipant != exactCount) {
       roomEngine.recordNonSpamJoinMessage(roomId, user)
     }
     true
   }
+
+  suspend fun publishRoomEntryEventIfEligible(roomId: String): Boolean = withContext(Dispatchers.IO) {
+    val user = _currentUser.value ?: return@withContext false
+    val now = System.currentTimeMillis()
+    val key = "${user.id}_$roomId"
+    val last = entryCooldownMap[key] ?: 0L
+    if (now - last < 30_000L) return@withContext false
+
+    val effectId = user.equippedEntryEffectId.orEmpty()
+    val effect = if (effectId.isNotBlank()) database.platformUpgradeDao().getEntryEffectById(effectId) else null
+    if (effect == null && user.equippedFloatingScreenId.isBlank() && user.vipLevelCompat() <= 0) {
+      return@withContext false
+    }
+    entryCooldownMap[key] = now
+    val floatingScreen = if (user.equippedFloatingScreenId.isNotBlank()) {
+      database.platformUpgradeDao().getFloatingScreenById(user.equippedFloatingScreenId)
+    } else null
+
+    val ev = RoomEntryEvent(
+      roomId = roomId,
+      userId = user.id,
+      userLivoId = user.livoId,
+      userName = user.nickname,
+      userAvatar = user.avatarUrl,
+      frameUrl = user.activeFrameUrl,
+      effectId = effect?.effectId ?: floatingScreen?.screenId.orEmpty(),
+      effectName = effect?.name ?: floatingScreen?.name.orEmpty(),
+      bannerImageUrl = effect?.entryBannerImageUrl?.ifBlank { effect.mediaUrl }
+        ?: floatingScreen?.mediaUrl.orEmpty(),
+      videoUrl = effect?.entryEffectVideoUrl?.ifBlank { effect.videoUrl }
+        ?: floatingScreen?.videoUrl.orEmpty(),
+      animationStyle = effect?.animationStyle ?: floatingScreen?.animationStyle ?: "ROYAL_ARRIVAL",
+      primaryColorHex = effect?.primaryColorHex ?: floatingScreen?.primaryColorHex ?: 0xFF8B5CF6L,
+      secondaryColorHex = effect?.secondaryColorHex ?: floatingScreen?.secondaryColorHex ?: 0xFF22D3EEL,
+      durationSec = (effect?.durationSec ?: floatingScreen?.durationSec ?: 4).coerceIn(2, 10),
+      timestamp = now
+    )
+    _roomEntryEvents.tryEmit(ev)
+    cloudSyncEngine.writers.sendRoomEntryEvent(ev)
+    true
+  }
+
+  private suspend fun UserEntity.vipLevelCompat(): Int =
+    database.growthAndBannerDao().getUserVip(id)?.takeIf {
+      it.status == "ACTIVE" && (it.expiresAt <= 0L || it.expiresAt > System.currentTimeMillis())
+    }?.vipLevel ?: 0
 
   private fun startHeartbeat(roomId: String, userId: String) {
     heartbeatJob?.cancel()
@@ -2654,6 +2709,9 @@ class LivoRepository(
                 giftId = gift.id,
                 giftName = gift.name,
                 iconEmoji = gift.iconEmoji,
+                iconUrl = gift.iconUrl,
+                animationBase64 = gift.animationBase64,
+                animationMimeType = gift.animationMimeType,
                 count = count,
                 totalCoins = totalCost,
                 animationType = gift.animationType,
@@ -3355,7 +3413,15 @@ class LivoRepository(
     if (frameId != "frame_none") {
       database.socialDao().equipFrame(user.id, frameId)
     }
-    val updated = user.copy(equippedFrameId = if (frameId == "frame_none") null else frameId)
+    val resolvedFrameUrl = if (frameId == "frame_none") {
+      ""
+    } else {
+      database.platformUpgradeDao().getFrameById(frameId)?.mediaUrl.orEmpty()
+    }
+    val updated = user.copy(
+      equippedFrameId = if (frameId == "frame_none") null else frameId,
+      activeFrameUrl = resolvedFrameUrl
+    )
     database.userDao().updateUser(updated)
     _currentUser.value = updated
     cloudSyncEngine.writers.updateUserProfiles(updated)
@@ -4742,6 +4808,13 @@ class LivoRepository(
       database.mediaStoriesDao().upsertReel(r.copy(sharesCount = r.sharesCount + 1))
     }
     cloudSyncEngine.writers.updateReelCounters(reelId, sharesDelta = 1L)
+  }
+
+  fun shutdown() {
+    runCatching { heartbeatJob?.cancel() }
+    runCatching { leaveCurrentRoom() }
+    runCatching { cloudSyncScope.cancel() }
+    runCatching { repoScope.cancel() }
   }
 }
 

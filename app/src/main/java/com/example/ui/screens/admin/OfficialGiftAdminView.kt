@@ -1,7 +1,11 @@
 package com.example.ui.screens.admin
 
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -15,20 +19,26 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.media.LivoImageProcessor
 import com.example.data.model.*
 import com.example.data.repository.LivoRepository
+import com.example.ui.components.AnimatedCosmeticImage
 import com.example.ui.screens.enterprise.EnterpriseColors
 import com.example.ui.screens.enterprise.enterpriseTextFieldColors
 import com.example.ui.screens.enterprise.formatCompactNumber
 import com.example.ui.screens.enterprise.formatEnterpriseDate
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.UUID
 
 @Composable
@@ -498,6 +508,40 @@ private fun GiftEditorDialog(
   var allowMoments by remember { mutableStateOf(initial?.allowSendingInMoments ?: true) }
   var allowLive by remember { mutableStateOf(initial?.allowSendingInLive ?: true) }
   var priceReason by remember { mutableStateOf("Official gift catalog update") }
+  var iconUrl by remember { mutableStateOf(initial?.iconUrl ?: "") }
+  var animationBase64 by remember { mutableStateOf(initial?.animationBase64 ?: "") }
+  var animationMimeType by remember { mutableStateOf(initial?.animationMimeType ?: "") }
+  var mediaStatus by remember { mutableStateOf<String?>(null) }
+
+  val context = LocalContext.current
+  val scope = rememberCoroutineScope()
+
+  val giftIconPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+    if (uri == null) return@rememberLauncherForActivityResult
+    scope.launch {
+      val res = withContext(Dispatchers.IO) {
+        LivoImageProcessor.processTransparentAssetToBase64(context, uri, 256, 256, 220_000, true)
+      }
+      res.onSuccess { asset ->
+        iconUrl = asset.dataUri
+        mediaStatus = "Icon ready (${asset.rawByteSize / 1024} KB)"
+      }.onFailure { mediaStatus = it.message ?: "Icon upload failed" }
+    }
+  }
+
+  val giftAnimPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    if (uri == null) return@rememberLauncherForActivityResult
+    scope.launch {
+      val res = withContext(Dispatchers.IO) {
+        LivoImageProcessor.encodeGiftAnimationFileToBase64(context, uri, 700_000)
+      }
+      res.onSuccess { asset ->
+        animationBase64 = asset.dataUri
+        animationMimeType = asset.mimeType
+        mediaStatus = "Animation ready (${asset.mimeType}, ${asset.rawByteSize / 1024} KB)"
+      }.onFailure { mediaStatus = it.message ?: "Animation exceeds 700KB limit or invalid format" }
+    }
+  }
 
   AlertDialog(
     onDismissRequest = onDismiss,
@@ -549,6 +593,26 @@ private fun GiftEditorDialog(
         AdminSwitchRow("Allow on Profiles", allowProfile) { allowProfile = it }
         AdminSwitchRow("Allow in Moments", allowMoments) { allowMoments = it }
         AdminSwitchRow("Allow in Live Streams", allowLive) { allowLive = it }
+        Text("Custom Gift Icon (<=256px) & Animation (<=700KB MP4/WebP/GIF)", color = EnterpriseColors.Sky, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+          if (iconUrl.isNotBlank()) {
+            AnimatedCosmeticImage(
+              mediaUrl = iconUrl,
+              contentDescription = "Gift icon preview",
+              contentScale = ContentScale.Fit,
+              modifier = Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)).background(EnterpriseColors.SurfaceElevated)
+            )
+          }
+          OutlinedButton(
+            onClick = { giftIconPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+          ) { Text(if (iconUrl.isNotBlank()) "Icon Ready" else "Upload Icon", fontSize = 10.5.sp) }
+          OutlinedButton(
+            onClick = { giftAnimPicker.launch(arrayOf("video/mp4", "video/webm", "image/webp", "image/gif")) },
+            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+          ) { Text(if (animationBase64.isNotBlank()) "Anim Ready" else "Upload Anim", fontSize = 10.5.sp) }
+        }
+        mediaStatus?.let { Text(it, color = EnterpriseColors.GoldBright, fontSize = 10.5.sp) }
         if (initial != null) {
           OutlinedTextField(value = priceReason, onValueChange = { priceReason = it }, label = { Text("Change / Audit Reason") }, colors = enterpriseTextFieldColors(), modifier = Modifier.fillMaxWidth())
         }
@@ -571,10 +635,14 @@ private fun GiftEditorDialog(
             senderXpReward = (xpStr.toLongOrNull() ?: (price / 10L)).coerceAtLeast(1L),
             charmPoints = (cpStr.toLongOrNull() ?: price).coerceAtLeast(1L),
             wealthPoints = price,
+            iconUrl = iconUrl,
+            thumbnailUrl = initial?.thumbnailUrl ?: "",
             iconEmoji = emoji.ifBlank { "🎁" },
             animationType = animType,
             animationDurationSec = (durationStr.toIntOrNull() ?: 3).coerceIn(1, 15),
             hasSoundEffect = hasSound,
+            animationBase64 = animationBase64,
+            animationMimeType = animationMimeType,
             status = status,
             isAvailable = status == "PUBLISHED",
             showInStore = showStore,

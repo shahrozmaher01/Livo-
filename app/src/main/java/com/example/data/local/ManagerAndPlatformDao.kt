@@ -117,6 +117,48 @@ interface ManagerAndPlatformDao {
   @Query("DELETE FROM entry_effects WHERE effectId = :effectId")
   suspend fun deleteEntryEffect(effectId: String)
 
+  // ---- Profile Cards ----
+  @Query("SELECT * FROM profile_cards ORDER BY sortOrder ASC, updatedAt DESC")
+  fun observeAllProfileCards(): Flow<List<ProfileCardEntity>>
+
+  @Query("SELECT * FROM profile_cards WHERE isEnabled = 1 ORDER BY sortOrder ASC")
+  fun observeEnabledProfileCards(): Flow<List<ProfileCardEntity>>
+
+  @Query("SELECT * FROM profile_cards WHERE cardId = :cardId LIMIT 1")
+  suspend fun getProfileCardById(cardId: String): ProfileCardEntity?
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun upsertProfileCard(card: ProfileCardEntity)
+
+  @Query("DELETE FROM profile_cards WHERE cardId = :cardId")
+  suspend fun deleteProfileCard(cardId: String)
+
+  // ---- Floating Screens ----
+  @Query("SELECT * FROM floating_screens ORDER BY sortOrder ASC, updatedAt DESC")
+  fun observeAllFloatingScreens(): Flow<List<FloatingScreenEntity>>
+
+  @Query("SELECT * FROM floating_screens WHERE isEnabled = 1 ORDER BY sortOrder ASC")
+  fun observeEnabledFloatingScreens(): Flow<List<FloatingScreenEntity>>
+
+  @Query("SELECT * FROM floating_screens WHERE screenId = :screenId LIMIT 1")
+  suspend fun getFloatingScreenById(screenId: String): FloatingScreenEntity?
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun upsertFloatingScreen(screen: FloatingScreenEntity)
+
+  @Query("DELETE FROM floating_screens WHERE screenId = :screenId")
+  suspend fun deleteFloatingScreen(screenId: String)
+
+  // ---- Admin Badge Config ----
+  @Query("SELECT * FROM admin_badge_config WHERE id = 'current' LIMIT 1")
+  fun observeAdminBadgeConfig(): Flow<AdminBadgeConfigEntity?>
+
+  @Query("SELECT * FROM admin_badge_config WHERE id = 'current' LIMIT 1")
+  suspend fun getAdminBadgeConfig(): AdminBadgeConfigEntity?
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun upsertAdminBadgeConfig(config: AdminBadgeConfigEntity)
+
   // ---- Media Center ----
   @Query("SELECT * FROM managed_media ORDER BY displayOrder ASC, updatedAt DESC")
   fun observeAllManagedMedia(): Flow<List<ManagedMediaEntity>>

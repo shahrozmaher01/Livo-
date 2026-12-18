@@ -68,6 +68,10 @@ object FirestoreMappers {
       "showDobPublicly" to user.showDobPublicly,
       "phoneNumber" to user.phoneNumber.take(32),
       "phoneCountryCode" to user.phoneCountryCode.take(16),
+      "activeFrameUrl" to user.activeFrameUrl.take(450_000),
+      "chatBubbleId" to user.chatBubbleId.take(128),
+      "equippedProfileCardId" to user.equippedProfileCardId.take(128),
+      "equippedFloatingScreenId" to user.equippedFloatingScreenId.take(128),
       "createdAt" to FieldValue.serverTimestamp(),
       "updatedAt" to FieldValue.serverTimestamp()
     )
@@ -108,6 +112,10 @@ object FirestoreMappers {
       "ownedRoomId" to user.ownedRoomId?.take(128),
       "dateOfBirth" to if (user.showDobPublicly) user.dateOfBirth.take(32) else "",
       "showDobPublicly" to user.showDobPublicly,
+      "activeFrameUrl" to user.activeFrameUrl.take(450_000),
+      "chatBubbleId" to user.chatBubbleId.take(128),
+      "equippedProfileCardId" to user.equippedProfileCardId.take(128),
+      "equippedFloatingScreenId" to user.equippedFloatingScreenId.take(128),
       "status" to if (user.isBanned) "BANNED" else "ACTIVE",
       "createdAt" to FieldValue.serverTimestamp(),
       "updatedAt" to FieldValue.serverTimestamp()
@@ -164,7 +172,11 @@ object FirestoreMappers {
       dateOfBirth = d["dateOfBirth"].asStr(""),
       showDobPublicly = d["showDobPublicly"].asBool(false),
       phoneNumber = d["phoneNumber"].asStr(""),
-      phoneCountryCode = d["phoneCountryCode"].asStr("")
+      phoneCountryCode = d["phoneCountryCode"].asStr(""),
+      activeFrameUrl = d["activeFrameUrl"].asStr(""),
+      chatBubbleId = d["chatBubbleId"].asStr(""),
+      equippedProfileCardId = d["equippedProfileCardId"].asStr(""),
+      equippedFloatingScreenId = d["equippedFloatingScreenId"].asStr("")
     )
   }
 
@@ -932,41 +944,48 @@ object FirestoreMappers {
     )
   }
 
-  fun dynamicGiftToCreateMap(gift: DynamicGiftEntity): Map<String, Any> = mapOf(
-    "id" to gift.id,
-    "name" to gift.name.take(80),
-    "description" to gift.description.take(300),
-    "categoryId" to gift.categoryId.take(80),
-    "categoryName" to gift.categoryName.take(80),
-    "giftType" to gift.giftType.take(40),
-    "coinPrice" to gift.coinPrice.coerceAtLeast(1L),
-    "receiverDiamondReward" to gift.receiverDiamondReward,
-    "platformCommissionCoins" to gift.platformCommissionCoins,
-    "promotionalPoolAllocationCoins" to gift.promotionalPoolAllocationCoins,
-    "senderXpReward" to gift.senderXpReward,
-    "charmPoints" to gift.charmPoints,
-    "wealthPoints" to gift.wealthPoints,
-    "iconEmoji" to gift.iconEmoji.take(16),
-    "iconUrl" to gift.iconUrl.take(1000),
-    "thumbnailUrl" to gift.thumbnailUrl.take(1000),
-    "animationType" to gift.animationType.take(40),
-    "animationDurationSec" to gift.animationDurationSec,
-    "hasSoundEffect" to gift.hasSoundEffect,
-    "sortOrder" to gift.sortOrder,
-    "status" to gift.status,
-    "isAvailable" to gift.isAvailable,
-    "showInStore" to gift.showInStore,
-    "allowSendingInRooms" to gift.allowSendingInRooms,
-    "allowSendingInChat" to gift.allowSendingInChat,
-    "allowSendingInProfile" to gift.allowSendingInProfile,
-    "allowSendingInMoments" to gift.allowSendingInMoments,
-    "allowSendingInLive" to gift.allowSendingInLive,
-    "isSeasonalEvent" to gift.isSeasonalEvent,
-    "requiredVipLevel" to gift.requiredVipLevel,
-    "updatedBy" to gift.updatedBy.take(80),
-    "createdAt" to FieldValue.serverTimestamp(),
-    "updatedAt" to FieldValue.serverTimestamp()
-  )
+  fun dynamicGiftToCreateMap(gift: DynamicGiftEntity): Map<String, Any> {
+    val safeIconUrl = gift.iconUrl.take(240_000)
+    val safeThumbUrl = gift.thumbnailUrl.take(180_000)
+    val remainingAnimBudget = (940_000 - safeIconUrl.length - safeThumbUrl.length).coerceAtLeast(0)
+    return mapOf(
+      "id" to gift.id,
+      "name" to gift.name.take(80),
+      "description" to gift.description.take(300),
+      "categoryId" to gift.categoryId.take(80),
+      "categoryName" to gift.categoryName.take(80),
+      "giftType" to gift.giftType.take(40),
+      "coinPrice" to gift.coinPrice.coerceAtLeast(1L),
+      "receiverDiamondReward" to gift.receiverDiamondReward,
+      "platformCommissionCoins" to gift.platformCommissionCoins,
+      "promotionalPoolAllocationCoins" to gift.promotionalPoolAllocationCoins,
+      "senderXpReward" to gift.senderXpReward,
+      "charmPoints" to gift.charmPoints,
+      "wealthPoints" to gift.wealthPoints,
+      "iconEmoji" to gift.iconEmoji.take(16),
+      "iconUrl" to safeIconUrl,
+      "thumbnailUrl" to safeThumbUrl,
+      "animationBase64" to gift.animationBase64.take(remainingAnimBudget),
+      "animationMimeType" to gift.animationMimeType.take(64),
+      "animationType" to gift.animationType.take(40),
+      "animationDurationSec" to gift.animationDurationSec,
+      "hasSoundEffect" to gift.hasSoundEffect,
+      "sortOrder" to gift.sortOrder,
+      "status" to gift.status,
+      "isAvailable" to gift.isAvailable,
+      "showInStore" to gift.showInStore,
+      "allowSendingInRooms" to gift.allowSendingInRooms,
+      "allowSendingInChat" to gift.allowSendingInChat,
+      "allowSendingInProfile" to gift.allowSendingInProfile,
+      "allowSendingInMoments" to gift.allowSendingInMoments,
+      "allowSendingInLive" to gift.allowSendingInLive,
+      "isSeasonalEvent" to gift.isSeasonalEvent,
+      "requiredVipLevel" to gift.requiredVipLevel,
+      "updatedBy" to gift.updatedBy.take(80),
+      "createdAt" to FieldValue.serverTimestamp(),
+      "updatedAt" to FieldValue.serverTimestamp()
+    )
+  }
 
   fun dynamicGiftFromDoc(doc: DocumentSnapshot): DynamicGiftEntity? {
     val d = doc.data ?: return null
@@ -989,6 +1008,8 @@ object FirestoreMappers {
       iconEmoji = d["iconEmoji"].asStr("🎁"),
       iconUrl = d["iconUrl"].asStr(""),
       thumbnailUrl = d["thumbnailUrl"].asStr(""),
+      animationBase64 = d["animationBase64"].asStr(""),
+      animationMimeType = d["animationMimeType"].asStr(""),
       animationType = d["animationType"].asStr("SPARKLE"),
       animationDurationSec = d["animationDurationSec"].asInt(3),
       hasSoundEffect = d["hasSoundEffect"].asBool(true),
@@ -1072,12 +1093,40 @@ object FirestoreMappers {
       giftId = d["giftId"].asStr(),
       giftName = d["giftName"].asStr("Gift"),
       iconEmoji = d["iconEmoji"].asStr("🎁"),
+      iconUrl = d["iconUrl"].asStr(""),
+      animationBase64 = d["animationBase64"].asStr(""),
+      animationMimeType = d["animationMimeType"].asStr(""),
       count = d["count"].asInt(1),
       totalCoins = d["totalCoins"].asLong(0L),
       animationType = d["animationType"].asStr("SPARKLE"),
       durationSec = d["durationSec"].asInt(3),
       isLucky = d["isLucky"].asBool(false),
       timestamp = doc.timestampMillis("createdAt")
+    )
+  }
+
+  fun roomEntryEventFromDoc(doc: DocumentSnapshot): RoomEntryEvent? {
+    val d = doc.data ?: return null
+    val roomId = d["roomId"].asStr()
+    val userId = d["userId"].asStr()
+    if (roomId.isBlank() || userId.isBlank()) return null
+    return RoomEntryEvent(
+      eventId = d["eventId"].asStr(doc.id),
+      roomId = roomId,
+      userId = userId,
+      userLivoId = d["userLivoId"].asLong(0L),
+      userName = d["userName"].asStr("Member"),
+      userAvatar = d["userAvatar"].asStr(""),
+      frameUrl = d["frameUrl"].asStr(""),
+      effectId = d["effectId"].asStr(""),
+      effectName = d["effectName"].asStr(""),
+      bannerImageUrl = d["bannerImageUrl"].asStr(""),
+      videoUrl = d["videoUrl"].asStr(""),
+      animationStyle = d["animationStyle"].asStr("ROYAL_ARRIVAL"),
+      primaryColorHex = d["primaryColorHex"].asLong(0xFF8B5CF6L),
+      secondaryColorHex = d["secondaryColorHex"].asLong(0xFF22D3EEL),
+      durationSec = d["durationSec"].asInt(4).coerceIn(2, 10),
+      timestamp = doc.timestampMillis("createdAt", d["timestampMillis"].asLong(System.currentTimeMillis()))
     )
   }
 

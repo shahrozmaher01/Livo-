@@ -70,6 +70,8 @@ fun BackpackScreen(
       "FRAME" to "Frames",
       "AVATAR_DECORATION" to "Avatar Decor",
       "BUBBLE" to "Bubbles",
+      "PROFILE_CARD" to "Profile Cards",
+      "FLOATING_SCREEN" to "Floating Screens",
       "SOUND_WAVE" to "Sound Waves",
       "BADGE" to "Badges"
     )
@@ -82,6 +84,9 @@ fun BackpackScreen(
       val isActive = when (own.assetType) {
         "ENTRY_EFFECT" -> currentUser?.equippedEntryEffectId == own.assetId || own.isEquipped
         "FRAME", "AVATAR_DECORATION" -> currentUser?.equippedFrameId == own.assetId || own.isEquipped
+        "BUBBLE" -> currentUser?.chatBubbleId == own.assetId || own.isEquipped
+        "PROFILE_CARD" -> currentUser?.equippedProfileCardId == own.assetId || own.isEquipped
+        "FLOATING_SCREEN" -> currentUser?.equippedFloatingScreenId == own.assetId || own.isEquipped
         else -> own.isEquipped
       }
       BackpackDisplayItem(
@@ -95,6 +100,8 @@ fun BackpackScreen(
           "FRAME" -> "🖼️"
           "AVATAR_DECORATION" -> "💫"
           "BUBBLE" -> "💬"
+          "PROFILE_CARD" -> "🪪"
+          "FLOATING_SCREEN" -> "🌌"
           "SOUND_WAVE" -> "〰️"
           else -> "🏅"
         },
@@ -163,9 +170,10 @@ fun BackpackScreen(
             .fillMaxWidth()
             .padding(14.dp)
         ) {
-          AvatarWithFrame(
-            avatarUrl = currentUser?.avatarUrl ?: "",
-            frameId = currentUser?.equippedFrameId?.takeIf { it != "frame_none" },
+          UserAvatar(
+            photoUrl = currentUser?.avatarUrl,
+            frameUrl = currentUser?.activeFrameUrl,
+            equippedFrameId = currentUser?.equippedFrameId?.takeIf { it != "frame_none" },
             size = 66.dp
           )
           Spacer(modifier = Modifier.width(14.dp))

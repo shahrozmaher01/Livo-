@@ -67,7 +67,11 @@ data class UserEntity(
   val dateOfBirth: String = "",
   val showDobPublicly: Boolean = false,
   val phoneNumber: String = "",
-  val phoneCountryCode: String = ""
+  val phoneCountryCode: String = "",
+  val activeFrameUrl: String = "",
+  val chatBubbleId: String = "",
+  val equippedProfileCardId: String = "",
+  val equippedFloatingScreenId: String = ""
 )
 
 fun UserEntity.isSuperOfficialAdmin(): Boolean =

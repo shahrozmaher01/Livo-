@@ -233,6 +233,39 @@ fun CpConfigAdminView(repository: LivoRepository) {
   var deltaText by remember { mutableStateOf("") }
   var reasonText by remember { mutableStateOf("") }
   var editingLevel by remember { mutableStateOf<CpLevelConfigEntity?>(null) }
+  var cpStudioMode by remember { mutableStateOf(0) } // 0: Rules & Levels, 1: CP Card Studio (10 Sections)
+
+  Column(modifier = Modifier.fillMaxSize()) {
+    TabRow(
+      selectedTabIndex = cpStudioMode,
+      containerColor = EnterpriseColors.SurfaceSidebar,
+      contentColor = EnterpriseColors.GoldBright
+    ) {
+      Tab(
+        selected = cpStudioMode == 0,
+        onClick = { cpStudioMode = 0 },
+        text = { Text("CP Rules & Levels", fontSize = 11.5.sp, fontWeight = FontWeight.Bold) },
+        modifier = Modifier.testTag("cp_admin_mode_rules")
+      )
+      Tab(
+        selected = cpStudioMode == 1,
+        onClick = { cpStudioMode = 1 },
+        text = { Text("CP Card Studio (10)", fontSize = 11.5.sp, fontWeight = FontWeight.Bold) },
+        modifier = Modifier.testTag("cp_admin_mode_studio")
+      )
+    }
+
+    if (cpStudioMode == 1) {
+      LazyColumn(
+        contentPadding = PaddingValues(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier.fillMaxSize()
+      ) {
+        item {
+          OfficialCpStudioView(repository = repository)
+        }
+      }
+    } else {
 
   LazyColumn(
     contentPadding = PaddingValues(14.dp),
@@ -408,6 +441,7 @@ fun CpConfigAdminView(repository: LivoRepository) {
         }
       }
     }
+    }
   }
 
   editingLevel?.let { cfg ->
@@ -440,6 +474,7 @@ fun CpConfigAdminView(repository: LivoRepository) {
       },
       dismissButton = { TextButton(onClick = { editingLevel = null }) { Text("Cancel", color = EnterpriseColors.TextMuted) } }
     )
+  }
   }
 }
 

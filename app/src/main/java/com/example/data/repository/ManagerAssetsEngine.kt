@@ -42,12 +42,23 @@ class ManagerAssetsEngine(
 ) {
   private val dao = database.platformUpgradeDao()
 
+  internal val upgradeDao get() = dao
+  internal val engineDb get() = database
+  internal fun currentUserOrNull() = getCurrentUser()
+  internal suspend fun notifyUserMutated(id: String) = onUserMutated(id)
+  internal fun writers() = cloudWriters()
+
   enum class OfficialStudioCategory(val label: String, val capabilityKey: String) {
     ENTRY_EFFECT("Entry Effects", "FRAMES"),
+    ENTRY_BANNER("Entry Banners", "FRAMES"),
     FRAME("Frames", "FRAMES"),
     AVATAR_DECORATION("Avatar Decor", "FRAMES"),
     BADGE("Badges", "BADGES"),
+    ADMIN_BADGE("Admin Badge", "BADGES"),
     BUBBLE("Chat Bubbles", "BUBBLES"),
+    PROFILE_CARD("Profile Cards", "FRAMES"),
+    FLOATING_SCREEN("Floating Screens", "FRAMES"),
+    CARD_DECORATION("Card Decor", "FRAMES"),
     SOUND_WAVE("Sound Waves", "SOUND_WAVES"),
     VIP_RANK("VIP Cards", "THEMES"),
     LEVEL_ICON("Level Icons", "LEVELS"),
@@ -110,6 +121,8 @@ class ManagerAssetsEngine(
     ENTRY_EFFECT("Entry Effects", "ENTRY_EFFECT"),
     FRAME("Profile Frames", "FRAME"),
     AVATAR_DECORATION("Avatar Decorations", "AVATAR_DECORATION"),
+    PROFILE_CARD("Profile Cards", "PROFILE_CARD"),
+    FLOATING_SCREEN("Floating Screens", "FLOATING_SCREEN"),
     BADGE("Badges", "BADGE"),
     BUBBLE("Chat Bubbles", "BUBBLE"),
     SOUND_WAVE("Sound Waves", "SOUND_WAVE"),
@@ -243,7 +256,7 @@ class ManagerAssetsEngine(
       }
       list
     }
-    return kotlinx.coroutines.flow.combine(firstFive, dao.observeEnabledThemePresets()) { base, themes ->
+    val withThemes = kotlinx.coroutines.flow.combine(firstFive, dao.observeEnabledThemePresets()) { base, themes ->
       val themeItems = themes.map { thm ->
         LivoStoreCatalogItem(
           id = thm.themeId,
@@ -262,6 +275,47 @@ class ManagerAssetsEngine(
         )
       }
       base + themeItems
+    }
+    return kotlinx.coroutines.flow.combine(
+      withThemes,
+      dao.observeEnabledProfileCards(),
+      dao.observeEnabledFloatingScreens()
+    ) { base, cards, screens ->
+      val cardItems = cards.map { c ->
+        LivoStoreCatalogItem(
+          id = c.cardId,
+          category = StoreCategory.PROFILE_CARD,
+          name = c.name,
+          description = c.description.ifBlank { "Custom profile background card" },
+          previewEmoji = "🪪",
+          mediaUrl = c.mediaUrl,
+          primaryColorHex = c.primaryColorHex,
+          secondaryColorHex = c.secondaryColorHex,
+          coinPrice = c.coinPrice,
+          isFree = c.isFree || c.coinPrice <= 0L,
+          isVipOnly = c.isVipOnly,
+          minVipLevel = c.minVipLevel,
+          durationDays = c.durationDays
+        )
+      }
+      val screenItems = screens.map { s ->
+        LivoStoreCatalogItem(
+          id = s.screenId,
+          category = StoreCategory.FLOATING_SCREEN,
+          name = s.name,
+          description = s.description.ifBlank { "${s.durationSec}s floating room screen" },
+          previewEmoji = "✨",
+          mediaUrl = s.mediaUrl.ifBlank { s.videoUrl },
+          primaryColorHex = s.primaryColorHex,
+          secondaryColorHex = s.secondaryColorHex,
+          coinPrice = s.coinPrice,
+          isFree = s.isFree || s.coinPrice <= 0L,
+          isVipOnly = s.isVipOnly,
+          minVipLevel = s.minVipLevel,
+          durationDays = s.durationDays
+        )
+      }
+      base + cardItems + screenItems
     }
   }
 
@@ -331,6 +385,21 @@ class ManagerAssetsEngine(
         CustomEmojiEntity("emo_crown_royal", "Royal Crown", "VIP", "", "👑", "image/png", true, "VIP", 0L, 1, true, 7),
         CustomEmojiEntity("emo_diamond_vip", "Diamond Flex", "SPECIAL", "", "💎", "image/png", true, "PAID", 100L, 0, true, 8)
       ).forEach { dao.upsertCustomEmoji(it) }
+    }
+    if (dao.observeAllProfileCards().firstOrNull().isNullOrEmpty()) {
+      listOf(
+        ProfileCardEntity("pcard_royal_violet", "Royal Aurora Card", "Luminous violet-gold profile overlay", "", 0xFF4C1D95, 0xFFEC4899, 0xFFF59E0B, 0xFFFFFFFF, true, 500L, false, false, 0, 30, true, 1),
+        ProfileCardEntity("pcard_crimson_gold", "Imperial Ember Card", "Luxury amber & rose gold card border", "", 0xFF7F1D1D, 0xFFD97706, 0xFFFACC15, 0xFFFFFFFF, true, 800L, false, true, 2, 30, true, 2)
+      ).forEach { dao.upsertProfileCard(it) }
+    }
+    if (dao.observeAllFloatingScreens().firstOrNull().isNullOrEmpty()) {
+      listOf(
+        FloatingScreenEntity("flt_cosmic_ribbons", "Cosmic Silk Banner", "Animated sparkle ribbon across voice room", "", "", "SPARKLE_STREAM", 0xFF8B5CF6, 0xFF22D3EE, 4, 900L, false, false, 0, 30, true, 1),
+        FloatingScreenEntity("flt_golden_confetti", "Imperial Gold Float", "Golden confetti celebration banner", "", "", "GOLDEN_RAIN", 0xFFF59E0B, 0xFFFDE047, 5, 1400L, false, true, 3, 30, true, 2)
+      ).forEach { dao.upsertFloatingScreen(it) }
+    }
+    if (dao.getAdminBadgeConfig() == null) {
+      dao.upsertAdminBadgeConfig(AdminBadgeConfigEntity())
     }
   }
 
@@ -515,8 +584,9 @@ class ManagerAssetsEngine(
       dao.upsertUserBadgeAssignment(badgeAssign)
       cloudWriters().syncUserBadgeAssignment(badgeAssign)
     } else if (assetType == "FRAME" || assetType == "AVATAR_DECORATION") {
+      val frameUrl = dao.getFrameById(assetId)?.mediaUrl.orEmpty()
       database.userDao().getUserById(targetUserId)?.let { u ->
-        val updated = u.copy(equippedFrameId = assetId)
+        val updated = u.copy(equippedFrameId = assetId, activeFrameUrl = frameUrl)
         database.userDao().updateUser(updated)
         database.roomDao().updateSeatProfileForUser(u.id, u.nickname, u.avatarUrl, assetId)
         onUserMutated(targetUserId)
@@ -525,6 +595,27 @@ class ManagerAssetsEngine(
     } else if (assetType == "ENTRY_EFFECT") {
       database.userDao().getUserById(targetUserId)?.let { u ->
         val updated = u.copy(equippedEntryEffectId = assetId)
+        database.userDao().updateUser(updated)
+        onUserMutated(targetUserId)
+        cloudWriters().updateUserProfiles(updated)
+      }
+    } else if (assetType == "BUBBLE") {
+      database.userDao().getUserById(targetUserId)?.let { u ->
+        val updated = u.copy(chatBubbleId = assetId)
+        database.userDao().updateUser(updated)
+        onUserMutated(targetUserId)
+        cloudWriters().updateUserProfiles(updated)
+      }
+    } else if (assetType == "PROFILE_CARD") {
+      database.userDao().getUserById(targetUserId)?.let { u ->
+        val updated = u.copy(equippedProfileCardId = assetId)
+        database.userDao().updateUser(updated)
+        onUserMutated(targetUserId)
+        cloudWriters().updateUserProfiles(updated)
+      }
+    } else if (assetType == "FLOATING_SCREEN") {
+      database.userDao().getUserById(targetUserId)?.let { u ->
+        val updated = u.copy(equippedFloatingScreenId = assetId)
         database.userDao().updateUser(updated)
         onUserMutated(targetUserId)
         cloudWriters().updateUserProfiles(updated)
@@ -623,13 +714,28 @@ class ManagerAssetsEngine(
         dao.removeUserBadgeAssignment(user.id, assetId)
         cloudWriters().deleteUserBadgeAssignment(user.id, assetId)
       } else if ((assetType == "FRAME" || assetType == "AVATAR_DECORATION") && user.equippedFrameId == assetId) {
-        val updatedUser = user.copy(equippedFrameId = null)
+        val updatedUser = user.copy(equippedFrameId = null, activeFrameUrl = "")
         database.userDao().updateUser(updatedUser)
         database.roomDao().updateSeatProfileForUser(user.id, user.nickname, user.avatarUrl, null)
         onUserMutated(user.id)
         cloudWriters().updateUserProfiles(updatedUser)
       } else if (assetType == "ENTRY_EFFECT" && user.equippedEntryEffectId == assetId) {
         val updatedUser = user.copy(equippedEntryEffectId = null)
+        database.userDao().updateUser(updatedUser)
+        onUserMutated(user.id)
+        cloudWriters().updateUserProfiles(updatedUser)
+      } else if (assetType == "BUBBLE" && user.chatBubbleId == assetId) {
+        val updatedUser = user.copy(chatBubbleId = "")
+        database.userDao().updateUser(updatedUser)
+        onUserMutated(user.id)
+        cloudWriters().updateUserProfiles(updatedUser)
+      } else if (assetType == "PROFILE_CARD" && user.equippedProfileCardId == assetId) {
+        val updatedUser = user.copy(equippedProfileCardId = "")
+        database.userDao().updateUser(updatedUser)
+        onUserMutated(user.id)
+        cloudWriters().updateUserProfiles(updatedUser)
+      } else if (assetType == "FLOATING_SCREEN" && user.equippedFloatingScreenId == assetId) {
+        val updatedUser = user.copy(equippedFloatingScreenId = "")
         database.userDao().updateUser(updatedUser)
         onUserMutated(user.id)
         cloudWriters().updateUserProfiles(updatedUser)

@@ -153,9 +153,15 @@ class Converters {
     ReelModerationLogEntity::class,
     VipCeilingOverrideEntity::class,
     EmojiUsageStatEntity::class,
-    RoomEmojiEventEntity::class
+    RoomEmojiEventEntity::class,
+    CpLevelDesignEntity::class,
+    CpHeartEntity::class,
+    CpCardDesignEntity::class,
+    ProfileCardEntity::class,
+    FloatingScreenEntity::class,
+    AdminBadgeConfigEntity::class
   ],
-  version = 18,
+  version = 19,
   exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -1879,6 +1885,186 @@ abstract class LivoDatabase : RoomDatabase() {
       }
     }
 
+    val MIGRATION_18_19 = object : Migration(18, 19) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE users ADD COLUMN activeFrameUrl TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE users ADD COLUMN chatBubbleId TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE users ADD COLUMN equippedProfileCardId TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE users ADD COLUMN equippedFloatingScreenId TEXT NOT NULL DEFAULT ''")
+
+        db.execSQL("ALTER TABLE chat_bubbles ADD COLUMN stretchLeft REAL NOT NULL DEFAULT 0.25")
+        db.execSQL("ALTER TABLE chat_bubbles ADD COLUMN stretchTop REAL NOT NULL DEFAULT 0.25")
+        db.execSQL("ALTER TABLE chat_bubbles ADD COLUMN stretchRight REAL NOT NULL DEFAULT 0.75")
+        db.execSQL("ALTER TABLE chat_bubbles ADD COLUMN stretchBottom REAL NOT NULL DEFAULT 0.75")
+        db.execSQL("ALTER TABLE chat_bubbles ADD COLUMN textTheme TEXT NOT NULL DEFAULT 'LIGHT'")
+
+        db.execSQL("ALTER TABLE entry_effects ADD COLUMN entryBannerImageUrl TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE entry_effects ADD COLUMN entryEffectVideoUrl TEXT NOT NULL DEFAULT ''")
+
+        db.execSQL("ALTER TABLE dynamic_gifts ADD COLUMN animationBase64 TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE dynamic_gifts ADD COLUMN animationMimeType TEXT NOT NULL DEFAULT ''")
+
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `cp_level_designs` (
+            `level` INTEGER NOT NULL,
+            `levelTitle` TEXT NOT NULL,
+            `primaryColorHex` INTEGER NOT NULL,
+            `secondaryColorHex` INTEGER NOT NULL,
+            `borderColorHex` INTEGER NOT NULL,
+            `heartColorHex` INTEGER NOT NULL,
+            `glowColorHex` INTEGER NOT NULL,
+            `textColorHex` INTEGER NOT NULL,
+            `backgroundColorHex` INTEGER NOT NULL,
+            `gradientStartHex` INTEGER NOT NULL,
+            `gradientEndHex` INTEGER NOT NULL,
+            `backgroundImageUrl` TEXT NOT NULL,
+            `frameImageUrl` TEXT NOT NULL,
+            `leftFrameUrl` TEXT NOT NULL,
+            `rightFrameUrl` TEXT NOT NULL,
+            `heartId` TEXT NOT NULL,
+            `heartScale` REAL NOT NULL,
+            `heartOffsetY` REAL NOT NULL,
+            `heartGlowEnabled` INTEGER NOT NULL,
+            `animationStyle` TEXT NOT NULL,
+            `sparkleEnabled` INTEGER NOT NULL,
+            `showDurationBadge` INTEGER NOT NULL,
+            `durationLabelPrefix` TEXT NOT NULL,
+            `durationLabelSuffix` TEXT NOT NULL,
+            `compactBadgeEnabled` INTEGER NOT NULL,
+            `compactBadgeStyle` TEXT NOT NULL,
+            `badgeIconUrl` TEXT NOT NULL,
+            `updatedAt` INTEGER NOT NULL,
+            PRIMARY KEY(`level`)
+          )
+          """.trimIndent()
+        )
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `cp_hearts` (
+            `heartId` TEXT NOT NULL,
+            `name` TEXT NOT NULL,
+            `description` TEXT NOT NULL,
+            `mediaUrl` TEXT NOT NULL,
+            `mimeType` TEXT NOT NULL,
+            `isAnimated` INTEGER NOT NULL,
+            `defaultScale` REAL NOT NULL,
+            `defaultOffsetY` REAL NOT NULL,
+            `glowColorHex` INTEGER NOT NULL,
+            `glowEnabled` INTEGER NOT NULL,
+            `animationStyle` TEXT NOT NULL,
+            `assignedLevelsCsv` TEXT NOT NULL,
+            `isEnabled` INTEGER NOT NULL,
+            `createdBy` TEXT NOT NULL,
+            `updatedAt` INTEGER NOT NULL,
+            PRIMARY KEY(`heartId`)
+          )
+          """.trimIndent()
+        )
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `cp_card_designs` (
+            `designId` TEXT NOT NULL,
+            `name` TEXT NOT NULL,
+            `targetLevel` INTEGER NOT NULL,
+            `status` TEXT NOT NULL,
+            `primaryColorHex` INTEGER NOT NULL,
+            `secondaryColorHex` INTEGER NOT NULL,
+            `borderColorHex` INTEGER NOT NULL,
+            `heartColorHex` INTEGER NOT NULL,
+            `glowColorHex` INTEGER NOT NULL,
+            `textColorHex` INTEGER NOT NULL,
+            `backgroundColorHex` INTEGER NOT NULL,
+            `gradientStartHex` INTEGER NOT NULL,
+            `gradientEndHex` INTEGER NOT NULL,
+            `backgroundImageUrl` TEXT NOT NULL,
+            `frameImageUrl` TEXT NOT NULL,
+            `heartId` TEXT NOT NULL,
+            `animationStyle` TEXT NOT NULL,
+            `aiPrompt` TEXT NOT NULL,
+            `aiSummary` TEXT NOT NULL,
+            `createdBy` TEXT NOT NULL,
+            `updatedAt` INTEGER NOT NULL,
+            PRIMARY KEY(`designId`)
+          )
+          """.trimIndent()
+        )
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `profile_cards` (
+            `cardId` TEXT NOT NULL,
+            `name` TEXT NOT NULL,
+            `description` TEXT NOT NULL,
+            `mediaUrl` TEXT NOT NULL,
+            `primaryColorHex` INTEGER NOT NULL,
+            `secondaryColorHex` INTEGER NOT NULL,
+            `borderColorHex` INTEGER NOT NULL,
+            `textColorHex` INTEGER NOT NULL,
+            `isAnimated` INTEGER NOT NULL,
+            `coinPrice` INTEGER NOT NULL,
+            `isFree` INTEGER NOT NULL,
+            `isVipOnly` INTEGER NOT NULL,
+            `minVipLevel` INTEGER NOT NULL,
+            `durationDays` INTEGER NOT NULL,
+            `isEnabled` INTEGER NOT NULL,
+            `sortOrder` INTEGER NOT NULL,
+            `status` TEXT NOT NULL,
+            `createdBy` TEXT NOT NULL,
+            `updatedAt` INTEGER NOT NULL,
+            PRIMARY KEY(`cardId`)
+          )
+          """.trimIndent()
+        )
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `floating_screens` (
+            `screenId` TEXT NOT NULL,
+            `name` TEXT NOT NULL,
+            `description` TEXT NOT NULL,
+            `mediaUrl` TEXT NOT NULL,
+            `videoUrl` TEXT NOT NULL,
+            `animationStyle` TEXT NOT NULL,
+            `primaryColorHex` INTEGER NOT NULL,
+            `secondaryColorHex` INTEGER NOT NULL,
+            `durationSec` INTEGER NOT NULL,
+            `coinPrice` INTEGER NOT NULL,
+            `isFree` INTEGER NOT NULL,
+            `isVipOnly` INTEGER NOT NULL,
+            `minVipLevel` INTEGER NOT NULL,
+            `durationDays` INTEGER NOT NULL,
+            `isEnabled` INTEGER NOT NULL,
+            `sortOrder` INTEGER NOT NULL,
+            `status` TEXT NOT NULL,
+            `createdBy` TEXT NOT NULL,
+            `updatedAt` INTEGER NOT NULL,
+            PRIMARY KEY(`screenId`)
+          )
+          """.trimIndent()
+        )
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `admin_badge_config` (
+            `id` TEXT NOT NULL,
+            `badgeName` TEXT NOT NULL,
+            `badgeIconUrl` TEXT NOT NULL,
+            `adminCrownColorHex` INTEGER NOT NULL,
+            `leaderCrownColorHex` INTEGER NOT NULL,
+            `superAdminColorHex` INTEGER NOT NULL,
+            `officialColorHex` INTEGER NOT NULL,
+            `showInRooms` INTEGER NOT NULL,
+            `showInChat` INTEGER NOT NULL,
+            `showInProfile` INTEGER NOT NULL,
+            `showInLeaderboards` INTEGER NOT NULL,
+            `isEnabled` INTEGER NOT NULL,
+            `updatedBy` TEXT NOT NULL,
+            `updatedAt` INTEGER NOT NULL,
+            PRIMARY KEY(`id`)
+          )
+          """.trimIndent()
+        )
+      }
+    }
+
     fun getDatabase(context: Context): LivoDatabase {
       return INSTANCE ?: synchronized(this) {
         val instance = Room.databaseBuilder(
@@ -1900,7 +2086,8 @@ abstract class LivoDatabase : RoomDatabase() {
             MIGRATION_14_15,
             MIGRATION_15_16,
             MIGRATION_16_17,
-            MIGRATION_17_18
+            MIGRATION_17_18,
+            MIGRATION_18_19
           )
           .fallbackToDestructiveMigration()
           .build()

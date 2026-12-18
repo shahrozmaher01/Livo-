@@ -418,4 +418,183 @@ object LivoImageProcessor {
       File(dir, "${key}_bg.hash").delete()
     }
   }
+
+  // =========================================================================
+  // Transparent PNG/GIF/WebP & Video Gift Animation Base64 Helpers
+  // =========================================================================
+  data class EncodedMediaAsset(
+    val dataUri: String,
+    val rawBase64: String,
+    val mimeType: String,
+    val rawByteSize: Int,
+    val isAnimated: Boolean,
+    val hash: String
+  )
+
+  fun encodeGiftAnimationFileToBase64(
+    context: Context,
+    uri: Uri,
+    maxRawBytes: Int = 700_000
+  ): Result<EncodedMediaAsset> {
+    return try {
+      val resolver = context.contentResolver
+      val detectedMime = resolver.getType(uri)?.lowercase().orEmpty()
+      val input = resolver.openInputStream(uri)
+        ?: return Result.failure(IllegalStateException("Unable to open selected animation file."))
+      val bytes = input.use { it.readBytes() }
+      if (bytes.isEmpty()) {
+        return Result.failure(IllegalStateException("Selected animation file is empty."))
+      }
+      if (bytes.size > maxRawBytes) {
+        return Result.failure(
+          IllegalArgumentException(
+            "Gift animation exceeds ${maxRawBytes / 1024} KB limit (${bytes.size / 1024} KB selected)."
+          )
+        )
+      }
+      val mimeType = when {
+        detectedMime.contains("mp4") -> "video/mp4"
+        detectedMime.contains("webm") -> "video/webm"
+        detectedMime.contains("gif") -> "image/gif"
+        detectedMime.contains("webp") -> "image/webp"
+        bytes.size >= 3 && bytes[0] == 'G'.code.toByte() && bytes[1] == 'I'.code.toByte() && bytes[2] == 'F'.code.toByte() -> "image/gif"
+        bytes.size >= 12 && String(bytes, 0, 4, Charsets.US_ASCII) == "RIFF" && String(bytes, 8, 4, Charsets.US_ASCII) == "WEBP" -> "image/webp"
+        else -> "video/mp4"
+      }
+      val rawB64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
+      val dataUri = "data:$mimeType;base64,$rawB64"
+      Result.success(
+        EncodedMediaAsset(
+          dataUri = dataUri,
+          rawBase64 = rawB64,
+          mimeType = mimeType,
+          rawByteSize = bytes.size,
+          isAnimated = true,
+          hash = sha256Hex(bytes)
+        )
+      )
+    } catch (t: Throwable) {
+      Log.e(TAG, "encodeGiftAnimationFileToBase64 failed: ${t.message}", t)
+      Result.failure(t)
+    }
+  }
+
+  fun processTransparentAssetToBase64(
+    context: Context,
+    uri: Uri,
+    maxWidth: Int = 512,
+    maxHeight: Int = 512,
+    maxRawBytes: Int = 550_000,
+    preserveAnimatedIfUnderCap: Boolean = true
+  ): Result<EncodedMediaAsset> {
+    return try {
+      val resolver = context.contentResolver
+      val detectedMime = resolver.getType(uri)?.lowercase().orEmpty()
+      val input = resolver.openInputStream(uri)
+        ?: return Result.failure(IllegalStateException("Unable to open image file."))
+      val rawBytes = input.use { it.readBytes() }
+      if (rawBytes.isEmpty()) {
+        return Result.failure(IllegalStateException("Selected image file is empty."))
+      }
+
+      val isGif = detectedMime.contains("gif") ||
+        (rawBytes.size >= 3 && rawBytes[0] == 'G'.code.toByte() && rawBytes[1] == 'I'.code.toByte() && rawBytes[2] == 'F'.code.toByte())
+      val isWebp = detectedMime.contains("webp") ||
+        (rawBytes.size >= 12 && String(rawBytes, 0, 4, Charsets.US_ASCII) == "RIFF" && String(rawBytes, 8, 4, Charsets.US_ASCII) == "WEBP")
+
+      if (preserveAnimatedIfUnderCap && (isGif || isWebp) && rawBytes.size <= maxRawBytes) {
+        val mime = if (isGif) "image/gif" else "image/webp"
+        val rawB64 = Base64.encodeToString(rawBytes, Base64.NO_WRAP)
+        return Result.success(
+          EncodedMediaAsset(
+            dataUri = "data:$mime;base64,$rawB64",
+            rawBase64 = rawB64,
+            mimeType = mime,
+            rawByteSize = rawBytes.size,
+            isAnimated = isGif || isWebp,
+            hash = sha256Hex(rawBytes)
+          )
+        )
+      }
+
+      val tempFile = File(context.cacheDir, "livo_alpha_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}")
+      try {
+        FileOutputStream(tempFile).use { it.write(rawBytes) }
+        val decoded = decodeDownsampledWithExif(tempFile)
+          ?: return Result.failure(IllegalStateException("Unsupported or corrupted transparent asset."))
+        var current = scaleToFit(decoded, maxWidth, maxHeight)
+        if (current !== decoded) decoded.recycle()
+
+        var outBytes = ByteArray(0)
+        var attempt = 0
+        while (attempt < 5) {
+          val baos = ByteArrayOutputStream()
+          current.compress(Bitmap.CompressFormat.PNG, 100, baos)
+          outBytes = baos.toByteArray()
+          if (outBytes.size <= maxRawBytes) break
+          val nextW = (current.width * 0.78f).roundToInt().coerceAtLeast(48)
+          val nextH = (current.height * 0.78f).roundToInt().coerceAtLeast(48)
+          val smaller = Bitmap.createScaledBitmap(current, nextW, nextH, true)
+          if (smaller !== current) current.recycle()
+          current = smaller
+          attempt++
+        }
+        current.recycle()
+
+        if (outBytes.isEmpty() || outBytes.size > maxRawBytes) {
+          return Result.failure(
+            IllegalArgumentException("Transparent asset exceeds ${maxRawBytes / 1024} KB limit even after scaling.")
+          )
+        }
+        val rawB64 = Base64.encodeToString(outBytes, Base64.NO_WRAP)
+        Result.success(
+          EncodedMediaAsset(
+            dataUri = "data:image/png;base64,$rawB64",
+            rawBase64 = rawB64,
+            mimeType = "image/png",
+            rawByteSize = outBytes.size,
+            isAnimated = false,
+            hash = sha256Hex(outBytes)
+          )
+        )
+      } finally {
+        runCatching { tempFile.delete() }
+      }
+    } catch (t: Throwable) {
+      Log.e(TAG, "processTransparentAssetToBase64 failed: ${t.message}", t)
+      Result.failure(t)
+    }
+  }
+
+  fun decodeDataUriToCacheFile(
+    context: Context,
+    dataUriOrBase64: String,
+    fileKey: String,
+    fallbackExtension: String = "mp4"
+  ): File? {
+    if (dataUriOrBase64.isBlank()) return null
+    val lower = dataUriOrBase64.lowercase()
+    val ext = when {
+      lower.contains("video/webm") -> "webm"
+      lower.contains("video/mp4") -> "mp4"
+      lower.contains("image/gif") -> "gif"
+      lower.contains("image/webp") -> "webp"
+      lower.contains("image/png") -> "png"
+      else -> fallbackExtension
+    }
+    val safeKey = fileKey.replace(Regex("[^a-zA-Z0-9_-]"), "_").take(64).ifBlank { "asset" }
+    val dir = File(context.cacheDir, "decoded_media").apply { mkdirs() }
+    val outFile = File(dir, "$safeKey.$ext")
+    if (outFile.exists() && outFile.length() > 0L) return outFile
+    return try {
+      val raw = extractRawBase64(dataUriOrBase64)
+      val bytes = Base64.decode(raw, Base64.DEFAULT)
+      if (bytes.isEmpty()) return null
+      FileOutputStream(outFile).use { it.write(bytes) }
+      outFile
+    } catch (t: Throwable) {
+      Log.w(TAG, "decodeDataUriToCacheFile failed: ${t.message}")
+      null
+    }
+  }
 }

@@ -17,9 +17,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.model.AdminBadgeConfigEntity
 import com.example.data.model.RoomEntity
 import com.example.data.model.UserEntity
 import com.example.data.repository.LivoRepository
+import com.example.data.repository.observeAdminBadgeConfig
 import com.example.ui.components.*
 import com.example.ui.theme.*
 import kotlinx.coroutines.launch
@@ -38,6 +40,7 @@ fun SearchScreen(
   var roomResults by remember { mutableStateOf<List<RoomEntity>>(emptyList()) }
   var userResults by remember { mutableStateOf<List<UserEntity>>(emptyList()) }
   var isSearching by remember { mutableStateOf(false) }
+  val adminBadgeCfg by repository.managerAssets.observeAdminBadgeConfig().collectAsState(initial = AdminBadgeConfigEntity())
 
   fun performSearch() {
     if (searchQuery.isBlank()) {
@@ -198,10 +201,10 @@ fun SearchScreen(
                   verticalAlignment = Alignment.CenterVertically,
                   modifier = Modifier.padding(12.dp)
                 ) {
-                  VipFrameAvatar(
-                    avatarUrl = user.avatarUrl,
-                    vipLevel = vipLevel,
-                    fallbackFrameId = user.equippedFrameId,
+                  UserAvatar(
+                    photoUrl = user.avatarUrl,
+                    frameUrl = user.activeFrameUrl,
+                    equippedFrameId = user.equippedFrameId,
                     size = 48.dp
                   )
                   Spacer(modifier = Modifier.width(12.dp))
@@ -213,7 +216,9 @@ fun SearchScreen(
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp
                       )
-                      Spacer(modifier = Modifier.width(6.dp))
+                      Spacer(modifier = Modifier.width(5.dp))
+                      AdminBadge(role = user.role, badgeConfig = adminBadgeCfg, size = 16.dp)
+                      Spacer(modifier = Modifier.width(4.dp))
                       if (vipLevel > 0) {
                         VipBadgePill(vipLevel = vipLevel, compact = true)
                         Spacer(modifier = Modifier.width(4.dp))

@@ -26,11 +26,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.model.AdminBadgeConfigEntity
 import com.example.data.model.AgencyMemberEntity
 import com.example.data.model.RoomEntity
 import com.example.data.model.UserEntity
 import com.example.data.model.UserLevelProgressEntity
 import com.example.data.repository.LivoRepository
+import com.example.data.repository.observeAdminBadgeConfig
+import com.example.data.repository.observeAllProfileCards
 import com.example.ui.screens.reels.LivoMediaThumbnailImage
 import com.example.ui.screens.reels.StoryViewerDialog
 import com.example.ui.theme.*
@@ -66,6 +69,28 @@ fun UserProfileSheet(
   val targetCouple by repository.coupleAndMentions
     .observeActiveCoupleForUser(targetUser.id)
     .collectAsState(initial = null)
+  val cpLevelDesign by remember(targetCouple?.coupleLevel) {
+    repository.cp.observeCpLevelDesign(targetCouple?.coupleLevel ?: 1)
+  }.collectAsState(initial = null)
+  val allCpHearts by repository.cp.observeAllCpHearts().collectAsState(initial = emptyList())
+  val adminBadgeCfg by repository.managerAssets
+    .observeAdminBadgeConfig()
+    .collectAsState(initial = AdminBadgeConfigEntity())
+  val allProfileCards by repository.managerAssets
+    .observeAllProfileCards()
+    .collectAsState(initial = emptyList())
+  val equippedProfileCard = remember(allProfileCards, targetUser.equippedProfileCardId) {
+    val cardId = targetUser.equippedProfileCardId
+    if (cardId.isBlank()) null else allProfileCards.firstOrNull { it.cardId == cardId }
+  }
+  val targetCpHeart = remember(allCpHearts, cpLevelDesign, targetCouple?.coupleLevel) {
+    val level = targetCouple?.coupleLevel ?: 1
+    val designHeartId = cpLevelDesign?.heartId.orEmpty()
+    if (designHeartId.isNotBlank()) allCpHearts.firstOrNull { it.heartId == designHeartId }
+    else allCpHearts.firstOrNull { h ->
+      h.isEnabled && h.assignedLevelsCsv.split(",").any { it.trim().toIntOrNull() == level }
+    }
+  }
   val targetBadges by repository.managerAssets
     .observeUserBadges(targetUser.id)
     .collectAsState(initial = emptyList())
@@ -113,45 +138,76 @@ fun UserProfileSheet(
         .verticalScroll(rememberScrollState())
         .padding(horizontal = 20.dp, vertical = 14.dp)
     ) {
-      val hasStory = targetStories.isNotEmpty()
-      Box(
-        contentAlignment = Alignment.Center,
-        modifier = if (hasStory) {
-          Modifier
-            .size(86.dp)
-            .clip(CircleShape)
-            .background(
-              Brush.sweepGradient(listOf(LivoGold, LivoRose, Color(0xFF9333EA), Color(0xFF38BDF8), LivoGold))
+      ProfileCardDecorationOverlay(card = equippedProfileCard) {
+        Column(
+          horizontalAlignment = Alignment.CenterHorizontally,
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = if (equippedProfileCard != null) 12.dp else 0.dp, vertical = if (equippedProfileCard != null) 12.dp else 0.dp)
+        ) {
+          val hasStory = targetStories.isNotEmpty()
+          Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.size(if (hasStory) 90.dp else 84.dp)
+          ) {
+            Box(
+              contentAlignment = Alignment.Center,
+              modifier = if (hasStory) {
+                Modifier
+                  .size(86.dp)
+                  .clip(CircleShape)
+                  .background(
+                    Brush.sweepGradient(listOf(LivoGold, LivoRose, Color(0xFF9333EA), Color(0xFF38BDF8), LivoGold))
+                  )
+                  .padding(3.dp)
+                  .clickable { showTargetStoryViewer = true }
+                  .testTag("user_sheet_story_ring")
+              } else {
+                Modifier.size(80.dp)
+              }
+            ) {
+              UserAvatar(
+                photoUrl = targetUser.avatarUrl,
+                frameUrl = targetUser.activeFrameUrl,
+                equippedFrameId = targetUser.equippedFrameId,
+                size = 78.dp
+              )
+            }
+            if (targetCouple != null && targetCouple!!.status.equals("ACTIVE", true)) {
+              CompactCpProfileBadge(
+                relationship = targetCouple,
+                levelDesign = cpLevelDesign,
+                modifier = Modifier
+                  .align(Alignment.BottomCenter)
+                  .offset(y = 6.dp)
+              )
+            }
+          }
+
+          Spacer(modifier = Modifier.height(10.dp))
+
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+              text = targetUser.nickname,
+              color = vipNameColor(targetVipLevel, MaterialTheme.colorScheme.onSurface),
+              fontWeight = FontWeight.Bold,
+              fontSize = 17.sp
             )
-            .padding(3.dp)
-            .clickable { showTargetStoryViewer = true }
-            .testTag("user_sheet_story_ring")
-        } else {
-          Modifier.size(78.dp)
-        }
-      ) {
-        VipFrameAvatar(
-          avatarUrl = targetUser.avatarUrl,
-          vipLevel = targetVipLevel,
-          fallbackFrameId = targetUser.equippedFrameId,
-          size = 78.dp
-        )
-      }
-
-      Spacer(modifier = Modifier.height(10.dp))
-
-      Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(
-          text = targetUser.nickname,
-          color = vipNameColor(targetVipLevel, MaterialTheme.colorScheme.onSurface),
-          fontWeight = FontWeight.Bold,
-          fontSize = 17.sp
-        )
-        Spacer(modifier = Modifier.width(6.dp))
-        LevelBadge(level = targetUser.level)
-        if (targetCouple != null) {
-          Spacer(modifier = Modifier.width(4.dp))
-          CpLevelBadge(cpLevel = targetCouple!!.coupleLevel, compact = true)
+            if (adminBadgeCfg.showInProfile) {
+              Spacer(modifier = Modifier.width(6.dp))
+              AdminBadge(
+                role = targetUser.role,
+                badgeConfig = adminBadgeCfg,
+                size = 20.dp
+              )
+            }
+            Spacer(modifier = Modifier.width(6.dp))
+            LevelBadge(level = targetUser.level)
+            if (targetCouple != null) {
+              Spacer(modifier = Modifier.width(4.dp))
+              CpLevelBadge(cpLevel = targetCouple!!.coupleLevel, compact = true)
+            }
+          }
         }
       }
 
@@ -260,24 +316,13 @@ fun UserProfileSheet(
         fontWeight = FontWeight.Bold
       )
 
-      val activeCoupleName = targetCouple?.let { rel ->
-        if (rel.partnerOneId == targetUser.id) rel.partnerTwoName else rel.partnerOneName
-      }
-      if (activeCoupleName != null) {
-        Spacer(modifier = Modifier.height(6.dp))
-        Surface(
-          shape = RoundedCornerShape(10.dp),
-          color = LivoRose.copy(alpha = 0.18f),
-          border = BorderStroke(0.8.dp, LivoRose.copy(alpha = 0.45f))
-        ) {
-          Text(
-            text = "💞 ${targetCouple?.relationshipTitle} with $activeCoupleName (Lv.${targetCouple?.coupleLevel})",
-            color = LivoRose,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-          )
-        }
+      if (targetCouple != null && targetCouple!!.status.equals("ACTIVE", true)) {
+        Spacer(modifier = Modifier.height(10.dp))
+        FullCpRelationshipCard(
+          relationship = targetCouple,
+          levelDesign = cpLevelDesign,
+          customHeart = targetCpHeart
+        )
       } else if (cpPartner != null) {
         Spacer(modifier = Modifier.height(6.dp))
         Surface(

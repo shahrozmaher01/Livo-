@@ -21,11 +21,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.model.AdminBadgeConfigEntity
 import com.example.data.model.RankingItem
 import com.example.data.model.RankingPeriod
 import com.example.data.model.RankingType
 import com.example.data.model.UserEntity
 import com.example.data.repository.LivoRepository
+import com.example.data.repository.observeAdminBadgeConfig
 import com.example.ui.components.*
 import com.example.ui.theme.*
 import kotlinx.coroutines.launch
@@ -49,6 +51,9 @@ fun RankingsScreen(
   val topCharmProgress by repository.charmWealthLevels.observeTopCharmProgress().collectAsState(initial = emptyList())
   val topWealthProgress by repository.charmWealthLevels.observeTopWealthProgress().collectAsState(initial = emptyList())
   val topCouples by repository.coupleAndMentions.observeTopCouples().collectAsState(initial = emptyList())
+  val allUsers by repository.observeAllUsers().collectAsState(initial = emptyList())
+  val usersById = remember(allUsers) { allUsers.associateBy { it.id } }
+  val adminBadgeCfg by repository.managerAssets.observeAdminBadgeConfig().collectAsState(initial = AdminBadgeConfigEntity())
 
   val rankings = remember(selectedType, selectedPeriod, baseRankings, topCharmProgress, topWealthProgress, topCouples) {
     when (selectedType) {
@@ -220,9 +225,12 @@ fun RankingsScreen(
           modifier = Modifier.fillMaxSize()
         ) {
           items(rankings, key = { "${selectedType}_${selectedPeriod}_${it.entityId}" }) { item ->
+            val matchedUser = if (selectedType != RankingType.ROOM) usersById[item.entityId] else null
             RankingRow(
               item = item,
               rankingType = selectedType,
+              matchedUser = matchedUser,
+              adminBadgeConfig = adminBadgeCfg,
               onClick = {
                 if (selectedType == RankingType.ROOM) {
                   onOpenRoom(item.entityId)
@@ -247,6 +255,8 @@ fun RankingsScreen(
 fun RankingRow(
   item: RankingItem,
   rankingType: RankingType,
+  matchedUser: UserEntity? = null,
+  adminBadgeConfig: AdminBadgeConfigEntity? = null,
   onClick: () -> Unit
 ) {
   val themeState = LocalLivoThemeState.current
@@ -289,9 +299,10 @@ fun RankingRow(
 
       Spacer(modifier = Modifier.width(12.dp))
 
-      AvatarWithFrame(
-        avatarUrl = item.avatarUrl,
-        frameId = item.frameId,
+      UserAvatar(
+        photoUrl = item.avatarUrl,
+        frameUrl = matchedUser?.activeFrameUrl,
+        equippedFrameId = matchedUser?.equippedFrameId ?: item.frameId,
         size = 46.dp
       )
 
@@ -307,6 +318,10 @@ fun RankingRow(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
           )
+          if (rankingType != RankingType.ROOM && matchedUser != null) {
+            Spacer(modifier = Modifier.width(5.dp))
+            AdminBadge(role = matchedUser.role, badgeConfig = adminBadgeConfig, size = 16.dp)
+          }
           if (rankingType == RankingType.CP) {
             Spacer(modifier = Modifier.width(6.dp))
             CpLevelBadge(cpLevel = item.level, compact = true)

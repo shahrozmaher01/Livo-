@@ -63,7 +63,13 @@ suspend fun LivoCloudWriters.syncChatBubble(b: ChatBubbleEntity): Result<Unit> =
     "textColorHex" to b.textColorHex, "coinPrice" to b.coinPrice, "isFree" to b.isFree,
     "isVipOnly" to b.isVipOnly, "durationDays" to b.durationDays, "isEnabled" to b.isEnabled,
     "sortOrder" to b.sortOrder, "status" to b.status, "parentAssetId" to b.parentAssetId,
-    "aiPrompt" to b.aiPrompt, "createdBy" to b.createdBy, "updatedAt" to FieldValue.serverTimestamp()
+    "aiPrompt" to b.aiPrompt,
+    "stretchLeft" to b.stretchLeft.coerceIn(0.05f, 0.45f),
+    "stretchTop" to b.stretchTop.coerceIn(0.05f, 0.45f),
+    "stretchRight" to b.stretchRight.coerceIn(0.55f, 0.95f),
+    "stretchBottom" to b.stretchBottom.coerceIn(0.55f, 0.95f),
+    "textTheme" to if (b.textTheme.equals("DARK", ignoreCase = true)) "DARK" else "LIGHT",
+    "createdBy" to b.createdBy, "updatedAt" to FieldValue.serverTimestamp()
   ))
 
 suspend fun LivoCloudWriters.syncSoundWave(w: SoundWaveEntity): Result<Unit> =
@@ -91,7 +97,10 @@ suspend fun LivoCloudWriters.syncEntryEffect(e: EntryEffectEntity): Result<Unit>
   writeDoc("entry_effects", e.effectId, mapOf(
     "effectId" to e.effectId, "name" to e.name, "description" to e.description,
     "mediaUrl" to e.mediaUrl, "videoUrl" to e.videoUrl, "soundUrl" to e.soundUrl,
-    "backgroundUrl" to e.backgroundUrl, "animationStyle" to e.animationStyle,
+    "backgroundUrl" to e.backgroundUrl,
+    "entryBannerImageUrl" to e.entryBannerImageUrl.take(440_000),
+    "entryEffectVideoUrl" to e.entryEffectVideoUrl.take(1950),
+    "animationStyle" to e.animationStyle,
     "speedMultiplier" to e.speedMultiplier, "displayPosition" to e.displayPosition,
     "category" to e.category, "isVipOnly" to e.isVipOnly, "minVipLevel" to e.minVipLevel,
     "durationDays" to e.durationDays, "primaryColorHex" to e.primaryColorHex,
@@ -445,7 +454,12 @@ fun LivoCloudSyncEngine.attachPlatformUpgradeListeners(uid: String) {
             durationDays = d.intVal("durationDays", -1), isEnabled = d.boolVal("isEnabled", true),
             sortOrder = d.intVal("sortOrder", 1), status = d.str("status", "PUBLISHED"),
             parentAssetId = d.str("parentAssetId"), aiPrompt = d.str("aiPrompt"),
-            createdBy = d.str("createdBy", "OFFICIAL")
+            createdBy = d.str("createdBy", "OFFICIAL"),
+            stretchLeft = ((d.get("stretchLeft") as? Number)?.toFloat() ?: 0.25f),
+            stretchTop = ((d.get("stretchTop") as? Number)?.toFloat() ?: 0.25f),
+            stretchRight = ((d.get("stretchRight") as? Number)?.toFloat() ?: 0.75f),
+            stretchBottom = ((d.get("stretchBottom") as? Number)?.toFloat() ?: 0.75f),
+            textTheme = d.str("textTheme", "LIGHT")
           ))
         }
       }
@@ -671,7 +685,9 @@ fun LivoCloudSyncEngine.attachPlatformUpgradeListeners(uid: String) {
             status = d.str("status", "PUBLISHED"),
             parentAssetId = d.str("parentAssetId"),
             aiPrompt = d.str("aiPrompt"),
-            aiAnalysis = d.str("aiAnalysis")
+            aiAnalysis = d.str("aiAnalysis"),
+            entryBannerImageUrl = d.str("entryBannerImageUrl"),
+            entryEffectVideoUrl = d.str("entryEffectVideoUrl")
           ))
         }
       }
@@ -813,4 +829,5 @@ fun LivoCloudSyncEngine.attachPlatformUpgradeListeners(uid: String) {
       ))
     }
   })
+  attachCosmeticAndCpStudioListeners()
 }

@@ -1,0 +1,771 @@
+package com.example.ui.components
+
+import android.graphics.Bitmap
+import android.graphics.Rect
+import android.net.Uri
+import android.os.Build
+import android.view.ViewGroup
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
+import coil.ImageLoader
+import coil.compose.AsyncImage
+import coil.decode.GifDecoder
+import coil.decode.ImageDecoderDecoder
+import coil.request.ImageRequest
+import com.example.data.media.CloudinaryUploader
+import com.example.data.media.LivoImageProcessor
+import com.example.data.model.AdminBadgeConfigEntity
+import com.example.data.model.ChatBubbleEntity
+import com.example.data.model.ProfileCardEntity
+import com.example.data.model.RoomEntryEvent
+import com.example.data.model.UserRole
+import com.example.data.remote.cloud.LivoCloudMediaManager
+import com.example.ui.theme.DarkSurfaceElevated
+import com.example.ui.theme.LivoCyan
+import com.example.ui.theme.LivoGold
+import com.example.ui.theme.LivoViolet
+import com.example.ui.theme.SpeakingGreen
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import java.io.File
+import kotlin.math.roundToInt
+
+private val OFFICIAL_ADMIN_BADGE_ROLES = setOf(
+  UserRole.ADMIN,
+  UserRole.ADMIN_LEADER,
+  UserRole.SUPER_ADMIN,
+  UserRole.OFFICIAL
+)
+
+fun isAdminBadgeEligible(role: UserRole): Boolean = role in OFFICIAL_ADMIN_BADGE_ROLES
+
+fun resolveBubbleTextColor(bubble: ChatBubbleEntity?): Color {
+  if (bubble == null) return Color.White
+  return when (bubble.textTheme.trim().uppercase()) {
+    "DARK" -> Color(0xFF111827)
+    "LIGHT" -> Color.White
+    else -> Color(bubble.textColorHex)
+  }
+}
+
+@Composable
+fun rememberAnimatedImageLoader(): ImageLoader {
+  val context = LocalContext.current
+  return remember(context) {
+    ImageLoader.Builder(context)
+      .components {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+          add(ImageDecoderDecoder.Factory())
+        } else {
+          add(GifDecoder.Factory())
+        }
+      }
+      .crossfade(false)
+      .build()
+  }
+}
+
+@Composable
+fun AnimatedCosmeticImage(
+  mediaUrl: String?,
+  contentDescription: String?,
+  modifier: Modifier = Modifier,
+  contentScale: ContentScale = ContentScale.Fit,
+  placeholderIcon: ImageVector? = null
+) {
+  val context = LocalContext.current
+  val source = mediaUrl?.trim().orEmpty()
+  if (source.isBlank()) {
+    if (placeholderIcon != null) {
+      Box(contentAlignment = Alignment.Center, modifier = modifier) {
+        Icon(
+          imageVector = placeholderIcon,
+          contentDescription = contentDescription,
+          tint = Color.White.copy(alpha = 0.7f),
+          modifier = Modifier.fillMaxSize(0.5f)
+        )
+      }
+    }
+    return
+  }
+
+  val isBase64 = remember(source) { LivoImageProcessor.isBase64ImageSource(source) }
+  val isLivoMedia = remember(source) { source.startsWith("livo-media://", ignoreCase = true) }
+
+  val resolvedFile by produceState<File?>(initialValue = null, key1 = source) {
+    value = withContext(Dispatchers.IO) {
+      when {
+        isLivoMedia -> LivoCloudMediaManager.resolveCachedOrDownloadMediaFile(context, source)
+        isBase64 -> LivoImageProcessor.decodeDataUriToCacheFile(
+          context = context,
+          dataUriOrBase64 = source,
+          fileKey = "cos_${LivoImageProcessor.sha256Hex(source).take(20)}",
+          fallbackExtension = "png"
+        )
+        else -> null
+      }
+    }
+  }
+
+  val modelData: Any? = resolvedFile ?: if (!isBase64 && !isLivoMedia) source else null
+  if (modelData != null) {
+    val loader = rememberAnimatedImageLoader()
+    AsyncImage(
+      model = ImageRequest.Builder(context)
+        .data(modelData)
+        .allowHardware(false)
+        .build(),
+      imageLoader = loader,
+      contentDescription = contentDescription,
+      contentScale = contentScale,
+      modifier = modifier
+    )
+  } else if (isBase64) {
+    LivoMediaImage(
+      model = source,
+      contentDescription = contentDescription,
+      contentScale = contentScale,
+      placeholderIcon = placeholderIcon,
+      modifier = modifier
+    )
+  }
+}
+
+@Composable
+fun UserAvatar(
+  photoUrl: String?,
+  frameUrl: String? = null,
+  size: Dp = 56.dp,
+  isSpeaking: Boolean = false,
+  equippedFrameId: String? = null,
+  fallbackIcon: ImageVector = Icons.Default.Person,
+  modifier: Modifier = Modifier,
+  onClick: (() -> Unit)? = null
+) {
+  val cleanFrameUrl = frameUrl?.trim().orEmpty()
+  val cleanPhotoUrl = photoUrl?.trim().orEmpty()
+
+  val infiniteTransition = rememberInfiniteTransition(label = "user_avatar_pulse")
+  val pulseScale by infiniteTransition.animateFloat(
+    initialValue = 1f,
+    targetValue = if (isSpeaking) 1.12f else 1f,
+    animationSpec = infiniteRepeatable(
+      animation = tween(420, easing = FastOutSlowInEasing),
+      repeatMode = RepeatMode.Reverse
+    ),
+    label = "speaking_pulse"
+  )
+
+  val outerFrameSize = if (cleanFrameUrl.isNotBlank()) size * 1.30f else size
+  val interactiveMod = if (onClick != null) {
+    Modifier
+      .minimumInteractiveComponentSize()
+      .clickable(onClick = onClick)
+  } else {
+    Modifier
+  }
+
+  Box(
+    contentAlignment = Alignment.Center,
+    modifier = modifier
+      .then(interactiveMod)
+      .size(outerFrameSize)
+  ) {
+    if (isSpeaking) {
+      Box(
+        modifier = Modifier
+          .size(size)
+          .scale(pulseScale)
+          .clip(CircleShape)
+          .border(2.5.dp, SpeakingGreen, CircleShape)
+      )
+    }
+
+    if (cleanFrameUrl.isNotBlank()) {
+      if (cleanPhotoUrl.isNotBlank()) {
+        LivoMediaImage(
+          model = cleanPhotoUrl,
+          contentDescription = "User Profile Picture",
+          contentScale = ContentScale.Crop,
+          placeholderIcon = fallbackIcon,
+          modifier = Modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(DarkSurfaceElevated)
+        )
+      } else {
+        Box(
+          contentAlignment = Alignment.Center,
+          modifier = Modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(
+              Brush.linearGradient(
+                listOf(LivoViolet.copy(alpha = 0.65f), LivoCyan.copy(alpha = 0.55f))
+              )
+            )
+        ) {
+          Icon(
+            imageVector = fallbackIcon,
+            contentDescription = "User Profile Picture",
+            tint = Color.White.copy(alpha = 0.9f),
+            modifier = Modifier.size(size * 0.55f)
+          )
+        }
+      }
+      AnimatedCosmeticImage(
+        mediaUrl = cleanFrameUrl,
+        contentDescription = "Avatar Frame",
+        contentScale = ContentScale.Fit,
+        modifier = Modifier
+          .size(outerFrameSize)
+          .testTag("user_avatar_frame_overlay")
+      )
+    } else {
+      AvatarWithFrame(
+        avatarUrl = cleanPhotoUrl,
+        frameId = equippedFrameId,
+        size = size,
+        isSpeaking = isSpeaking,
+        onClick = null
+      )
+    }
+  }
+}
+
+@Composable
+fun AdminBadge(
+  role: UserRole,
+  badgeConfig: AdminBadgeConfigEntity? = null,
+  size: Dp = 18.dp,
+  modifier: Modifier = Modifier,
+  testTag: String = "admin_crown_badge"
+) {
+  if (!isAdminBadgeEligible(role)) return
+  if (badgeConfig?.isEnabled == false) return
+
+  val customIconUrl = badgeConfig?.badgeIconUrl?.trim().orEmpty()
+  val accentColor = when (role) {
+    UserRole.OFFICIAL -> Color(badgeConfig?.officialColorHex ?: 0xFF22D3EE)
+    UserRole.SUPER_ADMIN -> Color(badgeConfig?.superAdminColorHex ?: 0xFFEC4899)
+    UserRole.ADMIN_LEADER -> Color(badgeConfig?.leaderCrownColorHex ?: 0xFFF59E0B)
+    UserRole.ADMIN -> Color(badgeConfig?.adminCrownColorHex ?: 0xFFFACC15)
+    else -> LivoGold
+  }
+
+  if (customIconUrl.isNotBlank()) {
+    AnimatedCosmeticImage(
+      mediaUrl = customIconUrl,
+      contentDescription = badgeConfig?.badgeName?.ifBlank { role.displayName } ?: role.displayName,
+      contentScale = ContentScale.Fit,
+      modifier = modifier
+        .size(size)
+        .testTag(testTag)
+    )
+  } else {
+    Surface(
+      shape = CircleShape,
+      color = accentColor.copy(alpha = 0.22f),
+      border = BorderStroke(1.dp, accentColor),
+      modifier = modifier
+        .size(size)
+        .testTag(testTag)
+    ) {
+      Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+        if (role == UserRole.OFFICIAL || role == UserRole.SUPER_ADMIN) {
+          Icon(
+            imageVector = Icons.Default.Verified,
+            contentDescription = role.displayName,
+            tint = accentColor,
+            modifier = Modifier.size(size * 0.68f)
+          )
+        } else {
+          Canvas(modifier = Modifier.size(size * 0.65f)) {
+            val w = this.size.width
+            val h = this.size.height
+            val crown = Path().apply {
+              moveTo(w * 0.08f, h * 0.85f)
+              lineTo(w * 0.08f, h * 0.34f)
+              lineTo(w * 0.32f, h * 0.56f)
+              lineTo(w * 0.5f, h * 0.14f)
+              lineTo(w * 0.68f, h * 0.56f)
+              lineTo(w * 0.92f, h * 0.34f)
+              lineTo(w * 0.92f, h * 0.85f)
+              close()
+            }
+            drawPath(crown, color = accentColor)
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+fun NinePatchChatBubble(
+  bubble: ChatBubbleEntity?,
+  fallbackBgColor: Color = Color(0xFF1F2347),
+  contentPadding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+  modifier: Modifier = Modifier,
+  content: @Composable (textColor: Color) -> Unit
+) {
+  val context = LocalContext.current
+  val resolvedTextColor = resolveBubbleTextColor(bubble)
+  val mediaUrl = bubble?.mediaUrl?.trim().orEmpty()
+
+  val bubbleBitmap by produceState<Bitmap?>(initialValue = null, key1 = mediaUrl) {
+    if (mediaUrl.isBlank()) {
+      value = null
+      return@produceState
+    }
+    value = withContext(Dispatchers.IO) {
+      when {
+        LivoImageProcessor.isBase64ImageSource(mediaUrl) -> LivoImageProcessor.decodeBase64Bitmap(mediaUrl)
+        mediaUrl.startsWith("livo-media://", ignoreCase = true) -> {
+          val file = LivoCloudMediaManager.resolveCachedOrDownloadMediaFile(context, mediaUrl)
+          if (file != null) android.graphics.BitmapFactory.decodeFile(file.absolutePath) else null
+        }
+        mediaUrl.startsWith("http://", ignoreCase = true) || mediaUrl.startsWith("https://", ignoreCase = true) -> {
+          val file = CloudinaryUploader.downloadFileToCache(context, mediaUrl, "bubble_cache")
+          if (file != null) android.graphics.BitmapFactory.decodeFile(file.absolutePath) else null
+        }
+        else -> null
+      }
+    }
+  }
+
+  val bgBrush = if (bubble != null) {
+    Brush.horizontalGradient(
+      listOf(
+        Color(bubble.bgColorHex),
+        Color(bubble.borderColorHex).copy(alpha = 0.55f)
+      )
+    )
+  } else {
+    Brush.horizontalGradient(listOf(fallbackBgColor, fallbackBgColor))
+  }
+
+  val bmp = bubbleBitmap
+  Box(
+    modifier = modifier
+      .clip(RoundedCornerShape(14.dp))
+      .then(
+        if (bmp == null) {
+          Modifier
+            .background(bgBrush)
+            .then(
+              if (bubble != null) {
+                Modifier.border(1.dp, Color(bubble.borderColorHex).copy(alpha = 0.7f), RoundedCornerShape(14.dp))
+              } else Modifier
+            )
+        } else Modifier
+      )
+  ) {
+    if (bmp != null) {
+      val imageBmp = remember(bmp) { bmp.asImageBitmap() }
+      val sLeft = (bubble?.stretchLeft ?: 0.25f).coerceIn(0.05f, 0.45f)
+      val sTop = (bubble?.stretchTop ?: 0.25f).coerceIn(0.05f, 0.45f)
+      val sRight = (bubble?.stretchRight ?: 0.75f).coerceIn(0.55f, 0.95f)
+      val sBottom = (bubble?.stretchBottom ?: 0.75f).coerceIn(0.55f, 0.95f)
+      Canvas(modifier = Modifier.matchParentSize()) {
+        val bw = imageBmp.width
+        val bh = imageBmp.height
+        val sx1 = (bw * sLeft).roundToInt().coerceIn(1, bw - 2)
+        val sx2 = (bw * sRight).roundToInt().coerceIn(sx1 + 1, bw - 1)
+        val sy1 = (bh * sTop).roundToInt().coerceIn(1, bh - 2)
+        val sy2 = (bh * sBottom).roundToInt().coerceIn(sy1 + 1, bh - 1)
+
+        val dw = size.width.roundToInt().coerceAtLeast(3)
+        val dh = size.height.roundToInt().coerceAtLeast(3)
+        val dx1 = sx1.coerceAtMost(dw / 3)
+        val dx2 = (dw - (bw - sx2)).coerceAtLeast(dx1 + 1)
+        val dy1 = sy1.coerceAtMost(dh / 3)
+        val dy2 = (dh - (bh - sy2)).coerceAtLeast(dy1 + 1)
+
+        val srcCols = intArrayOf(0, sx1, sx2, bw)
+        val srcRows = intArrayOf(0, sy1, sy2, bh)
+        val dstCols = intArrayOf(0, dx1, dx2, dw)
+        val dstRows = intArrayOf(0, dy1, dy2, dh)
+
+        for (row in 0..2) {
+          for (col in 0..2) {
+            val sw = srcCols[col + 1] - srcCols[col]
+            val sh = srcRows[row + 1] - srcRows[row]
+            val tw = dstCols[col + 1] - dstCols[col]
+            val th = dstRows[row + 1] - dstRows[row]
+            if (sw > 0 && sh > 0 && tw > 0 && th > 0) {
+              drawImage(
+                image = imageBmp,
+                srcOffset = IntOffset(srcCols[col], srcRows[row]),
+                srcSize = IntSize(sw, sh),
+                dstOffset = IntOffset(dstCols[col], dstRows[row]),
+                dstSize = IntSize(tw, th)
+              )
+            }
+          }
+        }
+      }
+    }
+    Box(modifier = Modifier.padding(contentPadding)) {
+      content(resolvedTextColor)
+    }
+  }
+}
+
+@Composable
+fun ProfileCardDecorationOverlay(
+  card: ProfileCardEntity?,
+  modifier: Modifier = Modifier,
+  content: @Composable () -> Unit
+) {
+  if (card == null) {
+    Box(modifier = modifier) { content() }
+    return
+  }
+
+  val borderColor = Color(card.borderColorHex)
+  val bgBrush = Brush.linearGradient(
+    listOf(
+      Color(card.primaryColorHex).copy(alpha = 0.88f),
+      Color(card.secondaryColorHex).copy(alpha = 0.82f)
+    )
+  )
+
+  Surface(
+    shape = RoundedCornerShape(18.dp),
+    border = BorderStroke(1.5.dp, borderColor.copy(alpha = 0.85f)),
+    color = Color.Transparent,
+    modifier = modifier
+      .fillMaxWidth()
+      .testTag("profile_card_decoration_overlay")
+  ) {
+    Box(modifier = Modifier.fillMaxWidth().background(bgBrush)) {
+      if (card.mediaUrl.isNotBlank()) {
+        AnimatedCosmeticImage(
+          mediaUrl = card.mediaUrl,
+          contentDescription = card.name,
+          contentScale = ContentScale.Crop,
+          modifier = Modifier.matchParentSize()
+        )
+        Box(
+          modifier = Modifier
+            .matchParentSize()
+            .background(Color.Black.copy(alpha = 0.25f))
+        )
+      }
+      Box(modifier = Modifier.fillMaxWidth()) {
+        content()
+      }
+    }
+  }
+}
+
+@Composable
+fun EntryBannerOverlay(
+  event: RoomEntryEvent,
+  modifier: Modifier = Modifier,
+  onFinished: () -> Unit
+) {
+  var visible by remember(event.eventId) { mutableStateOf(true) }
+  val durationMs = (event.durationSec.coerceIn(2, 8)) * 1000L
+
+  LaunchedEffect(event.eventId) {
+    visible = true
+    delay(durationMs)
+    visible = false
+    delay(250L)
+    onFinished()
+  }
+
+  AnimatedVisibility(
+    visible = visible,
+    enter = slideInHorizontally(initialOffsetX = { -it }) + fadeIn(),
+    exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut(),
+    modifier = modifier.testTag("room_entry_banner_overlay")
+  ) {
+    val primary = Color(event.primaryColorHex)
+    val secondary = Color(event.secondaryColorHex)
+    Surface(
+      shape = RoundedCornerShape(16.dp),
+      border = BorderStroke(1.4.dp, secondary.copy(alpha = 0.85f)),
+      color = Color.Transparent,
+      shadowElevation = 8.dp,
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = 12.dp, vertical = 6.dp)
+    ) {
+      Box(
+        modifier = Modifier
+          .fillMaxWidth()
+          .background(
+            Brush.horizontalGradient(
+              listOf(primary.copy(alpha = 0.94f), secondary.copy(alpha = 0.86f), Color(0xFF0F172A).copy(alpha = 0.95f))
+            )
+          )
+      ) {
+        if (event.bannerImageUrl.isNotBlank()) {
+          AnimatedCosmeticImage(
+            mediaUrl = event.bannerImageUrl,
+            contentDescription = event.effectName,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.matchParentSize()
+          )
+          Box(
+            modifier = Modifier
+              .matchParentSize()
+              .background(Color.Black.copy(alpha = 0.35f))
+          )
+        }
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+        ) {
+          UserAvatar(
+            photoUrl = event.userAvatar,
+            frameUrl = event.frameUrl,
+            size = 36.dp
+          )
+          Spacer(modifier = Modifier.width(10.dp))
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = event.userName,
+              color = Color.White,
+              fontWeight = FontWeight.ExtraBold,
+              fontSize = 13.sp,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis
+            )
+            Text(
+              text = "${event.effectName.ifBlank { "Grand Entrance" }} • Entered Room",
+              color = Color(0xFFE2E8F0),
+              fontSize = 11.sp,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis
+            )
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+fun Media3VideoOverlay(
+  videoSourceUrl: String,
+  cacheKey: String = "video_overlay",
+  mutedByDefault: Boolean = true,
+  showMuteToggle: Boolean = true,
+  maxDurationMs: Long = 8_000L,
+  modifier: Modifier = Modifier,
+  onFinished: () -> Unit
+) {
+  val isInspection = LocalInspectionMode.current
+  val context = LocalContext.current
+  var isMuted by remember(videoSourceUrl) { mutableStateOf(mutedByDefault) }
+
+  LaunchedEffect(videoSourceUrl) {
+    delay(maxDurationMs.coerceIn(1_500L, 12_000L))
+    onFinished()
+  }
+
+  val localMediaFile by produceState<File?>(initialValue = null, key1 = videoSourceUrl) {
+    value = withContext(Dispatchers.IO) {
+      val clean = videoSourceUrl.trim()
+      when {
+        clean.startsWith("data:", ignoreCase = true) -> LivoImageProcessor.decodeDataUriToCacheFile(
+          context = context,
+          dataUriOrBase64 = clean,
+          fileKey = cacheKey,
+          fallbackExtension = "mp4"
+        )
+        clean.startsWith("http://", ignoreCase = true) || clean.startsWith("https://", ignoreCase = true) ->
+          CloudinaryUploader.downloadFileToCache(context, clean, "video_overlay_cache")
+        clean.startsWith("livo-media://", ignoreCase = true) ->
+          LivoCloudMediaManager.resolveCachedOrDownloadMediaFile(context, clean)
+        else -> null
+      }
+    }
+  }
+
+  val playableUri = remember(localMediaFile, videoSourceUrl) {
+    when {
+      localMediaFile != null -> Uri.fromFile(localMediaFile)
+      videoSourceUrl.startsWith("http://", ignoreCase = true) ||
+        videoSourceUrl.startsWith("https://", ignoreCase = true) ||
+        videoSourceUrl.startsWith("content://", ignoreCase = true) ||
+        videoSourceUrl.startsWith("file://", ignoreCase = true) -> Uri.parse(videoSourceUrl)
+      else -> null
+    }
+  }
+
+  val exoPlayer = remember(playableUri, isInspection) {
+    if (playableUri == null || isInspection) null
+    else runCatching {
+      ExoPlayer.Builder(context).build().apply {
+        setMediaItem(MediaItem.fromUri(playableUri))
+        volume = if (isMuted) 0f else 1f
+        repeatMode = Player.REPEAT_MODE_OFF
+        playWhenReady = true
+        prepare()
+      }
+    }.getOrNull()
+  }
+
+  LaunchedEffect(exoPlayer, isMuted) {
+    exoPlayer?.volume = if (isMuted) 0f else 1f
+  }
+
+  DisposableEffect(exoPlayer) {
+    val listener = object : Player.Listener {
+      override fun onPlaybackStateChanged(playbackState: Int) {
+        if (playbackState == Player.STATE_ENDED) {
+          onFinished()
+        }
+      }
+    }
+    exoPlayer?.addListener(listener)
+    onDispose {
+      exoPlayer?.removeListener(listener)
+      runCatching { exoPlayer?.release() }
+    }
+  }
+
+  Box(modifier = modifier.testTag("media3_video_overlay")) {
+    if (exoPlayer != null) {
+      AndroidView(
+        factory = { ctx ->
+          PlayerView(ctx).apply {
+            useController = false
+            layoutParams = ViewGroup.LayoutParams(
+              ViewGroup.LayoutParams.MATCH_PARENT,
+              ViewGroup.LayoutParams.MATCH_PARENT
+            )
+            setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
+            player = exoPlayer
+          }
+        },
+        update = { view ->
+          if (view.player !== exoPlayer) {
+            view.player = exoPlayer
+          }
+        },
+        modifier = Modifier.fillMaxSize()
+      )
+    }
+
+    Row(
+      horizontalArrangement = Arrangement.spacedBy(4.dp),
+      modifier = Modifier
+        .align(Alignment.TopEnd)
+        .padding(8.dp)
+    ) {
+      if (showMuteToggle) {
+        Surface(
+          shape = CircleShape,
+          color = Color.Black.copy(alpha = 0.55f)
+        ) {
+          IconButton(
+            onClick = { isMuted = !isMuted },
+            modifier = Modifier.testTag("video_overlay_mute_button")
+          ) {
+            Icon(
+              imageVector = if (isMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+              contentDescription = if (isMuted) "Unmute animation audio" else "Mute animation audio",
+              tint = Color.White,
+              modifier = Modifier.size(18.dp)
+            )
+          }
+        }
+      }
+      Surface(
+        shape = CircleShape,
+        color = Color.Black.copy(alpha = 0.55f)
+      ) {
+        IconButton(
+          onClick = onFinished,
+          modifier = Modifier.testTag("video_overlay_close_button")
+        ) {
+          Icon(
+            imageVector = Icons.Default.Close,
+            contentDescription = "Skip animation",
+            tint = Color.White,
+            modifier = Modifier.size(18.dp)
+          )
+        }
+      }
+    }
+  }
+}

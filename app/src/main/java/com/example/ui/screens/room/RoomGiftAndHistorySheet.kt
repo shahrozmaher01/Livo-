@@ -554,12 +554,13 @@ fun RoomGiftAndBackpackSheet(
 @Composable
 fun RoomFullScreenGiftAnimationOverlay(
   event: RoomGiftAnimationEvent?,
+  floatingScreen: FloatingScreenEntity? = null,
   onFinished: () -> Unit
 ) {
   if (event == null) return
 
   LaunchedEffect(event.eventId) {
-    delay((event.durationSec.coerceIn(2, 6) * 1000L))
+    delay((event.durationSec.coerceIn(2, 8) * 1000L))
     onFinished()
   }
 
@@ -574,6 +575,9 @@ fun RoomFullScreenGiftAnimationOverlay(
     label = "gift_emoji_scale"
   )
 
+  val isVideoAnim = event.animationBase64.isNotBlank() &&
+    event.animationMimeType.startsWith("video/", ignoreCase = true)
+
   Box(
     contentAlignment = Alignment.Center,
     modifier = Modifier
@@ -581,28 +585,70 @@ fun RoomFullScreenGiftAnimationOverlay(
       .background(Color.Black.copy(alpha = 0.42f))
       .testTag("room_gift_fullscreen_overlay")
   ) {
+    if (floatingScreen != null && floatingScreen.mediaUrl.isNotBlank()) {
+      com.example.ui.components.AnimatedCosmeticImage(
+        mediaUrl = floatingScreen.mediaUrl,
+        contentDescription = floatingScreen.name,
+        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+        modifier = Modifier.fillMaxSize()
+      )
+    }
+
+    if (isVideoAnim) {
+      com.example.ui.components.Media3VideoOverlay(
+        videoSourceUrl = "data:${event.animationMimeType};base64,${event.animationBase64}",
+        cacheKey = "gift_anim_${event.eventId}",
+        mutedByDefault = false,
+        showMuteToggle = true,
+        maxDurationMs = (event.durationSec.coerceIn(2, 8) * 1000L),
+        modifier = Modifier.fillMaxSize(),
+        onFinished = onFinished
+      )
+    }
+
     Column(
       horizontalAlignment = Alignment.CenterHorizontally,
       verticalArrangement = Arrangement.spacedBy(10.dp),
       modifier = Modifier.padding(24.dp)
     ) {
-      Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-          .size(146.dp)
-          .scale(pulseScale)
-          .clip(CircleShape)
-          .background(
-            Brush.radialGradient(
-              listOf(
-                if (event.isLucky) SpeakingGreen.copy(alpha = 0.55f) else LivoGold.copy(alpha = 0.55f),
-                LivoViolet.copy(alpha = 0.35f),
-                Color.Transparent
+      if (!isVideoAnim) {
+        Box(
+          contentAlignment = Alignment.Center,
+          modifier = Modifier
+            .size(164.dp)
+            .scale(pulseScale)
+            .clip(CircleShape)
+            .background(
+              Brush.radialGradient(
+                listOf(
+                  if (event.isLucky) SpeakingGreen.copy(alpha = 0.55f) else LivoGold.copy(alpha = 0.55f),
+                  LivoViolet.copy(alpha = 0.35f),
+                  Color.Transparent
+                )
               )
             )
-          )
-      ) {
-        Text(event.iconEmoji, fontSize = 72.sp)
+        ) {
+          when {
+            event.animationBase64.isNotBlank() -> {
+              val mime = event.animationMimeType.ifBlank { "image/gif" }
+              com.example.ui.components.AnimatedCosmeticImage(
+                mediaUrl = "data:$mime;base64,${event.animationBase64}",
+                contentDescription = event.giftName,
+                modifier = Modifier.size(138.dp)
+              )
+            }
+            event.iconUrl.isNotBlank() -> {
+              com.example.ui.components.AnimatedCosmeticImage(
+                mediaUrl = event.iconUrl,
+                contentDescription = event.giftName,
+                modifier = Modifier.size(124.dp)
+              )
+            }
+            else -> {
+              Text(event.iconEmoji, fontSize = 72.sp)
+            }
+          }
+        }
       }
 
       Surface(

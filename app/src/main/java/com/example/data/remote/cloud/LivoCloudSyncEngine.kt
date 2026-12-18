@@ -32,6 +32,7 @@ class LivoCloudSyncEngine(
   private val onActiveRoomSynced: (RoomEntity) -> Unit = {},
   private val onRoomGiftEventReceived: (RoomGiftAnimationEvent) -> Unit = {},
   private val onRoomEmojiEventReceived: (RoomEmojiEventEntity) -> Unit = {},
+  private val onRoomEntryEventReceived: (RoomEntryEvent) -> Unit = {},
   private val onParticipantLeftRoom: (String, String) -> Unit = { _, _ -> },
   internal val onOutgoingCoupleRequestAccepted: suspend (CoupleRequestEntity) -> Unit = {}
 ) {
@@ -1902,6 +1903,11 @@ class LivoCloudSyncEngine(
             }
           }
         }
+
+      // 9. Synchronized Room Entry Banner & Video Events
+      attachRoomEntryListener(roomRef, roomId, joinWindowStart) { ev ->
+        onRoomEntryEventReceived(ev)
+      }
     }
   }
 

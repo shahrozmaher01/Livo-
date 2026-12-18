@@ -24,9 +24,10 @@ import androidx.compose.ui.unit.sp
 import com.example.data.model.*
 import com.example.data.repository.CoupleAndMentionEngine
 import com.example.data.repository.LivoRepository
-import com.example.ui.components.AvatarWithFrame
 import com.example.ui.components.CpLevelBadge
+import com.example.ui.components.FullCpRelationshipCard
 import com.example.ui.components.LivoTopBar
+import com.example.ui.components.UserAvatar
 import com.example.ui.theme.*
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -49,6 +50,18 @@ fun CpOverviewAndHistoryScreen(
   val history by repository.cp.observeCpHistory(userId).collectAsState(initial = emptyList())
 
   val activeCouple by repository.coupleAndMentions.observeActiveCoupleForUser(userId).collectAsState(initial = null)
+  val cpLevelDesign by remember(activeCouple?.coupleLevel) {
+    repository.cp.observeCpLevelDesign(activeCouple?.coupleLevel ?: 1)
+  }.collectAsState(initial = null)
+  val allCpHearts by repository.cp.observeAllCpHearts().collectAsState(initial = emptyList())
+  val activeCpHeart = remember(allCpHearts, cpLevelDesign, activeCouple?.coupleLevel) {
+    val lvl = activeCouple?.coupleLevel ?: 1
+    val hid = cpLevelDesign?.heartId.orEmpty()
+    if (hid.isNotBlank()) allCpHearts.firstOrNull { it.heartId == hid }
+    else allCpHearts.firstOrNull { h ->
+      h.isEnabled && h.assignedLevelsCsv.split(",").any { it.trim().toIntOrNull() == lvl }
+    }
+  }
   val cpRequests by repository.coupleAndMentions.observeRequestsForUser(userId).collectAsState(initial = emptyList())
   val topCouples by repository.coupleAndMentions.observeTopCouples().collectAsState(initial = emptyList())
   val privacy by repository.coupleAndMentions.observePrivacy(userId).collectAsState(initial = CouplePrivacyEntity(userId = userId))
@@ -149,6 +162,12 @@ fun CpOverviewAndHistoryScreen(
               val partnerAvatar = if (isP1) rel.partnerTwoAvatar else rel.partnerOneAvatar
               val partnerLivoId = if (isP1) rel.partnerTwoLivoId else rel.partnerOneLivoId
               val daysTogether = TimeUnit.MILLISECONDS.toDays((System.currentTimeMillis() - rel.anniversaryAt).coerceAtLeast(0L)) + 1
+              FullCpRelationshipCard(
+                relationship = rel,
+                levelDesign = cpLevelDesign,
+                customHeart = activeCpHeart
+              )
+              Spacer(modifier = Modifier.height(10.dp))
               Card(
                 shape = RoundedCornerShape(20.dp),
                 border = BorderStroke(1.2.dp, LivoRose),
@@ -157,7 +176,7 @@ fun CpOverviewAndHistoryScreen(
               ) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(16.dp)) {
                   Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    AvatarWithFrame(avatarUrl = partnerAvatar, frameId = null, size = 56.dp)
+                    UserAvatar(photoUrl = partnerAvatar, size = 56.dp)
                     Column {
                       Text("💞 ${rel.relationshipTitle} Partner", color = LivoGoldLight, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                       Text(partnerName, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
@@ -172,7 +191,7 @@ fun CpOverviewAndHistoryScreen(
                     onClick = { confirmEndCouple = true },
                     border = BorderStroke(1.dp, LivoRose),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = LivoRose),
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp)
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                   ) {
                     Text("End CP Relationship", fontWeight = FontWeight.Bold)
                   }
@@ -275,7 +294,7 @@ fun CpOverviewAndHistoryScreen(
                         modifier = Modifier.padding(12.dp)
                       ) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                          AvatarWithFrame(avatarUrl = target.avatarUrl, frameId = target.equippedFrameId, size = 48.dp)
+                          UserAvatar(photoUrl = target.avatarUrl, frameUrl = target.activeFrameUrl, equippedFrameId = target.equippedFrameId, size = 48.dp)
                           Column(modifier = Modifier.weight(1f)) {
                             Text(
                               text = target.nickname,
@@ -373,7 +392,7 @@ fun CpOverviewAndHistoryScreen(
                     modifier = Modifier.fillMaxWidth()
                   ) {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                      AvatarWithFrame(avatarUrl = peerAvatar, frameId = null, size = 40.dp)
+                      UserAvatar(photoUrl = peerAvatar, size = 40.dp)
                       Spacer(modifier = Modifier.width(10.dp))
                       Column {
                         Text(

@@ -26,7 +26,8 @@ import com.example.data.audio.AudioDeviceOption
 import com.example.data.audio.VoiceAudioConfig
 import com.example.data.model.*
 import com.example.data.repository.LivoRepository
-import com.example.ui.components.AvatarWithFrame
+import com.example.ui.components.AdminBadge
+import com.example.ui.components.UserAvatar
 import com.example.ui.theme.*
 import kotlinx.coroutines.launch
 
@@ -351,9 +352,10 @@ fun RoomAudienceAndMembersSheet(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.padding(10.dp)
                   ) {
-                    AvatarWithFrame(
-                      avatarUrl = p.userAvatar,
-                      frameId = userObj?.equippedFrameId,
+                    UserAvatar(
+                      photoUrl = p.userAvatar,
+                      frameUrl = userObj?.activeFrameUrl,
+                      equippedFrameId = userObj?.equippedFrameId,
                       size = 44.dp,
                       onClick = {
                         userObj?.let { onOpenProfile(it) }
@@ -363,6 +365,10 @@ fun RoomAudienceAndMembersSheet(
                     Column(modifier = Modifier.weight(1f)) {
                       Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(p.userName, color = primaryText, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        if (userObj != null) {
+                          Spacer(modifier = Modifier.width(4.dp))
+                          AdminBadge(role = userObj.role, size = 16.dp)
+                        }
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Lv.${userObj?.level ?: 1}", color = LivoGold, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         if (isSeated) {

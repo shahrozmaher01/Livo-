@@ -92,6 +92,10 @@ class LivoCloudWriters(
           "showDobPublicly" to user.showDobPublicly,
           "phoneNumber" to user.phoneNumber.take(32),
           "phoneCountryCode" to user.phoneCountryCode.take(16),
+          "activeFrameUrl" to user.activeFrameUrl.take(450_000),
+          "chatBubbleId" to user.chatBubbleId.take(128),
+          "equippedProfileCardId" to user.equippedProfileCardId.take(128),
+          "equippedFloatingScreenId" to user.equippedFloatingScreenId.take(128),
           "updatedAt" to FieldValue.serverTimestamp()
         )
         if (isAdminActor) {
@@ -135,6 +139,10 @@ class LivoCloudWriters(
           "ownedRoomId" to user.ownedRoomId?.take(128),
           "dateOfBirth" to if (user.showDobPublicly) user.dateOfBirth.take(32) else "",
           "showDobPublicly" to user.showDobPublicly,
+          "activeFrameUrl" to user.activeFrameUrl.take(450_000),
+          "chatBubbleId" to user.chatBubbleId.take(128),
+          "equippedProfileCardId" to user.equippedProfileCardId.take(128),
+          "equippedFloatingScreenId" to user.equippedFloatingScreenId.take(128),
           "updatedAt" to FieldValue.serverTimestamp()
         )
         if (isAdminActor) {
@@ -1844,6 +1852,8 @@ class LivoCloudWriters(
     val roomId = sanitizeDocId(event.roomId)
     val ref = firestore.collection("rooms").document(roomId)
       .collection("gift_events").document(sanitizeDocId(event.eventId))
+    val safeIconUrl = event.iconUrl.take(200_000)
+    val remainingAnimBudget = (920_000 - safeIconUrl.length).coerceAtLeast(0)
     return try {
       ref.set(
         mapOf(
@@ -1854,6 +1864,9 @@ class LivoCloudWriters(
           "giftId" to event.giftId,
           "giftName" to event.giftName.take(80),
           "iconEmoji" to event.iconEmoji.take(16),
+          "iconUrl" to safeIconUrl,
+          "animationBase64" to event.animationBase64.take(remainingAnimBudget),
+          "animationMimeType" to event.animationMimeType.take(64),
           "count" to event.count,
           "totalCoins" to event.totalCoins,
           "animationType" to event.animationType,

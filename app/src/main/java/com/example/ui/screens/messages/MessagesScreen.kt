@@ -41,6 +41,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.core.content.ContextCompat
 import com.example.data.media.LivoImageProcessor
+import com.example.data.model.AdminBadgeConfigEntity
+import com.example.data.model.ChatBubbleEntity
 import com.example.data.model.ConversationEntity
 import com.example.data.model.NotificationEntity
 import com.example.data.model.PanelInvitationEntity
@@ -48,6 +50,7 @@ import com.example.data.model.PanelType
 import com.example.data.model.PrivateMessageEntity
 import com.example.data.model.UserEntity
 import com.example.data.repository.LivoRepository
+import com.example.data.repository.observeAdminBadgeConfig
 import com.example.ui.components.*
 import com.example.ui.theme.*
 import kotlinx.coroutines.Dispatchers
@@ -78,6 +81,7 @@ fun MessagesScreen(
   val pendingInvitations = remember(incomingInvitations) {
     incomingInvitations.filter { it.status == "PENDING" }
   }
+  val adminBadgeCfg by repository.managerAssets.observeAdminBadgeConfig().collectAsState(initial = AdminBadgeConfigEntity())
   val unreadNotifCount = remember(notifications, pendingInvitations) {
     notifications.count { !it.isRead } + pendingInvitations.size
   }
@@ -407,6 +411,8 @@ fun MessagesScreen(
 
           ConversationItemRow(
             conversation = conv.copy(peerAvatar = resolvedAvatar),
+            peerUser = peer,
+            adminBadgeConfig = adminBadgeCfg,
             isOnline = isOnline,
             onClick = { onOpenChat(conv.peerUserId) }
           )
@@ -935,6 +941,8 @@ private fun FriendSearchResultRow(
 @Composable
 private fun ConversationItemRow(
   conversation: ConversationEntity,
+  peerUser: UserEntity? = null,
+  adminBadgeConfig: AdminBadgeConfigEntity? = null,
   isOnline: Boolean,
   onClick: () -> Unit
 ) {
@@ -952,31 +960,14 @@ private fun ConversationItemRow(
   ) {
     Box(
       contentAlignment = Alignment.BottomEnd,
-      modifier = Modifier.size(54.dp)
+      modifier = Modifier.size(56.dp)
     ) {
-      Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-          .size(54.dp)
-          .clip(CircleShape)
-          .background(themeState.elevatedCardColor)
-      ) {
-        if (!conversation.peerAvatar.isNullOrBlank()) {
-          LivoMediaImage(
-            model = conversation.peerAvatar,
-            contentDescription = conversation.peerName,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
-          )
-        } else {
-          Icon(
-            imageVector = Icons.Default.Person,
-            contentDescription = null,
-            tint = secondaryText,
-            modifier = Modifier.size(28.dp)
-          )
-        }
-      }
+      UserAvatar(
+        photoUrl = conversation.peerAvatar,
+        frameUrl = peerUser?.activeFrameUrl,
+        equippedFrameId = peerUser?.equippedFrameId,
+        size = 52.dp
+      )
 
       if (isOnline) {
         Box(
@@ -1010,6 +1001,8 @@ private fun ConversationItemRow(
             overflow = TextOverflow.Ellipsis
           )
           Spacer(modifier = Modifier.width(6.dp))
+          AdminBadge(role = conversation.peerRole, badgeConfig = adminBadgeConfig, size = 16.dp)
+          Spacer(modifier = Modifier.width(4.dp))
           RoleBadge(role = conversation.peerRole)
         }
 
@@ -1081,6 +1074,9 @@ fun ChatDetailScreen(
   val messages by repository.observePrivateMessages(peerUserId).collectAsState(initial = emptyList())
   val currentUser by repository.currentUser.collectAsState()
   val mutualFriends by repository.observeMutualFriends().collectAsState(initial = null)
+  val allBubbles by repository.managerAssets.observeAllBubbles().collectAsState(initial = emptyList())
+  val adminBadgeCfg by repository.managerAssets.observeAdminBadgeConfig().collectAsState(initial = AdminBadgeConfigEntity())
+  val bubblesById = remember(allBubbles) { allBubbles.associateBy { it.bubbleId } }
   var initialMutualCheck by remember(peerUserId) { mutableStateOf<Boolean?>(null) }
 
   var textInput by remember { mutableStateOf("") }
@@ -1256,31 +1252,14 @@ fun ChatDetailScreen(
           ) {
             Box(
               contentAlignment = Alignment.BottomEnd,
-              modifier = Modifier.size(40.dp)
+              modifier = Modifier.size(44.dp)
             ) {
-              Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                  .size(40.dp)
-                  .clip(CircleShape)
-                  .background(themeState.elevatedCardColor)
-              ) {
-                if (!peerAvatarSrc.isNullOrBlank()) {
-                  LivoMediaImage(
-                    model = peerAvatarSrc,
-                    contentDescription = peerUser?.nickname,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                  )
-                } else {
-                  Icon(
-                    imageVector = Icons.Default.Person,
-                    contentDescription = null,
-                    tint = primaryText,
-                    modifier = Modifier.size(22.dp)
-                  )
-                }
-              }
+              UserAvatar(
+                photoUrl = peerAvatarSrc,
+                frameUrl = peerUser?.activeFrameUrl,
+                equippedFrameId = peerUser?.equippedFrameId,
+                size = 40.dp
+              )
 
               if (peerUser?.isOnline == true) {
                 Box(
@@ -1296,14 +1275,19 @@ fun ChatDetailScreen(
             Spacer(modifier = Modifier.width(10.dp))
 
             Column {
-              Text(
-                text = peerUser?.nickname ?: "Chat",
-                color = primaryText,
-                fontWeight = FontWeight.Bold,
-                fontSize = 15.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-              )
+              Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text(
+                  text = peerUser?.nickname ?: "Chat",
+                  color = primaryText,
+                  fontWeight = FontWeight.Bold,
+                  fontSize = 15.sp,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis
+                )
+                peerUser?.let { p ->
+                  AdminBadge(role = p.role, badgeConfig = adminBadgeCfg, size = 16.dp)
+                }
+              }
               Text(
                 text = if (peerUser?.isOnline == true) "Online • ID: ${peerUser?.livoId ?: 0}"
                 else "Offline • ID: ${peerUser?.livoId ?: 0}",
@@ -1536,9 +1520,15 @@ fun ChatDetailScreen(
       items(messages, key = { it.id }) { msg ->
         val isMe = msg.senderId == currentUser?.id
         val isPlayingThis = playingMessageId == msg.id
+        val senderBubble = if (isMe) {
+          currentUser?.chatBubbleId?.takeIf { it.isNotBlank() }?.let { bubblesById[it] }
+        } else {
+          peerUser?.chatBubbleId?.takeIf { it.isNotBlank() }?.let { bubblesById[it] }
+        }
         PrivateMessageBubble(
           msg = msg,
           isMe = isMe,
+          customBubble = senderBubble,
           isPlayingVoice = isPlayingThis,
           timeText = timeFormat.format(Date(msg.timestamp)),
           onImageClick = { imgSrc -> fullscreenImageSource = imgSrc },
@@ -1627,6 +1617,7 @@ fun ChatDetailScreen(
 private fun PrivateMessageBubble(
   msg: PrivateMessageEntity,
   isMe: Boolean,
+  customBubble: ChatBubbleEntity? = null,
   isPlayingVoice: Boolean,
   timeText: String,
   onImageClick: (String) -> Unit,
@@ -1635,11 +1626,50 @@ private fun PrivateMessageBubble(
   val themeState = LocalLivoThemeState.current
   val primaryText = MaterialTheme.colorScheme.onSurface
   val secondaryText = MaterialTheme.colorScheme.onSurfaceVariant
+  val isTextMessage = msg.mediaType.uppercase(Locale.US) !in listOf("IMAGE", "VOICE")
 
   Row(
     horizontalArrangement = if (isMe) Arrangement.End else Arrangement.Start,
     modifier = Modifier.fillMaxWidth()
   ) {
+    if (isTextMessage && customBubble != null) {
+      NinePatchChatBubble(
+        bubble = customBubble,
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp),
+        modifier = Modifier.widthIn(max = 280.dp)
+      ) { resolvedTextColor ->
+        Column {
+          Text(
+            text = msg.content,
+            color = resolvedTextColor,
+            fontSize = 14.sp
+          )
+          Spacer(modifier = Modifier.height(4.dp))
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.End,
+            modifier = Modifier.align(Alignment.End)
+          ) {
+            Text(
+              text = timeText,
+              color = resolvedTextColor.copy(alpha = 0.78f),
+              fontSize = 10.sp
+            )
+            if (isMe) {
+              Spacer(modifier = Modifier.width(4.dp))
+              Icon(
+                imageVector = Icons.Default.DoneAll,
+                contentDescription = "Delivered",
+                tint = resolvedTextColor.copy(alpha = 0.9f),
+                modifier = Modifier.size(13.dp)
+              )
+            }
+          }
+        }
+      }
+      return@Row
+    }
+
     Surface(
       shape = RoundedCornerShape(
         topStart = 16.dp,

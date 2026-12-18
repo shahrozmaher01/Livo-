@@ -57,7 +57,12 @@ data class ChatBubbleEntity(
   val updatedAt: Long = System.currentTimeMillis(),
   val status: String = "PUBLISHED",
   val parentAssetId: String = "",
-  val aiPrompt: String = ""
+  val aiPrompt: String = "",
+  val stretchLeft: Float = 0.25f,
+  val stretchTop: Float = 0.25f,
+  val stretchRight: Float = 0.75f,
+  val stretchBottom: Float = 0.75f,
+  val textTheme: String = "LIGHT"
 )
 
 @Entity(tableName = "sound_waves")
@@ -255,5 +260,91 @@ data class EntryEffectEntity(
   val status: String = "PUBLISHED",
   val parentAssetId: String = "",
   val aiPrompt: String = "",
-  val aiAnalysis: String = ""
+  val aiAnalysis: String = "",
+  val entryBannerImageUrl: String = "",
+  val entryEffectVideoUrl: String = ""
 )
+
+@Entity(tableName = "profile_cards")
+data class ProfileCardEntity(
+  @PrimaryKey val cardId: String = "pcard_${UUID.randomUUID().toString().take(10)}",
+  val name: String,
+  val description: String = "",
+  val mediaUrl: String = "",
+  val primaryColorHex: Long = 0xFF4C1D95,
+  val secondaryColorHex: Long = 0xFFEC4899,
+  val borderColorHex: Long = 0xFFF59E0B,
+  val textColorHex: Long = 0xFFFFFFFF,
+  val isAnimated: Boolean = false,
+  val coinPrice: Long = 0L,
+  val isFree: Boolean = false,
+  val isVipOnly: Boolean = false,
+  val minVipLevel: Int = 0,
+  val durationDays: Int = -1,
+  val isEnabled: Boolean = true,
+  val sortOrder: Int = 1,
+  val status: String = "PUBLISHED",
+  val createdBy: String = "OFFICIAL",
+  val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "floating_screens")
+data class FloatingScreenEntity(
+  @PrimaryKey val screenId: String = "flt_${UUID.randomUUID().toString().take(10)}",
+  val name: String,
+  val description: String = "",
+  val mediaUrl: String = "",
+  val videoUrl: String = "",
+  val animationStyle: String = "SPARKLE_STREAM",
+  val primaryColorHex: Long = 0xFF8B5CF6,
+  val secondaryColorHex: Long = 0xFF22D3EE,
+  val durationSec: Int = 4,
+  val coinPrice: Long = 0L,
+  val isFree: Boolean = false,
+  val isVipOnly: Boolean = false,
+  val minVipLevel: Int = 0,
+  val durationDays: Int = -1,
+  val isEnabled: Boolean = true,
+  val sortOrder: Int = 1,
+  val status: String = "PUBLISHED",
+  val createdBy: String = "OFFICIAL",
+  val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "admin_badge_config")
+data class AdminBadgeConfigEntity(
+  @PrimaryKey val id: String = "current",
+  val badgeName: String = "Official Admin",
+  val badgeIconUrl: String = "",
+  val adminCrownColorHex: Long = 0xFFFACC15,
+  val leaderCrownColorHex: Long = 0xFFF59E0B,
+  val superAdminColorHex: Long = 0xFFEC4899,
+  val officialColorHex: Long = 0xFF22D3EE,
+  val showInRooms: Boolean = true,
+  val showInChat: Boolean = true,
+  val showInProfile: Boolean = true,
+  val showInLeaderboards: Boolean = true,
+  val isEnabled: Boolean = true,
+  val updatedBy: String = "OFFICIAL",
+  val updatedAt: Long = System.currentTimeMillis()
+)
+
+data class RoomEntryEvent(
+  val eventId: String = UUID.randomUUID().toString(),
+  val roomId: String,
+  val userId: String,
+  val userLivoId: Long,
+  val userName: String,
+  val userAvatar: String,
+  val frameUrl: String = "",
+  val effectId: String = "",
+  val effectName: String = "",
+  val bannerImageUrl: String = "",
+  val videoUrl: String = "",
+  val animationStyle: String = "ROYAL_ARRIVAL",
+  val primaryColorHex: Long = 0xFF8B5CF6,
+  val secondaryColorHex: Long = 0xFF22D3EE,
+  val durationSec: Int = 4,
+  val timestamp: Long = System.currentTimeMillis()
+)
+

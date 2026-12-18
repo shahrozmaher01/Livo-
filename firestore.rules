@@ -162,7 +162,11 @@ service cloud.firestore {
         (!('dateOfBirth' in data) || (data.dateOfBirth is string && data.dateOfBirth.size() <= 32)) &&
         (!('showDobPublicly' in data) || data.showDobPublicly is bool) &&
         (!('phoneNumber' in data) || (data.phoneNumber is string && data.phoneNumber.size() <= 32)) &&
-        (!('phoneCountryCode' in data) || (data.phoneCountryCode is string && data.phoneCountryCode.size() <= 16));
+        (!('phoneCountryCode' in data) || (data.phoneCountryCode is string && data.phoneCountryCode.size() <= 16)) &&
+        (!('activeFrameUrl' in data) || (data.activeFrameUrl is string && data.activeFrameUrl.size() <= 450000)) &&
+        (!('chatBubbleId' in data) || (data.chatBubbleId is string && data.chatBubbleId.size() <= 128)) &&
+        (!('equippedProfileCardId' in data) || (data.equippedProfileCardId is string && data.equippedProfileCardId.size() <= 128)) &&
+        (!('equippedFloatingScreenId' in data) || (data.equippedFloatingScreenId is string && data.equippedFloatingScreenId.size() <= 128));
     }
 
     function isValidPublicProfile(data) {
@@ -194,7 +198,11 @@ service cloud.firestore {
         (!('suspendedUntilMillis' in data) || (data.suspendedUntilMillis is int && data.suspendedUntilMillis >= 0)) &&
         (!('ownedRoomId' in data) || (data.ownedRoomId is string && data.ownedRoomId.size() <= 128)) &&
         (!('dateOfBirth' in data) || (data.dateOfBirth is string && data.dateOfBirth.size() <= 32)) &&
-        (!('showDobPublicly' in data) || data.showDobPublicly is bool);
+        (!('showDobPublicly' in data) || data.showDobPublicly is bool) &&
+        (!('activeFrameUrl' in data) || (data.activeFrameUrl is string && data.activeFrameUrl.size() <= 450000)) &&
+        (!('chatBubbleId' in data) || (data.chatBubbleId is string && data.chatBubbleId.size() <= 128)) &&
+        (!('equippedProfileCardId' in data) || (data.equippedProfileCardId is string && data.equippedProfileCardId.size() <= 128)) &&
+        (!('equippedFloatingScreenId' in data) || (data.equippedFloatingScreenId is string && data.equippedFloatingScreenId.size() <= 128));
     }
 
     function isValidWallet(data) {
@@ -449,7 +457,9 @@ service cloud.firestore {
         data.giftType is string && data.giftType.size() >= 2 && data.giftType.size() <= 40 &&
         data.coinPrice is int && data.coinPrice >= 1 &&
         data.status in ['DRAFT', 'PUBLISHED', 'DISABLED'] &&
-        data.isAvailable is bool;
+        data.isAvailable is bool &&
+        (!('animationBase64' in data) || (data.animationBase64 is string && data.animationBase64.size() <= 1040000)) &&
+        (!('animationMimeType' in data) || (data.animationMimeType is string && data.animationMimeType.size() <= 64));
     }
 
     function isValidGameSession(data) {
@@ -580,7 +590,12 @@ service cloud.firestore {
         (!('thumbnailUrl' in data) || (data.thumbnailUrl is string && data.thumbnailUrl.size() <= 450000)) &&
         (!('status' in data) || data.status in ['DRAFT', 'PUBLISHED', 'DISABLED']) &&
         (!('parentAssetId' in data) || (data.parentAssetId is string && data.parentAssetId.size() <= 128)) &&
-        (!('aiPrompt' in data) || (data.aiPrompt is string && data.aiPrompt.size() <= 1000));
+        (!('aiPrompt' in data) || (data.aiPrompt is string && data.aiPrompt.size() <= 1000)) &&
+        (!('stretchLeft' in data) || data.stretchLeft is number) &&
+        (!('stretchTop' in data) || data.stretchTop is number) &&
+        (!('stretchRight' in data) || data.stretchRight is number) &&
+        (!('stretchBottom' in data) || data.stretchBottom is number) &&
+        (!('textTheme' in data) || data.textTheme in ['LIGHT', 'DARK']);
     }
 
     function isValidSoundWave(data) {
@@ -623,7 +638,7 @@ service cloud.firestore {
 
     function isValidUserDecoration(data) {
       return data.userId is string && isValidId(data.userId) &&
-        data.assetType in ['FRAME', 'AVATAR_DECORATION', 'ENTRY_EFFECT', 'BUBBLE', 'SOUND_WAVE', 'BADGE', 'THEME'] &&
+        data.assetType in ['FRAME', 'AVATAR_DECORATION', 'ENTRY_EFFECT', 'ENTRY_BANNER', 'BUBBLE', 'SOUND_WAVE', 'BADGE', 'THEME', 'PROFILE_CARD', 'FLOATING_SCREEN', 'CARD_DECORATION', 'ADMIN_BADGE'] &&
         data.assetId is string && data.assetId.size() >= 1 && data.assetId.size() <= 128 &&
         data.assetName is string && data.assetName.size() >= 1 && data.assetName.size() <= 120 &&
         data.isEquipped is bool &&
@@ -649,6 +664,8 @@ service cloud.firestore {
         (!('videoUrl' in data) || (data.videoUrl is string && data.videoUrl.size() <= 2000)) &&
         (!('soundUrl' in data) || (data.soundUrl is string && data.soundUrl.size() <= 2000)) &&
         (!('backgroundUrl' in data) || (data.backgroundUrl is string && data.backgroundUrl.size() <= 450000)) &&
+        (!('entryBannerImageUrl' in data) || (data.entryBannerImageUrl is string && data.entryBannerImageUrl.size() <= 450000)) &&
+        (!('entryEffectVideoUrl' in data) || (data.entryEffectVideoUrl is string && data.entryEffectVideoUrl.size() <= 2000)) &&
         (!('status' in data) || data.status in ['DRAFT', 'PUBLISHED', 'DISABLED']) &&
         (!('parentAssetId' in data) || (data.parentAssetId is string && data.parentAssetId.size() <= 128)) &&
         (!('aiPrompt' in data) || (data.aiPrompt is string && data.aiPrompt.size() <= 1000)) &&
@@ -962,7 +979,9 @@ service cloud.firestore {
           'followersCount', 'followingCount', 'visitorsCount',
           'equippedFrameId', 'equippedEntryEffectId',
           'isOnline', 'isBanned', 'isVerified', 'suspendedUntilMillis', 'banReason', 'googleSubId',
-          'ownedRoomId', 'dateOfBirth', 'showDobPublicly', 'phoneNumber', 'phoneCountryCode', 'createdAt', 'updatedAt'
+          'ownedRoomId', 'dateOfBirth', 'showDobPublicly', 'phoneNumber', 'phoneCountryCode',
+          'activeFrameUrl', 'chatBubbleId', 'equippedProfileCardId', 'equippedFloatingScreenId',
+          'createdAt', 'updatedAt'
         ]) &&
         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
@@ -994,7 +1013,8 @@ service cloud.firestore {
               'followersCount', 'followingCount', 'visitorsCount',
               'equippedFrameId', 'equippedEntryEffectId',
               'isOnline', 'googleSubId', 'ownedRoomId', 'dateOfBirth', 'showDobPublicly',
-              'phoneNumber', 'phoneCountryCode', 'updatedAt'
+              'phoneNumber', 'phoneCountryCode', 'activeFrameUrl', 'chatBubbleId',
+              'equippedProfileCardId', 'equippedFloatingScreenId', 'updatedAt'
             ])
           )
         );
@@ -1248,7 +1268,9 @@ service cloud.firestore {
           'followersCount', 'followingCount', 'visitorsCount',
           'equippedFrameId', 'equippedEntryEffectId',
           'isOnline', 'isBanned', 'isVerified', 'suspendedUntilMillis',
-          'ownedRoomId', 'dateOfBirth', 'showDobPublicly', 'status', 'createdAt', 'updatedAt'
+          'ownedRoomId', 'dateOfBirth', 'showDobPublicly',
+          'activeFrameUrl', 'chatBubbleId', 'equippedProfileCardId', 'equippedFloatingScreenId',
+          'status', 'createdAt', 'updatedAt'
         ]) &&
         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
@@ -1272,7 +1294,8 @@ service cloud.firestore {
             'level', 'experiencePoints', 'wealthScore', 'charmScore',
             'followersCount', 'followingCount', 'visitorsCount',
             'equippedFrameId', 'equippedEntryEffectId',
-            'isOnline', 'ownedRoomId', 'dateOfBirth', 'showDobPublicly', 'updatedAt'
+            'isOnline', 'ownedRoomId', 'dateOfBirth', 'showDobPublicly',
+            'activeFrameUrl', 'chatBubbleId', 'equippedProfileCardId', 'equippedFloatingScreenId', 'updatedAt'
           ])) ||
           (incoming().diff(existing()).affectedKeys().hasOnly(['followersCount', 'visitorsCount', 'charmScore', 'updatedAt']))
         );
@@ -1415,6 +1438,16 @@ service cloud.firestore {
 
         allow delete: if isSignedIn() && isValidId(roomId) && isValidId(messageId) &&
           (existing().senderId == request.auth.uid || isRoomOwner(roomId) || isAdmin() || isRoomModeratorWithCap(roomId, 'DELETE_MESSAGES'));
+      }
+
+      match /entry_events/{eventId} {
+        allow get: if isSignedIn() && isValidId(roomId) && isValidId(eventId);
+        allow list: if isSignedIn() && resource.data.roomId == roomId;
+        allow create, update: if isSignedIn() && isValidId(roomId) && isValidId(eventId) &&
+          incoming().roomId == roomId &&
+          incoming().userId == request.auth.uid &&
+          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+        allow delete: if isSignedIn() && (isRoomOwner(roomId) || isAdmin());
       }
 
       match /role_permissions/{targetUid} {
@@ -2663,6 +2696,70 @@ service cloud.firestore {
         incoming().maxVipLevel is int && incoming().maxVipLevel >= 1 && incoming().maxVipLevel <= 7 &&
         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
       allow delete: if isSuperOfficialRoot() && isValidId(userId);
+    }
+
+    // =========================================================================
+    // 13. CP Relationship Card Studio, Profile Cards, Floating Screens & Admin Badge
+    // =========================================================================
+    match /cp_level_designs/{levelId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if (isAdmin() || hasManagerCap('canManageLevels')) && isValidId(levelId) &&
+        incoming().level is int && incoming().level >= 1 && incoming().level <= 10 &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow delete: if isAdmin() && isValidId(levelId);
+    }
+
+    match /cp_hearts/{heartId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if (isAdmin() || hasManagerCap('canManageLevels') || hasManagerCap('canManageBadges')) &&
+        isValidId(heartId) &&
+        incoming().heartId == heartId &&
+        incoming().name is string && incoming().name.size() >= 1 && incoming().name.size() <= 100 &&
+        (!('mediaUrl' in incoming()) || (incoming().mediaUrl is string && incoming().mediaUrl.size() <= 750000)) &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow delete: if (isAdmin() || hasManagerCap('canManageLevels')) && isValidId(heartId);
+    }
+
+    match /cp_card_designs/{designId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if (isAdmin() || hasManagerCap('canManageLevels')) && isValidId(designId) &&
+        incoming().designId == designId &&
+        incoming().status in ['DRAFT', 'PUBLISHED'] &&
+        incoming().targetLevel is int && incoming().targetLevel >= 1 && incoming().targetLevel <= 10 &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow delete: if (isAdmin() || hasManagerCap('canManageLevels')) && isValidId(designId);
+    }
+
+    match /profile_cards/{cardId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if (isAdmin() || hasManagerCap('canManageFrames') || hasManagerCap('canManageMedia')) &&
+        isValidId(cardId) &&
+        incoming().cardId == cardId &&
+        incoming().name is string && incoming().name.size() >= 1 && incoming().name.size() <= 100 &&
+        (!('mediaUrl' in incoming()) || (incoming().mediaUrl is string && incoming().mediaUrl.size() <= 550000)) &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow delete: if (isAdmin() || hasManagerCap('canManageFrames')) && isValidId(cardId);
+    }
+
+    match /floating_screens/{screenId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if (isAdmin() || hasManagerCap('canManageFrames') || hasManagerCap('canManageMedia')) &&
+        isValidId(screenId) &&
+        incoming().screenId == screenId &&
+        incoming().name is string && incoming().name.size() >= 1 && incoming().name.size() <= 100 &&
+        (!('mediaUrl' in incoming()) || (incoming().mediaUrl is string && incoming().mediaUrl.size() <= 550000)) &&
+        (!('videoUrl' in incoming()) || (incoming().videoUrl is string && incoming().videoUrl.size() <= 2000)) &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow delete: if (isAdmin() || hasManagerCap('canManageFrames')) && isValidId(screenId);
+    }
+
+    match /admin_badge_config/{configId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if (isAdmin() || isSuperOfficialRoot()) && isValidId(configId) &&
+        incoming().id == configId &&
+        (!('badgeIconUrl' in incoming()) || (incoming().badgeIconUrl is string && incoming().badgeIconUrl.size() <= 450000)) &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow delete: if isSuperOfficialRoot() && isValidId(configId);
     }
   }
 }
