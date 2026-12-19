@@ -108,6 +108,8 @@ suspend fun LivoCloudWriters.syncEntryEffect(e: EntryEffectEntity): Result<Unit>
     "coinPrice" to e.coinPrice, "isFree" to e.isFree, "isEnabled" to e.isEnabled,
     "sortOrder" to e.sortOrder, "status" to e.status, "parentAssetId" to e.parentAssetId,
     "aiPrompt" to e.aiPrompt, "aiAnalysis" to e.aiAnalysis,
+    "targetType" to EntryEffectTargetType.normalize(e.targetType),
+    "targetValue" to e.targetValue.trim().take(128),
     "createdBy" to e.createdBy, "updatedAt" to FieldValue.serverTimestamp()
   ))
 
@@ -687,7 +689,9 @@ fun LivoCloudSyncEngine.attachPlatformUpgradeListeners(uid: String) {
             aiPrompt = d.str("aiPrompt"),
             aiAnalysis = d.str("aiAnalysis"),
             entryBannerImageUrl = d.str("entryBannerImageUrl"),
-            entryEffectVideoUrl = d.str("entryEffectVideoUrl")
+            entryEffectVideoUrl = d.str("entryEffectVideoUrl"),
+            targetType = EntryEffectTargetType.normalize(d.str("targetType", EntryEffectTargetType.EQUIPPED)),
+            targetValue = d.str("targetValue")
           ))
         }
       }

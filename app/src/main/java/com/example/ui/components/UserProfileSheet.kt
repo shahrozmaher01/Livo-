@@ -2,7 +2,9 @@ package com.example.ui.components
 
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
@@ -20,12 +22,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.data.model.AdminBadgeConfigEntity
 import com.example.data.model.AgencyMemberEntity
 import com.example.data.model.RoomEntity
@@ -33,11 +39,20 @@ import com.example.data.model.UserEntity
 import com.example.data.model.UserLevelProgressEntity
 import com.example.data.repository.LivoRepository
 import com.example.data.repository.observeAdminBadgeConfig
-import com.example.data.repository.observeAllProfileCards
 import com.example.ui.screens.reels.LivoMediaThumbnailImage
 import com.example.ui.screens.reels.StoryViewerDialog
 import com.example.ui.theme.*
 import kotlinx.coroutines.launch
+
+private const val PROFILE_CARD_FRAME_ASPECT_RATIO = 330f / 364f
+private const val PROFILE_CARD_AVATAR_CENTER_X_FRAC = 0.5015f
+private const val PROFILE_CARD_AVATAR_CENTER_Y_FRAC = 0.2005f
+// Slightly wider than the 19.4% transparent cutout so the DP tucks cleanly behind the solid gold ring.
+private const val PROFILE_CARD_AVATAR_DIAMETER_FRAC = 0.210f
+private const val PROFILE_CARD_CONTENT_START_FRAC = 0.10f
+private const val PROFILE_CARD_CONTENT_END_FRAC = 0.09f
+private const val PROFILE_CARD_CONTENT_TOP_FRAC = 0.30f
+private const val PROFILE_CARD_CONTENT_BOTTOM_FRAC = 0.04f
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -78,13 +93,6 @@ fun UserProfileSheet(
   val adminBadgeCfg by repository.managerAssets
     .observeAdminBadgeConfig()
     .collectAsState(initial = AdminBadgeConfigEntity())
-  val allProfileCards by repository.managerAssets
-    .observeAllProfileCards()
-    .collectAsState(initial = emptyList())
-  val equippedProfileCard = remember(allProfileCards, targetUser.equippedProfileCardId) {
-    val cardId = targetUser.equippedProfileCardId
-    if (cardId.isBlank()) null else allProfileCards.firstOrNull { it.cardId == cardId }
-  }
   val targetCpHeart = remember(allCpHearts, cpLevelDesign, targetCouple?.coupleLevel) {
     val level = targetCouple?.coupleLevel ?: 1
     val designHeartId = cpLevelDesign?.heartId.orEmpty()
@@ -129,502 +137,664 @@ fun UserProfileSheet(
   val isMe = currentUser?.id == user.id
 
   val themeState = LocalLivoThemeState.current
+  val hasStory = targetStories.isNotEmpty()
+  val softGold = Color(0xFFFFE082)
+  val warmWhite = Color(0xFFFFF5EA)
+  val pinkGlass = Color(0xFF2B0619).copy(alpha = 0.56f)
+  val pinkGlassSoft = Color(0xFF2B0619).copy(alpha = 0.40f)
+  val goldBorder = softGold.copy(alpha = 0.42f)
+
   ModalBottomSheet(
     onDismissRequest = onDismiss,
     containerColor = themeState.elevatedCardColor
   ) {
-    Column(
-      horizontalAlignment = Alignment.CenterHorizontally,
+    Box(
+      contentAlignment = Alignment.Center,
       modifier = Modifier
         .fillMaxWidth()
-        .verticalScroll(rememberScrollState())
-        .padding(horizontal = 20.dp, vertical = 14.dp)
+        .navigationBarsPadding()
+        .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 18.dp)
     ) {
-      ProfileCardDecorationOverlay(card = equippedProfileCard) {
+      BoxWithConstraints(
+        modifier = Modifier
+          .fillMaxWidth()
+          .widthIn(max = 460.dp)
+          .aspectRatio(PROFILE_CARD_FRAME_ASPECT_RATIO)
+          .testTag("profile_card_frame_root")
+      ) {
+        val frameWidth = maxWidth
+        val frameHeight = maxHeight
+        val avatarDiameter = frameWidth * PROFILE_CARD_AVATAR_DIAMETER_FRAC
+        val avatarOffsetX = frameWidth * PROFILE_CARD_AVATAR_CENTER_X_FRAC - avatarDiameter / 2f
+        val avatarOffsetY = frameHeight * PROFILE_CARD_AVATAR_CENTER_Y_FRAC - avatarDiameter / 2f
+        val contentStart = frameWidth * PROFILE_CARD_CONTENT_START_FRAC
+        val contentEnd = frameWidth * PROFILE_CARD_CONTENT_END_FRAC
+        val contentTop = frameHeight * PROFILE_CARD_CONTENT_TOP_FRAC
+        val contentBottom = frameHeight * PROFILE_CARD_CONTENT_BOTTOM_FRAC
+
+        // Layer 1: Circular user DP positioned behind the frame cutout (no old avatar/role frame).
+        Box(
+          contentAlignment = Alignment.Center,
+          modifier = Modifier
+            .offset(x = avatarOffsetX, y = avatarOffsetY)
+            .size(avatarDiameter)
+            .clip(CircleShape)
+            .background(
+              Brush.linearGradient(
+                listOf(Color(0xFF4C0D2E), Color(0xFF831843))
+              )
+            )
+            .testTag("profile_card_frame_avatar")
+        ) {
+          if (targetUser.avatarUrl.isNotBlank()) {
+            LivoMediaImage(
+              model = targetUser.avatarUrl,
+              contentDescription = "${targetUser.nickname} profile picture",
+              contentScale = ContentScale.Crop,
+              placeholderIcon = Icons.Default.Person,
+              modifier = Modifier.fillMaxSize()
+            )
+          } else {
+            Icon(
+              imageVector = Icons.Default.Person,
+              contentDescription = "Default profile picture",
+              tint = Color.White.copy(alpha = 0.92f),
+              modifier = Modifier.fillMaxSize(0.58f)
+            )
+          }
+        }
+
+        // Layer 2: Decorative frame image on top so crown, gems, and wings overlap the DP cleanly.
+        Image(
+          painter = painterResource(id = R.drawable.profile_card_frame),
+          contentDescription = null,
+          contentScale = ContentScale.FillBounds,
+          modifier = Modifier
+            .fillMaxSize()
+            .testTag("profile_card_frame_image")
+        )
+
+        // Optional story ring & tap target inside the circular cutout when user has active stories.
+        if (hasStory) {
+          val holeSize = frameWidth * 0.194f
+          Box(
+            modifier = Modifier
+              .offset(
+                x = frameWidth * PROFILE_CARD_AVATAR_CENTER_X_FRAC - holeSize / 2f,
+                y = frameHeight * PROFILE_CARD_AVATAR_CENTER_Y_FRAC - holeSize / 2f
+              )
+              .size(holeSize)
+              .clip(CircleShape)
+              .border(
+                width = 2.dp,
+                brush = Brush.sweepGradient(listOf(LivoGold, LivoRose, Color(0xFFFFE082), LivoGold)),
+                shape = CircleShape
+              )
+              .clickable { showTargetStoryViewer = true }
+              .testTag("user_sheet_story_ring")
+          )
+        }
+
+        // Layer 3: Scrollable profile content strictly inside the pink frame area.
         Column(
           horizontalAlignment = Alignment.CenterHorizontally,
           modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = if (equippedProfileCard != null) 12.dp else 0.dp, vertical = if (equippedProfileCard != null) 12.dp else 0.dp)
+            .fillMaxSize()
+            .padding(start = contentStart, end = contentEnd, top = contentTop, bottom = contentBottom)
+            .clip(RoundedCornerShape(4.dp))
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 8.dp, vertical = 6.dp)
         ) {
-          val hasStory = targetStories.isNotEmpty()
-          Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier.size(if (hasStory) 90.dp else 84.dp)
+          // Name + Admin badge + Level badge + CP level badge
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+            modifier = Modifier.fillMaxWidth()
           ) {
-            Box(
-              contentAlignment = Alignment.Center,
-              modifier = if (hasStory) {
-                Modifier
-                  .size(86.dp)
-                  .clip(CircleShape)
-                  .background(
-                    Brush.sweepGradient(listOf(LivoGold, LivoRose, Color(0xFF9333EA), Color(0xFF38BDF8), LivoGold))
-                  )
-                  .padding(3.dp)
-                  .clickable { showTargetStoryViewer = true }
-                  .testTag("user_sheet_story_ring")
-              } else {
-                Modifier.size(80.dp)
-              }
-            ) {
-              UserAvatar(
-                photoUrl = targetUser.avatarUrl,
-                frameUrl = targetUser.activeFrameUrl,
-                equippedFrameId = targetUser.equippedFrameId,
-                size = 62.dp
-              )
-            }
-            if (targetCouple != null && targetCouple!!.status.equals("ACTIVE", true)) {
-              CompactCpProfileBadge(
-                relationship = targetCouple,
-                levelDesign = cpLevelDesign,
-                modifier = Modifier
-                  .align(Alignment.BottomCenter)
-                  .offset(y = 6.dp)
-              )
-            }
-          }
-
-          Spacer(modifier = Modifier.height(10.dp))
-
-          Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
               text = targetUser.nickname,
-              color = vipNameColor(targetVipLevel, MaterialTheme.colorScheme.onSurface),
+              color = vipNameColor(targetVipLevel, Color.White),
               fontWeight = FontWeight.Bold,
-              fontSize = 17.sp
+              fontSize = 16.sp,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.weight(1f, fill = false)
             )
             if (adminBadgeCfg.showInProfile) {
-              Spacer(modifier = Modifier.width(6.dp))
+              Spacer(modifier = Modifier.width(5.dp))
               AdminBadge(
                 role = targetUser.role,
                 badgeConfig = adminBadgeCfg,
-                size = 20.dp
+                size = 18.dp
               )
             }
-            Spacer(modifier = Modifier.width(6.dp))
+            Spacer(modifier = Modifier.width(5.dp))
             LevelBadge(level = targetUser.level)
             if (targetCouple != null) {
               Spacer(modifier = Modifier.width(4.dp))
               CpLevelBadge(cpLevel = targetCouple!!.coupleLevel, compact = true)
             }
           }
-        }
-      }
 
-      if (targetVipLevel > 0) {
-        Spacer(modifier = Modifier.height(4.dp))
-        VipBadgePill(vipLevel = targetVipLevel)
-      }
+          if (targetVipLevel > 0) {
+            Spacer(modifier = Modifier.height(4.dp))
+            VipBadgePill(vipLevel = targetVipLevel, compact = true)
+          }
 
-      // 100-Level Charm & Wealth Pills
-      Spacer(modifier = Modifier.height(6.dp))
-      val charmSpec = repository.charmWealthLevels.tierPaletteForLevel(targetLevelProgress.charmLevel, "CHARM")
-      val wealthSpec = repository.charmWealthLevels.tierPaletteForLevel(targetLevelProgress.wealthLevel, "WEALTH")
-      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Surface(
-          shape = RoundedCornerShape(10.dp),
-          color = Color(charmSpec.primaryColorHex).copy(alpha = 0.22f),
-          border = BorderStroke(0.8.dp, Color(charmSpec.secondaryColorHex))
-        ) {
-          Text(
-            text = "${charmSpec.badgeIcon} Charm Lv.${targetLevelProgress.charmLevel}",
-            color = Color.White,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-          )
-        }
-        Surface(
-          shape = RoundedCornerShape(10.dp),
-          color = Color(wealthSpec.primaryColorHex).copy(alpha = 0.22f),
-          border = BorderStroke(0.8.dp, Color(wealthSpec.secondaryColorHex))
-        ) {
-          Text(
-            text = "${wealthSpec.badgeIcon} Wealth Lv.${targetLevelProgress.wealthLevel}",
-            color = Color.White,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-          )
-        }
-      }
+          // Charm & Wealth pills
+          Spacer(modifier = Modifier.height(5.dp))
+          val charmSpec = repository.charmWealthLevels.tierPaletteForLevel(targetLevelProgress.charmLevel, "CHARM")
+          val wealthSpec = repository.charmWealthLevels.tierPaletteForLevel(targetLevelProgress.wealthLevel, "WEALTH")
+          Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            Surface(
+              shape = RoundedCornerShape(10.dp),
+              color = pinkGlass,
+              border = BorderStroke(0.8.dp, Color(charmSpec.secondaryColorHex).copy(alpha = 0.9f))
+            ) {
+              Text(
+                text = "${charmSpec.badgeIcon} Charm Lv.${targetLevelProgress.charmLevel}",
+                color = Color.White,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.5.dp)
+              )
+            }
+            Surface(
+              shape = RoundedCornerShape(10.dp),
+              color = pinkGlass,
+              border = BorderStroke(0.8.dp, Color(wealthSpec.secondaryColorHex).copy(alpha = 0.9f))
+            ) {
+              Text(
+                text = "${wealthSpec.badgeIcon} Wealth Lv.${targetLevelProgress.wealthLevel}",
+                color = Color.White,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.5.dp)
+              )
+            }
+          }
 
-      // Custom Assigned Badges (sharp icons ONLY — zero text labels)
-      if (targetBadges.isNotEmpty()) {
-        val badgeMap = allCustomBadges.associateBy { it.badgeId }
-        Spacer(modifier = Modifier.height(6.dp))
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-          items(targetBadges, key = { it.badgeId }) { assign ->
-            val b = badgeMap[assign.badgeId]
-            if (b != null) {
-              Surface(
-                shape = CircleShape,
-                color = DarkSurfaceCard,
-                border = BorderStroke(0.9.dp, LivoGold.copy(alpha = 0.65f)),
-                modifier = Modifier.size(28.dp)
-              ) {
-                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                  if (b.imageUrl.isNotBlank()) {
-                    LivoMediaImage(model = b.imageUrl, contentDescription = b.name, modifier = Modifier.size(20.dp).clip(CircleShape))
-                  } else {
-                    Text(b.iconEmoji, fontSize = 14.sp)
+          // Custom Assigned Badges (sharp icons ONLY)
+          if (targetBadges.isNotEmpty()) {
+            val badgeMap = allCustomBadges.associateBy { it.badgeId }
+            Spacer(modifier = Modifier.height(5.dp))
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+              items(targetBadges, key = { it.badgeId }) { assign ->
+                val b = badgeMap[assign.badgeId]
+                if (b != null) {
+                  Surface(
+                    shape = CircleShape,
+                    color = pinkGlass,
+                    border = BorderStroke(0.9.dp, softGold.copy(alpha = 0.8f)),
+                    modifier = Modifier.size(26.dp)
+                  ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                      if (b.imageUrl.isNotBlank()) {
+                        LivoMediaImage(model = b.imageUrl, contentDescription = b.name, modifier = Modifier.size(18.dp).clip(CircleShape))
+                      } else {
+                        Text(b.iconEmoji, fontSize = 13.sp)
+                      }
+                    }
                   }
                 }
               }
             }
           }
-        }
-      }
 
-      Spacer(modifier = Modifier.height(6.dp))
-      Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
-      ) {
-        RoleBadge(role = targetUser.role)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-          Box(
-            modifier = Modifier
-              .size(7.dp)
-              .clip(CircleShape)
-              .background(if (targetUser.isOnline) SpeakingGreen else TextTertiary)
-          )
-          Spacer(modifier = Modifier.width(4.dp))
-          Text(
-            text = if (targetUser.isOnline) "Online" else "Offline",
-            color = if (targetUser.isOnline) SpeakingGreen else TextTertiary,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold
-          )
-        }
-      }
-
-      val resolvedCountry = com.example.data.model.LivoCountries.findByCodeOrName(
-        targetUser.countryCode.ifBlank { targetUser.countryName }
-      )
-      val cFlag = targetUser.countryFlag.ifBlank { resolvedCountry?.flag.orEmpty() }
-      val cName = targetUser.countryName.ifBlank { resolvedCountry?.name ?: targetUser.countryCode }
-      Spacer(modifier = Modifier.height(6.dp))
-      Text(
-        text = "Livo ID: ${targetUser.livoId} • ${listOf(cFlag, cName).filter { it.isNotBlank() }.joinToString(" ")}",
-        color = if (themeState.isLightMode) LivoViolet else LivoCyanLight,
-        fontSize = 12.sp,
-        fontWeight = FontWeight.Bold
-      )
-
-      if (targetCouple != null && targetCouple!!.status.equals("ACTIVE", true)) {
-        Spacer(modifier = Modifier.height(10.dp))
-        FullCpRelationshipCard(
-          relationship = targetCouple,
-          levelDesign = cpLevelDesign,
-          customHeart = targetCpHeart
-        )
-      } else if (cpPartner != null) {
-        Spacer(modifier = Modifier.height(6.dp))
-        Surface(
-          shape = RoundedCornerShape(10.dp),
-          color = LivoRose.copy(alpha = 0.18f)
-        ) {
-          Text(
-            text = "${cpPartner.relationshipType} with ${cpPartner.partnerName}",
-            color = LivoRose,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-          )
-        }
-      }
-
-      if (targetUser.bio.isNotBlank()) {
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-          text = targetUser.bio,
-          color = TextSecondary,
-          fontSize = 12.sp,
-          textAlign = TextAlign.Center
-        )
-      }
-
-      val nowMillis = System.currentTimeMillis()
-      val activeDecorationsCount = remember(targetDecorations, nowMillis) {
-        targetDecorations.count { it.expiresAt <= 0L || it.expiresAt > nowMillis }
-      }
-      val hasGenderOrAge = (!targetUser.gender.isBlank() && !targetUser.gender.equals("unspecified", true)) ||
-        computeAgeFromDob(targetUser.dateOfBirth) != null
-      if (hasGenderOrAge || isMutualFriend || targetAgency != null || activeDecorationsCount > 0) {
-        Spacer(modifier = Modifier.height(10.dp))
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-          if (hasGenderOrAge) {
-            item {
-              GenderAgeCompactBadge(
-                gender = targetUser.gender,
-                dateOfBirth = targetUser.dateOfBirth
-              )
-            }
-          }
-          if (!isMe && isMutualFriend) {
-            item {
-              Surface(shape = RoundedCornerShape(8.dp), color = SpeakingGreen.copy(alpha = 0.16f), border = BorderStroke(0.7.dp, SpeakingGreen.copy(alpha = 0.5f))) {
-                Text("Mutual Friend", color = SpeakingGreen, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
-              }
-            }
-          }
-          if (targetAgency != null) {
-            item {
-              Surface(shape = RoundedCornerShape(8.dp), color = DarkSurfaceCard, border = BorderStroke(0.7.dp, LivoGold.copy(alpha = 0.45f))) {
-                Text("Agency: ${targetAgency.name} (#${targetAgency.agencyCode})", color = LivoGold, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
-              }
-            }
-          }
-          if (activeDecorationsCount > 0) {
-            item {
-              Surface(shape = RoundedCornerShape(8.dp), color = DarkSurfaceCard, border = BorderStroke(0.7.dp, Color(0xFFA855F7).copy(alpha = 0.5f))) {
-                Text("✨ $activeDecorationsCount Decorations", color = Color(0xFFC084FC), fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
-              }
-            }
-          }
-        }
-      }
-
-      if (targetLivoPosts.isNotEmpty()) {
-        Spacer(modifier = Modifier.height(10.dp))
-        Text(
-          text = "LIVO Posts (${targetLivoPosts.size})",
-          color = MaterialTheme.colorScheme.onSurface,
-          fontSize = 12.sp,
-          fontWeight = FontWeight.Bold,
-          modifier = Modifier.align(Alignment.Start)
-        )
-        Spacer(modifier = Modifier.height(6.dp))
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-          items(targetLivoPosts, key = { it.id }) { post ->
-            Box(
-              modifier = Modifier
-                .width(72.dp)
-                .height(98.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(DarkSurfaceCard)
+          // Role badge & Online status
+          Spacer(modifier = Modifier.height(5.dp))
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+          ) {
+            RoleBadge(role = targetUser.role)
+            val onlineColor = if (targetUser.isOnline) Color(0xFF69F0AE) else Color.White.copy(alpha = 0.72f)
+            Surface(
+              shape = RoundedCornerShape(10.dp),
+              color = pinkGlassSoft
             ) {
-              LivoMediaThumbnailImage(
-                thumbnailUrl = post.thumbnailUrl.ifBlank { post.videoUri },
-                fallbackDrawableName = post.coverDrawableName,
-                contentDescription = post.caption,
-                modifier = Modifier.fillMaxSize()
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+              ) {
+                Box(
+                  modifier = Modifier
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(onlineColor)
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                  text = if (targetUser.isOnline) "Online" else "Offline",
+                  color = onlineColor,
+                  fontSize = 10.sp,
+                  fontWeight = FontWeight.SemiBold
+                )
+              }
+            }
+          }
+
+          // ID & Country
+          val resolvedCountry = com.example.data.model.LivoCountries.findByCodeOrName(
+            targetUser.countryCode.ifBlank { targetUser.countryName }
+          )
+          val cFlag = targetUser.countryFlag.ifBlank { resolvedCountry?.flag.orEmpty() }
+          val cName = targetUser.countryName.ifBlank { resolvedCountry?.name ?: targetUser.countryCode }
+          val countryLabel = listOf(cFlag, cName).filter { it.isNotBlank() }.joinToString(" ")
+          Spacer(modifier = Modifier.height(5.dp))
+          Text(
+            text = if (countryLabel.isNotBlank()) "ID: ${targetUser.livoId} • $countryLabel" else "ID: ${targetUser.livoId}",
+            color = softGold,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+          )
+
+          // Bio
+          if (targetUser.bio.isNotBlank()) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+              text = targetUser.bio,
+              color = warmWhite,
+              fontSize = 11.5.sp,
+              lineHeight = 15.sp,
+              textAlign = TextAlign.Center
+            )
+          }
+
+          // Follow & Message buttons right inside the pink frame
+          if (!isMe) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              modifier = Modifier.fillMaxWidth()
+            ) {
+              Button(
+                onClick = {
+                  coroutineScope.launch {
+                    repository.toggleFollow(user.id)
+                    isFollowing = !isFollowing
+                  }
+                },
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                border = BorderStroke(0.9.dp, softGold.copy(alpha = if (isFollowing) 0.5f else 0.85f)),
+                colors = ButtonDefaults.buttonColors(
+                  containerColor = if (isFollowing) pinkGlass else LivoViolet,
+                  contentColor = Color.White
+                ),
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+              ) {
+                Icon(
+                  imageVector = if (isFollowing) Icons.Default.PersonRemove else Icons.Default.PersonAdd,
+                  contentDescription = null,
+                  modifier = Modifier.size(15.dp)
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                  text = if (isFollowing) "Following" else "Follow",
+                  fontSize = 12.sp,
+                  fontWeight = FontWeight.Bold,
+                  maxLines = 1,
+                  softWrap = false,
+                  overflow = TextOverflow.Ellipsis
+                )
+              }
+
+              Button(
+                onClick = {
+                  if (isMutualFriend) {
+                    onDismiss()
+                    onOpenChat(user.id)
+                  } else {
+                    Toast.makeText(
+                      context,
+                      "Mutual follow required to send private messages.",
+                      Toast.LENGTH_SHORT
+                    ).show()
+                  }
+                },
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                border = BorderStroke(0.9.dp, if (isMutualFriend) Color.White.copy(alpha = 0.7f) else softGold.copy(alpha = 0.45f)),
+                colors = ButtonDefaults.buttonColors(
+                  containerColor = if (isMutualFriend) LivoCyan else pinkGlass,
+                  contentColor = if (isMutualFriend) Color.Black else warmWhite
+                ),
+                modifier = Modifier
+                  .weight(1f)
+                  .heightIn(min = 48.dp)
+                  .testTag("profile_message_button")
+              ) {
+                Icon(
+                  Icons.Default.Chat,
+                  contentDescription = "Message",
+                  tint = if (isMutualFriend) Color.Black else warmWhite,
+                  modifier = Modifier.size(15.dp)
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                  text = if (isMutualFriend) "Message" else "Friends Only",
+                  color = if (isMutualFriend) Color.Black else warmWhite,
+                  fontWeight = FontWeight.Bold,
+                  fontSize = 11.sp,
+                  maxLines = 1,
+                  softWrap = false,
+                  overflow = TextOverflow.Ellipsis
+                )
+              }
+            }
+          }
+
+          // Active CP Relationship Card / legacy CP badge
+          if (targetCouple != null && targetCouple!!.status.equals("ACTIVE", true)) {
+            Spacer(modifier = Modifier.height(10.dp))
+            FullCpRelationshipCard(
+              relationship = targetCouple,
+              levelDesign = cpLevelDesign,
+              customHeart = targetCpHeart
+            )
+          } else if (cpPartner != null) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Surface(
+              shape = RoundedCornerShape(10.dp),
+              color = pinkGlass,
+              border = BorderStroke(0.7.dp, softGold.copy(alpha = 0.5f))
+            ) {
+              Text(
+                text = "${cpPartner.relationshipType} with ${cpPartner.partnerName}",
+                color = warmWhite,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
               )
             }
           }
-        }
-      }
 
-      Spacer(modifier = Modifier.height(14.dp))
-      HorizontalDivider(color = DarkSurfaceBorder)
-      Spacer(modifier = Modifier.height(12.dp))
-
-      // Stats row
-      Row(
-        horizontalArrangement = Arrangement.SpaceEvenly,
-        modifier = Modifier.fillMaxWidth()
-      ) {
-        Column(
-          horizontalAlignment = Alignment.CenterHorizontally,
-          modifier = Modifier
-            .minimumInteractiveComponentSize()
-            .clickable { activeSocialListType = SocialListType.FOLLOWERS }
-            .testTag("user_sheet_followers_stat")
-        ) {
-          Text(text = "${targetUser.followersCount}", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-          Text(text = "Followers", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
-        }
-        Column(
-          horizontalAlignment = Alignment.CenterHorizontally,
-          modifier = Modifier
-            .minimumInteractiveComponentSize()
-            .clickable { activeSocialListType = SocialListType.FOLLOWING }
-            .testTag("user_sheet_following_stat")
-        ) {
-          Text(text = "${targetUser.followingCount}", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-          Text(text = "Following", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
-        }
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-          Text(text = String.format("%,d", targetLevelProgress.wealthPoints), color = LivoGold, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-          Text(text = "Wealth 🪙", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
-        }
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-          Text(text = String.format("%,d", targetLevelProgress.charmPoints), color = LivoRose, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-          Text(text = "Charm ✨", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
-        }
-      }
-
-      Spacer(modifier = Modifier.height(16.dp))
-
-      // Actions
-      if (!isMe) {
-        Row(
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-          modifier = Modifier.fillMaxWidth()
-        ) {
-          Button(
-            onClick = {
-              coroutineScope.launch {
-                repository.toggleFollow(user.id)
-                isFollowing = !isFollowing
+          // Extra metadata tags (Gender/Age, Mutual Friend, Agency, Decorations)
+          val nowMillis = System.currentTimeMillis()
+          val activeDecorationsCount = remember(targetDecorations, nowMillis) {
+            targetDecorations.count { it.expiresAt <= 0L || it.expiresAt > nowMillis }
+          }
+          val hasGenderOrAge = (!targetUser.gender.isBlank() && !targetUser.gender.equals("unspecified", true)) ||
+            computeAgeFromDob(targetUser.dateOfBirth) != null
+          if (hasGenderOrAge || (!isMe && isMutualFriend) || targetAgency != null || activeDecorationsCount > 0) {
+            Spacer(modifier = Modifier.height(8.dp))
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+              if (hasGenderOrAge) {
+                item {
+                  GenderAgeCompactBadge(
+                    gender = targetUser.gender,
+                    dateOfBirth = targetUser.dateOfBirth
+                  )
+                }
               }
-            },
-            shape = RoundedCornerShape(12.dp),
-            colors = ButtonDefaults.buttonColors(
-              containerColor = if (isFollowing) DarkSurfaceBorder else LivoViolet
-            ),
-            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-          ) {
-            Icon(
-              imageVector = if (isFollowing) Icons.Default.PersonRemove else Icons.Default.PersonAdd,
-              contentDescription = null,
-              modifier = Modifier.size(16.dp)
-            )
-            Spacer(modifier = Modifier.width(4.dp))
-            Text(if (isFollowing) "Following" else "Follow", fontSize = 12.sp)
-          }
-
-          Button(
-            onClick = {
-              if (isMutualFriend) {
-                onDismiss()
-                onOpenChat(user.id)
-              } else {
-                Toast.makeText(
-                  context,
-                  "Mutual follow required to send private messages.",
-                  Toast.LENGTH_SHORT
-                ).show()
+              if (!isMe && isMutualFriend) {
+                item {
+                  Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = pinkGlass,
+                    border = BorderStroke(0.7.dp, Color(0xFF69F0AE).copy(alpha = 0.7f))
+                  ) {
+                    Text(
+                      "Mutual Friend",
+                      color = Color(0xFF69F0AE),
+                      fontSize = 10.sp,
+                      fontWeight = FontWeight.SemiBold,
+                      modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                  }
+                }
               }
-            },
-            shape = RoundedCornerShape(12.dp),
-            colors = ButtonDefaults.buttonColors(
-              containerColor = if (isMutualFriend) LivoCyan else DarkSurfaceBorder
-            ),
-            modifier = Modifier
-              .weight(1f)
-              .heightIn(min = 48.dp)
-              .testTag("profile_message_button")
-          ) {
-            Icon(
-              Icons.Default.Chat,
-              contentDescription = "Message",
-              tint = if (isMutualFriend) Color.Black else Color.White.copy(alpha = 0.7f),
-              modifier = Modifier.size(16.dp)
-            )
-            Spacer(modifier = Modifier.width(4.dp))
-            Text(
-              text = if (isMutualFriend) "Message" else "Friends Only",
-              color = if (isMutualFriend) Color.Black else Color.White.copy(alpha = 0.7f),
-              fontWeight = FontWeight.Bold,
-              fontSize = 11.sp
-            )
-          }
-
-          Button(
-            onClick = { showGiftModal = true },
-            shape = RoundedCornerShape(12.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = LivoRose),
-            modifier = Modifier.weight(1.1f).heightIn(min = 48.dp)
-          ) {
-            Text("🎁", fontSize = 14.sp)
-            Spacer(modifier = Modifier.width(4.dp))
-            Text("Gift", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-          }
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-          OutlinedButton(
-            onClick = { showCpRequestDialog = true },
-            shape = RoundedCornerShape(12.dp),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = LivoRose),
-            border = BorderStroke(1.dp, LivoRose.copy(alpha = 0.55f)),
-            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("profile_send_cp_request_button")
-          ) {
-            Icon(Icons.Default.Favorite, contentDescription = "Send CP Request", modifier = Modifier.size(16.dp))
-            Spacer(modifier = Modifier.width(4.dp))
-            Text("Send CP", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-          }
-
-          OutlinedButton(
-            onClick = {
-              coroutineScope.launch {
-                val res = repository.coupleAndMentions.recordMention(
-                  roomId = activeRoom?.id.orEmpty(),
-                  targetUser = targetUser,
-                  messagePreview = "@${targetUser.nickname} was mentioned by ${currentUser?.nickname ?: "User"}"
-                )
-                Toast.makeText(
-                  context,
-                  res.fold({ "Mentioned @${targetUser.nickname}" }, { it.message ?: "Cannot mention" }),
-                  Toast.LENGTH_SHORT
-                ).show()
+              if (targetAgency != null) {
+                item {
+                  Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = pinkGlass,
+                    border = BorderStroke(0.7.dp, softGold.copy(alpha = 0.6f))
+                  ) {
+                    Text(
+                      "Agency: ${targetAgency.name} (#${targetAgency.agencyCode})",
+                      color = softGold,
+                      fontSize = 10.sp,
+                      fontWeight = FontWeight.SemiBold,
+                      modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                  }
+                }
               }
-            },
-            shape = RoundedCornerShape(12.dp),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = LivoCyanLight),
-            border = BorderStroke(1.dp, LivoCyan.copy(alpha = 0.55f)),
-            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("profile_mention_button")
-          ) {
-            Icon(Icons.Default.AlternateEmail, contentDescription = "Mention User", modifier = Modifier.size(16.dp))
-            Spacer(modifier = Modifier.width(4.dp))
-            Text("@Mention", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-          }
-        }
-
-        if (activeRoom != null && canInviteToSeat && onInviteToSeat != null) {
-          Spacer(modifier = Modifier.height(8.dp))
-          OutlinedButton(
-            onClick = onInviteToSeat,
-            shape = RoundedCornerShape(12.dp),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = SpeakingGreen),
-            modifier = Modifier
-              .fillMaxWidth()
-              .heightIn(min = 48.dp)
-              .testTag("profile_invite_to_seat_button")
-          ) {
-            Icon(Icons.Default.Mic, contentDescription = null, modifier = Modifier.size(16.dp))
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-              text = "Invite to Seat in ${activeRoom.title}",
-              fontWeight = FontWeight.SemiBold,
-              fontSize = 12.sp
-            )
-          }
-        }
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        // Moderation / Safety: Report & Block
-        Row(
-          horizontalArrangement = Arrangement.Center,
-          modifier = Modifier.fillMaxWidth()
-        ) {
-          TextButton(onClick = { showReportDialog = true }) {
-            Icon(Icons.Default.Flag, contentDescription = null, tint = TextTertiary, modifier = Modifier.size(14.dp))
-            Spacer(modifier = Modifier.width(4.dp))
-            Text("Report User", color = TextTertiary, fontSize = 11.sp)
-          }
-
-          Spacer(modifier = Modifier.width(16.dp))
-
-          TextButton(
-            onClick = {
-              coroutineScope.launch {
-                repository.blockUser(user.id, user.nickname)
-                Toast.makeText(context, "User blocked", Toast.LENGTH_SHORT).show()
-                onDismiss()
+              if (activeDecorationsCount > 0) {
+                item {
+                  Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = pinkGlass,
+                    border = BorderStroke(0.7.dp, Color(0xFFE9D5FF).copy(alpha = 0.65f))
+                  ) {
+                    Text(
+                      "✨ $activeDecorationsCount Decorations",
+                      color = warmWhite,
+                      fontSize = 10.sp,
+                      fontWeight = FontWeight.SemiBold,
+                      modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                  }
+                }
               }
             }
+          }
+
+          // Stats row
+          Spacer(modifier = Modifier.height(10.dp))
+          HorizontalDivider(color = softGold.copy(alpha = 0.30f))
+          Spacer(modifier = Modifier.height(8.dp))
+          Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = pinkGlassSoft,
+            border = BorderStroke(0.7.dp, goldBorder),
+            modifier = Modifier.fillMaxWidth()
           ) {
-            Icon(Icons.Default.Block, contentDescription = null, tint = LivoRose, modifier = Modifier.size(14.dp))
-            Spacer(modifier = Modifier.width(4.dp))
-            Text("Block User", color = LivoRose, fontSize = 11.sp)
+            Row(
+              horizontalArrangement = Arrangement.SpaceEvenly,
+              verticalAlignment = Alignment.CenterVertically,
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 6.dp, horizontal = 4.dp)
+            ) {
+              Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                  .minimumInteractiveComponentSize()
+                  .clickable { activeSocialListType = SocialListType.FOLLOWERS }
+                  .testTag("user_sheet_followers_stat")
+              ) {
+                Text(text = "${targetUser.followersCount}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Text(text = "Followers", color = warmWhite.copy(alpha = 0.85f), fontSize = 10.sp)
+              }
+              Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                  .minimumInteractiveComponentSize()
+                  .clickable { activeSocialListType = SocialListType.FOLLOWING }
+                  .testTag("user_sheet_following_stat")
+              ) {
+                Text(text = "${targetUser.followingCount}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Text(text = "Following", color = warmWhite.copy(alpha = 0.85f), fontSize = 10.sp)
+              }
+              Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(text = String.format("%,d", targetLevelProgress.wealthPoints), color = softGold, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Text(text = "Wealth 🪙", color = warmWhite.copy(alpha = 0.85f), fontSize = 10.sp)
+              }
+              Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(text = String.format("%,d", targetLevelProgress.charmPoints), color = Color(0xFFFFB4C8), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Text(text = "Charm ✨", color = warmWhite.copy(alpha = 0.85f), fontSize = 10.sp)
+              }
+            }
+          }
+
+          // LIVO Posts
+          if (targetLivoPosts.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+              text = "LIVO Posts (${targetLivoPosts.size})",
+              color = softGold,
+              fontSize = 11.5.sp,
+              fontWeight = FontWeight.Bold,
+              modifier = Modifier.align(Alignment.Start)
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+              items(targetLivoPosts, key = { it.id }) { post ->
+                Box(
+                  modifier = Modifier
+                    .width(68.dp)
+                    .height(92.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(pinkGlass)
+                ) {
+                  LivoMediaThumbnailImage(
+                    thumbnailUrl = post.thumbnailUrl.ifBlank { post.videoUri },
+                    fallbackDrawableName = post.coverDrawableName,
+                    contentDescription = post.caption,
+                    modifier = Modifier.fillMaxSize()
+                  )
+                }
+              }
+            }
+          }
+
+          // Secondary actions (Gift, Send CP, @Mention, Invite to Seat, Report, Block)
+          if (!isMe) {
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              modifier = Modifier.fillMaxWidth()
+            ) {
+              Button(
+                onClick = { showGiftModal = true },
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                border = BorderStroke(0.9.dp, softGold.copy(alpha = 0.7f)),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB91C63)),
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+              ) {
+                Text("🎁", fontSize = 13.sp)
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("Gift", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, softWrap = false)
+              }
+
+              OutlinedButton(
+                onClick = { showCpRequestDialog = true },
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                colors = ButtonDefaults.outlinedButtonColors(
+                  containerColor = pinkGlassSoft,
+                  contentColor = warmWhite
+                ),
+                border = BorderStroke(1.dp, softGold.copy(alpha = 0.65f)),
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("profile_send_cp_request_button")
+              ) {
+                Icon(Icons.Default.Favorite, contentDescription = "Send CP Request", tint = Color(0xFFFFB4C8), modifier = Modifier.size(15.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("Send CP", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+              }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedButton(
+              onClick = {
+                coroutineScope.launch {
+                  val res = repository.coupleAndMentions.recordMention(
+                    roomId = activeRoom?.id.orEmpty(),
+                    targetUser = targetUser,
+                    messagePreview = "@${targetUser.nickname} was mentioned by ${currentUser?.nickname ?: "User"}"
+                  )
+                  Toast.makeText(
+                    context,
+                    res.fold({ "Mentioned @${targetUser.nickname}" }, { it.message ?: "Cannot mention" }),
+                    Toast.LENGTH_SHORT
+                  ).show()
+                }
+              },
+              shape = RoundedCornerShape(12.dp),
+              colors = ButtonDefaults.outlinedButtonColors(
+                containerColor = pinkGlassSoft,
+                contentColor = LivoCyanLight
+              ),
+              border = BorderStroke(1.dp, LivoCyanLight.copy(alpha = 0.65f)),
+              modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("profile_mention_button")
+            ) {
+              Icon(Icons.Default.AlternateEmail, contentDescription = "Mention User", modifier = Modifier.size(15.dp))
+              Spacer(modifier = Modifier.width(4.dp))
+              Text("@Mention", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
+
+            if (activeRoom != null && canInviteToSeat && onInviteToSeat != null) {
+              Spacer(modifier = Modifier.height(8.dp))
+              OutlinedButton(
+                onClick = onInviteToSeat,
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.outlinedButtonColors(
+                  containerColor = pinkGlassSoft,
+                  contentColor = Color(0xFF69F0AE)
+                ),
+                border = BorderStroke(1.dp, Color(0xFF69F0AE).copy(alpha = 0.65f)),
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .heightIn(min = 48.dp)
+                  .testTag("profile_invite_to_seat_button")
+              ) {
+                Icon(Icons.Default.Mic, contentDescription = null, modifier = Modifier.size(15.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                  text = "Invite to Seat in ${activeRoom.title}",
+                  fontWeight = FontWeight.SemiBold,
+                  fontSize = 11.5.sp,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis
+                )
+              }
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+              horizontalArrangement = Arrangement.Center,
+              modifier = Modifier.fillMaxWidth()
+            ) {
+              TextButton(
+                onClick = { showReportDialog = true },
+                modifier = Modifier.heightIn(min = 48.dp)
+              ) {
+                Icon(Icons.Default.Flag, contentDescription = null, tint = warmWhite.copy(alpha = 0.85f), modifier = Modifier.size(14.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("Report User", color = warmWhite.copy(alpha = 0.85f), fontSize = 11.sp)
+              }
+
+              Spacer(modifier = Modifier.width(12.dp))
+
+              TextButton(
+                onClick = {
+                  coroutineScope.launch {
+                    repository.blockUser(user.id, user.nickname)
+                    Toast.makeText(context, "User blocked", Toast.LENGTH_SHORT).show()
+                    onDismiss()
+                  }
+                },
+                modifier = Modifier.heightIn(min = 48.dp)
+              ) {
+                Icon(Icons.Default.Block, contentDescription = null, tint = softGold, modifier = Modifier.size(14.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("Block User", color = softGold, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+              }
+            }
           }
         }
       }

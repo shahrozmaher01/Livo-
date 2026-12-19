@@ -374,18 +374,7 @@ class ManagerAssetsEngine(
         GameModuleEntity("gm_trivia", "Livo Trivia Rush", "Live room quiz challenge", "ROOM", "", "", "🧠", "QUIZ_DUEL", "", 0L, 220L, 1, 8, false, true, 6)
       ).forEach { dao.upsertGameModule(it) }
     }
-    if (dao.observeAllCustomEmojis().firstOrNull().isNullOrEmpty()) {
-      listOf(
-        CustomEmojiEntity("emo_heart_spark", "Heart Spark", "LOVE", "", "💖", "image/png", false, "FREE", 0L, 0, true, 1),
-        CustomEmojiEntity("emo_laugh_joy", "Joy Burst", "FUNNY", "", "😂", "image/png", false, "FREE", 0L, 0, true, 2),
-        CustomEmojiEntity("emo_party_happy", "Party Vibe", "HAPPY", "", "🥳", "image/png", false, "FREE", 0L, 0, true, 3),
-        CustomEmojiEntity("emo_cry_sad", "Teary Eyes", "SAD", "", "🥹", "image/png", false, "FREE", 0L, 0, true, 4),
-        CustomEmojiEntity("emo_rage_fire", "Fire Hype", "ANGRY", "", "🔥", "image/png", false, "FREE", 0L, 0, true, 5),
-        CustomEmojiEntity("emo_panda_wave", "Panda Hi", "ANIMALS", "", "🐼", "image/png", false, "FREE", 0L, 0, true, 6),
-        CustomEmojiEntity("emo_crown_royal", "Royal Crown", "VIP", "", "👑", "image/png", true, "VIP", 0L, 1, true, 7),
-        CustomEmojiEntity("emo_diamond_vip", "Diamond Flex", "SPECIAL", "", "💎", "image/png", true, "PAID", 100L, 0, true, 8)
-      ).forEach { dao.upsertCustomEmoji(it) }
-    }
+    // Custom emojis are strictly managed from the Official Panel (no built-in auto-seeded emojis).
     if (dao.observeAllProfileCards().firstOrNull().isNullOrEmpty()) {
       listOf(
         ProfileCardEntity("pcard_royal_violet", "Royal Aurora Card", "Luminous violet-gold profile overlay", "", 0xFF4C1D95, 0xFFEC4899, 0xFFF59E0B, 0xFFFFFFFF, true, 500L, false, false, 0, 30, true, 1),

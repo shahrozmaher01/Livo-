@@ -1,5 +1,6 @@
 package com.example.ui.screens.admin
 
+import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -28,8 +29,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.data.media.LivoImageProcessor
 import com.example.data.model.*
+import com.example.data.remote.cloud.LivoCloudMediaManager
 import com.example.data.repository.LivoRepository
 import com.example.ui.components.AnimatedCosmeticImage
 import com.example.ui.screens.enterprise.EnterpriseColors
@@ -56,6 +57,7 @@ fun OfficialGiftAdminView(repository: LivoRepository) {
   var subTab by remember { mutableStateOf(0) } // 0: Catalog, 1: Free/Event, 2: Locations & Settings, 3: Categories & Logs, 4: 12 Panels
   var searchQuery by remember { mutableStateOf("") }
   var statusFilter by remember { mutableStateOf("ALL") }
+  var sectionFilter by remember { mutableStateOf("ALL") }
   var editingGift by remember { mutableStateOf<DynamicGiftEntity?>(null) }
   var showCreateDialog by remember { mutableStateOf(false) }
 
@@ -78,9 +80,10 @@ fun OfficialGiftAdminView(repository: LivoRepository) {
 
     when (subTab) {
       0 -> {
-        val filtered = remember(gifts, searchQuery, statusFilter) {
+        val filtered = remember(gifts, searchQuery, statusFilter, sectionFilter) {
           gifts.filter { g ->
             (statusFilter == "ALL" || g.status == statusFilter) &&
+              (sectionFilter == "ALL" || GiftSection.normalize(g.section) == sectionFilter) &&
               (searchQuery.isBlank() || g.name.contains(searchQuery.trim(), true) || g.categoryName.contains(searchQuery.trim(), true))
           }
         }
@@ -122,11 +125,40 @@ fun OfficialGiftAdminView(repository: LivoRepository) {
               }
             }
           }
+          item {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+              item {
+                FilterChip(
+                  selected = sectionFilter == "ALL",
+                  onClick = { sectionFilter = "ALL" },
+                  label = { Text("All Sections", fontSize = 10.5.sp) },
+                  modifier = Modifier.testTag("gift_admin_section_filter_all")
+                )
+              }
+              items(GiftSection.options, key = { it.first }) { (key, label) ->
+                FilterChip(
+                  selected = sectionFilter == key,
+                  onClick = { sectionFilter = key },
+                  label = { Text(label, fontSize = 10.5.sp) },
+                  modifier = Modifier.testTag("gift_admin_section_filter_$key")
+                )
+              }
+            }
+          }
           items(filtered, key = { it.id }) { gift ->
             val stColor = when (gift.status) {
               "PUBLISHED" -> EnterpriseColors.Emerald
               "DRAFT" -> EnterpriseColors.GoldBright
               else -> EnterpriseColors.Crimson
+            }
+            val secKey = GiftSection.normalize(gift.section)
+            val secLabel = GiftSection.shortLabel(secKey)
+            val secColor = when (secKey) {
+              GiftSection.LUCKY -> EnterpriseColors.Emerald
+              GiftSection.CP -> Color(0xFFF472B6)
+              GiftSection.CUSTOM -> EnterpriseColors.Sky
+              GiftSection.FLAG -> EnterpriseColors.GoldBright
+              else -> EnterpriseColors.TextMuted
             }
             Card(
               shape = RoundedCornerShape(12.dp),
@@ -137,7 +169,16 @@ fun OfficialGiftAdminView(repository: LivoRepository) {
               Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                   Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                    Text(gift.iconEmoji, fontSize = 26.sp)
+                    if (gift.iconUrl.isNotBlank()) {
+                      AnimatedCosmeticImage(
+                        mediaUrl = gift.iconUrl,
+                        contentDescription = gift.name,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.size(38.dp)
+                      )
+                    } else {
+                      Text(gift.iconEmoji.ifBlank { "🎁" }, fontSize = 26.sp)
+                    }
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
                       Text(gift.name, color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -145,8 +186,20 @@ fun OfficialGiftAdminView(repository: LivoRepository) {
                       Text("🪙 ${formatCompactNumber(gift.coinPrice)} • CP +${gift.charmPoints} • XP +${gift.senderXpReward}", color = EnterpriseColors.GoldBright, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                     }
                   }
-                  Surface(shape = RoundedCornerShape(6.dp), color = stColor.copy(alpha = 0.18f)) {
-                    Text(gift.status, color = stColor, fontSize = 9.5.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                  Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Surface(shape = RoundedCornerShape(6.dp), color = stColor.copy(alpha = 0.18f)) {
+                      Text(gift.status, color = stColor, fontSize = 9.5.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                      if (gift.videoUrl.isNotBlank()) {
+                        Surface(shape = RoundedCornerShape(6.dp), color = EnterpriseColors.Sky.copy(alpha = 0.18f)) {
+                          Text("MP4", color = EnterpriseColors.Sky, fontSize = 9.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp))
+                        }
+                      }
+                      Surface(shape = RoundedCornerShape(6.dp), color = secColor.copy(alpha = 0.18f)) {
+                        Text(secLabel, color = secColor, fontSize = 9.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp))
+                      }
+                    }
                   }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -196,13 +249,13 @@ fun OfficialGiftAdminView(repository: LivoRepository) {
     GiftEditorDialog(
       initial = null,
       categories = categories,
+      repository = repository,
       onDismiss = { showCreateDialog = false },
       onSave = { gift, reason ->
-        scope.launch {
-          val res = repository.giftEngine.createOrUpdateGift(gift, reason)
-          Toast.makeText(context, res.fold({ "Saved ${it.name}" }, { it.message ?: "Error" }), Toast.LENGTH_SHORT).show()
-          if (res.isSuccess) showCreateDialog = false
-        }
+        val res = repository.giftEngine.createOrUpdateGift(gift, reason)
+        Toast.makeText(context, res.fold({ "Saved ${it.name}" }, { it.message ?: "Error" }), Toast.LENGTH_SHORT).show()
+        if (res.isSuccess) showCreateDialog = false
+        res
       }
     )
   }
@@ -211,13 +264,13 @@ fun OfficialGiftAdminView(repository: LivoRepository) {
     GiftEditorDialog(
       initial = existing,
       categories = categories,
+      repository = repository,
       onDismiss = { editingGift = null },
       onSave = { gift, reason ->
-        scope.launch {
-          val res = repository.giftEngine.createOrUpdateGift(gift, reason)
-          Toast.makeText(context, res.fold({ "Updated ${it.name}" }, { it.message ?: "Error" }), Toast.LENGTH_SHORT).show()
-          if (res.isSuccess) editingGift = null
-        }
+        val res = repository.giftEngine.createOrUpdateGift(gift, reason)
+        Toast.makeText(context, res.fold({ "Updated ${it.name}" }, { it.message ?: "Error" }), Toast.LENGTH_SHORT).show()
+        if (res.isSuccess) editingGift = null
+        res
       }
     )
   }
@@ -279,7 +332,21 @@ private fun GiftFreeDistributionTab(
               FilterChip(
                 selected = selectedGiftId == g.id,
                 onClick = { selectedGiftId = g.id },
-                label = { Text("${g.iconEmoji} ${g.name}", fontSize = 10.5.sp) }
+                label = {
+                  Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (g.iconUrl.isNotBlank()) {
+                      AnimatedCosmeticImage(
+                        mediaUrl = g.iconUrl,
+                        contentDescription = g.name,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.size(18.dp)
+                      )
+                    } else {
+                      Text(g.iconEmoji.ifBlank { "🎁" }, fontSize = 12.sp)
+                    }
+                    Text(g.name, fontSize = 10.5.sp)
+                  }
+                }
               )
             }
           }
@@ -484,14 +551,16 @@ private fun GiftPanelPermissionsTab(
 private fun GiftEditorDialog(
   initial: DynamicGiftEntity?,
   categories: List<GiftCategoryEntity>,
+  repository: LivoRepository,
   onDismiss: () -> Unit,
-  onSave: (DynamicGiftEntity, String) -> Unit
+  onSave: suspend (DynamicGiftEntity, String) -> Result<DynamicGiftEntity>
 ) {
   var name by remember { mutableStateOf(initial?.name ?: "") }
   var description by remember { mutableStateOf(initial?.description ?: "") }
   var emoji by remember { mutableStateOf(initial?.iconEmoji ?: "🎁") }
   var selectedCatId by remember { mutableStateOf(initial?.categoryId ?: categories.firstOrNull()?.id ?: "cat_popular") }
   var giftType by remember { mutableStateOf(initial?.giftType ?: "NORMAL") }
+  var section by remember { mutableStateOf(GiftSection.normalize(initial?.section)) }
   var priceStr by remember { mutableStateOf((initial?.coinPrice ?: 100L).toString()) }
   var diamondStr by remember { mutableStateOf((initial?.receiverDiamondReward ?: -1L).toString()) }
   var cpStr by remember { mutableStateOf((initial?.charmPoints ?: 100L).toString()) }
@@ -509,51 +578,177 @@ private fun GiftEditorDialog(
   var allowLive by remember { mutableStateOf(initial?.allowSendingInLive ?: true) }
   var priceReason by remember { mutableStateOf("Official gift catalog update") }
   var iconUrl by remember { mutableStateOf(initial?.iconUrl ?: "") }
-  var animationBase64 by remember { mutableStateOf(initial?.animationBase64 ?: "") }
-  var animationMimeType by remember { mutableStateOf(initial?.animationMimeType ?: "") }
-  var mediaStatus by remember { mutableStateOf<String?>(null) }
+  var pendingIconUri by remember { mutableStateOf<Uri?>(null) }
+  var pendingIconLabel by remember { mutableStateOf<String?>(null) }
+  var videoUrl by remember { mutableStateOf(initial?.videoUrl ?: "") }
+  var pendingVideoUri by remember { mutableStateOf<Uri?>(null) }
+  var pendingVideoLabel by remember { mutableStateOf<String?>(null) }
+  var mediaError by remember { mutableStateOf<String?>(null) }
+  var isSaving by remember { mutableStateOf(false) }
 
-  val context = LocalContext.current
   val scope = rememberCoroutineScope()
 
   val giftIconPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
     if (uri == null) return@rememberLauncherForActivityResult
     scope.launch {
-      val res = withContext(Dispatchers.IO) {
-        LivoImageProcessor.processTransparentAssetToBase64(context, uri, 256, 256, 220_000, true)
+      val inspected = repository.mediaManager.inspectGiftIconUri(uri)
+      inspected.onSuccess { info ->
+        pendingIconUri = uri
+        pendingIconLabel = "${info.displayName} (${info.byteSize / 1024} KB)"
+        mediaError = null
+      }.onFailure { err ->
+        mediaError = err.message ?: "Icon must be PNG, WebP, or GIF smaller than 700 KB."
       }
-      res.onSuccess { asset ->
-        iconUrl = asset.dataUri
-        mediaStatus = "Icon ready (${asset.rawByteSize / 1024} KB)"
-      }.onFailure { mediaStatus = it.message ?: "Icon upload failed" }
     }
   }
 
-  val giftAnimPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+  val giftVideoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
     if (uri == null) return@rememberLauncherForActivityResult
     scope.launch {
-      val res = withContext(Dispatchers.IO) {
-        LivoImageProcessor.encodeGiftAnimationFileToBase64(context, uri, 700_000)
+      val inspected = repository.mediaManager.inspectGiftVideoUri(uri)
+      inspected.onSuccess { info ->
+        pendingVideoUri = uri
+        val mb = String.format(java.util.Locale.US, "%.2f", info.byteSize / (1024.0 * 1024.0))
+        pendingVideoLabel = "${info.displayName} ($mb MB • ${info.durationSec}s)"
+        mediaError = null
+      }.onFailure { err ->
+        mediaError = err.message ?: "Video must be MP4 format, 5 MB or smaller."
       }
-      res.onSuccess { asset ->
-        animationBase64 = asset.dataUri
-        animationMimeType = asset.mimeType
-        mediaStatus = "Animation ready (${asset.mimeType}, ${asset.rawByteSize / 1024} KB)"
-      }.onFailure { mediaStatus = it.message ?: "Animation exceeds 700KB limit or invalid format" }
     }
   }
 
   AlertDialog(
-    onDismissRequest = onDismiss,
+    onDismissRequest = { if (!isSaving) onDismiss() },
     containerColor = EnterpriseColors.SurfaceCard,
     title = { Text(if (initial == null) "Create Dynamic Gift" else "Edit ${initial.name}", color = EnterpriseColors.GoldBright, fontWeight = FontWeight.Bold) },
     text = {
-      Column(modifier = Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          OutlinedTextField(value = emoji, onValueChange = { emoji = it }, label = { Text("Emoji") }, colors = enterpriseTextFieldColors(), modifier = Modifier.width(76.dp))
-          OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Gift Name") }, colors = enterpriseTextFieldColors(), modifier = Modifier.weight(1f))
-        }
+      Column(modifier = Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Gift Name") }, colors = enterpriseTextFieldColors(), modifier = Modifier.fillMaxWidth())
         OutlinedTextField(value = description, onValueChange = { description = it }, label = { Text("Description") }, colors = enterpriseTextFieldColors(), modifier = Modifier.fillMaxWidth())
+
+        Text("Gift Icon / Media", color = EnterpriseColors.Sky, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+          OutlinedButton(
+            onClick = { giftIconPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+            enabled = !isSaving,
+            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("edit_gift_pick_icon_button")
+          ) {
+            Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(4.dp))
+            Text("Pick Image/GIF", fontSize = 10.5.sp, maxLines = 1)
+          }
+          OutlinedButton(
+            onClick = { giftVideoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)) },
+            enabled = !isSaving,
+            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("edit_gift_pick_video_button")
+          ) {
+            Icon(Icons.Default.Videocam, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(4.dp))
+            Text("Pick Video", fontSize = 10.5.sp, maxLines = 1)
+          }
+        }
+        Text(
+          text = "Icon: PNG/WebP/GIF < ${LivoCloudMediaManager.GIFT_ICON_MAX_BYTES / 1000} KB • Video: MP4 ≤ 5 MB (Firebase Storage)",
+          color = EnterpriseColors.TextMuted,
+          fontSize = 10.sp
+        )
+
+        if (pendingIconUri != null || iconUrl.isNotBlank()) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth()
+          ) {
+            AnimatedCosmeticImage(
+              mediaUrl = pendingIconUri?.toString() ?: iconUrl,
+              contentDescription = "Gift icon preview",
+              contentScale = ContentScale.Fit,
+              modifier = Modifier.size(48.dp)
+            )
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = pendingIconLabel ?: "Current gift icon",
+                color = EnterpriseColors.TextMain,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+              )
+              Text(
+                text = if (pendingIconUri != null) "Ready to upload on Save" else "Saved icon",
+                color = EnterpriseColors.Emerald,
+                fontSize = 10.sp
+              )
+            }
+            TextButton(
+              onClick = {
+                pendingIconUri = null
+                pendingIconLabel = null
+                iconUrl = ""
+              },
+              enabled = !isSaving,
+              modifier = Modifier.heightIn(min = 48.dp).testTag("edit_gift_remove_icon_button")
+            ) {
+              Text("Remove", color = EnterpriseColors.Crimson, fontSize = 11.sp)
+            }
+          }
+        }
+
+        if (pendingVideoUri != null || videoUrl.isNotBlank()) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth()
+          ) {
+            Surface(
+              shape = RoundedCornerShape(8.dp),
+              color = EnterpriseColors.Sky.copy(alpha = 0.16f),
+              modifier = Modifier.size(44.dp)
+            ) {
+              Box(contentAlignment = Alignment.Center) {
+                Icon(Icons.Default.PlayArrow, contentDescription = "Video animation", tint = EnterpriseColors.Sky, modifier = Modifier.size(24.dp))
+              }
+            }
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = pendingVideoLabel ?: "MP4 Gift Animation attached",
+                color = EnterpriseColors.TextMain,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+              )
+              Text(
+                text = if (pendingVideoUri != null) "Uploads to Firebase Storage on Save" else "Saved in Firebase Storage",
+                color = EnterpriseColors.Sky,
+                fontSize = 10.sp
+              )
+            }
+            TextButton(
+              onClick = {
+                pendingVideoUri = null
+                pendingVideoLabel = null
+                videoUrl = ""
+              },
+              enabled = !isSaving,
+              modifier = Modifier.heightIn(min = 48.dp).testTag("edit_gift_remove_video_button")
+            ) {
+              Text("Remove", color = EnterpriseColors.Crimson, fontSize = 11.sp)
+            }
+          }
+        }
+
+        mediaError?.let {
+          Text(it, color = EnterpriseColors.Crimson, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+        }
+
+        OutlinedTextField(
+          value = emoji,
+          onValueChange = { emoji = it },
+          label = { Text("Emoji (Optional Fallback)") },
+          colors = enterpriseTextFieldColors(),
+          singleLine = true,
+          modifier = Modifier.fillMaxWidth()
+        )
+
         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
           items(categories, key = { it.id }) { cat ->
             FilterChip(selected = selectedCatId == cat.id, onClick = { selectedCatId = cat.id }, label = { Text("${cat.iconEmoji} ${cat.name}", fontSize = 10.sp) })
@@ -564,6 +759,18 @@ private fun GiftEditorDialog(
             FilterChip(selected = giftType == t, onClick = { giftType = t }, label = { Text(t, fontSize = 10.sp) })
           }
         }
+        Text("Show In Section", color = EnterpriseColors.GoldBright, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+          items(GiftSection.options, key = { it.first }) { (key, label) ->
+            FilterChip(
+              selected = section == key,
+              onClick = { section = key },
+              label = { Text(label, fontSize = 10.sp) },
+              modifier = Modifier.testTag("edit_gift_section_$key")
+            )
+          }
+        }
+
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           OutlinedTextField(value = priceStr, onValueChange = { priceStr = it.filter(Char::isDigit) }, label = { Text("Coin Price") }, colors = enterpriseTextFieldColors(), modifier = Modifier.weight(1f))
           OutlinedTextField(value = diamondStr, onValueChange = { diamondStr = it.filter { c -> c.isDigit() || c == '-' } }, label = { Text("Diamonds (-1=1:1)") }, colors = enterpriseTextFieldColors(), modifier = Modifier.weight(1f))
@@ -593,26 +800,6 @@ private fun GiftEditorDialog(
         AdminSwitchRow("Allow on Profiles", allowProfile) { allowProfile = it }
         AdminSwitchRow("Allow in Moments", allowMoments) { allowMoments = it }
         AdminSwitchRow("Allow in Live Streams", allowLive) { allowLive = it }
-        Text("Custom Gift Icon (<=256px) & Animation (<=700KB MP4/WebP/GIF)", color = EnterpriseColors.Sky, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-          if (iconUrl.isNotBlank()) {
-            AnimatedCosmeticImage(
-              mediaUrl = iconUrl,
-              contentDescription = "Gift icon preview",
-              contentScale = ContentScale.Fit,
-              modifier = Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)).background(EnterpriseColors.SurfaceElevated)
-            )
-          }
-          OutlinedButton(
-            onClick = { giftIconPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-          ) { Text(if (iconUrl.isNotBlank()) "Icon Ready" else "Upload Icon", fontSize = 10.5.sp) }
-          OutlinedButton(
-            onClick = { giftAnimPicker.launch(arrayOf("video/mp4", "video/webm", "image/webp", "image/gif")) },
-            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-          ) { Text(if (animationBase64.isNotBlank()) "Anim Ready" else "Upload Anim", fontSize = 10.5.sp) }
-        }
-        mediaStatus?.let { Text(it, color = EnterpriseColors.GoldBright, fontSize = 10.5.sp) }
         if (initial != null) {
           OutlinedTextField(value = priceReason, onValueChange = { priceReason = it }, label = { Text("Change / Audit Reason") }, colors = enterpriseTextFieldColors(), modifier = Modifier.fillMaxWidth())
         }
@@ -620,45 +807,98 @@ private fun GiftEditorDialog(
     },
     confirmButton = {
       Button(
+        enabled = !isSaving,
         onClick = {
-          val cat = categories.firstOrNull { it.id == selectedCatId }
-          val price = (priceStr.toLongOrNull() ?: 100L).coerceAtLeast(1L)
-          val entity = DynamicGiftEntity(
-            id = initial?.id ?: "gift_${UUID.randomUUID().toString().replace("-", "").take(10)}",
-            name = name,
-            description = description,
-            categoryId = cat?.id ?: selectedCatId,
-            categoryName = cat?.name ?: initial?.categoryName ?: "Popular",
-            giftType = giftType,
-            coinPrice = price,
-            receiverDiamondReward = diamondStr.toLongOrNull() ?: -1L,
-            senderXpReward = (xpStr.toLongOrNull() ?: (price / 10L)).coerceAtLeast(1L),
-            charmPoints = (cpStr.toLongOrNull() ?: price).coerceAtLeast(1L),
-            wealthPoints = price,
-            iconUrl = iconUrl,
-            thumbnailUrl = initial?.thumbnailUrl ?: "",
-            iconEmoji = emoji.ifBlank { "🎁" },
-            animationType = animType,
-            animationDurationSec = (durationStr.toIntOrNull() ?: 3).coerceIn(1, 15),
-            hasSoundEffect = hasSound,
-            animationBase64 = animationBase64,
-            animationMimeType = animationMimeType,
-            status = status,
-            isAvailable = status == "PUBLISHED",
-            showInStore = showStore,
-            allowSendingInRooms = allowRooms,
-            allowSendingInChat = allowChat,
-            allowSendingInProfile = allowProfile,
-            allowSendingInMoments = allowMoments,
-            allowSendingInLive = allowLive,
-            requiredVipLevel = (vipGateStr.toIntOrNull() ?: 0).coerceIn(0, 7)
-          )
-          onSave(entity, priceReason)
+          scope.launch {
+            isSaving = true
+            mediaError = null
+            var finalIconUrl = iconUrl
+            var finalVideoUrl = videoUrl
+
+            pendingIconUri?.let { uri ->
+              val iconRes = repository.mediaManager.uploadGiftIcon(uri)
+              if (iconRes.isFailure) {
+                mediaError = iconRes.exceptionOrNull()?.message ?: "Gift icon upload failed."
+                isSaving = false
+                return@launch
+              }
+              finalIconUrl = iconRes.getOrThrow().first
+              iconUrl = finalIconUrl
+              pendingIconUri = null
+              pendingIconLabel = null
+            }
+
+            pendingVideoUri?.let { uri ->
+              val videoRes = repository.mediaManager.uploadGiftVideoToStorage(uri)
+              if (videoRes.isFailure) {
+                mediaError = videoRes.exceptionOrNull()?.message ?: "Gift video upload failed."
+                isSaving = false
+                return@launch
+              }
+              finalVideoUrl = videoRes.getOrThrow()
+              videoUrl = finalVideoUrl
+              pendingVideoUri = null
+              pendingVideoLabel = null
+            }
+
+            val cat = categories.firstOrNull { it.id == selectedCatId }
+            val price = (priceStr.toLongOrNull() ?: 100L).coerceAtLeast(1L)
+            val entity = DynamicGiftEntity(
+              id = initial?.id ?: "gift_${UUID.randomUUID().toString().replace("-", "").take(10)}",
+              name = name,
+              description = description,
+              categoryId = cat?.id ?: selectedCatId,
+              categoryName = cat?.name ?: initial?.categoryName ?: "Popular",
+              giftType = giftType,
+              coinPrice = price,
+              receiverDiamondReward = diamondStr.toLongOrNull() ?: -1L,
+              senderXpReward = (xpStr.toLongOrNull() ?: (price / 10L)).coerceAtLeast(1L),
+              charmPoints = (cpStr.toLongOrNull() ?: price).coerceAtLeast(1L),
+              wealthPoints = price,
+              iconUrl = finalIconUrl,
+              thumbnailUrl = initial?.thumbnailUrl ?: "",
+              videoUrl = finalVideoUrl,
+              section = GiftSection.normalize(section),
+              iconEmoji = emoji.ifBlank { "🎁" },
+              animationType = animType,
+              animationDurationSec = (durationStr.toIntOrNull() ?: 3).coerceIn(1, 15),
+              hasSoundEffect = hasSound,
+              animationBase64 = initial?.animationBase64 ?: "",
+              animationMimeType = initial?.animationMimeType ?: "",
+              status = status,
+              isAvailable = status == "PUBLISHED",
+              showInStore = showStore,
+              allowSendingInRooms = allowRooms,
+              allowSendingInChat = allowChat,
+              allowSendingInProfile = allowProfile,
+              allowSendingInMoments = allowMoments,
+              allowSendingInLive = allowLive,
+              requiredVipLevel = (vipGateStr.toIntOrNull() ?: 0).coerceIn(0, 7)
+            )
+            val saveRes = onSave(entity, priceReason)
+            if (saveRes.isFailure) {
+              mediaError = saveRes.exceptionOrNull()?.message ?: "Failed to save gift."
+            }
+            isSaving = false
+          }
         },
-        colors = ButtonDefaults.buttonColors(containerColor = EnterpriseColors.GoldPrimary, contentColor = Color.Black)
-      ) { Text("Save Gift", fontWeight = FontWeight.Bold) }
+        colors = ButtonDefaults.buttonColors(containerColor = EnterpriseColors.GoldPrimary, contentColor = Color.Black),
+        modifier = Modifier.testTag("edit_gift_save_button")
+      ) {
+        if (isSaving) {
+          CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.Black)
+          Spacer(modifier = Modifier.width(6.dp))
+          Text("Saving...", fontWeight = FontWeight.Bold)
+        } else {
+          Text("Save Gift", fontWeight = FontWeight.Bold)
+        }
+      }
     },
-    dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = EnterpriseColors.TextMuted) } }
+    dismissButton = {
+      TextButton(onClick = onDismiss, enabled = !isSaving) {
+        Text("Cancel", color = EnterpriseColors.TextMuted)
+      }
+    }
   )
 }
 

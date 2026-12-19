@@ -22,6 +22,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.EntryEffectEntity
+import com.example.data.model.EntryEffectTargetType
 import com.example.data.repository.ManagerAssetsEngine
 import com.example.ui.components.LivoMediaImage
 import com.example.ui.screens.enterprise.EnterpriseColors
@@ -208,7 +209,14 @@ fun EntryEffectStudioControls(
   onPickBackground: () -> Unit,
   onClearVideo: () -> Unit,
   onClearAudio: () -> Unit,
-  onClearBackground: () -> Unit
+  onClearBackground: () -> Unit,
+  videoPreviewLabel: String? = null,
+  videoError: String? = null,
+  showTargetSelector: Boolean = false,
+  targetType: String = EntryEffectTargetType.EQUIPPED,
+  targetValue: String = "",
+  onTargetTypeChange: (String) -> Unit = {},
+  onTargetValueChange: (String) -> Unit = {}
 ) {
   Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
     Text("Entry Effect Animation Style", color = EnterpriseColors.TextMuted, fontSize = 11.sp)
@@ -255,7 +263,7 @@ fun EntryEffectStudioControls(
       ) {
         Icon(Icons.Default.VideoLibrary, contentDescription = "Pick Effect Video", modifier = Modifier.size(16.dp))
         Spacer(modifier = Modifier.width(4.dp))
-        Text(if (videoUrl.isNotBlank()) "Video OK" else "Pick Video", fontSize = 11.sp)
+        Text(if (isUploading) "Uploading..." else "Pick Video", fontSize = 11.sp)
       }
       OutlinedButton(
         onClick = onPickAudio,
@@ -270,6 +278,129 @@ fun EntryEffectStudioControls(
         Text(if (soundUrl.isNotBlank()) "Sound OK" else "Pick Audio", fontSize = 11.sp)
       }
     }
+    Text(
+      text = "Entry video: MP4 only, up to 5 MB (uploaded to Firebase Storage on Save)",
+      color = EnterpriseColors.TextMuted,
+      fontSize = 10.sp
+    )
+    if (!videoPreviewLabel.isNullOrBlank() || videoUrl.isNotBlank()) {
+      Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = EnterpriseColors.SurfaceElevated,
+        border = BorderStroke(0.8.dp, EnterpriseColors.Sky.copy(alpha = 0.6f)),
+        modifier = Modifier.fillMaxWidth()
+      ) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+        ) {
+          Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = EnterpriseColors.Sky.copy(alpha = 0.18f),
+            modifier = Modifier.size(40.dp)
+          ) {
+            Box(contentAlignment = Alignment.Center) {
+              Icon(Icons.Default.PlayArrow, contentDescription = "Entry Video Preview", tint = EnterpriseColors.Sky)
+            }
+          }
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = videoPreviewLabel ?: "Saved MP4 Entry Video",
+              color = EnterpriseColors.TextMain,
+              fontSize = 11.sp,
+              fontWeight = FontWeight.SemiBold,
+              maxLines = 1
+            )
+            Text(
+              text = if (!videoPreviewLabel.isNullOrBlank()) "Uploads to Firebase Storage on Save" else "Stored as URL in Firestore",
+              color = EnterpriseColors.Sky,
+              fontSize = 9.5.sp
+            )
+          }
+          TextButton(
+            onClick = onClearVideo,
+            enabled = !isUploading,
+            modifier = Modifier.heightIn(min = 48.dp).testTag("studio_entry_remove_video_button")
+          ) {
+            Text("Remove", color = EnterpriseColors.Crimson, fontSize = 11.sp)
+          }
+        }
+      }
+    }
+    videoError?.let {
+      Text(it, color = EnterpriseColors.Crimson, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+    }
+
+    if (showTargetSelector) {
+      Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("Apply Entry Video To", color = EnterpriseColors.GoldBright, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+          items(EntryEffectTargetType.options, key = { it.first }) { (key, label) ->
+            FilterChip(
+              selected = targetType == key,
+              onClick = { onTargetTypeChange(key) },
+              label = { Text(label, fontSize = 10.sp) },
+              modifier = Modifier.testTag("studio_entry_target_$key")
+            )
+          }
+        }
+        when (targetType) {
+          EntryEffectTargetType.USER_ID -> {
+            OutlinedTextField(
+              value = targetValue,
+              onValueChange = onTargetValueChange,
+              label = { Text("User ID or 8-digit Livo ID") },
+              colors = enterpriseTextFieldColors(),
+              singleLine = true,
+              modifier = Modifier.fillMaxWidth().testTag("studio_entry_target_user_input")
+            )
+          }
+          EntryEffectTargetType.LEVEL -> {
+            OutlinedTextField(
+              value = targetValue,
+              onValueChange = { onTargetValueChange(it.filter(Char::isDigit)) },
+              label = { Text("Minimum User Level (e.g. 10)") },
+              colors = enterpriseTextFieldColors(),
+              singleLine = true,
+              modifier = Modifier.fillMaxWidth().testTag("studio_entry_target_level_input")
+            )
+          }
+          EntryEffectTargetType.VIP -> {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+              items((1..7).toList()) { lvl ->
+                FilterChip(
+                  selected = targetValue == lvl.toString(),
+                  onClick = { onTargetValueChange(lvl.toString()) },
+                  label = { Text("VIP $lvl+", fontSize = 10.sp) },
+                  modifier = Modifier.testTag("studio_entry_target_vip_$lvl")
+                )
+              }
+            }
+          }
+          EntryEffectTargetType.ROLE -> {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+              items(EntryEffectTargetType.roleOptions, key = { it.first }) { (key, label) ->
+                FilterChip(
+                  selected = targetValue.equals(key, ignoreCase = true),
+                  onClick = { onTargetValueChange(key) },
+                  label = { Text(label, fontSize = 10.sp) },
+                  modifier = Modifier.testTag("studio_entry_target_role_$key")
+                )
+              }
+            }
+          }
+          else -> {
+            Text(
+              text = "Plays for users who equip or are assigned this entry effect.",
+              color = EnterpriseColors.TextMuted,
+              fontSize = 10.sp
+            )
+          }
+        }
+      }
+    }
+
     OutlinedButton(
       onClick = onPickBackground,
       enabled = !isUploading,
@@ -282,13 +413,8 @@ fun EntryEffectStudioControls(
       Spacer(modifier = Modifier.width(6.dp))
       Text(if (backgroundUrl.isNotBlank()) "Custom Background Attached" else "Pick Entry Background Visual", fontSize = 11.sp)
     }
-    if (videoUrl.isNotBlank() || soundUrl.isNotBlank() || backgroundUrl.isNotBlank()) {
+    if (soundUrl.isNotBlank() || backgroundUrl.isNotBlank()) {
       Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (videoUrl.isNotBlank()) {
-          TextButton(onClick = onClearVideo, modifier = Modifier.heightIn(min = 48.dp)) {
-            Text("Clear Video", color = EnterpriseColors.Crimson, fontSize = 11.sp)
-          }
-        }
         if (soundUrl.isNotBlank()) {
           TextButton(onClick = onClearAudio, modifier = Modifier.heightIn(min = 48.dp)) {
             Text("Clear Audio", color = EnterpriseColors.Crimson, fontSize = 11.sp)

@@ -1,7 +1,9 @@
 package com.example.ui.screens.room
 
+import android.util.Log
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,10 +22,17 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -32,6 +41,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.example.data.model.*
 import com.example.ui.components.AdminBadge
+import com.example.ui.components.AnimatedCosmeticImage
 import com.example.ui.components.CpLevelBadge
 import com.example.ui.components.LivoMediaImage
 import com.example.ui.components.UserAvatar
@@ -77,13 +87,13 @@ fun RoomSeatsSection(
       else -> 68.dp
     }
     val rowSpacing = if (rowCount >= 4) 6.dp else 10.dp
-    val topEmojiClearance = 6.dp
+    val topEmojiClearance = 10.dp
     val gridHeight = (rowHeight * rowCount) + (rowSpacing * (rowCount - 1).coerceAtLeast(0)) + 4.dp + topEmojiClearance
     val avatarBoxSize = if (compactMode) 48.dp else 60.dp
 
     LazyVerticalGrid(
       columns = GridCells.Fixed(4),
-      contentPadding = PaddingValues(top = topEmojiClearance, bottom = 4.dp),
+      contentPadding = PaddingValues(top = topEmojiClearance, bottom = 6.dp),
       horizontalArrangement = Arrangement.spacedBy(8.dp),
       verticalArrangement = Arrangement.spacedBy(rowSpacing),
       modifier = Modifier
@@ -96,7 +106,7 @@ fun RoomSeatsSection(
         val liveUser = occupantId?.let { usersById[it] }
         val isMeOnSeat = occupantId != null && occupantId == currentUserId
         val effectiveMuted = if (isMeOnSeat) isCurrentUserMuted else seat.isMuted
-        val activeSpeaking = if (isMeOnSeat) (!isCurrentUserMuted && speakingLevel > 0.08f) else (!seat.isMuted && seat.isSpeaking)
+        val activeSpeaking = if (isMeOnSeat) (!isCurrentUserMuted && speakingLevel > 0.035f) else (!seat.isMuted && seat.isSpeaking)
         val staffRole = occupantId?.let { uid ->
           if (room?.ownerId == uid) RoomRoleType.ROOM_OWNER
           else roomPermissionsByUser[uid]?.let {
@@ -181,12 +191,31 @@ private fun VoiceSeatCard(
   val glowTransition = rememberInfiniteTransition(label = "seat_glow_${seat.seatIndex}")
   val pulseScale by glowTransition.animateFloat(
     initialValue = 1f,
-    targetValue = if (isSpeaking) 1.15f else 1f,
+    targetValue = if (!isMuted && isSpeaking) 1.12f else 1f,
     animationSpec = infiniteRepeatable(
-      animation = tween(420, easing = FastOutSlowInEasing),
+      animation = tween(durationMillis = if (isSpeaking) 380 else 900, easing = FastOutSlowInEasing),
       repeatMode = RepeatMode.Reverse
     ),
     label = "glow_scale"
+  )
+  val idleBreathAlpha by glowTransition.animateFloat(
+    initialValue = 0.42f,
+    targetValue = 0.58f,
+    animationSpec = infiniteRepeatable(
+      animation = tween(durationMillis = 1200, easing = FastOutSlowInEasing),
+      repeatMode = RepeatMode.Reverse
+    ),
+    label = "idle_breath"
+  )
+  val targetRingAlpha = when {
+    isMuted -> 0f
+    isSpeaking -> 1.0f
+    else -> idleBreathAlpha
+  }
+  val ringAlpha by animateFloatAsState(
+    targetValue = targetRingAlpha,
+    animationSpec = tween(durationMillis = if (isMuted) 260 else 180),
+    label = "seat_ring_alpha_${seat.seatIndex}"
   )
 
   val ringShape = when (seatStyle) {
@@ -201,7 +230,21 @@ private fun VoiceSeatCard(
   }
   val wavePrimary = soundWave?.let { Color(it.primaryColorHex) } ?: SpeakingGreen
   val waveSecondary = soundWave?.let { Color(it.secondaryColorHex) } ?: LivoCyan
-  val innerAvatarSize = (avatarContainerSize - 10.dp).coerceAtLeast(36.dp)
+  val seatDpSize = 48.dp
+  val soundWaveRingSize = seatDpSize * 1.35f
+
+  val context = LocalContext.current
+  val localRingDrawableId = remember(context) {
+    context.resources.getIdentifier("sound_wave_ring", "drawable", context.packageName)
+  }
+  LaunchedEffect(localRingDrawableId, soundWave?.mediaUrl) {
+    if (localRingDrawableId == 0 && soundWave?.mediaUrl.isNullOrBlank()) {
+      Log.w(
+        "SoundWaveRing",
+        "sound_wave_ring.webp not found in res/drawable; rendering animated vector glow ring fallback."
+      )
+    }
+  }
 
   Column(
     horizontalAlignment = Alignment.CenterHorizontally,
@@ -215,34 +258,84 @@ private fun VoiceSeatCard(
       modifier = Modifier.size(avatarContainerSize)
     ) {
       if (seat.userId != null) {
-        if (isSpeaking) {
+        // Sound wave ring strictly behind the DP, unclipped at 1.35x DP width.
+        if (ringAlpha > 0.01f) {
           Box(
+            contentAlignment = Alignment.Center,
             modifier = Modifier
-              .size(58.dp)
+              .requiredSize(soundWaveRingSize)
               .scale(pulseScale)
-              .clip(ringShape)
-              .border(2.4.dp, wavePrimary, ringShape)
-          )
-          Box(
-            modifier = Modifier
-              .size(54.dp)
-              .clip(ringShape)
-              .border(1.2.dp, waveSecondary.copy(alpha = 0.7f), ringShape)
-          )
-          if (soundWave != null && soundWave.mediaUrl.isNotBlank()) {
-            LivoMediaImage(
-              model = soundWave.mediaUrl,
-              contentDescription = soundWave.name,
-              modifier = Modifier.size(60.dp).scale(pulseScale)
-            )
+              .alpha(ringAlpha)
+              .zIndex(0f)
+              .testTag("seat_sound_wave_ring_${seat.seatIndex}")
+          ) {
+            when {
+              soundWave != null && soundWave.mediaUrl.isNotBlank() -> {
+                AnimatedCosmeticImage(
+                  mediaUrl = soundWave.mediaUrl,
+                  contentDescription = soundWave.name,
+                  contentScale = ContentScale.Fit,
+                  modifier = Modifier.fillMaxSize()
+                )
+              }
+              localRingDrawableId != 0 -> {
+                androidx.compose.foundation.Image(
+                  painter = painterResource(id = localRingDrawableId),
+                  contentDescription = "Sound wave ring",
+                  contentScale = ContentScale.Fit,
+                  modifier = Modifier.fillMaxSize()
+                )
+              }
+              else -> {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                  val strokeOuter = if (isSpeaking) 3.2.dp.toPx() else 2.2.dp.toPx()
+                  val strokeInner = 1.6.dp.toPx()
+                  val center = this.center
+                  val outerRadius = (size.minDimension / 2f) - strokeOuter
+                  val innerRadius = outerRadius - 3.5.dp.toPx()
+
+                  drawCircle(
+                    brush = Brush.radialGradient(
+                      colors = listOf(
+                        Color.Transparent,
+                        wavePrimary.copy(alpha = 0.28f),
+                        waveSecondary.copy(alpha = 0.08f),
+                        Color.Transparent
+                      ),
+                      center = center,
+                      radius = size.minDimension / 2f
+                    ),
+                    radius = size.minDimension / 2f,
+                    center = center
+                  )
+                  drawCircle(
+                    brush = Brush.sweepGradient(
+                      colors = listOf(wavePrimary, waveSecondary, wavePrimary.copy(alpha = 0.65f), wavePrimary),
+                      center = center
+                    ),
+                    radius = outerRadius,
+                    center = center,
+                    style = Stroke(width = strokeOuter, cap = StrokeCap.Round)
+                  )
+                  drawCircle(
+                    color = waveSecondary.copy(alpha = 0.75f),
+                    radius = innerRadius,
+                    center = center,
+                    style = Stroke(width = strokeInner, cap = StrokeCap.Round)
+                  )
+                }
+              }
+            }
           }
         }
+
         UserAvatar(
           photoUrl = resolvedAvatar,
           frameUrl = resolvedFrameUrl,
           equippedFrameId = resolvedFrameId,
-          size = 48.dp,
-          isSpeaking = isSpeaking
+          size = seatDpSize,
+          isSpeaking = false,
+          modifier = Modifier.zIndex(2f)
         )
 
         if (adminBadgeConfig?.showInRooms != false && isAdminBadgeEligible(occupantRole)) {
@@ -250,7 +343,9 @@ private fun VoiceSeatCard(
             role = occupantRole,
             badgeConfig = adminBadgeConfig,
             size = 16.dp,
-            modifier = Modifier.align(Alignment.TopEnd)
+            modifier = Modifier
+              .align(Alignment.TopEnd)
+              .zIndex(5f)
           )
         }
 
@@ -261,6 +356,7 @@ private fun VoiceSeatCard(
           modifier = Modifier
             .align(Alignment.BottomEnd)
             .size(18.dp)
+            .zIndex(5f)
         ) {
           Box(contentAlignment = Alignment.Center) {
             Icon(
@@ -275,10 +371,10 @@ private fun VoiceSeatCard(
         if (activeReaction != null && activeReaction.userId == seat.userId) {
           LargeAnimatedEmojiReactionView(
             event = activeReaction,
-            size = (avatarContainerSize * 0.88f).coerceAtLeast(42.dp),
+            size = seatDpSize * 1.25f,
             modifier = Modifier
               .align(Alignment.Center)
-              .zIndex(30f)
+              .zIndex(3f)
               .testTag("seat_emoji_reaction_${seat.seatIndex}")
           )
         }
@@ -312,6 +408,7 @@ private fun VoiceSeatCard(
         modifier = Modifier
           .align(Alignment.TopStart)
           .size(16.dp)
+          .zIndex(5f)
       ) {
         Box(contentAlignment = Alignment.Center) {
           Text(

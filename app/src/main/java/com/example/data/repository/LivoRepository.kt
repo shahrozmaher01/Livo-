@@ -1319,9 +1319,32 @@ class LivoRepository(
     val last = entryCooldownMap[key] ?: 0L
     if (now - last < 30_000L) return@withContext false
 
+    val vipLevel = user.vipLevelCompat()
+    val enabledEffects = runCatching {
+      database.platformUpgradeDao().observeEnabledEntryEffects().first()
+    }.getOrDefault(emptyList())
+
+    val targetedEffect = enabledEffects
+      .filter { it.matchesUserTarget(user.id, user.livoId, user.level, vipLevel, user.role.name) }
+      .sortedWith(
+        compareBy<EntryEffectEntity> {
+          when (EntryEffectTargetType.normalize(it.targetType)) {
+            EntryEffectTargetType.USER_ID -> 0
+            EntryEffectTargetType.ROLE -> 1
+            EntryEffectTargetType.VIP -> 2
+            EntryEffectTargetType.LEVEL -> 3
+            else -> 4
+          }
+        }.thenByDescending { it.resolvedVideoUrl().isNotBlank() }
+          .thenBy { it.sortOrder }
+          .thenByDescending { it.updatedAt }
+      )
+      .firstOrNull()
+
     val effectId = user.equippedEntryEffectId.orEmpty()
-    val effect = if (effectId.isNotBlank()) database.platformUpgradeDao().getEntryEffectById(effectId) else null
-    if (effect == null && user.equippedFloatingScreenId.isBlank() && user.vipLevelCompat() <= 0) {
+    val equippedEffect = if (effectId.isNotBlank()) database.platformUpgradeDao().getEntryEffectById(effectId) else null
+    val effect = targetedEffect ?: equippedEffect
+    if (effect == null && user.equippedFloatingScreenId.isBlank() && vipLevel <= 0) {
       return@withContext false
     }
     entryCooldownMap[key] = now
@@ -1340,12 +1363,12 @@ class LivoRepository(
       effectName = effect?.name ?: floatingScreen?.name.orEmpty(),
       bannerImageUrl = effect?.entryBannerImageUrl?.ifBlank { effect.mediaUrl }
         ?: floatingScreen?.mediaUrl.orEmpty(),
-      videoUrl = effect?.entryEffectVideoUrl?.ifBlank { effect.videoUrl }
+      videoUrl = effect?.resolvedVideoUrl()?.ifBlank { floatingScreen?.videoUrl.orEmpty() }
         ?: floatingScreen?.videoUrl.orEmpty(),
       animationStyle = effect?.animationStyle ?: floatingScreen?.animationStyle ?: "ROYAL_ARRIVAL",
       primaryColorHex = effect?.primaryColorHex ?: floatingScreen?.primaryColorHex ?: 0xFF8B5CF6L,
       secondaryColorHex = effect?.secondaryColorHex ?: floatingScreen?.secondaryColorHex ?: 0xFF22D3EEL,
-      durationSec = (effect?.durationSec ?: floatingScreen?.durationSec ?: 4).coerceIn(2, 10),
+      durationSec = (effect?.durationSec ?: floatingScreen?.durationSec ?: 4).coerceIn(2, 15),
       timestamp = now
     )
     _roomEntryEvents.tryEmit(ev)
@@ -2778,6 +2801,7 @@ class LivoRepository(
                 giftName = gift.name,
                 iconEmoji = gift.iconEmoji,
                 iconUrl = gift.iconUrl,
+                videoUrl = gift.videoUrl,
                 animationBase64 = gift.animationBase64,
                 animationMimeType = gift.animationMimeType,
                 count = count,

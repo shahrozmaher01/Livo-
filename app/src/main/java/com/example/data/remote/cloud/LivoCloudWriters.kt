@@ -1885,7 +1885,7 @@ class LivoCloudWriters(
     val roomId = sanitizeDocId(event.roomId)
     val ref = firestore.collection("rooms").document(roomId)
       .collection("gift_events").document(sanitizeDocId(event.eventId))
-    val safeIconUrl = event.iconUrl.take(200_000)
+    val safeIconUrl = event.iconUrl.take(920_000)
     val remainingAnimBudget = (920_000 - safeIconUrl.length).coerceAtLeast(0)
     return try {
       ref.set(
@@ -1898,6 +1898,7 @@ class LivoCloudWriters(
           "giftName" to event.giftName.take(80),
           "iconEmoji" to event.iconEmoji.take(16),
           "iconUrl" to safeIconUrl,
+          "videoUrl" to event.videoUrl.take(2048),
           "animationBase64" to event.animationBase64.take(remainingAnimBudget),
           "animationMimeType" to event.animationMimeType.take(64),
           "count" to event.count,

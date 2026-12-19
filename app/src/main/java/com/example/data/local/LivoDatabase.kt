@@ -162,7 +162,7 @@ class Converters {
     AdminBadgeConfigEntity::class,
     ProfileVisitEntity::class
   ],
-  version = 20,
+  version = 22,
   exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -2092,6 +2092,20 @@ abstract class LivoDatabase : RoomDatabase() {
       }
     }
 
+    val MIGRATION_20_21 = object : Migration(20, 21) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE dynamic_gifts ADD COLUMN videoUrl TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE dynamic_gifts ADD COLUMN section TEXT NOT NULL DEFAULT 'normal'")
+      }
+    }
+
+    val MIGRATION_21_22 = object : Migration(21, 22) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE entry_effects ADD COLUMN targetType TEXT NOT NULL DEFAULT 'EQUIPPED'")
+        db.execSQL("ALTER TABLE entry_effects ADD COLUMN targetValue TEXT NOT NULL DEFAULT ''")
+      }
+    }
+
     fun getDatabase(context: Context): LivoDatabase {
       return INSTANCE ?: synchronized(this) {
         val instance = Room.databaseBuilder(
@@ -2115,7 +2129,9 @@ abstract class LivoDatabase : RoomDatabase() {
             MIGRATION_16_17,
             MIGRATION_17_18,
             MIGRATION_18_19,
-            MIGRATION_19_20
+            MIGRATION_19_20,
+            MIGRATION_20_21,
+            MIGRATION_21_22
           )
           .fallbackToDestructiveMigration()
           .build()

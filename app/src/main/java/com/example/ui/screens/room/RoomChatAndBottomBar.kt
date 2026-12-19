@@ -11,6 +11,9 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.*
@@ -19,12 +22,19 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -51,6 +61,7 @@ fun RoomChatStream(
   bubblesByUser: Map<String, ChatBubbleEntity> = emptyMap(),
   badgesByUser: Map<String, List<CustomBadgeEntity>> = emptyMap(),
   customEmojisById: Map<String, CustomEmojiEntity> = emptyMap(),
+  giftIconUrlsByName: Map<String, String> = emptyMap(),
   adminBadgeConfig: AdminBadgeConfigEntity? = null,
   modifier: Modifier = Modifier,
   onMessageClick: (RoomMessageEntity) -> Unit,
@@ -127,7 +138,24 @@ fun RoomChatStream(
               verticalAlignment = Alignment.CenterVertically,
               modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
             ) {
-              Text(text = msg.giftIcon ?: "🎁", fontSize = 16.sp)
+              val matchedGiftIconUrl = remember(msg.content, giftIconUrlsByName) {
+                if (giftIconUrlsByName.isEmpty()) ""
+                else {
+                  giftIconUrlsByName.entries.firstOrNull { (gName, url) ->
+                    url.isNotBlank() && gName.isNotBlank() && msg.content.contains(gName, ignoreCase = true)
+                  }?.value.orEmpty()
+                }
+              }
+              if (matchedGiftIconUrl.isNotBlank()) {
+                com.example.ui.components.AnimatedCosmeticImage(
+                  mediaUrl = matchedGiftIconUrl,
+                  contentDescription = "Gift icon",
+                  contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                  modifier = Modifier.size(22.dp)
+                )
+              } else {
+                Text(text = msg.giftIcon ?: "🎁", fontSize = 16.sp)
+              }
               Spacer(modifier = Modifier.width(6.dp))
               Text(
                 text = "${msg.senderName} ${msg.content}",
@@ -317,115 +345,150 @@ fun RoomChatStream(
           val senderVipLevel = msg.senderId?.let { vipLevelsById[it] } ?: 0
           val senderCpLevel = msg.senderId?.let { activeCpLevelsByUserId[it] }
 
-          NinePatchChatBubble(
-            bubble = if (msg.isPinned) null else senderBubble,
-            fallbackBgColor = if (msg.isPinned) Color(0x88241C4A) else Color(0x880B0E1E),
-            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 7.dp),
+          val hasCustomBubble = !msg.isPinned && senderBubble != null
+          val bubbleContentPadding = if (hasCustomBubble) {
+            PaddingValues(horizontal = 18.dp, vertical = 10.dp)
+          } else {
+            PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+          }
+
+          Column(
             modifier = Modifier
               .fillMaxWidth(0.95f)
               .clickable { onMessageClick(msg) }
-          ) { resolvedTextTint ->
-            Row(verticalAlignment = Alignment.Top) {
+          ) {
+            // Part 1: Sender metadata row strictly OUTSIDE and ABOVE the chat bubble.
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(4.dp),
+              modifier = Modifier.fillMaxWidth()
+            ) {
               UserAvatar(
                 photoUrl = avatarSrc,
                 frameUrl = senderUser?.activeFrameUrl,
                 equippedFrameId = senderUser?.equippedFrameId,
-                size = 28.dp,
+                size = 24.dp,
+                frameScale = 1.45f,
                 onClick = { msg.senderId?.let(onSenderClick) }
               )
+              Spacer(modifier = Modifier.width(5.dp))
+              if (msg.isPinned) {
+                Icon(Icons.Default.PushPin, contentDescription = null, tint = LivoGold, modifier = Modifier.size(11.dp))
+              }
+              if (senderVipLevel > 0) {
+                VipBadgePill(vipLevel = senderVipLevel, compact = true)
+              }
+              if (senderCpLevel != null && senderCpLevel >= 1) {
+                CpLevelBadge(cpLevel = senderCpLevel, compact = true)
+              }
+              senderBadges.take(2).forEach { b ->
+                Text(b.iconEmoji, fontSize = 10.sp)
+              }
+              if (adminBadgeConfig?.showInChat != false && senderUser != null) {
+                AdminBadge(role = senderUser.role, badgeConfig = adminBadgeConfig, size = 14.dp)
+              }
+              Text(
+                text = msg.senderName,
+                color = vipNameColor(senderVipLevel, LivoGoldLight),
+                fontWeight = FontWeight.Bold,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                  .weight(1f, fill = false)
+                  .clickable { msg.senderId?.let(onSenderClick) }
+              )
+              if (senderLivoId != null && senderLivoId > 0L) {
+                Text(
+                  text = "ID:$senderLivoId",
+                  color = LivoCyanLight.copy(alpha = 0.85f),
+                  fontSize = 9.sp,
+                  maxLines = 1
+                )
+              }
+              Spacer(modifier = Modifier.weight(1f))
+              Text(
+                text = timeFmt.format(Date(msg.timestamp)),
+                color = Color.White.copy(alpha = 0.65f),
+                fontSize = 9.sp,
+                maxLines = 1
+              )
+            }
 
-              Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.height(4.dp))
 
-              Column(modifier = Modifier.weight(1f)) {
-                if (!msg.replyToSenderName.isNullOrBlank()) {
+            // Reply preview (kept cleanly above/outside the decorative bubble)
+            if (!msg.replyToSenderName.isNullOrBlank()) {
+              Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = Color(0x661F2937),
+                modifier = Modifier.padding(start = 30.dp, bottom = 4.dp)
+              ) {
+                Text(
+                  text = "Reply @${msg.replyToSenderName}: ${msg.replyToPreview.orEmpty()}",
+                  color = Color.White.copy(alpha = 0.78f),
+                  fontSize = 10.sp,
+                  fontStyle = FontStyle.Italic,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                  modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+              }
+            }
+
+            // Part 2: Bubble containing ONLY the message text, sized to content (no awkward stretch).
+            NinePatchChatBubble(
+              bubble = if (msg.isPinned) null else senderBubble,
+              fallbackBgColor = if (msg.isPinned) Color(0x99241C4A) else Color(0x990B0E1E),
+              contentPadding = bubbleContentPadding,
+              modifier = Modifier
+                .padding(start = 30.dp)
+                .widthIn(min = 64.dp, max = 270.dp)
+            ) { resolvedTextTint ->
+              val isLightText = resolvedTextTint == Color.White ||
+                (resolvedTextTint.red * 0.299f + resolvedTextTint.green * 0.587f + resolvedTextTint.blue * 0.114f) > 0.6f
+              Text(
+                text = msg.content,
+                color = resolvedTextTint,
+                fontSize = 13.sp,
+                fontWeight = if (hasCustomBubble) FontWeight.SemiBold else FontWeight.Normal,
+                lineHeight = 18.sp,
+                style = if (hasCustomBubble && isLightText) {
+                  TextStyle(
+                    shadow = Shadow(
+                      color = Color.Black.copy(alpha = 0.55f),
+                      offset = Offset(0f, 1f),
+                      blurRadius = 3f
+                    )
+                  )
+                } else {
+                  TextStyle.Default
+                }
+              )
+            }
+
+            val mentions = remember(msg.content) {
+              Regex("@([A-Za-z0-9_]+)").findAll(msg.content).map { it.groupValues[1] }.toList()
+            }
+            if (mentions.isNotEmpty()) {
+              Spacer(modifier = Modifier.height(4.dp))
+              LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.padding(start = 30.dp)
+              ) {
+                items(mentions.distinct()) { mentionHandle ->
                   Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = Color(0x551F2937),
-                    modifier = Modifier.padding(bottom = 4.dp)
+                    shape = RoundedCornerShape(8.dp),
+                    color = LivoCyan.copy(alpha = 0.2f),
+                    modifier = Modifier.clickable { onMentionClick(mentionHandle) }
                   ) {
                     Text(
-                      text = "Reply @${msg.replyToSenderName}: ${msg.replyToPreview.orEmpty()}",
-                      color = TextTertiary,
+                      text = "@$mentionHandle",
+                      color = LivoCyanLight,
                       fontSize = 10.sp,
-                      fontStyle = FontStyle.Italic,
-                      maxLines = 1,
-                      overflow = TextOverflow.Ellipsis,
+                      fontWeight = FontWeight.Bold,
                       modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                     )
-                  }
-                }
-                Row(
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                  if (msg.isPinned) {
-                    Icon(Icons.Default.PushPin, contentDescription = null, tint = LivoGold, modifier = Modifier.size(11.dp))
-                  }
-                  if (senderVipLevel > 0) {
-                    VipBadgePill(vipLevel = senderVipLevel, compact = true)
-                  }
-                  if (senderCpLevel != null && senderCpLevel >= 1) {
-                    CpLevelBadge(cpLevel = senderCpLevel, compact = true)
-                  }
-                  senderBadges.take(2).forEach { b ->
-                    Text(b.iconEmoji, fontSize = 10.sp)
-                  }
-                  if (adminBadgeConfig?.showInChat != false && senderUser != null) {
-                    AdminBadge(role = senderUser.role, badgeConfig = adminBadgeConfig, size = 15.dp)
-                  }
-                  Text(
-                    text = msg.senderName,
-                    color = vipNameColor(senderVipLevel, LivoGoldLight),
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 12.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.clickable { msg.senderId?.let(onSenderClick) }
-                  )
-                  if (senderLivoId != null && senderLivoId > 0L) {
-                    Text(
-                      text = "ID:$senderLivoId",
-                      color = LivoCyanLight.copy(alpha = 0.78f),
-                      fontSize = 9.sp,
-                      maxLines = 1
-                    )
-                  }
-                  Spacer(modifier = Modifier.weight(1f))
-                  Text(
-                    text = timeFmt.format(Date(msg.timestamp)),
-                    color = TextTertiary,
-                    fontSize = 9.sp
-                  )
-                }
-
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                  text = msg.content,
-                  color = resolvedTextTint,
-                  fontSize = 12.sp,
-                  lineHeight = 16.sp
-                )
-                val mentions = remember(msg.content) {
-                  Regex("@([A-Za-z0-9_]+)").findAll(msg.content).map { it.groupValues[1] }.toList()
-                }
-                if (mentions.isNotEmpty()) {
-                  Spacer(modifier = Modifier.height(4.dp))
-                  LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(mentions.distinct()) { mentionHandle ->
-                      Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = LivoCyan.copy(alpha = 0.2f),
-                        modifier = Modifier.clickable { onMentionClick(mentionHandle) }
-                      ) {
-                        Text(
-                          text = "@$mentionHandle",
-                          color = LivoCyanLight,
-                          fontSize = 10.sp,
-                          fontWeight = FontWeight.Bold,
-                          modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
-                      }
-                    }
                   }
                 }
               }
@@ -465,16 +528,18 @@ fun RoomBottomControlBar(
 ) {
   var showEmojiTray by remember { mutableStateOf(false) }
   var openCuteShowcaseOnOpen by remember { mutableStateOf(false) }
+  var isInputFocused by remember { mutableStateOf(false) }
+  val isImeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
 
   Column(
     modifier = Modifier
       .fillMaxWidth()
       .background(Color(0xDD060813))
-      .navigationBarsPadding()
-      .imePadding()
+      // union() takes max(ime, navigationBars) so there is zero empty gap above the keyboard.
+      .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
   ) {
-    // Dedicated Quick Animated Emoji Button anchored above bottom bar (keeps chat input & controls unsqueezed)
-    if (!showEmojiTray) {
+    // Dedicated Quick Animated Emoji Button anchored above bottom bar (hidden while keyboard is open so chat gets max space)
+    if (!showEmojiTray && !isImeVisible) {
       Row(
         horizontalArrangement = Arrangement.End,
         modifier = Modifier
@@ -572,13 +637,13 @@ fun RoomBottomControlBar(
       onDismiss = { showEmojiTray = false }
     )
 
-    // Bottom Control Row (Mic, Speaker, Chat, Emoji/Sticker, Gift, Games, More)
+    // Bottom Control Row (Mic, Speaker, Multiline Chat Input + Send, Gift, Games)
     Row(
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(5.dp),
+      verticalAlignment = Alignment.Bottom,
+      horizontalArrangement = Arrangement.spacedBy(4.dp),
       modifier = Modifier
         .fillMaxWidth()
-        .padding(horizontal = 8.dp, vertical = 8.dp)
+        .padding(horizontal = 6.dp, vertical = 6.dp)
     ) {
       // Mic Toggle (compact 38dp visual inside 48dp accessible touch target)
       IconButton(
@@ -626,48 +691,83 @@ fun RoomBottomControlBar(
         }
       }
 
-      // Chat Input Field + Send (multiline, stays visible above keyboard)
-      OutlinedTextField(
-        value = messageInput,
-        onValueChange = onMessageInputChange,
-        enabled = canChat,
-        placeholder = {
-          Text(
-            text = if (canChat) "Say something..." else (chatDisabledHint ?: "Chat restricted"),
-            fontSize = 12.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-          )
-        },
-        singleLine = false,
-        maxLines = 4,
+      // Multiline Auto-Growing Chat Input (1 -> 4 lines, scrolls inside after 4 lines, zero vertical clipping)
+      Surface(
         shape = RoundedCornerShape(22.dp),
-        trailingIcon = {
-          if (messageInput.isNotBlank() && canChat) {
-            IconButton(
-              onClick = onSendMessage,
-              modifier = Modifier.testTag("room_send_button")
-            ) {
-              Icon(
-                imageVector = Icons.AutoMirrored.Filled.Send,
-                contentDescription = "Send Message",
-                tint = LivoCyan
-              )
-            }
-          }
-        },
-        colors = OutlinedTextFieldDefaults.colors(
-          focusedContainerColor = DarkSurfaceElevated,
-          unfocusedContainerColor = DarkSurfaceElevated,
-          disabledContainerColor = DarkSurfaceCard,
-          focusedBorderColor = LivoViolet,
-          unfocusedBorderColor = Color.Transparent
-        ),
+        color = if (canChat) DarkSurfaceElevated else DarkSurfaceCard,
+        border = BorderStroke(1.dp, if (isInputFocused && canChat) LivoViolet else Color.Transparent),
         modifier = Modifier
           .weight(1f)
-          .heightIn(min = 48.dp, max = 112.dp)
-          .testTag("room_chat_input")
-      )
+          .padding(vertical = 2.dp)
+      ) {
+        Row(
+          verticalAlignment = Alignment.Bottom,
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          BasicTextField(
+            value = messageInput,
+            onValueChange = onMessageInputChange,
+            enabled = canChat,
+            singleLine = false,
+            minLines = 1,
+            maxLines = 4,
+            cursorBrush = SolidColor(LivoCyanLight),
+            textStyle = TextStyle(
+              color = if (canChat) Color.White else TextSecondary,
+              fontSize = 14.sp,
+              lineHeight = 20.sp
+            ),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+            keyboardActions = KeyboardActions(
+              onSend = {
+                if (messageInput.isNotBlank() && canChat) {
+                  onSendMessage()
+                }
+              }
+            ),
+            modifier = Modifier
+              .weight(1f)
+              .onFocusChanged { isInputFocused = it.isFocused }
+              .testTag("room_chat_input"),
+            decorationBox = { innerTextField ->
+              Box(
+                contentAlignment = Alignment.CenterStart,
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .padding(start = 14.dp, end = 4.dp, top = 11.dp, bottom = 11.dp)
+              ) {
+                if (messageInput.isEmpty()) {
+                  Text(
+                    text = if (canChat) "Say something..." else (chatDisabledHint ?: "Chat restricted"),
+                    color = TextSecondary,
+                    fontSize = 13.5.sp,
+                    lineHeight = 20.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                  )
+                }
+                innerTextField()
+              }
+            }
+          )
+          IconButton(
+            onClick = {
+              if (messageInput.isNotBlank() && canChat) onSendMessage()
+            },
+            enabled = messageInput.isNotBlank() && canChat,
+            modifier = Modifier
+              .size(48.dp)
+              .testTag("room_send_button")
+          ) {
+            Icon(
+              imageVector = Icons.AutoMirrored.Filled.Send,
+              contentDescription = "Send Message",
+              tint = if (messageInput.isNotBlank() && canChat) LivoCyan else TextSecondary.copy(alpha = 0.5f),
+              modifier = Modifier.size(20.dp)
+            )
+          }
+        }
+      }
 
       // Virtual Gift Button
       IconButton(

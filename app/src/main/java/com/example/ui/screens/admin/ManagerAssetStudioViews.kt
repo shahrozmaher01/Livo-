@@ -125,6 +125,11 @@ fun ManagerAssetStudioView(
   var effectBgUrl by remember { mutableStateOf("") }
   var entryBannerImgUrl by remember { mutableStateOf("") }
   var entryCloudinaryVideoUrl by remember { mutableStateOf("") }
+  var entryTargetType by remember { mutableStateOf(EntryEffectTargetType.EQUIPPED) }
+  var entryTargetValue by remember { mutableStateOf("") }
+  var pendingEntryVideoUri by remember { mutableStateOf<Uri?>(null) }
+  var pendingEntryVideoLabel by remember { mutableStateOf<String?>(null) }
+  var entryVideoError by remember { mutableStateOf<String?>(null) }
   var bubbleStretchLeft by remember { mutableStateOf(0.25f) }
   var bubbleStretchTop by remember { mutableStateOf(0.25f) }
   var bubbleStretchRight by remember { mutableStateOf(0.75f) }
@@ -134,6 +139,10 @@ fun ManagerAssetStudioView(
   var badgeRarity by remember { mutableStateOf("RARE") }
   var badgeTier by remember { mutableStateOf("VIP") }
   var badgeEmoji by remember { mutableStateOf("🏅") }
+  var giftIconUrl by remember { mutableStateOf("") }
+  var giftSection by remember { mutableStateOf(GiftSection.NORMAL) }
+  var giftIconError by remember { mutableStateOf<String?>(null) }
+  var isUploadingGiftIcon by remember { mutableStateOf(false) }
 
   // Upload & AI Studio states
   var isUploading by remember { mutableStateOf(false) }
@@ -163,6 +172,16 @@ fun ManagerAssetStudioView(
     effectVideoUrl = ""
     effectSoundUrl = ""
     effectBgUrl = ""
+    entryCloudinaryVideoUrl = ""
+    entryBannerImgUrl = ""
+    entryTargetType = EntryEffectTargetType.EQUIPPED
+    entryTargetValue = ""
+    pendingEntryVideoUri = null
+    pendingEntryVideoLabel = null
+    entryVideoError = null
+    giftIconUrl = ""
+    giftSection = GiftSection.NORMAL
+    giftIconError = null
     aiDraft = null
     aiError = null
     aiAnalysisSummary = null
@@ -185,16 +204,48 @@ fun ManagerAssetStudioView(
     }
   }
 
+  val giftIconPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+    if (uri != null) {
+      scope.launch {
+        isUploadingGiftIcon = true
+        giftIconError = null
+        val res = repository.mediaManager.uploadGiftIcon(uri)
+        isUploadingGiftIcon = false
+        res.onSuccess { (url, _) ->
+          giftIconUrl = url
+          Toast.makeText(context, "Gift icon ready!", Toast.LENGTH_SHORT).show()
+        }.onFailure { err ->
+          giftIconError = err.message ?: "Icon must be PNG, WebP, or GIF smaller than 700 KB."
+          Toast.makeText(context, giftIconError, Toast.LENGTH_SHORT).show()
+        }
+      }
+    }
+  }
+
   val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
     if (uri != null) {
       scope.launch {
-        isUploading = true
-        val res = repository.managerAssets.uploadAssetFromUri(uri, "ENTRY_VIDEO", assetName.ifBlank { "Entry Video" }, "VIDEO")
-        isUploading = false
-        res.onSuccess { (url, _) ->
-          effectVideoUrl = url
-          Toast.makeText(context, "Entry video attached!", Toast.LENGTH_SHORT).show()
-        }.onFailure { Toast.makeText(context, it.message ?: "Video upload failed", Toast.LENGTH_SHORT).show() }
+        if (selectedCategory == OfficialStudioCategory.ENTRY_EFFECT || selectedCategory == OfficialStudioCategory.ENTRY_BANNER) {
+          val inspected = repository.mediaManager.inspectGiftVideoUri(uri)
+          inspected.onSuccess { info ->
+            pendingEntryVideoUri = uri
+            val mb = String.format(java.util.Locale.US, "%.2f", info.byteSize / (1024.0 * 1024.0))
+            pendingEntryVideoLabel = "${info.displayName} ($mb MB • ${info.durationSec}s)"
+            effectDurationSec = info.durationSec.coerceIn(2, 15)
+            entryVideoError = null
+          }.onFailure { err ->
+            entryVideoError = err.message ?: "Only MP4 videos up to 5 MB are supported."
+            Toast.makeText(context, entryVideoError, Toast.LENGTH_SHORT).show()
+          }
+        } else {
+          isUploading = true
+          val res = repository.managerAssets.uploadAssetFromUri(uri, "ENTRY_VIDEO", assetName.ifBlank { "Entry Video" }, "VIDEO")
+          isUploading = false
+          res.onSuccess { (url, _) ->
+            effectVideoUrl = url
+            Toast.makeText(context, "Entry video attached!", Toast.LENGTH_SHORT).show()
+          }.onFailure { Toast.makeText(context, it.message ?: "Video upload failed", Toast.LENGTH_SHORT).show() }
+        }
       }
     }
   }
@@ -240,35 +291,57 @@ fun ManagerAssetStudioView(
     val actorName = currentUser?.nickname ?: "OFFICIAL"
 
     val res: Result<String> = when (selectedCategory) {
-      OfficialStudioCategory.ENTRY_EFFECT, OfficialStudioCategory.ENTRY_BANNER -> repository.managerAssets.saveEntryEffect(
-        (resolvedId?.let { id -> entryEffects.firstOrNull { it.effectId == id } } ?: EntryEffectEntity(name = assetName.trim())).copy(
-          name = assetName.trim(),
-          description = assetDesc.trim(),
-          mediaUrl = uploadedMediaUrl,
-          videoUrl = effectVideoUrl,
-          soundUrl = effectSoundUrl,
-          backgroundUrl = effectBgUrl,
-          entryBannerImageUrl = entryBannerImgUrl,
-          entryEffectVideoUrl = entryCloudinaryVideoUrl,
-          animationStyle = effectStyle,
-          speedMultiplier = effectSpeed,
-          displayPosition = effectPosition,
-          primaryColorHex = primaryColorHex,
-          secondaryColorHex = secondaryColorHex,
-          durationSec = effectDurationSec.coerceIn(2, 8),
-          coinPrice = price,
-          isFree = isFree,
-          isVipOnly = isVipOnly,
-          durationDays = days,
-          isEnabled = forceEnabled,
-          sortOrder = order,
-          status = targetStatus,
-          parentAssetId = effectiveParentId,
-          aiPrompt = aiPrompt.trim(),
-          aiAnalysis = aiAnalysisSummary.orEmpty(),
-          createdBy = actorName
+      OfficialStudioCategory.ENTRY_EFFECT, OfficialStudioCategory.ENTRY_BANNER -> {
+        var resolvedStorageVideoUrl = entryCloudinaryVideoUrl.ifBlank { effectVideoUrl }
+        val pendingUri = pendingEntryVideoUri
+        if (pendingUri != null) {
+          isUploading = true
+          entryVideoError = null
+          val uploadRes = repository.mediaManager.uploadEntryVideoToStorage(pendingUri)
+          isUploading = false
+          if (uploadRes.isFailure) {
+            entryVideoError = uploadRes.exceptionOrNull()?.message ?: "Entry video upload failed."
+            Toast.makeText(context, entryVideoError, Toast.LENGTH_SHORT).show()
+            return
+          }
+          resolvedStorageVideoUrl = uploadRes.getOrThrow()
+          effectVideoUrl = resolvedStorageVideoUrl
+          entryCloudinaryVideoUrl = resolvedStorageVideoUrl
+          pendingEntryVideoUri = null
+          pendingEntryVideoLabel = null
+        }
+        repository.managerAssets.saveEntryEffect(
+          (resolvedId?.let { id -> entryEffects.firstOrNull { it.effectId == id } } ?: EntryEffectEntity(name = assetName.trim())).copy(
+            name = assetName.trim(),
+            description = assetDesc.trim(),
+            mediaUrl = uploadedMediaUrl,
+            videoUrl = resolvedStorageVideoUrl,
+            soundUrl = effectSoundUrl,
+            backgroundUrl = effectBgUrl,
+            entryBannerImageUrl = entryBannerImgUrl,
+            entryEffectVideoUrl = resolvedStorageVideoUrl,
+            animationStyle = effectStyle,
+            speedMultiplier = effectSpeed,
+            displayPosition = effectPosition,
+            primaryColorHex = primaryColorHex,
+            secondaryColorHex = secondaryColorHex,
+            durationSec = effectDurationSec.coerceIn(2, 15),
+            coinPrice = price,
+            isFree = isFree,
+            isVipOnly = isVipOnly,
+            durationDays = days,
+            isEnabled = forceEnabled,
+            sortOrder = order,
+            status = targetStatus,
+            parentAssetId = effectiveParentId,
+            aiPrompt = aiPrompt.trim(),
+            aiAnalysis = aiAnalysisSummary.orEmpty(),
+            targetType = EntryEffectTargetType.normalize(entryTargetType),
+            targetValue = entryTargetValue.trim(),
+            createdBy = actorName
+          )
         )
-      )
+      }
       OfficialStudioCategory.FRAME -> repository.managerAssets.saveFrame(
         (resolvedId?.let { id -> frames.firstOrNull { it.frameId == id } } ?: CustomFrameEntity(name = assetName.trim(), mediaUrl = uploadedMediaUrl)).copy(
           name = assetName.trim(),
@@ -475,28 +548,48 @@ fun ManagerAssetStudioView(
           aiPrompt = aiPrompt.trim()
         )
       )
-      OfficialStudioCategory.GIFT -> repository.managerAssets.saveStudioGift(
-        (resolvedId?.let { id -> gifts.firstOrNull { it.id == id } }
-          ?: DynamicGiftEntity(
-            id = "gft_${java.util.UUID.randomUUID().toString().take(8)}",
+      OfficialStudioCategory.GIFT -> {
+        val existingGift = resolvedId?.let { id -> gifts.firstOrNull { it.id == id } }
+        val isMainDataUri = uploadedMediaUrl.startsWith("data:", ignoreCase = true)
+        val resolvedAnimB64 = when {
+          isMainDataUri -> uploadedMediaUrl
+          uploadedMediaUrl.isNotBlank() -> existingGift?.animationBase64.orEmpty()
+          else -> ""
+        }
+        val resolvedAnimMime = when {
+          isMainDataUri -> uploadedMediaUrl.substringAfter("data:").substringBefore(";").ifBlank { "image/gif" }
+          uploadedMediaUrl.isNotBlank() -> existingGift?.animationMimeType.orEmpty()
+          else -> ""
+        }
+        val resolvedThumb = if (!isMainDataUri) uploadedMediaUrl else existingGift?.thumbnailUrl.orEmpty()
+        repository.managerAssets.saveStudioGift(
+          (existingGift
+            ?: DynamicGiftEntity(
+              id = "gft_${java.util.UUID.randomUUID().toString().take(8)}",
+              name = assetName.trim(),
+              categoryId = "cat_popular",
+              categoryName = "Popular",
+              coinPrice = price.coerceAtLeast(1L)
+            )).copy(
             name = assetName.trim(),
-            categoryId = "cat_popular",
-            categoryName = "Popular",
-            coinPrice = price.coerceAtLeast(1L)
-          )).copy(
-          name = assetName.trim(),
-          description = assetDesc.trim(),
-          iconUrl = uploadedMediaUrl,
-          iconEmoji = badgeEmoji.ifBlank { "🎁" },
-          coinPrice = price.coerceAtLeast(1L),
-          animationType = effectStyle,
-          animationDurationSec = effectDurationSec,
-          isAvailable = forceEnabled,
-          status = targetStatus,
-          sortOrder = order,
-          updatedBy = actorName
+            description = assetDesc.trim(),
+            iconUrl = giftIconUrl,
+            thumbnailUrl = resolvedThumb,
+            videoUrl = effectVideoUrl.ifBlank { existingGift?.videoUrl.orEmpty() },
+            section = GiftSection.normalize(giftSection),
+            animationBase64 = resolvedAnimB64,
+            animationMimeType = resolvedAnimMime,
+            iconEmoji = badgeEmoji.ifBlank { "🎁" },
+            coinPrice = price.coerceAtLeast(1L),
+            animationType = effectStyle,
+            animationDurationSec = effectDurationSec,
+            isAvailable = forceEnabled,
+            status = targetStatus,
+            sortOrder = order,
+            updatedBy = actorName
+          )
         )
-      )
+      }
       OfficialStudioCategory.BANNER -> repository.managerAssets.saveStudioBanner(
         (resolvedId?.let { id -> banners.firstOrNull { it.id == id } }
           ?: HomeBannerEntity(
@@ -533,13 +626,18 @@ fun ManagerAssetStudioView(
   ) {
     val raw: List<UnifiedStudioRow> = when (selectedCategory) {
       OfficialStudioCategory.ENTRY_EFFECT, OfficialStudioCategory.ENTRY_BANNER -> entryEffects.map { e ->
+        val vidTag = if (e.resolvedVideoUrl().isNotBlank()) "MP4 • " else ""
+        val tgt = when (val tt = EntryEffectTargetType.normalize(e.targetType)) {
+          EntryEffectTargetType.EQUIPPED -> "Equipped"
+          else -> "$tt: ${e.targetValue.ifBlank { "-" }}"
+        }
         UnifiedStudioRow(
           id = e.effectId, title = e.name,
-          subtitle = "${e.animationStyle} • ${e.durationSec}s • ${if (e.isFree) "Free" else "${e.coinPrice}c"}",
+          subtitle = "$vidTag$tgt • ${e.durationSec}s • ${if (e.isFree) "Free" else "${e.coinPrice}c"}",
           mediaUrl = e.mediaUrl.ifBlank { e.entryBannerImageUrl }, fallback = "👑", status = e.status, isEnabled = e.isEnabled,
           parentAssetId = e.parentAssetId, durationDays = e.durationDays, animationStyle = e.animationStyle,
           primaryColorHex = e.primaryColorHex, secondaryColorHex = e.secondaryColorHex, durationSec = e.durationSec,
-          videoUrl = e.entryEffectVideoUrl.ifBlank { e.videoUrl }, soundUrl = e.soundUrl, backgroundUrl = e.backgroundUrl, assignType = "ENTRY_EFFECT"
+          videoUrl = e.resolvedVideoUrl(), soundUrl = e.soundUrl, backgroundUrl = e.backgroundUrl, assignType = "ENTRY_EFFECT"
         )
       }
       OfficialStudioCategory.FRAME -> frames.map { f ->
@@ -574,7 +672,16 @@ fun ManagerAssetStudioView(
         UnifiedStudioRow(m.mediaId, m.title, "Auth Theme • Order ${m.displayOrder}", m.mediaUrl, "🔐", m.status, m.isEnabled, m.parentAssetId)
       }
       OfficialStudioCategory.GIFT -> gifts.map { g ->
-        UnifiedStudioRow(g.id, "${g.iconEmoji} ${g.name}", "${g.coinPrice}c • ${g.animationType}", g.iconUrl, g.iconEmoji, g.status, g.isAvailable)
+        UnifiedStudioRow(
+          id = g.id,
+          title = g.name,
+          subtitle = "${GiftSection.shortLabel(g.section)} • ${g.coinPrice}c • ${g.animationType}",
+          mediaUrl = g.iconUrl.ifBlank { g.thumbnailUrl },
+          fallback = g.iconEmoji.ifBlank { "🎁" },
+          status = g.status,
+          isEnabled = g.isAvailable,
+          videoUrl = g.videoUrl
+        )
       }
       OfficialStudioCategory.BANNER -> banners.map { b ->
         UnifiedStudioRow(b.id, b.title, "Banner • Order ${b.priorityOrder}", b.imageUrl, "🎨", "PUBLISHED", b.isEnabled)
@@ -705,6 +812,45 @@ fun ManagerAssetStudioView(
                 modifier = Modifier.heightIn(min = 48.dp).testTag("studio_ai_analyze_button")
               ) {
                 Text(if (isAiWorking) "..." else "AI Analyze", color = EnterpriseColors.Sky, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+              }
+            }
+
+            if (selectedCategory == OfficialStudioCategory.GIFT) {
+              Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Gift Icon (PNG/WebP/GIF < 700 KB)", color = EnterpriseColors.Sky, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                  if (giftIconUrl.isNotBlank()) {
+                    com.example.ui.components.AnimatedCosmeticImage(
+                      mediaUrl = giftIconUrl,
+                      contentDescription = "Gift icon preview",
+                      contentScale = ContentScale.Fit,
+                      modifier = Modifier.size(48.dp)
+                    )
+                  }
+                  OutlinedButton(
+                    onClick = { giftIconPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                    enabled = !isUploadingGiftIcon,
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("studio_pick_gift_icon_button")
+                  ) {
+                    Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(if (isUploadingGiftIcon) "Uploading..." else "Gift Icon", fontSize = 11.sp)
+                  }
+                  if (giftIconUrl.isNotBlank()) {
+                    TextButton(
+                      onClick = {
+                        giftIconUrl = ""
+                        giftIconError = null
+                      },
+                      modifier = Modifier.heightIn(min = 48.dp).testTag("studio_remove_gift_icon_button")
+                    ) {
+                      Text("Remove", color = EnterpriseColors.Crimson, fontSize = 11.sp)
+                    }
+                  }
+                }
+                giftIconError?.let {
+                  Text(it, color = EnterpriseColors.Crimson, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+                }
               }
             }
 
@@ -864,16 +1010,32 @@ fun ManagerAssetStudioView(
                 onSpeedChange = { effectSpeed = it },
                 displayPosition = effectPosition,
                 onPositionChange = { effectPosition = it },
-                videoUrl = effectVideoUrl,
+                videoUrl = entryCloudinaryVideoUrl.ifBlank { effectVideoUrl },
                 soundUrl = effectSoundUrl,
                 backgroundUrl = effectBgUrl,
                 isUploading = isUploading,
                 onPickVideo = { videoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)) },
                 onPickAudio = { audioPicker.launch(arrayOf("audio/*")) },
                 onPickBackground = { bgPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                onClearVideo = { effectVideoUrl = "" },
+                onClearVideo = {
+                  effectVideoUrl = ""
+                  entryCloudinaryVideoUrl = ""
+                  pendingEntryVideoUri = null
+                  pendingEntryVideoLabel = null
+                  entryVideoError = null
+                },
                 onClearAudio = { effectSoundUrl = "" },
-                onClearBackground = { effectBgUrl = "" }
+                onClearBackground = { effectBgUrl = "" },
+                videoPreviewLabel = pendingEntryVideoLabel,
+                videoError = entryVideoError,
+                showTargetSelector = selectedCategory == OfficialStudioCategory.ENTRY_EFFECT || selectedCategory == OfficialStudioCategory.ENTRY_BANNER,
+                targetType = entryTargetType,
+                targetValue = entryTargetValue,
+                onTargetTypeChange = { next ->
+                  entryTargetType = next
+                  if (next == EntryEffectTargetType.EQUIPPED) entryTargetValue = ""
+                },
+                onTargetValueChange = { entryTargetValue = it }
               )
               CloudinaryEntryVideoControls(
                 entryBannerUrl = entryBannerImgUrl,
@@ -917,6 +1079,20 @@ fun ManagerAssetStudioView(
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
                   items(listOf("COMMON", "RARE", "EPIC", "ROYAL", "LEGENDARY")) { r ->
                     FilterChip(selected = badgeRarity == r, onClick = { badgeRarity = r }, label = { Text(r, fontSize = 10.sp) })
+                  }
+                }
+              }
+            } else if (selectedCategory == OfficialStudioCategory.GIFT) {
+              Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Show In Section", color = EnterpriseColors.GoldBright, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                  items(GiftSection.options, key = { it.first }) { (key, label) ->
+                    FilterChip(
+                      selected = giftSection == key,
+                      onClick = { giftSection = key },
+                      label = { Text(label, fontSize = 10.sp) },
+                      modifier = Modifier.testTag("studio_gift_section_$key")
+                    )
                   }
                 }
               }
@@ -997,7 +1173,16 @@ fun ManagerAssetStudioView(
         Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
           Row(verticalAlignment = Alignment.CenterVertically) {
             if (row.mediaUrl.isNotBlank()) {
-              LivoMediaImage(model = row.mediaUrl, contentDescription = row.title, contentScale = ContentScale.Fit, modifier = Modifier.size(42.dp).clip(CircleShape))
+              if (selectedCategory == OfficialStudioCategory.GIFT) {
+                com.example.ui.components.AnimatedCosmeticImage(
+                  mediaUrl = row.mediaUrl,
+                  contentDescription = row.title,
+                  contentScale = ContentScale.Fit,
+                  modifier = Modifier.size(42.dp)
+                )
+              } else {
+                LivoMediaImage(model = row.mediaUrl, contentDescription = row.title, contentScale = ContentScale.Fit, modifier = Modifier.size(42.dp).clip(CircleShape))
+              }
             } else {
               Text(row.fallback, fontSize = 22.sp)
             }
@@ -1057,6 +1242,36 @@ fun ManagerAssetStudioView(
                 effectVideoUrl = row.videoUrl
                 effectSoundUrl = row.soundUrl
                 effectBgUrl = row.backgroundUrl
+                if (selectedCategory == OfficialStudioCategory.ENTRY_EFFECT || selectedCategory == OfficialStudioCategory.ENTRY_BANNER) {
+                  entryEffects.firstOrNull { it.effectId == row.id }?.let { e ->
+                    assetName = e.name
+                    assetDesc = e.description
+                    assetPrice = e.coinPrice.toString()
+                    isFree = e.isFree
+                    isVipOnly = e.isVipOnly
+                    entryBannerImgUrl = e.entryBannerImageUrl
+                    entryCloudinaryVideoUrl = e.resolvedVideoUrl()
+                    effectVideoUrl = e.resolvedVideoUrl()
+                    entryTargetType = EntryEffectTargetType.normalize(e.targetType)
+                    entryTargetValue = e.targetValue
+                    pendingEntryVideoUri = null
+                    pendingEntryVideoLabel = null
+                    entryVideoError = null
+                  }
+                }
+                if (selectedCategory == OfficialStudioCategory.GIFT) {
+                  gifts.firstOrNull { it.id == row.id }?.let { g ->
+                    assetName = g.name
+                    assetDesc = g.description
+                    assetPrice = g.coinPrice.toString()
+                    badgeEmoji = g.iconEmoji
+                    giftIconUrl = g.iconUrl
+                    uploadedMediaUrl = g.thumbnailUrl.ifBlank { g.animationBase64 }
+                    giftSection = GiftSection.normalize(g.section)
+                    effectVideoUrl = g.videoUrl
+                    giftIconError = null
+                  }
+                }
               },
               modifier = Modifier.size(48.dp)
             ) {

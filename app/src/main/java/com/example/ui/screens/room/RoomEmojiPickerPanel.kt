@@ -19,7 +19,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
@@ -30,7 +29,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -42,33 +40,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.example.data.model.*
+import com.example.ui.components.AnimatedCosmeticImage
 import com.example.ui.components.LivoMediaImage
 import com.example.ui.theme.*
 import kotlinx.coroutines.delay
-
-private sealed interface PickerEmojiCell {
-  val key: String
-  val displayName: String
-  val symbol: String
-  val mediaUrl: String
-  val isAnimated: Boolean
-
-  data class BuiltIn(val item: LivoBuiltInEmojiItem) : PickerEmojiCell {
-    override val key: String = "bi_${item.emojiId}"
-    override val displayName: String = item.name
-    override val symbol: String = item.symbol
-    override val mediaUrl: String = ""
-    override val isAnimated: Boolean = item.isLargeReactionSupported
-  }
-
-  data class Custom(val entity: CustomEmojiEntity) : PickerEmojiCell {
-    override val key: String = "ce_${entity.emojiId}"
-    override val displayName: String = entity.name
-    override val symbol: String = entity.fallbackUnicode.ifBlank { "✨" }
-    override val mediaUrl: String = entity.mediaUrl
-    override val isAnimated: Boolean = entity.isAnimated
-  }
-}
 
 @Composable
 fun RoomEmojiPickerPanel(
@@ -79,94 +54,38 @@ fun RoomEmojiPickerPanel(
   userVipLevel: Int,
   isMyReactionPlaying: Boolean = false,
   initialCuteOnly: Boolean = false,
-  onSelectBuiltInEmoji: (LivoBuiltInEmojiItem) -> Unit,
+  onSelectBuiltInEmoji: (LivoBuiltInEmojiItem) -> Unit = {},
   onSelectCustomEmoji: (CustomEmojiEntity) -> Unit,
-  onSelectSticker: (RoomSticker) -> Unit,
+  onSelectSticker: (RoomSticker) -> Unit = {},
   onDismiss: () -> Unit,
   modifier: Modifier = Modifier
 ) {
-  var selectedCategory by remember { mutableStateOf(EmojiCategory.SMILEYS) }
+  val enabledPanelEmojis = remember(customEmojis) {
+    customEmojis.filter { it.isEnabled }.sortedBy { it.sortOrder }
+  }
+  val dynamicCategories = remember(enabledPanelEmojis) {
+    val cats = enabledPanelEmojis.map { it.category.trim().uppercase() }.filter { it.isNotBlank() }.distinct()
+    if (cats.size > 1) listOf("ALL") + cats else cats
+  }
+
+  var selectedCategory by remember { mutableStateOf("ALL") }
   var isSearchVisible by remember { mutableStateOf(false) }
   var searchQuery by remember { mutableStateOf("") }
-  var filterCuteOnly by remember { mutableStateOf(initialCuteOnly) }
 
-  LaunchedEffect(visible, initialCuteOnly) {
-    if (visible) {
-      filterCuteOnly = initialCuteOnly
+  LaunchedEffect(dynamicCategories) {
+    if (selectedCategory != "ALL" && selectedCategory !in dynamicCategories) {
+      selectedCategory = dynamicCategories.firstOrNull() ?: "ALL"
     }
   }
 
-  val customById = remember(customEmojis) { customEmojis.associateBy { it.emojiId } }
-
-  fun resolveStatToCell(stat: EmojiUsageStatEntity): PickerEmojiCell? {
-    customById[stat.emojiId]?.takeIf { it.isEnabled }?.let { return PickerEmojiCell.Custom(it) }
-    LivoEmojiCatalog.findByIdOrSymbol(stat.emojiId, stat.emojiSymbol)?.let { return PickerEmojiCell.BuiltIn(it) }
-    if (stat.emojiSymbol.isNotBlank()) {
-      return PickerEmojiCell.BuiltIn(
-        LivoBuiltInEmojiItem(
-          emojiId = stat.emojiId,
-          symbol = stat.emojiSymbol,
-          name = stat.emojiName.ifBlank { "Emoji" },
-          category = EmojiCategory.SMILEYS,
-          isLargeReactionSupported = true
-        )
-      )
-    }
-    return null
-  }
-
-  val recentCells = remember(recentStats, customEmojis) {
-    recentStats.mapNotNull(::resolveStatToCell)
-  }
-  val frequentCells = remember(frequentStats, customEmojis) {
-    frequentStats.mapNotNull(::resolveStatToCell)
-  }
-
-  val gridCells = remember(selectedCategory, searchQuery, filterCuteOnly, customEmojis, recentCells, frequentCells) {
-    val enabledCustom = customEmojis.filter { it.isEnabled }
+  val filteredEmojis = remember(enabledPanelEmojis, selectedCategory, searchQuery) {
     val q = searchQuery.trim().lowercase()
-    if (q.isNotBlank()) {
-      val builtInMatches = LivoEmojiCatalog.builtInEmojis.filter { item ->
-        item.name.lowercase().contains(q) ||
-          item.symbol.contains(q) ||
-          item.category.label.lowercase().contains(q) ||
-          item.keywords.any { kw -> kw.lowercase().contains(q) }
-      }.map { PickerEmojiCell.BuiltIn(it) }
-      val customMatches = enabledCustom.filter { ce ->
-        ce.name.lowercase().contains(q) ||
-          ce.fallbackUnicode.contains(q) ||
-          ce.category.lowercase().contains(q)
-      }.map { PickerEmojiCell.Custom(it) }
-      (customMatches + builtInMatches).distinctBy { it.key }
-    } else if (filterCuteOnly) {
-      val cuteBuiltIns = LivoEmojiCatalog.cuteAnimatedShowcase.map { PickerEmojiCell.BuiltIn(it) }
-      val animCustom = enabledCustom.filter { it.isAnimated }.map { PickerEmojiCell.Custom(it) }
-      animCustom + cuteBuiltIns
-    } else {
-      when (selectedCategory) {
-        EmojiCategory.RECENT -> recentCells
-        EmojiCategory.FREQUENT -> frequentCells.ifEmpty {
-          LivoEmojiCatalog.builtInEmojis
-            .filter {
-              it.emojiId in setOf(
-                "cute_mochi_blossom", "emoji_heart", "emoji_laugh", "emoji_love",
-                "emoji_cute", "emoji_like", "emoji_clap", "emoji_kiss",
-                "cute_crying_mouse", "cute_dj_bear"
-              )
-            }
-            .map { PickerEmojiCell.BuiltIn(it) }
-        }
-        EmojiCategory.CUSTOM -> enabledCustom.map { PickerEmojiCell.Custom(it) }
-        else -> {
-          val builtIns = LivoEmojiCatalog.builtInEmojis
-            .filter { it.category == selectedCategory }
-            .map { PickerEmojiCell.BuiltIn(it) }
-          val matchingCustom = enabledCustom
-            .filter { it.category.equals(selectedCategory.key, ignoreCase = true) }
-            .map { PickerEmojiCell.Custom(it) }
-          matchingCustom + builtIns
-        }
-      }
+    enabledPanelEmojis.filter { emo ->
+      val catMatch = selectedCategory == "ALL" || emo.category.trim().equals(selectedCategory, ignoreCase = true)
+      val queryMatch = q.isBlank() ||
+        emo.name.lowercase().contains(q) ||
+        emo.category.lowercase().contains(q)
+      catMatch && queryMatch
     }
   }
 
@@ -187,117 +106,94 @@ fun RoomEmojiPickerPanel(
       Column(
         modifier = Modifier
           .fillMaxWidth()
-          .padding(top = 8.dp, bottom = 10.dp)
+          .padding(top = 10.dp, bottom = 10.dp)
       ) {
-        // Top Navigation Bar (Category Icons + Active Pill Highlight + Search Toggle)
+        // Header with dynamic panel-only category tabs, search toggle, and Done button
         Row(
           verticalAlignment = Alignment.CenterVertically,
           modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 10.dp)
+            .padding(horizontal = 12.dp)
         ) {
-          LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.weight(1f)
-          ) {
-            items(EmojiCategory.pickerTabs, key = { it.key }) { cat ->
-              val isSelected = !isSearchVisible && !filterCuteOnly && selectedCategory == cat
-              Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                  .size(width = 48.dp, height = 40.dp)
-                  .clip(RoundedCornerShape(14.dp))
-                  .background(if (isSelected) Color(0xFF2B314E) else Color.Transparent)
-                  .then(
-                    if (isSelected) Modifier.border(1.dp, LivoVioletLight.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
-                    else Modifier
-                  )
-                  .clickable {
-                    selectedCategory = cat
-                    filterCuteOnly = false
-                    isSearchVisible = false
-                    searchQuery = ""
-                  }
-                  .testTag("emoji_cat_tab_${cat.key}")
-              ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                  Text(text = cat.iconEmoji, fontSize = 18.sp)
+          if (dynamicCategories.isNotEmpty()) {
+            LazyRow(
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              modifier = Modifier.weight(1f)
+            ) {
+              items(dynamicCategories, key = { it }) { cat ->
+                val isSelected = !isSearchVisible && selectedCategory == cat
+                val displayLabel = if (cat == "ALL") "All" else cat.lowercase().replaceFirstChar { it.uppercase() }
+                Surface(
+                  shape = RoundedCornerShape(12.dp),
+                  color = if (isSelected) Color(0xFF2B314E) else Color.Transparent,
+                  border = if (isSelected) BorderStroke(1.dp, LivoVioletLight.copy(alpha = 0.65f)) else null,
+                  modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clickable {
+                      selectedCategory = cat
+                      isSearchVisible = false
+                      searchQuery = ""
+                    }
+                    .testTag("emoji_cat_tab_${cat.lowercase()}")
+                ) {
                   Text(
-                    text = cat.label,
+                    text = displayLabel,
                     color = if (isSelected) Color.White else TextTertiary,
-                    fontSize = 8.sp,
-                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                    maxLines = 1
+                    fontSize = 11.sp,
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                   )
                 }
               }
             }
+          } else {
+            Text(
+              text = "Emojis",
+              color = Color.White,
+              fontSize = 13.sp,
+              fontWeight = FontWeight.Bold,
+              modifier = Modifier.weight(1f)
+            )
           }
 
-          Spacer(modifier = Modifier.width(4.dp))
-          IconButton(
-            onClick = {
-              isSearchVisible = !isSearchVisible
-              if (!isSearchVisible) searchQuery = ""
-            },
-            modifier = Modifier
-              .size(48.dp)
-              .clip(CircleShape)
-              .background(if (isSearchVisible) LivoViolet else Color(0xFF21263B))
-              .testTag("emoji_search_toggle_button")
+          if (enabledPanelEmojis.isNotEmpty()) {
+            IconButton(
+              onClick = {
+                isSearchVisible = !isSearchVisible
+                if (!isSearchVisible) searchQuery = ""
+              },
+              modifier = Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .background(if (isSearchVisible) LivoViolet else Color(0xFF21263B))
+                .testTag("emoji_search_toggle_button")
+            ) {
+              Icon(
+                imageVector = if (isSearchVisible) Icons.Default.Close else Icons.Default.Search,
+                contentDescription = "Search Emojis",
+                tint = Color.White,
+                modifier = Modifier.size(18.dp)
+              )
+            }
+          }
+
+          TextButton(
+            onClick = onDismiss,
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+            modifier = Modifier.heightIn(min = 48.dp)
           ) {
-            Icon(
-              imageVector = if (isSearchVisible) Icons.Default.Close else Icons.Default.Search,
-              contentDescription = "Search Emojis",
-              tint = Color.White,
-              modifier = Modifier.size(20.dp)
-            )
+            Text("Done", color = LivoCyanLight, fontSize = 12.sp, fontWeight = FontWeight.Bold)
           }
         }
 
-        // Cute Animated Showcase Toggle + Playback Cooldown Indicator
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.SpaceBetween,
-          modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 4.dp)
-        ) {
-          FilterChip(
-            selected = filterCuteOnly,
-            onClick = {
-              filterCuteOnly = !filterCuteOnly
-              isSearchVisible = false
-              searchQuery = ""
-            },
-            leadingIcon = {
-              Icon(
-                imageVector = Icons.Default.AutoAwesome,
-                contentDescription = null,
-                tint = if (filterCuteOnly) Color.White else LivoCyanLight,
-                modifier = Modifier.size(15.dp)
-              )
-            },
-            label = {
-              Text(
-                text = "Cute Animated (${LivoEmojiCatalog.cuteAnimatedShowcase.size})",
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold
-              )
-            },
-            colors = FilterChipDefaults.filterChipColors(
-              selectedContainerColor = LivoViolet,
-              selectedLabelColor = Color.White,
-              containerColor = Color(0xFF1E2338),
-              labelColor = LivoCyanLight
-            ),
+        if (isMyReactionPlaying) {
+          Row(
+            horizontalArrangement = Arrangement.End,
             modifier = Modifier
-              .heightIn(min = 36.dp)
-              .testTag("emoji_cute_animated_filter")
-          )
-
-          if (isMyReactionPlaying) {
+              .fillMaxWidth()
+              .padding(horizontal = 12.dp, vertical = 2.dp)
+          ) {
             Surface(
               shape = RoundedCornerShape(12.dp),
               color = LivoCyan.copy(alpha = 0.16f),
@@ -308,18 +204,17 @@ fun RoomEmojiPickerPanel(
                 color = LivoCyanLight,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
               )
             }
           }
         }
 
-        // Animated Search Bar
-        AnimatedVisibility(visible = isSearchVisible) {
+        AnimatedVisibility(visible = isSearchVisible && enabledPanelEmojis.isNotEmpty()) {
           OutlinedTextField(
             value = searchQuery,
             onValueChange = { searchQuery = it },
-            placeholder = { Text("Search blossom, puppy, panda, heart, cry...", color = TextTertiary, fontSize = 12.sp) },
+            placeholder = { Text("Search emojis...", color = TextTertiary, fontSize = 12.sp) },
             leadingIcon = {
               Icon(Icons.Default.Search, contentDescription = null, tint = LivoCyanLight, modifier = Modifier.size(18.dp))
             },
@@ -347,234 +242,89 @@ fun RoomEmojiPickerPanel(
           )
         }
 
-        // Quick Recently Used Strip
-        if (!isSearchVisible && !filterCuteOnly && selectedCategory != EmojiCategory.RECENT && recentCells.isNotEmpty()) {
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-              .fillMaxWidth()
-              .padding(horizontal = 12.dp, vertical = 3.dp)
-          ) {
-            Text(
-              text = "Recent",
-              color = TextTertiary,
-              fontSize = 10.sp,
-              fontWeight = FontWeight.SemiBold,
-              modifier = Modifier.padding(end = 8.dp)
-            )
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-              items(recentCells.take(10), key = { "strip_${it.key}" }) { cell ->
-                val charType = (cell as? PickerEmojiCell.BuiltIn)?.item?.characterType
-                Surface(
-                  shape = RoundedCornerShape(10.dp),
-                  color = Color(0xFF1E2338),
-                  modifier = Modifier
-                    .defaultMinSize(minWidth = 40.dp, minHeight = 36.dp)
-                    .alpha(if (isMyReactionPlaying) 0.55f else 1f)
-                    .clickable(enabled = !isMyReactionPlaying) {
-                      when (cell) {
-                        is PickerEmojiCell.BuiltIn -> onSelectBuiltInEmoji(cell.item)
-                        is PickerEmojiCell.Custom -> onSelectCustomEmoji(cell.entity)
-                      }
-                    }
-                ) {
-                  Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
-                    if (cell.mediaUrl.isNotBlank()) {
-                      LivoMediaImage(
-                        model = cell.mediaUrl,
-                        contentDescription = cell.displayName,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.size(24.dp)
-                      )
-                    } else if (charType != null) {
-                      CuteAnimatedCharacterSticker(
-                        characterType = charType,
-                        isCompactPreview = true,
-                        modifier = Modifier.size(26.dp)
-                      )
-                    } else {
-                      Text(cell.symbol, fontSize = 20.sp)
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
+        Spacer(modifier = Modifier.height(6.dp))
 
-        Spacer(modifier = Modifier.height(4.dp))
-
-        // Scrollable 5-Column Emoji Collection Grid
-        if (gridCells.isEmpty()) {
+        // Panel-only Emoji Grid (no built-in emojis, no GIF/WebP/Video badge overlays)
+        if (filteredEmojis.isEmpty()) {
           Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
               .fillMaxWidth()
-              .height(172.dp)
+              .height(168.dp)
               .padding(horizontal = 24.dp)
+              .testTag("emoji_picker_empty_state")
           ) {
             Text(
-              text = when {
-                searchQuery.isNotBlank() -> "No emojis matching \"$searchQuery\""
-                selectedCategory == EmojiCategory.RECENT -> "Tap any emoji to send — your recently used emojis will appear here."
-                selectedCategory == EmojiCategory.CUSTOM -> "No custom emojis added yet. Official admins can upload custom static or animated emojis."
-                else -> "No emojis in this category yet."
-              },
+              text = if (searchQuery.isNotBlank()) "No emojis matching \"$searchQuery\"" else "No emojis yet",
               color = TextTertiary,
-              fontSize = 12.sp,
+              fontSize = 13.sp,
+              fontWeight = FontWeight.Medium,
               textAlign = TextAlign.Center
             )
           }
         } else {
           LazyVerticalGrid(
-            columns = GridCells.Fixed(5),
+            columns = GridCells.Fixed(4),
             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier
               .fillMaxWidth()
-              .heightIn(min = 160.dp, max = 224.dp)
+              .heightIn(min = 160.dp, max = 232.dp)
               .testTag("emoji_picker_grid")
           ) {
-            items(gridCells, key = { it.key }) { cell ->
-              val lockedVip = cell is PickerEmojiCell.Custom &&
-                cell.entity.accessType == "VIP" &&
-                userVipLevel < cell.entity.minVipLevel.coerceAtLeast(1)
-              val isPaid = cell is PickerEmojiCell.Custom &&
-                cell.entity.accessType == "PAID" &&
-                cell.entity.coinPrice > 0L
-              val builtInChar = (cell as? PickerEmojiCell.BuiltIn)?.item?.characterType
+            items(filteredEmojis, key = { it.emojiId }) { entity ->
+              val lockedVip = entity.accessType == "VIP" &&
+                userVipLevel < entity.minVipLevel.coerceAtLeast(1)
+              val isPaid = entity.accessType == "PAID" && entity.coinPrice > 0L
 
               Surface(
                 shape = RoundedCornerShape(14.dp),
                 color = if (lockedVip) Color(0xFF1D1A30) else Color(0xFF1D2235),
-                border = when {
-                  lockedVip || isPaid -> BorderStroke(0.8.dp, LivoGold.copy(alpha = 0.6f))
-                  builtInChar != null -> BorderStroke(0.7.dp, LivoPinkGlowOrCyan(cell))
-                  cell is PickerEmojiCell.Custom && cell.isAnimated -> BorderStroke(0.7.dp, LivoCyan.copy(alpha = 0.5f))
-                  else -> null
-                },
+                border = if (lockedVip || isPaid) {
+                  BorderStroke(0.8.dp, LivoGold.copy(alpha = 0.6f))
+                } else null,
                 modifier = Modifier
-                  .heightIn(min = 60.dp)
+                  .heightIn(min = 70.dp)
                   .alpha(if (isMyReactionPlaying) 0.55f else 1f)
                   .clickable(enabled = !isMyReactionPlaying) {
-                    when (cell) {
-                      is PickerEmojiCell.BuiltIn -> onSelectBuiltInEmoji(cell.item)
-                      is PickerEmojiCell.Custom -> onSelectCustomEmoji(cell.entity)
-                    }
+                    onSelectCustomEmoji(entity)
                   }
-                  .testTag("emoji_cell_${cell.key}")
+                  .testTag("emoji_cell_ce_${entity.emojiId}")
               ) {
-                Box(
-                  contentAlignment = Alignment.Center,
-                  modifier = Modifier.padding(4.dp)
+                Column(
+                  horizontalAlignment = Alignment.CenterHorizontally,
+                  verticalArrangement = Arrangement.Center,
+                  modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
                 ) {
-                  Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    if (cell.mediaUrl.isNotBlank()) {
-                      LivoMediaImage(
-                        model = cell.mediaUrl,
-                        contentDescription = cell.displayName,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.size(36.dp)
-                      )
-                    } else if (builtInChar != null) {
-                      CuteAnimatedCharacterSticker(
-                        characterType = builtInChar,
-                        isCompactPreview = true,
-                        modifier = Modifier.size(38.dp)
-                      )
-                    } else {
-                      Text(
-                        text = cell.symbol,
-                        fontSize = 28.sp,
-                        modifier = Modifier.alpha(if (lockedVip) 0.55f else 1f)
-                      )
-                    }
-                    if (cell is PickerEmojiCell.Custom) {
-                      Text(
-                        text = when {
-                          cell.entity.accessType == "VIP" -> "VIP${cell.entity.minVipLevel.coerceAtLeast(1)}"
-                          cell.entity.accessType == "PAID" -> "${cell.entity.coinPrice}🪙"
-                          else -> cell.displayName
-                        },
-                        color = if (cell.entity.accessType != "FREE") LivoGoldLight else TextTertiary,
-                        fontSize = 8.sp,
-                        fontWeight = if (cell.entity.accessType != "FREE") FontWeight.Bold else FontWeight.Normal,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                      )
-                    } else if (builtInChar != null) {
-                      Text(
-                        text = cell.displayName,
-                        color = TextSecondary,
-                        fontSize = 8.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                      )
-                    }
-                  }
-                  if (cell.isAnimated && cell is PickerEmojiCell.Custom) {
-                    Text(
-                      text = "GIF",
-                      color = LivoCyanLight,
-                      fontSize = 7.sp,
-                      fontWeight = FontWeight.ExtraBold,
+                  if (entity.mediaUrl.isNotBlank()) {
+                    AnimatedCosmeticImage(
+                      mediaUrl = entity.mediaUrl,
+                      contentDescription = entity.name,
+                      contentScale = ContentScale.Fit,
                       modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .background(Color(0xBB0B0E1E), RoundedCornerShape(4.dp))
-                        .padding(horizontal = 3.dp, vertical = 1.dp)
+                        .size(40.dp)
+                        .alpha(if (lockedVip) 0.55f else 1f)
+                    )
+                  } else if (entity.fallbackUnicode.isNotBlank()) {
+                    Text(
+                      text = entity.fallbackUnicode,
+                      fontSize = 28.sp,
+                      modifier = Modifier.alpha(if (lockedVip) 0.55f else 1f)
                     )
                   }
+                  Spacer(modifier = Modifier.height(4.dp))
+                  Text(
+                    text = entity.name,
+                    color = if (lockedVip || isPaid) LivoGoldLight else TextSecondary,
+                    fontSize = 10.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center
+                  )
                 }
               }
             }
-          }
-        }
-
-        // Quick Room Reaction Stickers Strip
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 4.dp)
-        ) {
-          Text(
-            text = "Stickers",
-            color = LivoCyanLight,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(end = 8.dp)
-          )
-          LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.weight(1f)
-          ) {
-            items(RoomStickersCatalog.stickers, key = { it.code }) { st ->
-              Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = LivoViolet.copy(alpha = 0.22f),
-                border = BorderStroke(0.6.dp, LivoVioletLight.copy(alpha = 0.45f)),
-                modifier = Modifier
-                  .heightIn(min = 34.dp)
-                  .clickable { onSelectSticker(st) }
-              ) {
-                Row(
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(4.dp),
-                  modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                ) {
-                  Text(st.emoji, fontSize = 17.sp)
-                  Text(st.label, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Medium)
-                }
-              }
-            }
-          }
-          TextButton(
-            onClick = onDismiss,
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-            modifier = Modifier.height(32.dp)
-          ) {
-            Text("Done", color = LivoCyanLight, fontSize = 11.sp, fontWeight = FontWeight.Bold)
           }
         }
       }
@@ -582,26 +332,20 @@ fun RoomEmojiPickerPanel(
   }
 }
 
-private fun LivoPinkGlowOrCyan(cell: PickerEmojiCell.BuiltIn): Color =
-  when (cell.item.category) {
-    EmojiCategory.HEARTS, EmojiCategory.LOVE -> Color(0xFFF472B6).copy(alpha = 0.45f)
-    else -> LivoVioletLight.copy(alpha = 0.35f)
-  }
-
 /**
- * Renders a smooth, 100%-transparent-background animated reaction directly ABOVE a user's DP.
- * Never replaces or obscures the user's profile picture. Supports video-inspired cute animated
- * characters, cached Lottie JSON overlays, and transparent WebP/GIF custom media.
+ * Renders a 100%-transparent-background animated emoji reaction directly over a user's DP.
+ * Uses unclipped requiredSize so emojis sized > DP diameter overflow cleanly around the DP.
  */
 @Composable
 fun LargeAnimatedEmojiReactionView(
   event: RoomEmojiEventEntity,
-  size: Dp = 56.dp,
+  size: Dp = 60.dp,
   modifier: Modifier = Modifier
 ) {
   val style = remember(event.animationStyle) { EmojiAnimationStyle.fromRaw(event.animationStyle) }
-  val characterType = remember(event.emojiId, event.emojiSymbol) {
-    LivoEmojiCatalog.characterTypeFor(event.emojiId, event.emojiSymbol)
+  val characterType = remember(event.emojiId, event.emojiSymbol, event.mediaUrl) {
+    if (event.mediaUrl.isNotBlank()) null
+    else LivoEmojiCatalog.characterTypeFor(event.emojiId, event.emojiSymbol)
   }
   val remoteMediaUrl = remember(event.mediaUrl, event.animationUrl) {
     when {
@@ -619,18 +363,18 @@ fun LargeAnimatedEmojiReactionView(
 
   LaunchedEffect(event.eventId) {
     entered = true
-    val exitDelay = (event.durationMs - 360L).coerceAtLeast(800L)
+    val exitDelay = (event.durationMs - 340L).coerceAtLeast(400L)
     delay(exitDelay)
     exiting = true
   }
 
   val enterScale by animateFloatAsState(
     targetValue = when {
-      exiting -> 0.55f
+      exiting -> 0.65f
       entered -> 1.0f
-      else -> 0.2f
+      else -> 0.35f
     },
-    animationSpec = spring(dampingRatio = 0.52f, stiffness = Spring.StiffnessMediumLow),
+    animationSpec = spring(dampingRatio = 0.58f, stiffness = Spring.StiffnessMediumLow),
     label = "reaction_enter_scale_${event.eventId}"
   )
   val enterAlpha by animateFloatAsState(
@@ -639,94 +383,46 @@ fun LargeAnimatedEmojiReactionView(
       entered -> 1f
       else -> 0f
     },
-    animationSpec = tween(durationMillis = if (exiting) 320 else 180),
+    animationSpec = tween(durationMillis = if (exiting) 300 else 160),
     label = "reaction_enter_alpha_${event.eventId}"
   )
 
   val infiniteTransition = rememberInfiniteTransition(label = "emoji_anim_${event.eventId}")
   val pulse by infiniteTransition.animateFloat(
-    initialValue = 0.96f,
-    targetValue = when (style) {
-      EmojiAnimationStyle.HEART_BURST, EmojiAnimationStyle.CUTE_PULSE -> 1.12f
-      EmojiAnimationStyle.FIRE_WAVE -> 1.10f
-      else -> 1.07f
-    },
+    initialValue = 0.98f,
+    targetValue = if (remoteMediaUrl.isNotBlank()) 1.02f else 1.08f,
     animationSpec = infiniteRepeatable(
-      animation = tween(durationMillis = 380, easing = FastOutSlowInEasing),
+      animation = tween(durationMillis = 420, easing = FastOutSlowInEasing),
       repeatMode = RepeatMode.Reverse
     ),
     label = "emoji_pulse"
   )
   val wobbleAngle by infiniteTransition.animateFloat(
-    initialValue = when {
-      characterType != null -> -3f
-      style == EmojiAnimationStyle.LAUGH_BOUNCE || style == EmojiAnimationStyle.CLAP_SHAKE -> -10f
-      style == EmojiAnimationStyle.KISS_SPARK || style == EmojiAnimationStyle.LOVE_FLOATING -> -6f
-      else -> -3f
-    },
-    targetValue = when {
-      characterType != null -> 3f
-      style == EmojiAnimationStyle.LAUGH_BOUNCE || style == EmojiAnimationStyle.CLAP_SHAKE -> 10f
-      style == EmojiAnimationStyle.KISS_SPARK || style == EmojiAnimationStyle.LOVE_FLOATING -> 6f
-      else -> 3f
-    },
+    initialValue = if (remoteMediaUrl.isNotBlank()) 0f else -4f,
+    targetValue = if (remoteMediaUrl.isNotBlank()) 0f else 4f,
     animationSpec = infiniteRepeatable(
       animation = tween(durationMillis = 280, easing = LinearEasing),
       repeatMode = RepeatMode.Reverse
     ),
     label = "emoji_wobble"
   )
-  val floatOffsetY by infiniteTransition.animateFloat(
-    initialValue = 0f,
-    targetValue = -1.5f,
-    animationSpec = infiniteRepeatable(
-      animation = tween(durationMillis = 340, easing = FastOutSlowInEasing),
-      repeatMode = RepeatMode.Reverse
-    ),
-    label = "emoji_float_y"
-  )
-
-  val accentGlow = when (style) {
-    EmojiAnimationStyle.HEART_BURST, EmojiAnimationStyle.LOVE_FLOATING, EmojiAnimationStyle.KISS_SPARK -> Color(0xFFF43F5E)
-    EmojiAnimationStyle.LAUGH_BOUNCE, EmojiAnimationStyle.CELEBRATION_CONFETTI, EmojiAnimationStyle.FIRE_WAVE -> Color(0xFFF59E0B)
-    EmojiAnimationStyle.CUTE_PULSE -> Color(0xFFEC4899)
-    EmojiAnimationStyle.LIKE_POP, EmojiAnimationStyle.CLAP_SHAKE -> Color(0xFF22D3EE)
-    EmojiAnimationStyle.SPRING_POP -> LivoVioletLight
-  }
 
   Box(
     contentAlignment = Alignment.Center,
     modifier = modifier
-      .size(size)
-      .offset(y = floatOffsetY.dp)
+      .requiredSize(size)
       .scale(enterScale)
       .alpha(enterAlpha)
       .testTag("large_animated_emoji_${event.emojiId}")
   ) {
-    // Minimal transparent radial aura so original emoji animation colors & aspect ratio stay crisp
-    Box(
-      modifier = Modifier
-        .size(size * 0.92f)
-        .clip(CircleShape)
-        .background(
-          Brush.radialGradient(
-            listOf(
-              accentGlow.copy(alpha = 0.06f),
-              Color.Transparent
-            )
-          )
-        )
-    )
-
     if (remoteMediaUrl.isNotBlank()) {
-      LivoMediaImage(
-        model = remoteMediaUrl,
+      AnimatedCosmeticImage(
+        mediaUrl = remoteMediaUrl,
         contentDescription = event.emojiName,
         contentScale = ContentScale.Fit,
         modifier = Modifier
-          .size(size * 0.92f)
+          .fillMaxSize()
           .scale(pulse)
-          .rotate(wobbleAngle)
       )
     } else if (characterType != null) {
       CuteAnimatedCharacterSticker(
@@ -734,7 +430,7 @@ fun LargeAnimatedEmojiReactionView(
         animationUrl = lottieUri,
         isCompactPreview = false,
         modifier = Modifier
-          .size(size)
+          .fillMaxSize()
           .scale(pulse)
           .rotate(wobbleAngle)
       )
@@ -742,12 +438,12 @@ fun LargeAnimatedEmojiReactionView(
       if (lottieUri.isNotBlank()) {
         LottieAssetStickerOverlay(
           assetUri = lottieUri,
-          modifier = Modifier.size(size)
+          modifier = Modifier.fillMaxSize()
         )
       }
       Text(
         text = event.emojiSymbol,
-        fontSize = (size.value * 0.62f).sp,
+        fontSize = (size.value * 0.68f).sp,
         modifier = Modifier
           .scale(pulse)
           .rotate(wobbleAngle)
@@ -758,7 +454,7 @@ fun LargeAnimatedEmojiReactionView(
 
 /**
  * Audience-only reactions (for users NOT seated on voice seats).
- * Renders each sender's circular DP avatar with the animated character attached DIRECTLY ABOVE their DP.
+ * Renders each sender's circular DP avatar with the animated reaction directly over their DP.
  */
 @Composable
 fun FloatingAudienceEmojiReactionsRow(
@@ -812,10 +508,9 @@ fun FloatingAudienceEmojiReactionsRow(
               )
             }
           }
-          // Animated sticker rendered directly OVER the audience user's DP
           LargeAnimatedEmojiReactionView(
             event = ev,
-            size = 34.dp,
+            size = 45.dp,
             modifier = Modifier
               .align(Alignment.Center)
               .zIndex(20f)

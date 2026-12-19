@@ -263,22 +263,27 @@ fun ProfileScreen(
       contentPadding = PaddingValues(top = 12.dp, bottom = 72.dp),
       modifier = Modifier.fillMaxSize()
     ) {
-      // User Profile Header (wrapped in equipped ProfileCard decoration if active)
+      // User Profile Header (clean dark-theme layout; profile card frame is room-only)
       item {
         ProfileCardDecorationOverlay(
           card = equippedProfileCard,
-          modifier = Modifier.padding(horizontal = if (equippedProfileCard != null) 14.dp else 0.dp)
+          showFrame = false,
+          modifier = Modifier.fillMaxWidth()
         ) {
+          val hasAvatarFrame = !currentUser?.activeFrameUrl.isNullOrBlank() ||
+            (!currentUser?.equippedFrameId.isNullOrBlank() && currentUser?.equippedFrameId != "frame_none")
+          val headerAvatarBoxSize = if (hasAvatarFrame) 104.dp else 88.dp
+
           Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
               .fillMaxWidth()
-              .padding(horizontal = 16.dp, vertical = if (equippedProfileCard != null) 14.dp else 0.dp)
+              .padding(horizontal = 16.dp, vertical = 8.dp)
           ) {
             val hasActiveStory = myStories.isNotEmpty()
             val storyRingModifier = if (hasActiveStory) {
               Modifier
-                .size(92.dp)
+                .size(80.dp)
                 .clip(CircleShape)
                 .background(
                   Brush.sweepGradient(
@@ -287,11 +292,11 @@ fun ProfileScreen(
                 )
                 .padding(3.dp)
             } else {
-              Modifier.size(86.dp)
+              Modifier.size(76.dp)
             }
             Box(
               contentAlignment = Alignment.BottomEnd,
-              modifier = Modifier.size(94.dp)
+              modifier = Modifier.size(headerAvatarBoxSize)
             ) {
               Box(
                 modifier = storyRingModifier
@@ -312,13 +317,14 @@ fun ProfileScreen(
                   photoUrl = currentUser?.avatarUrl,
                   frameUrl = currentUser?.activeFrameUrl,
                   equippedFrameId = currentUser?.equippedFrameId ?: "frame_none",
-                  size = 64.dp
+                  size = 64.dp,
+                  frameScale = 1.55f
                 )
                 if (isUploadingAvatar) {
                   Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                      .size(84.dp)
+                      .size(74.dp)
                       .clip(CircleShape)
                       .background(Color.Black.copy(alpha = 0.55f))
                   ) {
@@ -341,7 +347,8 @@ fun ProfileScreen(
               Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                  .offset(x = 2.dp, y = 2.dp)
+                  .align(Alignment.BottomEnd)
+                  .minimumInteractiveComponentSize()
                   .size(26.dp)
                   .clip(CircleShape)
                   .background(elevatedBg)
@@ -361,7 +368,7 @@ fun ProfileScreen(
               }
             }
 
-            Spacer(modifier = Modifier.width(14.dp))
+            Spacer(modifier = Modifier.width(12.dp))
 
             Column(
               modifier = Modifier.weight(1f),
@@ -382,7 +389,8 @@ fun ProfileScreen(
                     fontSize = 18.sp,
                     fontWeight = FontWeight.ExtraBold,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
                   )
                   if (adminBadgeCfg.showInProfile && currentUser != null) {
                     Spacer(modifier = Modifier.width(5.dp))
@@ -399,14 +407,13 @@ fun ProfileScreen(
                 }
 
                 IconButton(
-                  onClick = { showEditProfileDialog = true },
-                  modifier = Modifier.size(34.dp)
+                  onClick = { showEditProfileDialog = true }
                 ) {
                   Icon(
                     imageVector = Icons.Default.Edit,
                     contentDescription = "Edit Profile",
                     tint = textPrimaryColor,
-                    modifier = Modifier.size(17.dp)
+                    modifier = Modifier.size(18.dp)
                   )
                 }
               }

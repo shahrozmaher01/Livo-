@@ -985,9 +985,10 @@ object FirestoreMappers {
   }
 
   fun dynamicGiftToCreateMap(gift: DynamicGiftEntity): Map<String, Any> {
-    val safeIconUrl = gift.iconUrl.take(240_000)
-    val safeThumbUrl = gift.thumbnailUrl.take(180_000)
+    val safeIconUrl = gift.iconUrl.take(940_000)
+    val safeThumbUrl = gift.thumbnailUrl.take((940_000 - safeIconUrl.length).coerceAtLeast(0).coerceAtMost(180_000))
     val remainingAnimBudget = (940_000 - safeIconUrl.length - safeThumbUrl.length).coerceAtLeast(0)
+    val normalizedSection = GiftSection.normalize(gift.section)
     return mapOf(
       "id" to gift.id,
       "name" to gift.name.take(80),
@@ -1005,6 +1006,8 @@ object FirestoreMappers {
       "iconEmoji" to gift.iconEmoji.take(16),
       "iconUrl" to safeIconUrl,
       "thumbnailUrl" to safeThumbUrl,
+      "videoUrl" to gift.videoUrl.take(2048),
+      "section" to normalizedSection,
       "animationBase64" to gift.animationBase64.take(remainingAnimBudget),
       "animationMimeType" to gift.animationMimeType.take(64),
       "animationType" to gift.animationType.take(40),
@@ -1048,6 +1051,8 @@ object FirestoreMappers {
       iconEmoji = d["iconEmoji"].asStr("🎁"),
       iconUrl = d["iconUrl"].asStr(""),
       thumbnailUrl = d["thumbnailUrl"].asStr(""),
+      videoUrl = d["videoUrl"].asStr(""),
+      section = GiftSection.normalize(d["section"].asStr(GiftSection.NORMAL)),
       animationBase64 = d["animationBase64"].asStr(""),
       animationMimeType = d["animationMimeType"].asStr(""),
       animationType = d["animationType"].asStr("SPARKLE"),
@@ -1134,6 +1139,7 @@ object FirestoreMappers {
       giftName = d["giftName"].asStr("Gift"),
       iconEmoji = d["iconEmoji"].asStr("🎁"),
       iconUrl = d["iconUrl"].asStr(""),
+      videoUrl = d["videoUrl"].asStr(""),
       animationBase64 = d["animationBase64"].asStr(""),
       animationMimeType = d["animationMimeType"].asStr(""),
       count = d["count"].asInt(1),

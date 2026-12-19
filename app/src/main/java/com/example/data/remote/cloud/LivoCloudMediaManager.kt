@@ -20,6 +20,8 @@ import com.example.data.model.StorySystemConfigEntity
 import com.example.data.model.UploadedMediaResult
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.storage.FirebaseStorage
+import com.google.firebase.storage.StorageMetadata
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -64,7 +66,40 @@ class LivoCloudMediaManager(
     private val ALLOWED_VIDEO_MIME = setOf(
       "video/mp4", "video/3gpp", "video/webm", "video/quicktime", "video/x-matroska", "video/mpeg"
     )
+    const val GIFT_ICON_MAX_BYTES = 700_000
+    const val GIFT_VIDEO_MAX_BYTES = 5L * 1024L * 1024L
+    private val ALLOWED_GIFT_ICON_MIME = setOf("image/png", "image/webp", "image/gif")
     private val sharedResolveMutex = Mutex()
+
+    fun validateGiftIconFile(mimeType: String?, displayName: String?, byteSize: Long): String? {
+      if (byteSize <= 0L) return "Selected gift icon file is empty."
+      if (byteSize >= GIFT_ICON_MAX_BYTES) {
+        return "Gift icon must be smaller than 700 KB (selected ${byteSize / 1024} KB)."
+      }
+      val mime = mimeType?.trim()?.lowercase().orEmpty()
+      val name = displayName?.trim()?.lowercase().orEmpty()
+      val okMime = mime in ALLOWED_GIFT_ICON_MIME ||
+        name.endsWith(".png") || name.endsWith(".webp") || name.endsWith(".gif")
+      if (!okMime) {
+        return "Only PNG, WebP, or GIF images are allowed for gift icons."
+      }
+      return null
+    }
+
+    fun validateGiftVideoFile(mimeType: String?, displayName: String?, byteSize: Long): String? {
+      if (byteSize <= 0L) return "Selected gift video file is empty."
+      if (byteSize > GIFT_VIDEO_MAX_BYTES) {
+        val mb = String.format(java.util.Locale.US, "%.1f", byteSize / (1024.0 * 1024.0))
+        return "Gift video must be 5 MB or smaller (selected ${mb} MB)."
+      }
+      val mime = mimeType?.trim()?.lowercase().orEmpty()
+      val name = displayName?.trim()?.lowercase().orEmpty()
+      val isMp4 = mime == "video/mp4" || name.endsWith(".mp4")
+      if (!isMp4) {
+        return "Only MP4 video files are supported for full-screen gift animations."
+      }
+      return null
+    }
 
     suspend fun resolveCachedOrDownloadMediaFile(context: Context, mediaUrl: String): File? =
       withContext(Dispatchers.IO) {
@@ -797,4 +832,127 @@ class LivoCloudMediaManager(
         if (uploadMutex.isLocked) uploadMutex.unlock()
       }
     }
+
+  suspend fun inspectGiftIconUri(uri: Uri): Result<MediaInspection> = withContext(Dispatchers.IO) {
+    val info = inspectUri(uri, preferredTypeHint = "IMAGE").getOrElse { return@withContext Result.failure(it) }
+    val error = validateGiftIconFile(info.mimeType, info.displayName, info.byteSize)
+    if (error != null) return@withContext Result.failure(IllegalArgumentException(error))
+    Result.success(info)
+  }
+
+  suspend fun inspectGiftVideoUri(uri: Uri): Result<MediaInspection> = withContext(Dispatchers.IO) {
+    val info = inspectUri(uri, preferredTypeHint = "VIDEO").getOrElse { return@withContext Result.failure(it) }
+    val error = validateGiftVideoFile(info.mimeType, info.displayName, info.byteSize)
+    if (error != null) return@withContext Result.failure(IllegalArgumentException(error))
+    Result.success(info)
+  }
+
+  suspend fun uploadGiftIcon(uri: Uri): Result<Pair<String, String>> = withContext(Dispatchers.IO) {
+    try {
+      val info = inspectGiftIconUri(uri).getOrElse { return@withContext Result.failure(it) }
+      val resolver = context.contentResolver
+      val rawBytes = resolver.openInputStream(uri)?.use { it.readBytes() }
+        ?: return@withContext Result.failure(IllegalStateException("Unable to read selected icon file."))
+      val err = validateGiftIconFile(info.mimeType, info.displayName, rawBytes.size.toLong())
+      if (err != null) return@withContext Result.failure(IllegalArgumentException(err))
+
+      val ext = when {
+        info.mimeType.contains("gif") || info.displayName.endsWith(".gif", true) -> "gif"
+        info.mimeType.contains("webp") || info.displayName.endsWith(".webp", true) -> "webp"
+        else -> "png"
+      }
+      val resolvedMime = when (ext) {
+        "gif" -> "image/gif"
+        "webp" -> "image/webp"
+        else -> "image/png"
+      }
+
+      // Prefer Firebase Storage when signed in; fall back to inline base64 data URI (< 700 KB)
+      val uid = authUidProvider()
+      if (!uid.isNullOrBlank() && FirestoreAuthManager.isFirebaseInitialized(context)) {
+        val storageUpload = runCatching {
+          val path = "gifts/$uid/icon_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}.$ext"
+          val ref = FirebaseStorage.getInstance().reference.child(path)
+          val metadata = StorageMetadata.Builder().setContentType(resolvedMime).build()
+          ref.putBytes(rawBytes, metadata).await()
+          ref.downloadUrl.await().toString()
+        }
+        storageUpload.getOrNull()?.takeIf { it.isNotBlank() }?.let { url ->
+          return@withContext Result.success(url to resolvedMime)
+        }
+      }
+
+      val b64 = Base64.encodeToString(rawBytes, Base64.NO_WRAP)
+      Result.success("data:$resolvedMime;base64,$b64" to resolvedMime)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      Log.e(TAG, "uploadGiftIcon failed: ${e.message}", e)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun uploadGiftVideoToStorage(uri: Uri): Result<String> = withContext(Dispatchers.IO) {
+    try {
+      val info = inspectGiftVideoUri(uri).getOrElse { return@withContext Result.failure(it) }
+      val uid = authUidProvider()
+      if (uid.isNullOrBlank() || !FirestoreAuthManager.isFirebaseInitialized(context)) {
+        return@withContext Result.failure(
+          IllegalStateException("Sign in to Firebase to upload gift videos to Firebase Storage.")
+        )
+      }
+      val resolver = context.contentResolver
+      val rawBytes = resolver.openInputStream(uri)?.use { it.readBytes() }
+        ?: return@withContext Result.failure(IllegalStateException("Unable to read selected MP4 video."))
+      val sizeErr = validateGiftVideoFile("video/mp4", info.displayName, rawBytes.size.toLong())
+      if (sizeErr != null) return@withContext Result.failure(IllegalArgumentException(sizeErr))
+
+      val path = "gifts/$uid/video_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}.mp4"
+      val ref = FirebaseStorage.getInstance().reference.child(path)
+      val metadata = StorageMetadata.Builder().setContentType("video/mp4").build()
+      ref.putBytes(rawBytes, metadata).await()
+      val downloadUrl = ref.downloadUrl.await().toString()
+      if (downloadUrl.isBlank()) {
+        return@withContext Result.failure(IllegalStateException("Firebase Storage did not return a download URL."))
+      }
+      Result.success(downloadUrl)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      Log.e(TAG, "uploadGiftVideoToStorage failed: ${e.message}", e)
+      Result.failure(IllegalStateException("Gift video upload failed: ${e.message ?: "Storage error"}"))
+    }
+  }
+
+  suspend fun uploadEntryVideoToStorage(uri: Uri): Result<String> = withContext(Dispatchers.IO) {
+    try {
+      val info = inspectGiftVideoUri(uri).getOrElse { return@withContext Result.failure(it) }
+      val uid = authUidProvider()
+      if (uid.isNullOrBlank() || !FirestoreAuthManager.isFirebaseInitialized(context)) {
+        return@withContext Result.failure(
+          IllegalStateException("Sign in to Firebase to upload entry videos to Firebase Storage.")
+        )
+      }
+      val resolver = context.contentResolver
+      val rawBytes = resolver.openInputStream(uri)?.use { it.readBytes() }
+        ?: return@withContext Result.failure(IllegalStateException("Unable to read selected MP4 video."))
+      val sizeErr = validateGiftVideoFile("video/mp4", info.displayName, rawBytes.size.toLong())
+      if (sizeErr != null) return@withContext Result.failure(IllegalArgumentException(sizeErr))
+
+      val path = "entries/$uid/entry_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}.mp4"
+      val ref = FirebaseStorage.getInstance().reference.child(path)
+      val metadata = StorageMetadata.Builder().setContentType("video/mp4").build()
+      ref.putBytes(rawBytes, metadata).await()
+      val downloadUrl = ref.downloadUrl.await().toString()
+      if (downloadUrl.isBlank()) {
+        return@withContext Result.failure(IllegalStateException("Firebase Storage did not return a download URL."))
+      }
+      Result.success(downloadUrl)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      Log.e(TAG, "uploadEntryVideoToStorage failed: ${e.message}", e)
+      Result.failure(IllegalStateException("Entry video upload failed: ${e.message ?: "Storage error"}"))
+    }
+  }
 }

@@ -230,6 +230,54 @@ data class UploadLogEntity(
   val timestamp: Long = System.currentTimeMillis()
 )
 
+object EntryEffectTargetType {
+  const val EQUIPPED = "EQUIPPED"
+  const val USER_ID = "USER_ID"
+  const val LEVEL = "LEVEL"
+  const val VIP = "VIP"
+  const val ROLE = "ROLE"
+
+  val options: List<Pair<String, String>> = listOf(
+    EQUIPPED to "Equipped",
+    USER_ID to "User ID",
+    LEVEL to "Level",
+    VIP to "VIP",
+    ROLE to "Role"
+  )
+
+  val roleOptions: List<Pair<String, String>> = listOf(
+    "MANAGER" to "Manager",
+    "SUPER_ADMIN" to "Super Admin",
+    "ADMIN" to "Admin",
+    "BD" to "BD",
+    "CS" to "CS",
+    "AGENT" to "Agent"
+  )
+
+  fun normalize(raw: String?): String = when (raw?.trim()?.uppercase()) {
+    USER_ID -> USER_ID
+    LEVEL -> LEVEL
+    VIP -> VIP
+    ROLE -> ROLE
+    else -> EQUIPPED
+  }
+
+  fun roleMatches(targetRole: String, userRoleName: String): Boolean {
+    val target = targetRole.trim().uppercase()
+    val actual = userRoleName.trim().uppercase()
+    if (target.isBlank() || actual.isBlank()) return false
+    return when (target) {
+      "MANAGER" -> actual == "MANAGER"
+      "SUPER_ADMIN" -> actual == "SUPER_ADMIN" || actual == "OFFICIAL"
+      "ADMIN" -> actual == "ADMIN" || actual == "ADMIN_LEADER"
+      "BD" -> actual == "BD" || actual == "BD_LEADER"
+      "CS" -> actual == "CS" || actual == "CS_LEADER"
+      "AGENT" -> actual == "AGENCY" || actual == "AGENCY_LEADER" || actual == "AGENT"
+      else -> actual == target
+    }
+  }
+}
+
 @Entity(tableName = "entry_effects")
 data class EntryEffectEntity(
   @PrimaryKey val effectId: String = "eff_${UUID.randomUUID().toString().take(10)}",
@@ -262,8 +310,40 @@ data class EntryEffectEntity(
   val aiPrompt: String = "",
   val aiAnalysis: String = "",
   val entryBannerImageUrl: String = "",
-  val entryEffectVideoUrl: String = ""
-)
+  val entryEffectVideoUrl: String = "",
+  val targetType: String = EntryEffectTargetType.EQUIPPED, // EQUIPPED, USER_ID, LEVEL, VIP, ROLE
+  val targetValue: String = ""
+) {
+  fun resolvedVideoUrl(): String = entryEffectVideoUrl.ifBlank { videoUrl }.trim()
+
+  fun matchesUserTarget(
+    userId: String,
+    userLivoId: Long,
+    userLevel: Int,
+    vipLevel: Int,
+    roleName: String
+  ): Boolean {
+    if (!isEnabled || status.equals("DISABLED", ignoreCase = true) || status.equals("DRAFT", ignoreCase = true)) {
+      return false
+    }
+    val value = targetValue.trim()
+    return when (EntryEffectTargetType.normalize(targetType)) {
+      EntryEffectTargetType.USER_ID -> value.isNotBlank() && (
+        value.equals(userId, ignoreCase = true) || value == userLivoId.toString()
+        )
+      EntryEffectTargetType.LEVEL -> {
+        val minLvl = value.toIntOrNull() ?: return false
+        userLevel >= minLvl
+      }
+      EntryEffectTargetType.VIP -> {
+        val minVip = value.toIntOrNull() ?: return false
+        vipLevel >= minVip && minVip > 0
+      }
+      EntryEffectTargetType.ROLE -> value.isNotBlank() && EntryEffectTargetType.roleMatches(value, roleName)
+      else -> false
+    }
+  }
+}
 
 @Entity(tableName = "profile_cards")
 data class ProfileCardEntity(

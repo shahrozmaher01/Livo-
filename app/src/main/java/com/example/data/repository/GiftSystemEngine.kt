@@ -131,6 +131,7 @@ class GiftSystemEngine(
           categoryId = "cat_lucky",
           categoryName = "Lucky",
           giftType = "LUCKY",
+          section = GiftSection.LUCKY,
           coinPrice = lg.coinPrice,
           receiverDiamondReward = lg.receiverDiamondReward,
           platformCommissionCoins = lg.platformCommissionCoins,

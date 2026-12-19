@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -54,6 +55,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -79,6 +81,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil.ImageLoader
 import coil.compose.AsyncImage
@@ -428,11 +431,12 @@ fun NinePatchChatBubble(
 
   val bmp = bubbleBitmap
   Box(
+    contentAlignment = Alignment.CenterStart,
     modifier = modifier
-      .clip(RoundedCornerShape(14.dp))
       .then(
         if (bmp == null) {
           Modifier
+            .clip(RoundedCornerShape(14.dp))
             .background(bgBrush)
             .then(
               if (bubble != null) {
@@ -458,10 +462,25 @@ fun NinePatchChatBubble(
 
         val dw = size.width.roundToInt().coerceAtLeast(3)
         val dh = size.height.roundToInt().coerceAtLeast(3)
-        val dx1 = sx1.coerceAtMost(dw / 3)
-        val dx2 = (dw - (bw - sx2)).coerceAtLeast(dx1 + 1)
-        val dy1 = sy1.coerceAtMost(dh / 3)
-        val dy2 = (dh - (bh - sy2)).coerceAtLeast(dy1 + 1)
+        // Scale fixed corner/wing caps proportionally so high-res bubble art never stretches awkwardly.
+        val capScale = minOf(dw / bw.toFloat(), dh / bh.toFloat(), 1f)
+        val rawDx1 = (sx1 * capScale).roundToInt().coerceAtLeast(1)
+        val rawRightCap = ((bw - sx2) * capScale).roundToInt().coerceAtLeast(1)
+        val maxTotalHoriz = (dw * 0.72f).roundToInt().coerceAtLeast(2)
+        val horizScale = if (rawDx1 + rawRightCap > maxTotalHoriz) {
+          maxTotalHoriz.toFloat() / (rawDx1 + rawRightCap)
+        } else 1f
+        val dx1 = (rawDx1 * horizScale).roundToInt().coerceIn(1, dw - 2)
+        val dx2 = (dw - (rawRightCap * horizScale).roundToInt().coerceAtLeast(1)).coerceIn(dx1 + 1, dw - 1)
+
+        val rawDy1 = (sy1 * capScale).roundToInt().coerceAtLeast(1)
+        val rawBottomCap = ((bh - sy2) * capScale).roundToInt().coerceAtLeast(1)
+        val maxTotalVert = (dh * 0.72f).roundToInt().coerceAtLeast(2)
+        val vertScale = if (rawDy1 + rawBottomCap > maxTotalVert) {
+          maxTotalVert.toFloat() / (rawDy1 + rawBottomCap)
+        } else 1f
+        val dy1 = (rawDy1 * vertScale).roundToInt().coerceIn(1, dh - 2)
+        val dy2 = (dh - (rawBottomCap * vertScale).roundToInt().coerceAtLeast(1)).coerceIn(dy1 + 1, dh - 1)
 
         val srcCols = intArrayOf(0, sx1, sx2, bw)
         val srcRows = intArrayOf(0, sy1, sy2, bh)
@@ -496,10 +515,11 @@ fun NinePatchChatBubble(
 @Composable
 fun ProfileCardDecorationOverlay(
   card: ProfileCardEntity?,
+  showFrame: Boolean = false,
   modifier: Modifier = Modifier,
   content: @Composable () -> Unit
 ) {
-  if (card == null) {
+  if (!showFrame || card == null) {
     Box(modifier = modifier) { content() }
     return
   }
@@ -630,12 +650,16 @@ fun EntryBannerOverlay(
   }
 }
 
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
 fun Media3VideoOverlay(
   videoSourceUrl: String,
   cacheKey: String = "video_overlay",
   mutedByDefault: Boolean = true,
   showMuteToggle: Boolean = true,
+  showOverlayControls: Boolean = true,
+  useCoverResize: Boolean = false,
+  isMutedExternally: Boolean? = null,
   maxDurationMs: Long = 8_000L,
   modifier: Modifier = Modifier,
   onFinished: () -> Unit
@@ -643,10 +667,20 @@ fun Media3VideoOverlay(
   val isInspection = LocalInspectionMode.current
   val context = LocalContext.current
   var isMuted by remember(videoSourceUrl) { mutableStateOf(mutedByDefault) }
+  val effectiveMuted = isMutedExternally ?: isMuted
+  var finishedDispatched by remember(videoSourceUrl) { mutableStateOf(false) }
+  val latestOnFinished by rememberUpdatedState(onFinished)
+
+  fun dispatchFinishedOnce() {
+    if (!finishedDispatched) {
+      finishedDispatched = true
+      latestOnFinished()
+    }
+  }
 
   LaunchedEffect(videoSourceUrl) {
-    delay(maxDurationMs.coerceIn(1_500L, 12_000L))
-    onFinished()
+    delay(maxDurationMs.coerceIn(1_500L, 15_000L))
+    dispatchFinishedOnce()
   }
 
   val localMediaFile by produceState<File?>(initialValue = null, key1 = videoSourceUrl) {
@@ -684,7 +718,7 @@ fun Media3VideoOverlay(
     else runCatching {
       ExoPlayer.Builder(context).build().apply {
         setMediaItem(MediaItem.fromUri(playableUri))
-        volume = if (isMuted) 0f else 1f
+        volume = if (effectiveMuted) 0f else 1f
         repeatMode = Player.REPEAT_MODE_OFF
         playWhenReady = true
         prepare()
@@ -692,22 +726,26 @@ fun Media3VideoOverlay(
     }.getOrNull()
   }
 
-  LaunchedEffect(exoPlayer, isMuted) {
-    exoPlayer?.volume = if (isMuted) 0f else 1f
+  LaunchedEffect(exoPlayer, effectiveMuted) {
+    exoPlayer?.volume = if (effectiveMuted) 0f else 1f
   }
 
   DisposableEffect(exoPlayer) {
     val listener = object : Player.Listener {
       override fun onPlaybackStateChanged(playbackState: Int) {
         if (playbackState == Player.STATE_ENDED) {
-          onFinished()
+          dispatchFinishedOnce()
         }
       }
     }
     exoPlayer?.addListener(listener)
     onDispose {
       exoPlayer?.removeListener(listener)
-      runCatching { exoPlayer?.release() }
+      runCatching {
+        exoPlayer?.stop()
+        exoPlayer?.clearMediaItems()
+        exoPlayer?.release()
+      }
     }
   }
 
@@ -717,15 +755,31 @@ fun Media3VideoOverlay(
         factory = { ctx ->
           PlayerView(ctx).apply {
             useController = false
+            useArtwork = false
+            isClickable = false
+            isFocusable = false
+            isFocusableInTouchMode = false
+            setOnTouchListener { _, _ -> false }
+            resizeMode = if (useCoverResize) {
+              AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+            } else {
+              AspectRatioFrameLayout.RESIZE_MODE_FIT
+            }
             layoutParams = ViewGroup.LayoutParams(
               ViewGroup.LayoutParams.MATCH_PARENT,
               ViewGroup.LayoutParams.MATCH_PARENT
             )
+            setBackgroundColor(android.graphics.Color.TRANSPARENT)
             setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
             player = exoPlayer
           }
         },
         update = { view ->
+          view.resizeMode = if (useCoverResize) {
+            AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+          } else {
+            AspectRatioFrameLayout.RESIZE_MODE_FIT
+          }
           if (view.player !== exoPlayer) {
             view.player = exoPlayer
           }
@@ -734,6 +788,7 @@ fun Media3VideoOverlay(
       )
     }
 
+    if (showOverlayControls) {
     Row(
       horizontalArrangement = Arrangement.spacedBy(4.dp),
       modifier = Modifier
@@ -773,6 +828,75 @@ fun Media3VideoOverlay(
             modifier = Modifier.size(18.dp)
           )
         }
+      }
+    }
+    }
+  }
+}
+
+@Composable
+fun RoomFullScreenEntryVideoOverlay(
+  event: RoomEntryEvent?,
+  isSpeakerMuted: Boolean,
+  onFinished: () -> Unit
+) {
+  if (event == null || event.videoUrl.isBlank()) return
+
+  val latestOnFinished by rememberUpdatedState(onFinished)
+  var finishedDispatched by remember(event.eventId) { mutableStateOf(false) }
+  fun dispatchFinishedOnce() {
+    if (!finishedDispatched) {
+      finishedDispatched = true
+      latestOnFinished()
+    }
+  }
+
+  // Full-screen (status bar to bottom bar), transparent, non-blocking overlay above entire room.
+  Box(
+    modifier = Modifier
+      .fillMaxSize()
+      .testTag("room_entry_fullscreen_video_overlay")
+  ) {
+    Media3VideoOverlay(
+      videoSourceUrl = event.videoUrl,
+      cacheKey = "entry_video_${event.userId}_${event.eventId}",
+      mutedByDefault = isSpeakerMuted,
+      showMuteToggle = false,
+      showOverlayControls = false,
+      useCoverResize = true,
+      isMutedExternally = isSpeakerMuted,
+      maxDurationMs = maxOf(event.durationSec.coerceIn(2, 15) * 1000L, 15_000L),
+      modifier = Modifier.fillMaxSize(),
+      onFinished = { dispatchFinishedOnce() }
+    )
+
+    Surface(
+      shape = RoundedCornerShape(18.dp),
+      color = Color(0xCC11152C),
+      border = BorderStroke(1.2.dp, Color(event.secondaryColorHex).copy(alpha = 0.85f)),
+      modifier = Modifier
+        .align(Alignment.TopCenter)
+        .statusBarsPadding()
+        .padding(top = 12.dp, start = 16.dp, end = 16.dp)
+    ) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+      ) {
+        UserAvatar(
+          photoUrl = event.userAvatar,
+          frameUrl = event.frameUrl,
+          size = 26.dp
+        )
+        Text(
+          text = "${event.userName} joined the room",
+          color = Color.White,
+          fontWeight = FontWeight.Bold,
+          fontSize = 12.sp,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis
+        )
       }
     }
   }

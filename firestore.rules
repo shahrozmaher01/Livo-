@@ -459,7 +459,9 @@ service cloud.firestore {
         data.status in ['DRAFT', 'PUBLISHED', 'DISABLED'] &&
         data.isAvailable is bool &&
         (!('animationBase64' in data) || (data.animationBase64 is string && data.animationBase64.size() <= 1040000)) &&
-        (!('animationMimeType' in data) || (data.animationMimeType is string && data.animationMimeType.size() <= 64));
+        (!('animationMimeType' in data) || (data.animationMimeType is string && data.animationMimeType.size() <= 64)) &&
+        (!('videoUrl' in data) || (data.videoUrl is string && data.videoUrl.size() <= 2048)) &&
+        (!('section' in data) || data.section in ['lucky', 'cp', 'custom', 'flag', 'normal']);
     }
 
     function isValidGameSession(data) {
@@ -682,7 +684,9 @@ service cloud.firestore {
         (!('status' in data) || data.status in ['DRAFT', 'PUBLISHED', 'DISABLED']) &&
         (!('parentAssetId' in data) || (data.parentAssetId is string && data.parentAssetId.size() <= 128)) &&
         (!('aiPrompt' in data) || (data.aiPrompt is string && data.aiPrompt.size() <= 1000)) &&
-        (!('aiAnalysis' in data) || (data.aiAnalysis is string && data.aiAnalysis.size() <= 1500));
+        (!('aiAnalysis' in data) || (data.aiAnalysis is string && data.aiAnalysis.size() <= 1500)) &&
+        (!('targetType' in data) || data.targetType in ['EQUIPPED', 'USER_ID', 'LEVEL', 'VIP', 'ROLE']) &&
+        (!('targetValue' in data) || (data.targetValue is string && data.targetValue.size() <= 128));
     }
 
     function isValidManagedMedia(data) {

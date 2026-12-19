@@ -669,7 +669,7 @@ class RoomRepositoryEngine(
     val user = getCurrentUser() ?: return@withContext
     val seats = roomDao.getSeatsForRoom(roomId)
     val mySeat = seats.find { it.userId == user.id } ?: return@withContext
-    val isSpeakingNow = !isMuted && speakingLevel > 0.08f
+    val isSpeakingNow = !isMuted && speakingLevel > 0.035f
     val now = System.currentTimeMillis()
     if (mySeat.isMuted != isMuted || mySeat.isSpeaking != isSpeakingNow) {
       val updatedSeat = mySeat.copy(

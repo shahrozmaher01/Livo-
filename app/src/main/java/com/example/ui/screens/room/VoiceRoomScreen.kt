@@ -22,12 +22,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.example.data.media.CloudinaryUploader
 import com.example.data.model.*
 import com.example.data.repository.LivoRepository
 import com.example.data.repository.observeAdminBadgeConfig
@@ -35,10 +37,11 @@ import com.example.data.repository.observeAllFloatingScreens
 import com.example.ui.components.CpLevelUpOverlay
 import com.example.ui.components.EntryBannerOverlay
 import com.example.ui.components.ImageCropDialog
-import com.example.ui.components.Media3VideoOverlay
+import com.example.ui.components.RoomFullScreenEntryVideoOverlay
 import com.example.ui.components.VipEntryBannerOverlay
 import com.example.ui.theme.DarkBackground
 import com.example.ui.theme.LivoRose
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -244,16 +247,39 @@ fun VoiceRoomScreen(
   var showEntryBanner by remember(roomId) { mutableStateOf(false) }
   var activeEntryEffect by remember(roomId) { mutableStateOf<ActiveRoomEntryEffect?>(null) }
   var activeRoomEntryBanner by remember(roomId) { mutableStateOf<RoomEntryEvent?>(null) }
-  var activeRoomEntryVideo by remember(roomId) { mutableStateOf<RoomEntryEvent?>(null) }
+  val entryVideoQueue = remember(roomId) { mutableStateListOf<RoomEntryEvent>() }
+  val activeRoomEntryVideo = entryVideoQueue.firstOrNull()
   val announcedEntryUsers = remember(roomId) { mutableStateListOf<String>() }
   val cpLevelUpEvent by repository.cp.levelUpEvents.collectAsState(initial = null)
   var dismissedLevelUp by remember { mutableStateOf<CpLevelUpEvent?>(null) }
-  var activeGiftAnimation by remember(roomId) { mutableStateOf<RoomGiftAnimationEvent?>(null) }
+  val giftAnimationQueue = remember(roomId) { mutableStateListOf<RoomGiftAnimationEvent>() }
+  val activeGiftAnimation = giftAnimationQueue.firstOrNull()
+  val allGiftsForIcons by repository.giftEngine.observeAllGifts().collectAsState(initial = emptyList())
+  val giftIconUrlsByName = remember(allGiftsForIcons) {
+    allGiftsForIcons
+      .filter { it.iconUrl.isNotBlank() && it.name.isNotBlank() }
+      .sortedByDescending { it.name.length }
+      .associate { it.name to it.iconUrl }
+  }
+
+  // Preload entry effect MP4 videos into Media3VideoOverlay's cache so playback starts instantaneously on join.
+  LaunchedEffect(roomId, allEntryEffects) {
+    val urls = allEntryEffects
+      .map { it.resolvedVideoUrl() }
+      .filter { it.startsWith("http://", true) || it.startsWith("https://", true) }
+      .distinct()
+      .take(12)
+    urls.forEach { url ->
+      launch(Dispatchers.IO) {
+        CloudinaryUploader.downloadFileToCache(context, url, "video_overlay_cache")
+      }
+    }
+  }
 
   LaunchedEffect(roomId) {
     repository.giftEngine.roomGiftAnimations.collect { evt ->
-      if (evt.roomId == roomId) {
-        activeGiftAnimation = evt
+      if (evt.roomId == roomId && giftAnimationQueue.none { it.eventId == evt.eventId }) {
+        giftAnimationQueue.add(evt)
       }
     }
   }
@@ -261,15 +287,25 @@ fun VoiceRoomScreen(
   LaunchedEffect(roomId) {
     repository.roomEntryEvents.collect { evt ->
       if (evt.roomId == roomId) {
-        activeRoomEntryBanner = evt
         if (evt.videoUrl.isNotBlank()) {
-          activeRoomEntryVideo = evt
+          if (entryVideoQueue.none { it.eventId == evt.eventId }) {
+            entryVideoQueue.add(evt)
+            val url = evt.videoUrl
+            if (url.startsWith("http://", true) || url.startsWith("https://", true)) {
+              launch(Dispatchers.IO) {
+                CloudinaryUploader.downloadFileToCache(context, url, "video_overlay_cache")
+              }
+            }
+          }
+        } else {
+          // Fallback to compact banner when no entry video is attached.
+          activeRoomEntryBanner = evt
         }
       }
     }
   }
 
-  // Trigger VIP & Equipped Entry Effect banner on join + for joining participants
+  // Trigger VIP & Equipped Entry Effect banner on join + for joining participants (skip small strip if effect has full-screen video)
   LaunchedEffect(hasJoinedRoom, myVip, currentUser?.equippedEntryEffectId, entryEffectsById) {
     if (hasJoinedRoom && currentUser != null) {
       val vipLvl = myVip?.let { if (it.status == "ACTIVE" && it.expiresAt > System.currentTimeMillis()) it.vipLevel else 0 } ?: 0
@@ -278,7 +314,7 @@ fun VoiceRoomScreen(
       }
       val effId = currentUser?.equippedEntryEffectId
       val effect = effId?.let { entryEffectsById[it] }
-      if (effect != null && userId !in announcedEntryUsers) {
+      if (effect != null && effect.resolvedVideoUrl().isBlank() && userId !in announcedEntryUsers) {
         announcedEntryUsers.add(userId)
         activeEntryEffect = ActiveRoomEntryEffect(
           userId = userId,
@@ -297,7 +333,7 @@ fun VoiceRoomScreen(
         announcedEntryUsers.add(p.userId)
         val u = usersById[p.userId]
         val eff = u?.equippedEntryEffectId?.let { entryEffectsById[it] }
-        if (eff != null && p.userId != userId) {
+        if (eff != null && eff.resolvedVideoUrl().isBlank() && p.userId != userId) {
           activeEntryEffect = ActiveRoomEntryEffect(
             userId = p.userId,
             userName = u.nickname.ifBlank { p.userName },
@@ -342,9 +378,11 @@ fun VoiceRoomScreen(
     }
   }
 
-  // Auto-scroll chat & dismiss floating gift banner
-  LaunchedEffect(sessionMessages.size) {
+  // Auto-scroll chat on new messages AND when the soft keyboard opens so latest message stays visible
+  val isImeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+  LaunchedEffect(sessionMessages.size, isImeVisible) {
     if (sessionMessages.isNotEmpty()) {
+      if (isImeVisible) delay(120)
       chatListState.animateScrollToItem(sessionMessages.size - 1)
     }
   }
@@ -565,6 +603,7 @@ fun VoiceRoomScreen(
           bubblesByUser = bubblesByUser,
           badgesByUser = badgesByUser,
           customEmojisById = customEmojisById,
+          giftIconUrlsByName = giftIconUrlsByName,
           adminBadgeConfig = adminBadgeCfg,
           modifier = Modifier.weight(1f),
           onMessageClick = { selectedMessageMenu = it },
@@ -733,20 +772,6 @@ fun VoiceRoomScreen(
           EntryBannerOverlay(
             event = bannerEvent,
             onFinished = { activeRoomEntryBanner = null }
-          )
-        }
-      }
-
-      activeRoomEntryVideo?.let { vidEvent ->
-        if (vidEvent.videoUrl.isNotBlank()) {
-          Media3VideoOverlay(
-            videoSourceUrl = vidEvent.videoUrl,
-            cacheKey = "entry_video_${vidEvent.userId}_${vidEvent.eventId}",
-            mutedByDefault = true,
-            showMuteToggle = true,
-            maxDurationMs = (vidEvent.durationSec.coerceIn(2, 8) * 1000L),
-            modifier = Modifier.fillMaxSize(),
-            onFinished = { activeRoomEntryVideo = null }
           )
         }
       }
@@ -944,8 +969,8 @@ fun VoiceRoomScreen(
       seats = seats,
       initialRecipientId = giftRecipientId,
       initialTab = when (activeSheet) {
-        RoomModalSheet.BACKPACK_ONLY -> 2
-        RoomModalSheet.GIFT_HISTORY -> 3
+        RoomModalSheet.BACKPACK_ONLY -> 5
+        RoomModalSheet.GIFT_HISTORY -> 6
         else -> 0
       },
       walletBalance = wallet?.balance ?: 0L,
@@ -1261,7 +1286,27 @@ fun VoiceRoomScreen(
   RoomFullScreenGiftAnimationOverlay(
     event = activeGiftAnimation,
     floatingScreen = activeGiftFloatingScreen,
-    onFinished = { activeGiftAnimation = null }
+    onFinished = {
+      val currentId = activeGiftAnimation?.eventId
+      if (currentId != null) {
+        giftAnimationQueue.removeAll { it.eventId == currentId }
+      } else if (giftAnimationQueue.isNotEmpty()) {
+        giftAnimationQueue.removeAt(0)
+      }
+    }
+  )
+
+  RoomFullScreenEntryVideoOverlay(
+    event = activeRoomEntryVideo,
+    isSpeakerMuted = isSpeakerMuted,
+    onFinished = {
+      val currentId = activeRoomEntryVideo?.eventId
+      if (currentId != null) {
+        entryVideoQueue.removeAll { it.eventId == currentId }
+      } else if (entryVideoQueue.isNotEmpty()) {
+        entryVideoQueue.removeAt(0)
+      }
+    }
   )
 
   val activeLevelUp = cpLevelUpEvent?.takeIf { it != dismissedLevelUp }

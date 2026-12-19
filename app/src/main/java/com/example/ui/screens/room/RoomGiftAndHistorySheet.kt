@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.*
 import com.example.data.repository.LivoRepository
+import com.example.ui.components.AnimatedCosmeticImage
 import com.example.ui.components.CoinPill
 import com.example.ui.components.LivoMediaImage
 import com.example.ui.theme.*
@@ -57,7 +58,7 @@ fun RoomGiftAndBackpackSheet(
   room: RoomEntity,
   seats: List<RoomSeatEntity>,
   initialRecipientId: String?,
-  initialTab: Int = 0, // 0: Gifts, 1: Lucky, 2: Backpack, 3: History & Ranking
+  initialTab: Int = 0, // 0: Gifts, 1: Lucky Gift, 2: CP, 3: Customs, 4: Flags, 5: Bag, 6: History
   walletBalance: Long,
   inventoryItems: List<UserInventoryEntity>,
   giftHistory: List<GiftTransactionEntity>,
@@ -110,25 +111,44 @@ fun RoomGiftAndBackpackSheet(
   val dynamicCategories by repository.giftEngine.observeCategories().collectAsState(initial = emptyList())
   val giftSettings by repository.giftEngine.observeGiftSettings().collectAsState(initial = GiftSystemSettingsEntity())
 
+  fun effectiveSection(gift: DynamicGiftEntity): String {
+    val sec = GiftSection.normalize(gift.section)
+    return if (sec == GiftSection.NORMAL && gift.giftType.equals("LUCKY", ignoreCase = true)) {
+      GiftSection.LUCKY
+    } else {
+      sec
+    }
+  }
+
   val allowedGifts = remember(publishedGifts, giftSettings) {
     publishedGifts.filter { repository.giftEngine.isLocationAllowed(it, GiftLocation.ROOM, giftSettings) }
   }
-  val standardGifts = remember(allowedGifts) { allowedGifts.filter { it.giftType != "LUCKY" } }
-  val luckyGifts = remember(allowedGifts) { allowedGifts.filter { it.giftType == "LUCKY" } }
+  val normalGifts = remember(allowedGifts) { allowedGifts.filter { effectiveSection(it) == GiftSection.NORMAL } }
+  val luckyGifts = remember(allowedGifts) { allowedGifts.filter { effectiveSection(it) == GiftSection.LUCKY } }
+  val cpGifts = remember(allowedGifts) { allowedGifts.filter { effectiveSection(it) == GiftSection.CP } }
+  val customGifts = remember(allowedGifts) { allowedGifts.filter { effectiveSection(it) == GiftSection.CUSTOM } }
+  val flagGifts = remember(allowedGifts) { allowedGifts.filter { effectiveSection(it) == GiftSection.FLAG } }
 
-  val categoryNames = remember(dynamicCategories, standardGifts) {
+  val categoryNames = remember(dynamicCategories, normalGifts) {
     val enabledCats = dynamicCategories.filter { it.isEnabled && !it.name.equals("Lucky", ignoreCase = true) }.map { it.name }
-    if (enabledCats.isNotEmpty()) enabledCats else standardGifts.map { it.categoryName }.distinct().ifEmpty { repository.giftCategories }
+    if (enabledCats.isNotEmpty()) enabledCats else normalGifts.map { it.categoryName }.distinct().ifEmpty { repository.giftCategories }
   }
   var selectedGiftCategory by remember(categoryNames) { mutableStateOf(categoryNames.firstOrNull() ?: "Popular") }
-  val giftsInCategory = remember(standardGifts, selectedGiftCategory) {
-    val filtered = standardGifts.filter { it.categoryName.equals(selectedGiftCategory, ignoreCase = true) }
-    if (filtered.isNotEmpty()) filtered else standardGifts
+  val giftsInCategory = remember(normalGifts, selectedGiftCategory) {
+    val filtered = normalGifts.filter { it.categoryName.equals(selectedGiftCategory, ignoreCase = true) }
+    if (filtered.isNotEmpty()) filtered else normalGifts
   }
   var selectedGiftId by remember(giftsInCategory) { mutableStateOf(giftsInCategory.firstOrNull()?.id ?: "") }
   var selectedLuckyGiftId by remember(luckyGifts) { mutableStateOf(luckyGifts.firstOrNull()?.id ?: "") }
+  var selectedCpGiftId by remember(cpGifts) { mutableStateOf(cpGifts.firstOrNull()?.id ?: "") }
+  var selectedCustomGiftId by remember(customGifts) { mutableStateOf(customGifts.firstOrNull()?.id ?: "") }
+  var selectedFlagGiftId by remember(flagGifts) { mutableStateOf(flagGifts.firstOrNull()?.id ?: "") }
+
   val selectedGift = giftsInCategory.find { it.id == selectedGiftId } ?: giftsInCategory.firstOrNull()
   val selectedLuckyGift = luckyGifts.find { it.id == selectedLuckyGiftId } ?: luckyGifts.firstOrNull()
+  val selectedCpGift = cpGifts.find { it.id == selectedCpGiftId } ?: cpGifts.firstOrNull()
+  val selectedCustomGift = customGifts.find { it.id == selectedCustomGiftId } ?: customGifts.firstOrNull()
+  val selectedFlagGift = flagGifts.find { it.id == selectedFlagGiftId } ?: flagGifts.firstOrNull()
   var selectedMultiplier by remember { mutableStateOf(1) }
   var isSending by remember { mutableStateOf(false) }
 
@@ -279,11 +299,19 @@ fun RoomGiftAndBackpackSheet(
       }
 
       Spacer(modifier = Modifier.height(8.dp))
-      TabRow(selectedTabIndex = mainTab, containerColor = themeState.cardColor) {
-        Tab(selected = mainTab == 0, onClick = { mainTab = 0 }, text = { Text("Gifts", fontSize = 11.sp, fontWeight = FontWeight.Bold) })
-        Tab(selected = mainTab == 1, onClick = { mainTab = 1 }, text = { Text("🍀 Lucky", fontSize = 11.sp, fontWeight = FontWeight.Bold) })
-        Tab(selected = mainTab == 2, onClick = { mainTab = 2 }, text = { Text("🎒 Bag", fontSize = 11.sp, fontWeight = FontWeight.Bold) })
-        Tab(selected = mainTab == 3, onClick = { mainTab = 3 }, text = { Text("History", fontSize = 11.sp, fontWeight = FontWeight.Bold) })
+      ScrollableTabRow(
+        selectedTabIndex = mainTab.coerceIn(0, 6),
+        containerColor = themeState.cardColor,
+        edgePadding = 4.dp
+      ) {
+        listOf("Gifts", "🍀 Lucky Gift", "💞 CP", "✨ Customs", "🏳️ Flags", "🎒 Bag", "History").forEachIndexed { idx, label ->
+          Tab(
+            selected = mainTab == idx,
+            onClick = { mainTab = idx },
+            text = { Text(label, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1) },
+            modifier = Modifier.testTag("room_gift_tab_$idx")
+          )
+        }
       }
 
       Spacer(modifier = Modifier.height(8.dp))
@@ -309,7 +337,7 @@ fun RoomGiftAndBackpackSheet(
 
             if (giftsInCategory.isEmpty()) {
               Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth().height(160.dp)) {
-                Text("No gifts enabled for voice rooms right now.", color = secondaryText, fontSize = 12.sp)
+                Text("No gifts", color = secondaryText, fontSize = 12.sp)
               }
             } else {
               LazyVerticalGrid(
@@ -330,7 +358,7 @@ fun RoomGiftAndBackpackSheet(
                       horizontalAlignment = Alignment.CenterHorizontally,
                       modifier = Modifier.padding(8.dp)
                     ) {
-                      Text(gift.iconEmoji, fontSize = 24.sp)
+                      GiftThumbIcon(gift = gift, imageSize = 34.dp, emojiSize = 24.sp)
                       Spacer(modifier = Modifier.height(2.dp))
                       Text(gift.name, color = primaryText, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                       Text("${String.format("%,d", gift.coinPrice)} 🪙", color = LivoGold, fontSize = 9.sp)
@@ -343,7 +371,7 @@ fun RoomGiftAndBackpackSheet(
           1 -> {
             if (luckyGifts.isEmpty()) {
               Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth().height(180.dp)) {
-                Text("No lucky gifts available in rooms.", color = secondaryText, fontSize = 12.sp)
+                Text("No gifts", color = secondaryText, fontSize = 12.sp)
               }
             } else {
               LazyVerticalGrid(
@@ -362,8 +390,8 @@ fun RoomGiftAndBackpackSheet(
                     modifier = Modifier.clickable { selectedLuckyGiftId = lucky.id }
                   ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(8.dp)) {
-                      Text(lucky.iconEmoji, fontSize = 24.sp)
-                      Text(lucky.name, color = primaryText, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                      GiftThumbIcon(gift = lucky, imageSize = 36.dp, emojiSize = 24.sp)
+                      Text(lucky.name, color = primaryText, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                       Text("${lucky.coinPrice} 🪙", color = LivoGold, fontSize = 10.sp)
                       Text("+${rewardDiamonds} 💎", color = SpeakingGreen, fontSize = 9.sp)
                     }
@@ -373,6 +401,42 @@ fun RoomGiftAndBackpackSheet(
             }
           }
           2 -> {
+            SectionGiftGrid(
+              gifts = cpGifts,
+              selectedGiftId = selectedCpGift?.id.orEmpty(),
+              accentColor = LivoRose,
+              cardColor = themeState.cardColor,
+              borderColor = themeState.borderColor,
+              primaryText = primaryText,
+              secondaryText = secondaryText,
+              onSelect = { selectedCpGiftId = it.id }
+            )
+          }
+          3 -> {
+            SectionGiftGrid(
+              gifts = customGifts,
+              selectedGiftId = selectedCustomGift?.id.orEmpty(),
+              accentColor = LivoCyan,
+              cardColor = themeState.cardColor,
+              borderColor = themeState.borderColor,
+              primaryText = primaryText,
+              secondaryText = secondaryText,
+              onSelect = { selectedCustomGiftId = it.id }
+            )
+          }
+          4 -> {
+            SectionGiftGrid(
+              gifts = flagGifts,
+              selectedGiftId = selectedFlagGift?.id.orEmpty(),
+              accentColor = LivoGold,
+              cardColor = themeState.cardColor,
+              borderColor = themeState.borderColor,
+              primaryText = primaryText,
+              secondaryText = secondaryText,
+              onSelect = { selectedFlagGiftId = it.id }
+            )
+          }
+          5 -> {
             if (inventoryItems.isEmpty()) {
               Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth().height(180.dp)) {
                 Text("No owned frames or decorations in your backpack yet.", color = secondaryText, fontSize = 12.sp, textAlign = TextAlign.Center)
@@ -449,7 +513,7 @@ fun RoomGiftAndBackpackSheet(
         }
       }
 
-      if (mainTab == 0 || mainTab == 1) {
+      if (mainTab in 0..4) {
         Spacer(modifier = Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
           listOf(1, 10, 66, 99, 520).forEach { qty ->
@@ -479,7 +543,14 @@ fun RoomGiftAndBackpackSheet(
         } else {
           listOf(selectedRecipientKey.ifBlank { room.ownerId })
         }
-        val activeGiftObj = if (mainTab == 0) selectedGift else selectedLuckyGift
+        val activeGiftObj = when (mainTab) {
+          0 -> selectedGift
+          1 -> selectedLuckyGift
+          2 -> selectedCpGift
+          3 -> selectedCustomGift
+          4 -> selectedFlagGift
+          else -> null
+        }
         val unitPrice = activeGiftObj?.coinPrice ?: 0L
         val recipientCount = targetIds.size.coerceAtLeast(1)
         val totalCost = unitPrice * selectedMultiplier * recipientCount
@@ -552,6 +623,76 @@ fun RoomGiftAndBackpackSheet(
 }
 
 @Composable
+private fun GiftThumbIcon(
+  gift: DynamicGiftEntity,
+  imageSize: androidx.compose.ui.unit.Dp,
+  emojiSize: androidx.compose.ui.unit.TextUnit
+) {
+  if (gift.iconUrl.isNotBlank()) {
+    AnimatedCosmeticImage(
+      mediaUrl = gift.iconUrl,
+      contentDescription = gift.name,
+      contentScale = ContentScale.Fit,
+      modifier = Modifier.size(imageSize)
+    )
+  } else {
+    Text(gift.iconEmoji.ifBlank { "🎁" }, fontSize = emojiSize)
+  }
+}
+
+@Composable
+private fun SectionGiftGrid(
+  gifts: List<DynamicGiftEntity>,
+  selectedGiftId: String,
+  accentColor: Color,
+  cardColor: Color,
+  borderColor: Color,
+  primaryText: Color,
+  secondaryText: Color,
+  onSelect: (DynamicGiftEntity) -> Unit
+) {
+  if (gifts.isEmpty()) {
+    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth().height(180.dp)) {
+      Text("No gifts", color = secondaryText, fontSize = 12.sp)
+    }
+  } else {
+    LazyVerticalGrid(
+      columns = GridCells.Fixed(4),
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      verticalArrangement = Arrangement.spacedBy(8.dp),
+      modifier = Modifier.heightIn(min = 140.dp, max = 220.dp)
+    ) {
+      items(gifts, key = { it.id }) { gift ->
+        val isSelected = selectedGiftId == gift.id
+        Surface(
+          shape = RoundedCornerShape(12.dp),
+          color = if (isSelected) accentColor.copy(alpha = 0.25f) else cardColor,
+          border = if (isSelected) BorderStroke(1.5.dp, accentColor) else BorderStroke(0.5.dp, borderColor),
+          modifier = Modifier.clickable { onSelect(gift) }
+        ) {
+          Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.padding(8.dp)
+          ) {
+            GiftThumbIcon(gift = gift, imageSize = 34.dp, emojiSize = 24.sp)
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+              text = gift.name,
+              color = primaryText,
+              fontSize = 10.sp,
+              fontWeight = FontWeight.Bold,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis
+            )
+            Text("${String.format("%,d", gift.coinPrice)} 🪙", color = LivoGold, fontSize = 9.sp)
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
 fun RoomFullScreenGiftAnimationOverlay(
   event: RoomGiftAnimationEvent?,
   floatingScreen: FloatingScreenEntity? = null,
@@ -559,15 +700,55 @@ fun RoomFullScreenGiftAnimationOverlay(
 ) {
   if (event == null) return
 
-  LaunchedEffect(event.eventId) {
-    delay((event.durationSec.coerceIn(2, 8) * 1000L))
-    onFinished()
+  val latestOnFinished by rememberUpdatedState(onFinished)
+  var finishedDispatched by remember(event.eventId) { mutableStateOf(false) }
+
+  fun dispatchFinishedOnce() {
+    if (!finishedDispatched) {
+      finishedDispatched = true
+      latestOnFinished()
+    }
+  }
+
+  val hasRemoteVideo = event.videoUrl.isNotBlank()
+  val isBase64Video = event.animationBase64.isNotBlank() && (
+    event.animationMimeType.startsWith("video/", ignoreCase = true) ||
+      event.animationBase64.startsWith("data:video/", ignoreCase = true)
+    )
+  val isVideoAnim = hasRemoteVideo || isBase64Video
+  val resolvedAnimSource = remember(event.eventId, event.videoUrl, event.animationBase64, event.animationMimeType) {
+    when {
+      event.videoUrl.isNotBlank() -> event.videoUrl
+      event.animationBase64.isNotBlank() -> {
+        val raw = event.animationBase64.trim()
+        if (
+          raw.startsWith("data:", ignoreCase = true) ||
+          raw.startsWith("http://", ignoreCase = true) ||
+          raw.startsWith("https://", ignoreCase = true) ||
+          raw.startsWith("livo-media://", ignoreCase = true)
+        ) {
+          raw
+        } else {
+          val mime = event.animationMimeType.ifBlank { if (isBase64Video) "video/mp4" else "image/gif" }
+          "data:$mime;base64,$raw"
+        }
+      }
+      else -> ""
+    }
+  }
+
+  val displayDurationMs = (event.durationSec.coerceIn(2, 8) * 1000L)
+  LaunchedEffect(event.eventId, isVideoAnim) {
+    if (!isVideoAnim) {
+      delay(displayDurationMs)
+      dispatchFinishedOnce()
+    }
   }
 
   val infiniteTransition = rememberInfiniteTransition(label = "gift_anim_pulse")
   val pulseScale by infiniteTransition.animateFloat(
-    initialValue = 0.92f,
-    targetValue = 1.15f,
+    initialValue = 0.94f,
+    targetValue = 1.08f,
     animationSpec = infiniteRepeatable(
       animation = tween(550, easing = FastOutSlowInEasing),
       repeatMode = RepeatMode.Reverse
@@ -575,105 +756,95 @@ fun RoomFullScreenGiftAnimationOverlay(
     label = "gift_emoji_scale"
   )
 
-  val isVideoAnim = event.animationBase64.isNotBlank() &&
-    event.animationMimeType.startsWith("video/", ignoreCase = true)
-
+  // Completely transparent, full-screen (status bar to bottom bar), non-blocking overlay.
   Box(
-    contentAlignment = Alignment.Center,
     modifier = Modifier
       .fillMaxSize()
-      .background(Color.Black.copy(alpha = 0.42f))
       .testTag("room_gift_fullscreen_overlay")
   ) {
     if (floatingScreen != null && floatingScreen.mediaUrl.isNotBlank()) {
-      com.example.ui.components.AnimatedCosmeticImage(
+      AnimatedCosmeticImage(
         mediaUrl = floatingScreen.mediaUrl,
         contentDescription = floatingScreen.name,
-        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+        contentScale = ContentScale.Crop,
         modifier = Modifier.fillMaxSize()
       )
     }
 
-    if (isVideoAnim) {
-      com.example.ui.components.Media3VideoOverlay(
-        videoSourceUrl = "data:${event.animationMimeType};base64,${event.animationBase64}",
-        cacheKey = "gift_anim_${event.eventId}",
-        mutedByDefault = false,
-        showMuteToggle = true,
-        maxDurationMs = (event.durationSec.coerceIn(2, 8) * 1000L),
-        modifier = Modifier.fillMaxSize(),
-        onFinished = onFinished
-      )
-    }
-
-    Column(
-      horizontalAlignment = Alignment.CenterHorizontally,
-      verticalArrangement = Arrangement.spacedBy(10.dp),
-      modifier = Modifier.padding(24.dp)
-    ) {
-      if (!isVideoAnim) {
+    when {
+      isVideoAnim -> {
+        com.example.ui.components.Media3VideoOverlay(
+          videoSourceUrl = resolvedAnimSource,
+          cacheKey = "gift_anim_${event.eventId}",
+          mutedByDefault = false,
+          showMuteToggle = false,
+          showOverlayControls = false,
+          useCoverResize = true,
+          maxDurationMs = maxOf(event.durationSec.coerceIn(2, 15) * 1000L, 15_000L),
+          modifier = Modifier.fillMaxSize(),
+          onFinished = { dispatchFinishedOnce() }
+        )
+      }
+      resolvedAnimSource.isNotBlank() -> {
+        AnimatedCosmeticImage(
+          mediaUrl = resolvedAnimSource,
+          contentDescription = event.giftName,
+          contentScale = ContentScale.Crop,
+          modifier = Modifier.fillMaxSize()
+        )
+      }
+      event.iconUrl.isNotBlank() -> {
+        AnimatedCosmeticImage(
+          mediaUrl = event.iconUrl,
+          contentDescription = event.giftName,
+          contentScale = ContentScale.Crop,
+          modifier = Modifier.fillMaxSize()
+        )
+      }
+      else -> {
         Box(
           contentAlignment = Alignment.Center,
-          modifier = Modifier
-            .size(164.dp)
-            .scale(pulseScale)
-            .clip(CircleShape)
-            .background(
-              Brush.radialGradient(
-                listOf(
-                  if (event.isLucky) SpeakingGreen.copy(alpha = 0.55f) else LivoGold.copy(alpha = 0.55f),
-                  LivoViolet.copy(alpha = 0.35f),
-                  Color.Transparent
-                )
-              )
-            )
+          modifier = Modifier.fillMaxSize()
         ) {
-          when {
-            event.animationBase64.isNotBlank() -> {
-              val mime = event.animationMimeType.ifBlank { "image/gif" }
-              com.example.ui.components.AnimatedCosmeticImage(
-                mediaUrl = "data:$mime;base64,${event.animationBase64}",
-                contentDescription = event.giftName,
-                modifier = Modifier.size(138.dp)
-              )
-            }
-            event.iconUrl.isNotBlank() -> {
-              com.example.ui.components.AnimatedCosmeticImage(
-                mediaUrl = event.iconUrl,
-                contentDescription = event.giftName,
-                modifier = Modifier.size(124.dp)
-              )
-            }
-            else -> {
-              Text(event.iconEmoji, fontSize = 72.sp)
-            }
-          }
+          Text(
+            text = event.iconEmoji.ifBlank { "🎁" },
+            fontSize = 112.sp,
+            modifier = Modifier.scale(pulseScale)
+          )
         }
       }
+    }
 
-      Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = Color(0xEE11152C),
-        border = BorderStroke(1.5.dp, if (event.isLucky) SpeakingGreen else LivoGold)
+    // Subtle non-blocking gift caption pinned near top so center room stays visually clear.
+    Surface(
+      shape = RoundedCornerShape(18.dp),
+      color = Color(0xCC11152C),
+      border = BorderStroke(1.2.dp, if (event.isLucky) SpeakingGreen else LivoGold),
+      modifier = Modifier
+        .align(Alignment.TopCenter)
+        .statusBarsPadding()
+        .padding(top = 12.dp, start = 16.dp, end = 16.dp)
+    ) {
+      Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
       ) {
-        Column(
-          horizontalAlignment = Alignment.CenterHorizontally,
-          modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
-        ) {
-          Text(
-            text = "${event.senderName} → ${event.receiverName}",
-            color = Color.White,
-            fontWeight = FontWeight.ExtraBold,
-            fontSize = 15.sp
-          )
-          Spacer(modifier = Modifier.height(4.dp))
-          Text(
-            text = "Sent ${event.count}x ${event.giftName} (${String.format("%,d", event.totalCoins)} 🪙)",
-            color = if (event.isLucky) SpeakingGreen else LivoGoldLight,
-            fontWeight = FontWeight.Bold,
-            fontSize = 13.sp
-          )
-        }
+        Text(
+          text = "${event.senderName} → ${event.receiverName}",
+          color = Color.White,
+          fontWeight = FontWeight.ExtraBold,
+          fontSize = 13.5.sp,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis
+        )
+        Text(
+          text = "Sent ${event.count}x ${event.giftName} (${String.format("%,d", event.totalCoins)} 🪙)",
+          color = if (event.isLucky) SpeakingGreen else LivoGoldLight,
+          fontWeight = FontWeight.Bold,
+          fontSize = 11.5.sp,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis
+        )
       }
     }
   }

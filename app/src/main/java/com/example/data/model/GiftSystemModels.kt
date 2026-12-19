@@ -4,6 +4,38 @@ import androidx.room.Entity
 import androidx.room.PrimaryKey
 import java.util.UUID
 
+object GiftSection {
+  const val NORMAL = "normal"
+  const val LUCKY = "lucky"
+  const val CP = "cp"
+  const val CUSTOM = "custom"
+  const val FLAG = "flag"
+
+  val options: List<Pair<String, String>> = listOf(
+    NORMAL to "Normal / Default",
+    LUCKY to "Lucky Gift",
+    CP to "CP",
+    CUSTOM to "Customs",
+    FLAG to "Flags"
+  )
+
+  fun normalize(raw: String?): String = when (raw?.trim()?.lowercase()) {
+    LUCKY, "lucky gift" -> LUCKY
+    CP -> CP
+    CUSTOM, "customs" -> CUSTOM
+    FLAG, "flags" -> FLAG
+    else -> NORMAL
+  }
+
+  fun shortLabel(raw: String?): String = when (normalize(raw)) {
+    LUCKY -> "Lucky"
+    CP -> "CP"
+    CUSTOM -> "Customs"
+    FLAG -> "Flags"
+    else -> "Normal"
+  }
+}
+
 @Entity(tableName = "dynamic_gifts")
 data class DynamicGiftEntity(
   @PrimaryKey val id: String,
@@ -22,6 +54,8 @@ data class DynamicGiftEntity(
   val iconEmoji: String = "🎁",
   val iconUrl: String = "",
   val thumbnailUrl: String = "",
+  val videoUrl: String = "",
+  val section: String = GiftSection.NORMAL, // lucky | cp | custom | flag | normal
   val animationBase64: String = "",
   val animationMimeType: String = "",
   val animationType: String = "SPARKLE",
@@ -132,6 +166,7 @@ data class RoomGiftAnimationEvent(
   val giftName: String,
   val iconEmoji: String,
   val iconUrl: String = "",
+  val videoUrl: String = "",
   val animationBase64: String = "",
   val animationMimeType: String = "",
   val count: Int,
