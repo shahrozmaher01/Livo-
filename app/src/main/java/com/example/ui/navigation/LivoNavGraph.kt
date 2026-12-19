@@ -7,6 +7,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -25,11 +26,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.*
@@ -610,7 +615,9 @@ fun LivoNavGraph(
       }
     }
 
-    // Persistent Compact 60dp Floating Room DP Bubble when user minimizes an active voice room
+    // Persistent Compact Draggable Floating Room DP Bubble when user minimizes an active voice room
+    var miniBubbleOffsetX by remember { mutableStateOf<Float?>(null) }
+    var miniBubbleOffsetY by remember { mutableStateOf<Float?>(null) }
     val activeMiniRoom = currentRoom
     if (activeMiniRoom != null && currentRoute?.startsWith("voice_room") != true) {
       val isMicMuted by repository.voiceEngine.isMuted.collectAsState()
@@ -625,78 +632,105 @@ fun LivoNavGraph(
         ),
         label = "mini_pulse"
       )
+      val density = LocalDensity.current
+      val bubbleContainerSize = 72.dp
+      val bubblePx = with(density) { bubbleContainerSize.toPx() }
+      val edgePaddingPx = with(density) { 12.dp.toPx() }
+      val bottomReservePx = with(density) { (if (currentRoute == Screen.Main.route) 82.dp else 24.dp).toPx() }
+      val topReservePx = with(density) { 48.dp.toPx() }
 
-      Box(
+      BoxWithConstraints(
         modifier = Modifier
-          .align(Alignment.BottomEnd)
+          .fillMaxSize()
           .navigationBarsPadding()
-          .padding(
-            end = 16.dp,
-            bottom = if (currentRoute == Screen.Main.route) 74.dp else 18.dp
-          )
-          .size(72.dp)
       ) {
+        val maxXPx = (constraints.maxWidth.toFloat() - bubblePx - edgePaddingPx).coerceAtLeast(edgePaddingPx)
+        val maxYPx = (constraints.maxHeight.toFloat() - bubblePx - bottomReservePx).coerceAtLeast(topReservePx)
+
+        val currentX = (miniBubbleOffsetX ?: maxXPx).coerceIn(edgePaddingPx, maxXPx)
+        val currentY = (miniBubbleOffsetY ?: maxYPx).coerceIn(topReservePx, maxYPx)
+
         Box(
-          contentAlignment = Alignment.Center,
           modifier = Modifier
-            .align(Alignment.BottomStart)
-            .size(60.dp)
-            .scale(pulseScale)
-            .clip(CircleShape)
-            .background(Color(0xEE111827))
-            .border(
-              width = 2.dp,
-              color = if (!isMicMuted) SpeakingGreen else LivoCyan,
-              shape = CircleShape
-            )
-            .clickable { navController.navigate(Screen.VoiceRoom.createRoute(activeMiniRoom.id)) }
-            .testTag("floating_mini_room_player")
+            .offset { IntOffset(currentX.roundToInt(), currentY.roundToInt()) }
+            .size(bubbleContainerSize)
+            .pointerInput(maxXPx, maxYPx) {
+              detectDragGestures { change, dragAmount ->
+                change.consume()
+                val nextX = ((miniBubbleOffsetX ?: maxXPx) + dragAmount.x).coerceIn(edgePaddingPx, maxXPx)
+                val nextY = ((miniBubbleOffsetY ?: maxYPx) + dragAmount.y).coerceIn(topReservePx, maxYPx)
+                miniBubbleOffsetX = nextX
+                miniBubbleOffsetY = nextY
+              }
+            }
         ) {
-          if (miniCoverSrc.isNotBlank()) {
-            LivoMediaImage(
-              model = miniCoverSrc,
-              contentDescription = "Return to ${activeMiniRoom.title}",
-              contentScale = ContentScale.Crop,
-              modifier = Modifier
-                .fillMaxSize()
-                .clip(CircleShape)
-            )
-          } else {
-            Box(
-              contentAlignment = Alignment.Center,
-              modifier = Modifier
-                .fillMaxSize()
-                .background(Brush.linearGradient(listOf(LivoViolet, LivoCyan)))
-            ) {
-              Icon(
-                imageVector = Icons.Default.GraphicEq,
-                contentDescription = "Return to ${activeMiniRoom.title}",
-                tint = Color.White,
-                modifier = Modifier.size(26.dp)
+          Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+              .align(Alignment.BottomStart)
+              .size(60.dp)
+              .scale(pulseScale)
+              .clip(CircleShape)
+              .background(Color(0xEE111827))
+              .border(
+                width = 2.dp,
+                color = if (!isMicMuted) SpeakingGreen else LivoCyan,
+                shape = CircleShape
               )
+              .clickable { navController.navigate(Screen.VoiceRoom.createRoute(activeMiniRoom.id)) }
+              .testTag("floating_mini_room_player")
+          ) {
+            if (miniCoverSrc.isNotBlank()) {
+              LivoMediaImage(
+                model = miniCoverSrc,
+                contentDescription = "Return to ${activeMiniRoom.title}",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                  .fillMaxSize()
+                  .clip(CircleShape)
+              )
+            } else {
+              Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                  .fillMaxSize()
+                  .background(Brush.linearGradient(listOf(LivoViolet, LivoCyan)))
+              ) {
+                Icon(
+                  imageVector = Icons.Default.GraphicEq,
+                  contentDescription = "Return to ${activeMiniRoom.title}",
+                  tint = Color.White,
+                  modifier = Modifier.size(26.dp)
+                )
+              }
             }
           }
-        }
 
-        // Compact Exit Badge with minimum touch clearance
-        Surface(
-          shape = CircleShape,
-          color = Color(0xFFDC2626),
-          border = BorderStroke(1.dp, Color.White),
-          modifier = Modifier
-            .align(Alignment.TopEnd)
-            .size(26.dp)
-            .clip(CircleShape)
-            .clickable { repository.leaveCurrentRoom() }
-            .testTag("mini_player_leave_room")
-        ) {
-          Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-            Icon(
-              imageVector = Icons.Default.Close,
-              contentDescription = "Leave Voice Room",
-              tint = Color.White,
-              modifier = Modifier.size(14.dp)
-            )
+          // Compact Exit Badge with minimum touch clearance
+          Surface(
+            shape = CircleShape,
+            color = Color(0xFFDC2626),
+            border = BorderStroke(1.dp, Color.White),
+            modifier = Modifier
+              .align(Alignment.TopEnd)
+              .minimumInteractiveComponentSize()
+              .size(26.dp)
+              .clip(CircleShape)
+              .clickable {
+                miniBubbleOffsetX = null
+                miniBubbleOffsetY = null
+                repository.leaveCurrentRoom()
+              }
+              .testTag("mini_player_leave_room")
+          ) {
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+              Icon(
+                imageVector = Icons.Default.Close,
+                contentDescription = "Leave Voice Room",
+                tint = Color.White,
+                modifier = Modifier.size(14.dp)
+              )
+            }
           }
         }
       }

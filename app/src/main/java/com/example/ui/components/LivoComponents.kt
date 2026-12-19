@@ -330,6 +330,7 @@ fun AvatarWithFrame(
   avatarUrl: String,
   frameId: String? = null,
   size: Dp = 56.dp,
+  frameScale: Float = AVATAR_FRAME_SCALE_FACTOR,
   isSpeaking: Boolean = false,
   speakingLevel: Float = 0f,
   modifier: Modifier = Modifier,
@@ -362,6 +363,7 @@ fun AvatarWithFrame(
     "frame_vip_gold" -> Brush.sweepGradient(listOf(LivoGold, LivoGoldLight, LivoGold))
     else -> null
   }
+  val outerFrameSize = if (frameBorderColor != null) size * frameScale else size
 
   Box(
     contentAlignment = Alignment.Center,
@@ -373,7 +375,7 @@ fun AvatarWithFrame(
     if (isSpeaking) {
       Box(
         modifier = Modifier
-          .fillMaxSize()
+          .size(size)
           .scale(pulseScale)
           .clip(CircleShape)
           .border(2.5.dp, SpeakingGreen, CircleShape)
@@ -381,7 +383,6 @@ fun AvatarWithFrame(
     }
 
     // Avatar image (circular, center always transparent/open for avatar)
-    val avatarSize = if (frameBorderColor != null) size - (if (isVipFrame) 8.dp else 6.dp) else size
     if (avatarUrl.isNotBlank()) {
       LivoMediaImage(
         model = avatarUrl,
@@ -389,7 +390,7 @@ fun AvatarWithFrame(
         contentScale = ContentScale.Crop,
         placeholderIcon = Icons.Default.Person,
         modifier = Modifier
-          .size(avatarSize)
+          .size(size)
           .clip(CircleShape)
           .background(DarkSurfaceElevated)
       )
@@ -397,7 +398,7 @@ fun AvatarWithFrame(
       Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-          .size(avatarSize)
+          .size(size)
           .clip(CircleShape)
           .background(Brush.linearGradient(listOf(LivoViolet.copy(alpha = 0.65f), LivoCyan.copy(alpha = 0.55f))))
       ) {
@@ -405,27 +406,29 @@ fun AvatarWithFrame(
           imageVector = Icons.Default.Person,
           contentDescription = "User Avatar",
           tint = Color.White.copy(alpha = 0.9f),
-          modifier = Modifier.size(avatarSize * 0.56f)
+          modifier = Modifier.size(size * 0.56f)
         )
       }
     }
 
-    // Decorative outer + inner 3D ring overlay
+    // Decorative outer + inner 3D ring overlay scaled above the centered DP
     if (frameBorderColor != null) {
       Box(
         modifier = Modifier
-          .fillMaxSize()
+          .requiredSize(outerFrameSize)
           .clip(CircleShape)
-          .border(if (vipLevelFromFrame >= 5) 3.5.dp else 3.dp, frameBorderColor, CircleShape)
+          .border(
+            width = if (vipLevelFromFrame >= 5) 3.dp else 2.5.dp,
+            brush = frameBorderColor,
+            shape = CircleShape
+          )
       )
-      if (isVipFrame && vipLevelFromFrame >= 3) {
-        Box(
-          modifier = Modifier
-            .size(size - 4.dp)
-            .clip(CircleShape)
-            .border(1.dp, Color.White.copy(alpha = 0.45f), CircleShape)
-        )
-      }
+      Box(
+        modifier = Modifier
+          .size(size + 4.dp)
+          .clip(CircleShape)
+          .border(if (isVipFrame && vipLevelFromFrame >= 3) 2.dp else 1.5.dp, frameBorderColor, CircleShape)
+      )
     }
   }
 }

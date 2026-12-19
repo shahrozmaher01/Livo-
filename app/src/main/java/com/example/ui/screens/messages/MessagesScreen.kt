@@ -24,6 +24,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -90,6 +91,7 @@ fun MessagesScreen(
   var showNewMessageDialog by remember { mutableStateOf(false) }
   var showNotificationsDialog by remember { mutableStateOf(false) }
   var filterUnreadOnly by remember { mutableStateOf(false) }
+  var isRefreshing by remember { mutableStateOf(false) }
 
   val themeState = LocalLivoThemeState.current
   val primaryText = MaterialTheme.colorScheme.onSurface
@@ -301,11 +303,26 @@ fun MessagesScreen(
     },
     containerColor = themeState.screenContainerColor
   ) { innerPadding ->
-    LazyColumn(
-      contentPadding = PaddingValues(top = 6.dp, bottom = 90.dp),
+    PullToRefreshBox(
+      isRefreshing = isRefreshing,
+      onRefresh = {
+        if (!isRefreshing) {
+          isRefreshing = true
+          coroutineScope.launch {
+            runCatching { repository.refreshHomeRooms() }
+            delay(350)
+            isRefreshing = false
+          }
+        }
+      },
       modifier = Modifier
         .fillMaxSize()
         .padding(innerPadding)
+        .testTag("messages_pull_refresh")
+    ) {
+    LazyColumn(
+      contentPadding = PaddingValues(top = 6.dp, bottom = 90.dp),
+      modifier = Modifier.fillMaxSize()
     ) {
       if (searchQuery.isNotBlank() && matchingFriends.isNotEmpty()) {
         item {
@@ -418,6 +435,7 @@ fun MessagesScreen(
           )
         }
       }
+    }
     }
   }
 

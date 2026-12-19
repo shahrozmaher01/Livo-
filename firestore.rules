@@ -557,8 +557,21 @@ service cloud.firestore {
         data.payoutUsdAmount is number && data.payoutUsdAmount > 0 &&
         data.paymentMethod is string && data.paymentMethod.size() >= 2 && data.paymentMethod.size() <= 60 &&
         data.accountDetails is string && data.accountDetails.size() >= 2 && data.accountDetails.size() <= 240 &&
-        data.status in ['PENDING', 'APPROVED', 'REJECTED'] &&
-        (!('adminNote' in data) || data.adminNote == null || (data.adminNote is string && data.adminNote.size() <= 300));
+        data.status in ['PENDING', 'ACCEPTED', 'PROCESSING', 'PAID', 'COMPLETED', 'REJECTED', 'CANCELLED', 'APPROVED'] &&
+        (!('adminNote' in data) || data.adminNote == null || (data.adminNote is string && data.adminNote.size() <= 300)) &&
+        (!('resellerId' in data) || (data.resellerId is string && data.resellerId.size() <= 80)) &&
+        (!('resellerUserId' in data) || (data.resellerUserId is string && data.resellerUserId.size() <= 128)) &&
+        (!('resellerLivoId' in data) || data.resellerLivoId is int) &&
+        (!('resellerName' in data) || (data.resellerName is string && data.resellerName.size() <= 80)) &&
+        (!('exchangeRate' in data) || data.exchangeRate is number) &&
+        (!('estimatedCashAmount' in data) || data.estimatedCashAmount is number) &&
+        (!('currencyCode' in data) || (data.currencyCode is string && data.currencyCode.size() <= 16)) &&
+        (!('paymentProofUrl' in data) || (data.paymentProofUrl is string && data.paymentProofUrl.size() <= 450000)) &&
+        (!('paymentTransactionId' in data) || (data.paymentTransactionId is string && data.paymentTransactionId.size() <= 128)) &&
+        (!('accountHolderName' in data) || (data.accountHolderName is string && data.accountHolderName.size() <= 120)) &&
+        (!('maskedAccountDetails' in data) || (data.maskedAccountDetails is string && data.maskedAccountDetails.size() <= 240)) &&
+        (!('settlementUpdatedAt' in data) || data.settlementUpdatedAt is int) &&
+        (!('diamondRefunded' in data) || data.diamondRefunded is bool);
     }
 
     function isValidCustomFrame(data) {
@@ -1301,6 +1314,20 @@ service cloud.firestore {
         );
 
       allow delete: if isSuperOfficialRoot() && isValidId(userId) && !isProtectedOfficialData(existing());
+
+      match /visitors/{visitorId} {
+        allow get, list: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+        allow create, update: if isSignedIn() && isValidId(userId) && isValidId(visitorId) &&
+          visitorId == request.auth.uid &&
+          visitorId != userId &&
+          incoming().profileUserId == userId &&
+          incoming().visitorUserId == request.auth.uid &&
+          incoming().visitorName is string && incoming().visitorName.size() <= 80 &&
+          incoming().visitedAt is int && incoming().visitedAt > 0 &&
+          incoming().visitCount is int && incoming().visitCount >= 1 &&
+          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+        allow delete: if isSignedIn() && (isOwner(userId) || isAdmin());
+      }
     }
 
     // =========================================================================
@@ -1405,11 +1432,15 @@ service cloud.firestore {
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt is timestamp && incoming().updatedAt <= request.time && (
             isRoomOwner(roomId) || isAdmin() || (
-              isRoomActive(roomId) &&
-              incoming().diff(existing()).affectedKeys().hasOnly([
-                'userId', 'userLivoId', 'userName', 'userAvatar', 'userRole',
-                'equippedFrameId', 'isMuted', 'isSpeaking', 'lastSpokeAt', 'updatedAt'
-              ])
+              isRoomActive(roomId) && (
+                isRoomModeratorWithCap(roomId, 'MANAGE_SEATS') ||
+                isRoomModeratorWithCap(roomId, 'LOCK_SEAT') ||
+                isRoomModeratorWithCap(roomId, 'MUTE_USERS') ||
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'userId', 'userLivoId', 'userName', 'userAvatar', 'userRole',
+                  'equippedFrameId', 'isMuted', 'isSpeaking', 'lastSpokeAt', 'updatedAt'
+                ])
+              )
             )
           );
 
@@ -1454,14 +1485,16 @@ service cloud.firestore {
         allow get: if isSignedIn() && isValidId(roomId) && isValidId(targetUid);
         allow list: if isSignedIn() && resource.data.roomId == roomId;
         allow create, update: if isSignedIn() && isValidId(roomId) && isValidId(targetUid) &&
-          (isRoomOwner(roomId) || isAdmin() || isRoomModeratorWithCap(roomId, 'ASSIGN_ROLES')) &&
+          (isRoomOwner(roomId) || isAdmin()) &&
+          targetUid != get(/databases/$(database)/documents/rooms/$(roomId)).data.ownerId &&
           incoming().roomId == roomId &&
           incoming().userId == targetUid &&
           incoming().roomRole is string && incoming().roomRole.size() >= 2 && incoming().roomRole.size() <= 40 &&
           incoming().permissionsCsv is string && incoming().permissionsCsv.size() <= 600 &&
           incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
         allow delete: if isSignedIn() && isValidId(roomId) && isValidId(targetUid) &&
-          (isRoomOwner(roomId) || isAdmin() || isRoomModeratorWithCap(roomId, 'ASSIGN_ROLES'));
+          (isRoomOwner(roomId) || isAdmin()) &&
+          targetUid != get(/databases/$(database)/documents/rooms/$(roomId)).data.ownerId;
       }
 
       match /messages_meta/{docId} {
@@ -1537,19 +1570,14 @@ service cloud.firestore {
         allow list: if isSignedIn() && isValidId(roomId);
         allow create: if isSignedIn() && isValidId(roomId) && isValidId(docId) &&
           incoming().roomId == roomId &&
-          (isRoomOwner(roomId) || isAdmin()) &&
+          isRoomActive(roomId) &&
           incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
         allow update: if isSignedIn() && isValidId(roomId) && isValidId(docId) &&
           incoming().roomId == existing().roomId &&
           incoming().updatedAt is timestamp && incoming().updatedAt <= request.time && (
             isRoomOwner(roomId) ||
-            isAdmin() || (
-              isRoomActive(roomId) &&
-              ('authorizedControllerUidsCsv' in existing()) &&
-              existing().authorizedControllerUidsCsv is string &&
-              existing().authorizedControllerUidsCsv.matches('.*' + request.auth.uid + '.*') &&
-              incoming().authorizedControllerUidsCsv == existing().authorizedControllerUidsCsv
-            )
+            isAdmin() ||
+            isRoomActive(roomId)
           );
         allow delete: if isSignedIn() && isValidId(roomId) && isValidId(docId) &&
           (isRoomOwner(roomId) || isAdmin());
@@ -1879,8 +1907,17 @@ service cloud.firestore {
     }
 
     match /payout_requests/{reqId} {
-      allow get: if isSignedIn() && isValidId(reqId) && (existing().userId == request.auth.uid || isAdmin());
-      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isOfficialEmail());
+      allow get: if isSignedIn() && isValidId(reqId) && (
+        existing().userId == request.auth.uid ||
+        (('resellerUserId' in existing()) && existing().resellerUserId == request.auth.uid) ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.userId == request.auth.uid ||
+        (('resellerUserId' in resource.data) && resource.data.resellerUserId == request.auth.uid) ||
+        isAdmin() ||
+        isOfficialEmail()
+      );
 
       allow create: if isSignedIn() && isValidId(reqId) &&
         incoming().userId == request.auth.uid &&
@@ -1889,12 +1926,30 @@ service cloud.firestore {
         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
         isValidPayoutRequest(incoming());
 
-      allow update: if isAdmin() && isValidId(reqId) &&
+      allow update: if isSignedIn() && isValidId(reqId) &&
         isValidPayoutRequest(incoming()) &&
-        existing().status == 'PENDING' &&
         incoming().userId == existing().userId &&
         incoming().createdAt == existing().createdAt &&
-        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time && (
+          isAdmin() ||
+          (
+            ('resellerUserId' in existing()) &&
+            existing().resellerUserId == request.auth.uid &&
+            existing().status in ['PENDING', 'ACCEPTED', 'PROCESSING'] &&
+            incoming().resellerUserId == existing().resellerUserId &&
+            incoming().diamondsAmount == existing().diamondsAmount &&
+            incoming().status in ['ACCEPTED', 'PROCESSING', 'PAID', 'COMPLETED', 'REJECTED'] &&
+            (
+              !(incoming().status in ['PAID', 'COMPLETED']) ||
+              (('paymentProofUrl' in incoming()) && incoming().paymentProofUrl is string && incoming().paymentProofUrl.size() >= 5)
+            )
+          ) ||
+          (
+            existing().userId == request.auth.uid &&
+            existing().status == 'PENDING' &&
+            incoming().status == 'CANCELLED'
+          )
+        );
 
       allow delete: if isAdmin() && isValidId(reqId);
     }

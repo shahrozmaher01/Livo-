@@ -623,6 +623,24 @@ class LivoCloudSyncEngine(
           }
         }
 
+      // 2c. Profile Visitors subcollection (deduplicated per visitor UID)
+      activeRegistrations += firestore.collection("public_profiles").document(uid)
+        .collection("visitors")
+        .addSnapshotListener { snaps, err ->
+          if (err != null) {
+            handleFirestoreError(err, OperationType.LIST, "public_profiles/$uid/visitors")
+            return@addSnapshotListener
+          }
+          if (activeSyncUid != uid || snaps == null) return@addSnapshotListener
+          syncScope.launch {
+            snaps.documents.forEach { doc ->
+              FirestoreMappers.profileVisitFromDoc(doc)?.let { visit ->
+                database.userDao().upsertProfileVisit(visit)
+              }
+            }
+          }
+        }
+
       // 3. Own wallet
       val userRef = firestore.collection("users").document(uid)
       activeRegistrations += userRef.collection("wallet").document("primary")

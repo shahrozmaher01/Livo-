@@ -77,7 +77,7 @@ fun RoomSeatsSection(
       else -> 68.dp
     }
     val rowSpacing = if (rowCount >= 4) 6.dp else 10.dp
-    val topEmojiClearance = 40.dp
+    val topEmojiClearance = 6.dp
     val gridHeight = (rowHeight * rowCount) + (rowSpacing * (rowCount - 1).coerceAtLeast(0)) + 4.dp + topEmojiClearance
     val avatarBoxSize = if (compactMode) 48.dp else 60.dp
 
@@ -275,10 +275,9 @@ private fun VoiceSeatCard(
         if (activeReaction != null && activeReaction.userId == seat.userId) {
           LargeAnimatedEmojiReactionView(
             event = activeReaction,
-            size = (avatarContainerSize - 2.dp).coerceAtLeast(48.dp),
+            size = (avatarContainerSize * 0.88f).coerceAtLeast(42.dp),
             modifier = Modifier
-              .align(Alignment.TopCenter)
-              .offset(y = (-44).dp)
+              .align(Alignment.Center)
               .zIndex(30f)
               .testTag("seat_emoji_reaction_${seat.seatIndex}")
           )
@@ -425,77 +424,15 @@ fun SeatActionAndModerationSheet(
       if (isOccupied) {
         val targetId = seat.userId!!
         item {
-          SheetActionButton("View Full Profile", Icons.Default.Person, LivoCyanLight) {
+          SheetActionButton("1. View Profile", Icons.Default.Person, LivoCyanLight) {
             onDismiss()
             onViewProfile(targetId)
           }
         }
-        if (!isMe) {
-          item {
-            SheetActionButton("Send Gift to ${resolvedSeatName.ifBlank { "User" }}", Icons.Default.CardGiftcard, LivoRose) {
-              onDismiss()
-              onSendGiftToUser(targetId)
-            }
-          }
-        }
-        if (isMe || canMute) {
-          item {
-            SheetActionButton(
-              label = if (seat.isMuted) "Unmute Microphone" else "Mute Microphone",
-              icon = if (seat.isMuted) Icons.Default.Mic else Icons.Default.MicOff,
-              tint = LivoGold
-            ) {
-              onSetSeatMuted(seat.seatIndex, !seat.isMuted)
-              onDismiss()
-            }
-          }
-        }
-        if (isMe) {
-          item {
-            SheetActionButton("Leave Seat", Icons.Default.ExitToApp, LivoRose) {
-              onLeaveSeat(seat.seatIndex)
-              onDismiss()
-            }
-          }
-        } else if (canRemove) {
-          item {
-            SheetActionButton("Remove from Seat (to Audience)", Icons.Default.PersonRemove, LivoGold) {
-              onRemoveFromSeat(seat.seatIndex)
-              onDismiss()
-            }
-          }
-        }
-
-        if ((isMe || canRemove) && openSeats.isNotEmpty()) {
-          item {
-            SheetActionButton("Transfer to Another Seat", Icons.Default.SwapHoriz, LivoVioletLight) {
-              showTransferPicker = !showTransferPicker
-            }
-          }
-          if (showTransferPicker) {
-            item {
-              LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(openSeats) { dest ->
-                  FilterChip(
-                    selected = false,
-                    onClick = {
-                      onTransferSeat(seat.seatIndex, dest.seatIndex)
-                      onDismiss()
-                    },
-                    label = { Text("Seat #${dest.seatIndex + 1}") }
-                  )
-                }
-              }
-            }
-          }
-        }
-
-        if (!isMe && canKick) {
-          item {
-            SheetActionButton("Kick User from Room", Icons.Default.Block, Color(0xFFEF4444)) {
-              onKickUser(targetId)
-              onDismiss()
-            }
+        item {
+          SheetActionButton("2. Send Gift", Icons.Default.CardGiftcard, LivoRose) {
+            onDismiss()
+            onSendGiftToUser(targetId)
           }
         }
       } else {
@@ -576,18 +513,17 @@ fun SeatActionAndModerationSheet(
             }
           }
         }
-      }
-
-      // Lock / Unlock seat
-      if ((!seat.isLocked && canLock) || (seat.isLocked && canUnlock)) {
-        item {
-          SheetActionButton(
-            label = if (seat.isLocked) "Unlock Seat #${seat.seatIndex + 1}" else "Lock Seat #${seat.seatIndex + 1}",
-            icon = if (seat.isLocked) Icons.Default.LockOpen else Icons.Default.Lock,
-            tint = LivoGoldLight
-          ) {
-            onSetSeatLocked(seat.seatIndex, !seat.isLocked)
-            onDismiss()
+        // Lock / Unlock empty seat only (occupied seat DP tap remains strictly 2 options)
+        if ((!seat.isLocked && canLock) || (seat.isLocked && canUnlock)) {
+          item {
+            SheetActionButton(
+              label = if (seat.isLocked) "Unlock Seat #${seat.seatIndex + 1}" else "Lock Seat #${seat.seatIndex + 1}",
+              icon = if (seat.isLocked) Icons.Default.LockOpen else Icons.Default.Lock,
+              tint = LivoGoldLight
+            ) {
+              onSetSeatLocked(seat.seatIndex, !seat.isLocked)
+              onDismiss()
+            }
           }
         }
       }

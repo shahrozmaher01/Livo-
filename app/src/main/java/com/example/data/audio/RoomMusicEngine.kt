@@ -172,13 +172,8 @@ class RoomMusicEngine(
 
   fun canControlMusic(room: RoomEntity?, state: RoomMusicStateEntity?, user: UserEntity?): Boolean {
     if (room == null || user == null) return false
-    if (room.ownerId == user.id) return true
-    if (user.role in setOf(UserRole.OFFICIAL, UserRole.SUPER_ADMIN, UserRole.MANAGER, UserRole.ADMIN)) {
-      return true
-    }
-    val csv = state?.authorizedControllerUidsCsv.orEmpty()
-    if (csv.isBlank()) return false
-    return csv.split(',').map { it.trim() }.filter { it.isNotEmpty() }.contains(user.id)
+    if (user.isBanned) return false
+    return room.isActive && room.status.equals("ACTIVE", ignoreCase = true)
   }
 
   fun canManageControllers(room: RoomEntity?, user: UserEntity?): Boolean {

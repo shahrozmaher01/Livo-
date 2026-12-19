@@ -188,8 +188,8 @@ class RoomRepositoryEngine(
     }
     val actor = getCurrentUser() ?: return@withContext Result.failure(IllegalStateException("Not logged in"))
     val room = roomDao.getRoomById(roomId) ?: return@withContext Result.failure(IllegalArgumentException("Room not found"))
-    if (room.ownerId != actor.id && !hasPermission(roomId, actor.id, RoomPermission.LOCK_SEATS)) {
-      return@withContext Result.failure(IllegalStateException("Unauthorized to change seat layout"))
+    if (room.ownerId != actor.id && actor.role != UserRole.OFFICIAL && actor.role != UserRole.SUPER_ADMIN) {
+      return@withContext Result.failure(IllegalStateException("Only the room owner can change seat layout"))
     }
 
     val existingSeats = roomDao.getSeatsForRoom(roomId)
@@ -1021,10 +1021,9 @@ class RoomRepositoryEngine(
   ): Result<RoomEntity> = withContext(Dispatchers.IO) {
     val actor = getCurrentUser() ?: return@withContext Result.failure(IllegalStateException("Not logged in"))
     val room = roomDao.getRoomById(roomId) ?: return@withContext Result.failure(IllegalArgumentException("Room not found"))
-    val isOwnerOrAdmin = room.ownerId == actor.id || actor.role == UserRole.OFFICIAL || actor.role == UserRole.SUPER_ADMIN ||
-      resolveUserRoomRole(roomId, actor.id).priority >= RoomRoleType.ADMIN.priority
-    if (!isOwnerOrAdmin) {
-      return@withContext Result.failure(IllegalStateException("Only room owner or room admins can edit room settings"))
+    val isOwnerOrPlatformAdmin = room.ownerId == actor.id || actor.role == UserRole.OFFICIAL || actor.role == UserRole.SUPER_ADMIN
+    if (!isOwnerOrPlatformAdmin) {
+      return@withContext Result.failure(IllegalStateException("Only the room owner can edit room identity, wallpaper, or settings"))
     }
 
     val nextPasswordHash = when {

@@ -195,41 +195,34 @@ fun HomeScreen(
             )
           }
 
-          Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = Color(0xFF131A35),
-            border = BorderStroke(1.dp, LivoCyan.copy(alpha = 0.45f)),
+          IconButton(
+            onClick = {
+              coroutineScope.launch {
+                val res = repository.openOrCreateMyRoom()
+                res.onSuccess { room ->
+                  onOpenRoom(room.id)
+                }.onFailure { err ->
+                  if (err.message == "CREATE_MY_ROOM_REQUIRED") {
+                    showCreateRoomDialog = true
+                  } else {
+                    Toast.makeText(context, err.message ?: "Unable to open My Room", Toast.LENGTH_SHORT).show()
+                  }
+                }
+              }
+            },
             modifier = Modifier
-              .heightIn(min = 40.dp)
-              .clip(RoundedCornerShape(16.dp))
-              .clickable { onOpenRoomsHub() }
+              .size(48.dp)
+              .clip(CircleShape)
+              .background(themeState.elevatedCardColor)
+              .border(BorderStroke(1.dp, LivoCyan.copy(alpha = 0.45f)), CircleShape)
               .testTag("home_rooms_hub_shortcut")
           ) {
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-            ) {
-              Icon(
-                imageVector = Icons.Default.MeetingRoom,
-                contentDescription = "My Room, Recent & Followed",
-                tint = LivoCyanLight,
-                modifier = Modifier.size(16.dp)
-              )
-              Spacer(modifier = Modifier.width(6.dp))
-              Text(
-                text = "My Room",
-                color = Color.White,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold
-              )
-              Spacer(modifier = Modifier.width(4.dp))
-              Icon(
-                imageVector = Icons.Default.ChevronRight,
-                contentDescription = null,
-                tint = LivoGold,
-                modifier = Modifier.size(14.dp)
-              )
-            }
+            Icon(
+              imageVector = Icons.Default.MeetingRoom,
+              contentDescription = "Open My Room",
+              tint = LivoCyanLight,
+              modifier = Modifier.size(22.dp)
+            )
           }
         }
       }
@@ -385,30 +378,6 @@ fun HomeScreen(
               fontSize = 16.sp
             )
           }
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-          ) {
-            TextButton(
-              onClick = { showCreateRoomDialog = true },
-              contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-              modifier = Modifier.testTag("home_header_create_room")
-            ) {
-              Icon(
-                imageVector = Icons.Default.Add,
-                contentDescription = livoStr("home_create_room", "Create Room"),
-                tint = GoldAccent,
-                modifier = Modifier.size(16.dp)
-              )
-              Spacer(modifier = Modifier.width(3.dp))
-              Text(
-                text = livoStr("home_create_room", "Create"),
-                color = GoldAccent,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold
-              )
-            }
-          }
         }
       }
 
@@ -476,33 +445,11 @@ fun HomeScreen(
               )
               Spacer(modifier = Modifier.height(6.dp))
               Text(
-                text = "Only rooms created by real users appear here. Start your own live room now!",
+                text = "Only rooms created by real users appear here. Tap the My Room icon above to open yours.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 13.sp,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
               )
-              Spacer(modifier = Modifier.height(18.dp))
-              Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(
-                  onClick = { showCreateRoomDialog = true },
-                  shape = RoundedCornerShape(14.dp),
-                  colors = ButtonDefaults.buttonColors(containerColor = LivoViolet),
-                  contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
-                  modifier = Modifier.testTag("home_create_room_button")
-                ) {
-                  Icon(
-                    imageVector = Icons.Default.Add,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                  )
-                  Spacer(modifier = Modifier.width(8.dp))
-                  Text(
-                    text = "+ Create Room",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 14.sp
-                  )
-                }
-              }
             }
           }
         }

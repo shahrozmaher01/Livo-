@@ -116,6 +116,16 @@ class LivoRepository(
     )
   }
 
+  val presenceManager: PresenceManager by lazy {
+    PresenceManager(
+      context = context,
+      firestoreProvider = { cloudSyncEngine.firestoreOrNull() },
+      authUidProvider = { cloudSyncEngine.authenticatedUidOrNull() ?: _currentUser.value?.id },
+      getCurrentRoomInfo = { _currentRoom.value?.let { it.title to it.roomNumber } },
+      getCurrentRoomId = { _currentRoom.value?.id }
+    )
+  }
+
   val giftEngine: GiftSystemEngine by lazy {
     GiftSystemEngine(
       database = database,
@@ -137,7 +147,10 @@ class LivoRepository(
           _currentUser.value = database.userDao().getUserById(mutatedId)
         }
       },
-      cloudWriters = { cloudSyncEngine.writers }
+      cloudWriters = { cloudSyncEngine.writers },
+      onGreedyCatStarted = { roomId, sessionId ->
+        greedyCat.markStartNotified(roomId, sessionId)
+      }
     )
   }
 
@@ -311,6 +324,9 @@ class LivoRepository(
 
   private val _currentRoom = MutableStateFlow<RoomEntity?>(null)
   val currentRoom: StateFlow<RoomEntity?> = _currentRoom.asStateFlow()
+
+  private val _currentRoomJoinedAtMillis = MutableStateFlow(0L)
+  val currentRoomJoinedAtMillis: StateFlow<Long> = _currentRoomJoinedAtMillis.asStateFlow()
 
   private val _roomsInitialized = MutableStateFlow(false)
   val roomsInitialized: StateFlow<Boolean> = _roomsInitialized.asStateFlow()
@@ -702,6 +718,7 @@ class LivoRepository(
       voiceEngine.leaveRoomVoice()
       webSocketClient.disconnect()
       _currentRoom.value = null
+      _currentRoomJoinedAtMillis.value = 0L
       currentRoomSessionUserId = null
     }
     database.userDao().insertUser(user)
@@ -995,15 +1012,17 @@ class LivoRepository(
 
   suspend fun toggleFollow(targetUserId: String) = withContext(Dispatchers.IO) {
     val user = _currentUser.value ?: return@withContext
-    if (user.id == targetUserId) return@withContext
+    if (user.id == targetUserId || targetUserId.isBlank()) return@withContext
 
     val targetUser = database.userDao().getUserById(targetUserId) ?: return@withContext
     val isFollowing = database.userDao().isFollowing(user.id, targetUserId) > 0
 
     if (isFollowing) {
       database.userDao().deleteFollow(user.id, targetUserId)
-      val updatedSelf = user.copy(followingCount = (user.followingCount - 1).coerceAtLeast(0))
-      val updatedTarget = targetUser.copy(followersCount = (targetUser.followersCount - 1).coerceAtLeast(0))
+      val exactFollowing = database.userDao().getFollowingCount(user.id)
+      val exactTargetFollowers = database.userDao().getFollowersCount(targetUserId)
+      val updatedSelf = user.copy(followingCount = exactFollowing)
+      val updatedTarget = targetUser.copy(followersCount = exactTargetFollowers)
       database.userDao().updateUser(updatedSelf)
       database.userDao().updateUser(updatedTarget)
       cloudSyncEngine.writers.syncFollow(user.id, targetUserId, isFollowing = false)
@@ -1011,8 +1030,10 @@ class LivoRepository(
       cloudSyncEngine.writers.updateUserProfiles(updatedTarget)
     } else {
       database.userDao().insertFollow(FollowEntity(user.id, targetUserId))
-      val updatedSelf = user.copy(followingCount = user.followingCount + 1)
-      val updatedTarget = targetUser.copy(followersCount = targetUser.followersCount + 1)
+      val exactFollowing = database.userDao().getFollowingCount(user.id)
+      val exactTargetFollowers = database.userDao().getFollowersCount(targetUserId)
+      val updatedSelf = user.copy(followingCount = exactFollowing)
+      val updatedTarget = targetUser.copy(followersCount = exactTargetFollowers)
       database.userDao().updateUser(updatedSelf)
       database.userDao().updateUser(updatedTarget)
 
@@ -1219,6 +1240,7 @@ class LivoRepository(
     )
     database.roomDao().updateRoom(updatedRoom)
     currentRoomSessionUserId = user.id
+    _currentRoomJoinedAtMillis.value = now
     _currentRoom.value = updatedRoom
 
     cloudSyncEngine.startRoomDetailSync(roomId)
@@ -1277,6 +1299,7 @@ class LivoRepository(
     voiceEngine.joinRoomVoice(roomId)
     roomMusic.attachToRoom(roomId)
     VoiceRoomForegroundService.startOrUpdate(context, updatedRoom.title, updatedRoom.roomNumber)
+    presenceManager.onRoomStateChanged(roomId)
     webSocketClient.connectToRoom(roomId)
     startHeartbeat(roomId, user.id)
     roomEngine.syncRoomCounts(roomId)
@@ -1442,7 +1465,9 @@ class LivoRepository(
     voiceEngine.leaveRoomVoice()
     webSocketClient.disconnect()
     currentRoomSessionUserId = null
+    _currentRoomJoinedAtMillis.value = 0L
     _currentRoom.value = null
+    presenceManager.onRoomStateChanged(null)
     repoScope.launch(Dispatchers.IO) {
       runCatching {
         if (database.isOpen) {
@@ -1461,7 +1486,9 @@ class LivoRepository(
     voiceEngine.leaveRoomVoice()
     webSocketClient.disconnect()
     currentRoomSessionUserId = null
+    _currentRoomJoinedAtMillis.value = 0L
     _currentRoom.value = null
+    presenceManager.onRoomStateChanged(null)
     leaveRoomInternal(room.id, user?.id)
   }
 
@@ -1515,6 +1542,8 @@ class LivoRepository(
       roomMusic.stopOnRoomExit()
       voiceEngine.leaveRoomVoice()
       webSocketClient.disconnect()
+      _currentRoomJoinedAtMillis.value = 0L
+      currentRoomSessionUserId = null
       _currentRoom.value = null
     }
   }
@@ -1545,6 +1574,8 @@ class LivoRepository(
       roomMusic.stopOnRoomExit()
       voiceEngine.leaveRoomVoice()
       webSocketClient.disconnect()
+      _currentRoomJoinedAtMillis.value = 0L
+      currentRoomSessionUserId = null
       _currentRoom.value = null
     }
   }
@@ -1817,8 +1848,8 @@ class LivoRepository(
       ?: return@withContext Result.failure(IllegalArgumentException("Room not found"))
     val user = _currentUser.value
       ?: return@withContext Result.failure(IllegalStateException("Authentication required"))
-    if (room.ownerId != user.id && user.role.levelPriority < UserRole.ADMIN.levelPriority) {
-      return@withContext Result.failure(IllegalStateException("Only the room owner or an admin can edit the Room DP."))
+    if (room.ownerId != user.id && user.role != UserRole.OFFICIAL && user.role != UserRole.SUPER_ADMIN) {
+      return@withContext Result.failure(IllegalStateException("Only the room owner can edit the Room DP."))
     }
     val encoded = mediaManager.encodeImageWithPreset(uri, com.example.data.media.LivoImagePreset.ROOM_DP)
       .getOrElse { return@withContext Result.failure(it) }
@@ -1835,8 +1866,8 @@ class LivoRepository(
       ?: return@withContext Result.failure(IllegalArgumentException("Room not found"))
     val user = _currentUser.value
       ?: return@withContext Result.failure(IllegalStateException("Authentication required"))
-    if (room.ownerId != user.id && user.role.levelPriority < UserRole.ADMIN.levelPriority) {
-      return@withContext Result.failure(IllegalStateException("Only the room owner or an admin can edit the Room Cover."))
+    if (room.ownerId != user.id && user.role != UserRole.OFFICIAL && user.role != UserRole.SUPER_ADMIN) {
+      return@withContext Result.failure(IllegalStateException("Only the room owner can edit the Room Wallpaper."))
     }
     val encoded = mediaManager.encodeImageWithPreset(uri, com.example.data.media.LivoImagePreset.ROOM_COVER)
       .getOrElse { return@withContext Result.failure(it) }
@@ -2162,11 +2193,23 @@ class LivoRepository(
     }
   }
 
+  private fun maskAccountNumber(raw: String): String {
+    val cleaned = raw.trim()
+    if (cleaned.length <= 4) return "****$cleaned"
+    return "****${cleaned.takeLast(4)}"
+  }
+
+  suspend fun uploadPaymentProofImage(uri: Uri): Result<String> = withContext(Dispatchers.IO) {
+    mediaManager.encodeImageWithPreset(uri, com.example.data.media.LivoImagePreset.CHAT_IMAGE)
+      .map { it.dataUri }
+  }
+
   suspend fun submitResellerDiamondWithdrawal(
     resellerId: String,
     diamondsAmount: Long,
     paymentMethod: String,
-    accountDetails: String
+    accountDetails: String,
+    accountHolderName: String = ""
   ): Result<PayoutRequestEntity> = withContext(Dispatchers.IO) {
     val user = _currentUser.value ?: return@withContext Result.failure(IllegalStateException("Not logged in"))
     val currencyConfig = getCurrencySettings()
@@ -2187,11 +2230,16 @@ class LivoRepository(
     if (diamondsAmount > reseller.maxWithdrawalDiamonds) {
       return@withContext Result.failure(IllegalArgumentException("Maximum for ${reseller.name} is ${String.format("%,d", reseller.maxWithdrawalDiamonds)} Diamonds."))
     }
-    val cleanMethod = paymentMethod.trim().ifBlank { "Offline Transfer" }.take(60)
+    val cleanMethod = paymentMethod.trim().ifBlank { "JazzCash" }.take(60)
+    val cleanHolder = accountHolderName.trim().take(80)
     val cleanDetails = accountDetails.trim().take(240)
-    if (cleanDetails.length < 3) {
-      return@withContext Result.failure(IllegalArgumentException("Please enter valid payout account or contact details."))
+    if (cleanHolder.isNotBlank() && cleanHolder.length < 2) {
+      return@withContext Result.failure(IllegalArgumentException("Please enter a valid account holder name."))
     }
+    if (cleanDetails.length < 4) {
+      return@withContext Result.failure(IllegalArgumentException("Please enter a valid payout account or mobile wallet number."))
+    }
+    val maskedDetails = maskAccountNumber(cleanDetails)
 
     val ratePer10k = reseller.exchangeRatePer10kDiamonds.coerceAtLeast(0.0001)
     val estimatedCash = (diamondsAmount.toDouble() / 10_000.0) * ratePer10k
@@ -2244,8 +2292,12 @@ class LivoRepository(
           payoutUsdAmount = usdEquivalent,
           paymentMethod = cleanMethod,
           accountDetails = cleanDetails,
+          accountHolderName = cleanHolder,
+          maskedAccountDetails = maskedDetails,
           status = "PENDING",
           createdAt = now,
+          settlementUpdatedAt = now,
+          diamondRefunded = false,
           resellerId = reseller.resellerId,
           resellerUserId = reseller.userId,
           resellerLivoId = reseller.userLivoId,
@@ -2262,7 +2314,7 @@ class LivoRepository(
         val userNotif = NotificationEntity(
           userId = user.id,
           title = "Withdrawal Request Submitted",
-          content = "Held ${String.format("%,d", diamondsAmount)} Diamonds via ${reseller.name} (Est. ${String.format(Locale.US, "%.2f", estimatedCash)} ${reseller.currencyCode}). Ref: $reqId",
+          content = "Held ${String.format("%,d", diamondsAmount)} Diamonds via ${reseller.name} ($cleanMethod $maskedDetails). Ref: $reqId",
           type = "WITHDRAWAL",
           targetType = "WITHDRAWAL",
           targetId = reqId
@@ -2284,7 +2336,7 @@ class LivoRepository(
             action = "RESELLER_WITHDRAWAL_SUBMITTED",
             targetType = "WITHDRAWAL",
             targetId = reqId,
-            details = "Held $diamondsAmount Diamonds -> Reseller ${reseller.name} (${reseller.resellerId}), Est ${String.format(Locale.US, "%.2f", estimatedCash)} ${reseller.currencyCode}"
+            details = "Held $diamondsAmount Diamonds -> Reseller ${reseller.name} (${reseller.resellerId}), Method $cleanMethod ($maskedDetails)"
           )
         )
         Triple(Triple(updatedWallet, diaTx, request), Pair(userNotif, resellerNotif), updatedReseller)
@@ -2310,18 +2362,23 @@ class LivoRepository(
   suspend fun updateResellerWithdrawalStatus(
     requestId: String,
     newStatus: String,
-    note: String? = null
+    note: String? = null,
+    paymentProofUrl: String? = null,
+    paymentTransactionId: String? = null
   ): Result<String> = withContext(Dispatchers.IO) {
     val actor = _currentUser.value ?: return@withContext Result.failure(IllegalStateException("Not logged in"))
-    val normalizedTarget = newStatus.trim().uppercase()
+    val rawTarget = newStatus.trim().uppercase()
+    val normalizedTarget = if (rawTarget == "PAID") "COMPLETED" else rawTarget
     val cleanNote = note?.trim()?.take(300)
+    val cleanProofUrl = paymentProofUrl?.trim().orEmpty()
+    val cleanTxId = paymentTransactionId?.trim()?.take(120).orEmpty()
 
     val txResult = runCatching {
       database.withTransaction {
         val req = database.walletDao().getPayoutRequestById(requestId)
           ?: throw IllegalArgumentException("Withdrawal request not found.")
         val current = req.status.uppercase()
-        if (current in listOf("COMPLETED", "REJECTED", "CANCELLED", "APPROVED")) {
+        if (current in listOf("COMPLETED", "PAID", "REJECTED", "CANCELLED", "APPROVED")) {
           throw IllegalStateException("Request is already finalized ($current).")
         }
 
@@ -2341,10 +2398,16 @@ class LivoRepository(
           throw IllegalStateException("Not permitted to transition $current -> $normalizedTarget.")
         }
 
+        val resolvedProof = cleanProofUrl.ifBlank { req.paymentProofUrl }
+        if (normalizedTarget == "COMPLETED" && resolvedProof.isBlank()) {
+          throw IllegalArgumentException("Payment proof screenshot is required before marking this withdrawal as Paid.")
+        }
+
         val now = System.currentTimeMillis()
         var refundedWallet: CoinWalletEntity? = null
         var refundTx: DiamondTransactionEntity? = null
-        if (normalizedTarget == "REJECTED" || normalizedTarget == "CANCELLED") {
+        var didRefund = req.diamondRefunded
+        if ((normalizedTarget == "REJECTED" || normalizedTarget == "CANCELLED") && !req.diamondRefunded) {
           val w = database.walletDao().getWallet(req.userId)
             ?: CoinWalletEntity(userId = req.userId)
           val refundedBal = w.diamondBalance + req.diamondsAmount
@@ -2363,17 +2426,22 @@ class LivoRepository(
           database.walletDao().insertDiamondTransaction(rTx)
           refundedWallet = wUpdated
           refundTx = rTx
+          didRefund = true
         }
 
         val updatedReq = req.copy(
           status = normalizedTarget,
           adminNote = cleanNote ?: req.adminNote,
+          paymentProofUrl = resolvedProof,
+          paymentTransactionId = cleanTxId.ifBlank { req.paymentTransactionId },
+          settlementUpdatedAt = now,
+          diamondRefunded = didRefund,
           processedAt = now
         )
         database.walletDao().updatePayoutRequest(updatedReq)
 
         var updatedReseller: ResellerProfileEntity? = null
-        if (req.resellerId.isNotBlank()) {
+        if (req.resellerId.isNotBlank() && normalizedTarget in listOf("COMPLETED", "REJECTED", "CANCELLED")) {
           database.enterpriseDao().getResellerById(req.resellerId)?.let { rsl ->
             val rUpdated = rsl.copy(
               pendingOrders = (rsl.pendingOrders - 1).coerceAtLeast(0),
@@ -2387,11 +2455,11 @@ class LivoRepository(
 
         val userNotif = NotificationEntity(
           userId = req.userId,
-          title = "Withdrawal $normalizedTarget",
+          title = if (normalizedTarget == "COMPLETED") "Withdrawal Paid" else "Withdrawal $normalizedTarget",
           content = when (normalizedTarget) {
             "ACCEPTED" -> "${req.resellerName.ifBlank { "Reseller" }} accepted your ${String.format("%,d", req.diamondsAmount)} Diamonds withdrawal (${req.requestId}). Offline settlement will follow."
             "PROCESSING" -> "Your withdrawal ${req.requestId} is being processed by ${req.resellerName.ifBlank { "Reseller" }}."
-            "COMPLETED" -> "Withdrawal ${req.requestId} marked COMPLETED! ${String.format("%,d", req.diamondsAmount)} Diamonds settled."
+            "COMPLETED" -> "Withdrawal ${req.requestId} marked PAID! Payment proof is now available in your Wallet history."
             "REJECTED", "CANCELLED" -> "Withdrawal ${req.requestId} was $normalizedTarget. ${String.format("%,d", req.diamondsAmount)} Diamonds refunded automatically."
             else -> "Withdrawal ${req.requestId} updated to $normalizedTarget."
           },
@@ -2407,7 +2475,7 @@ class LivoRepository(
             action = "RESELLER_WITHDRAWAL_$normalizedTarget",
             targetType = "WITHDRAWAL",
             targetId = req.requestId,
-            details = "Status $current -> $normalizedTarget (${req.diamondsAmount} Diamonds). Note: ${cleanNote.orEmpty()}"
+            details = "Status $current -> $normalizedTarget (${req.diamondsAmount} Diamonds). TxId: ${cleanTxId.ifBlank { "none" }}, Note: ${cleanNote.orEmpty()}"
           )
         )
         Quad(updatedReq, refundedWallet, refundTx, Pair(userNotif, updatedReseller))
@@ -2428,7 +2496,7 @@ class LivoRepository(
         if (updatedReseller != null) {
           cloudSyncEngine.writers.syncResellerProfile(updatedReseller)
         }
-        Result.success("Withdrawal updated to $normalizedTarget.")
+        Result.success(if (normalizedTarget == "COMPLETED") "Withdrawal marked Paid with proof." else "Withdrawal updated to $normalizedTarget.")
       },
       onFailure = { Result.failure(it) }
     )
@@ -3260,13 +3328,30 @@ class LivoRepository(
   }
 
   suspend fun recordProfileVisit(userId: String) = withContext(Dispatchers.IO) {
-    val user = database.userDao().getUserById(userId) ?: return@withContext
-    val updated = user.copy(visitorsCount = user.visitorsCount + 1)
-    database.userDao().updateUser(updated)
-    if (_currentUser.value?.id == userId) {
-      _currentUser.value = updated
+    val visitor = _currentUser.value ?: return@withContext
+    if (userId.isBlank() || visitor.id == userId) return@withContext
+    val target = database.userDao().getUserById(userId) ?: return@withContext
+    val visitId = "${userId}__${visitor.id}"
+    val existing = database.userDao().getProfileVisitById(visitId)
+    val isNewUniqueVisitor = existing == null
+    val now = System.currentTimeMillis()
+    val visit = ProfileVisitEntity(
+      id = visitId,
+      profileUserId = userId,
+      visitorUserId = visitor.id,
+      visitorLivoId = visitor.livoId,
+      visitorName = visitor.nickname,
+      visitorAvatar = visitor.avatarUrl,
+      visitedAt = now,
+      visitCount = (existing?.visitCount ?: 0) + 1
+    )
+    database.userDao().upsertProfileVisit(visit)
+    if (isNewUniqueVisitor) {
+      val updated = target.copy(visitorsCount = target.visitorsCount + 1)
+      database.userDao().updateUser(updated)
+      cloudSyncEngine.writers.updatePublicSocialCounters(updated)
     }
-    cloudSyncEngine.writers.updatePublicSocialCounters(updated)
+    cloudSyncEngine.writers.syncProfileVisit(visit, isNewUniqueVisitor = isNewUniqueVisitor)
   }
 
   // ==========================================================================
@@ -3408,25 +3493,38 @@ class LivoRepository(
 
   suspend fun equipFrame(frameId: String) = withContext(Dispatchers.IO) {
     val user = _currentUser.value ?: return@withContext
+    val isUnequip = frameId.isBlank() || frameId == "frame_none"
     val currentInv = database.socialDao().observeInventory(user.id).firstOrNull().orEmpty()
     database.socialDao().unequipAllFrames(user.id)
-    if (frameId != "frame_none") {
-      database.socialDao().equipFrame(user.id, frameId)
+    database.growthAndBannerDao().unequipVipCategory(user.id, "VIP_FRAME")
+    database.platformUpgradeDao().unequipDecorationType(user.id, "FRAME")
+    database.platformUpgradeDao().unequipDecorationType(user.id, "AVATAR_DECORATION")
+    if (!isUnequip) {
+      if (frameId.startsWith("vip_frame_")) {
+        database.growthAndBannerDao().equipVipItem(user.id, frameId)
+      } else {
+        database.socialDao().equipFrame(user.id, frameId)
+        val dec = database.platformUpgradeDao().getUserDecoration(user.id, "FRAME", frameId)
+          ?: database.platformUpgradeDao().getUserDecoration(user.id, "AVATAR_DECORATION", frameId)
+        if (dec != null) {
+          database.platformUpgradeDao().upsertUserDecoration(dec.copy(isEquipped = true))
+        }
+      }
     }
-    val resolvedFrameUrl = if (frameId == "frame_none") {
+    val resolvedFrameUrl = if (isUnequip) {
       ""
     } else {
       database.platformUpgradeDao().getFrameById(frameId)?.mediaUrl.orEmpty()
     }
     val updated = user.copy(
-      equippedFrameId = if (frameId == "frame_none") null else frameId,
+      equippedFrameId = if (isUnequip) null else frameId,
       activeFrameUrl = resolvedFrameUrl
     )
     database.userDao().updateUser(updated)
     _currentUser.value = updated
     cloudSyncEngine.writers.updateUserProfiles(updated)
     currentInv.forEach { item ->
-      cloudSyncEngine.writers.syncInventoryItem(item.copy(isEquipped = item.itemId == frameId))
+      cloudSyncEngine.writers.syncInventoryItem(item.copy(isEquipped = !isUnequip && item.itemId == frameId))
     }
   }
 
@@ -3582,6 +3680,27 @@ class LivoRepository(
 
   fun observeFollowersCount(userId: String): Flow<Int> =
     database.userDao().observeFollowersCount(userId)
+
+  fun observeProfileVisits(profileUserId: String): Flow<List<ProfileVisitEntity>> =
+    database.userDao().observeProfileVisits(profileUserId)
+
+  fun observeUniqueVisitorsCount(profileUserId: String): Flow<Int> =
+    database.userDao().observeUniqueVisitorsCount(profileUserId)
+
+  suspend fun getFollowersPaged(userId: String, limit: Int = 25, offset: Int = 0): List<UserEntity> =
+    withContext(Dispatchers.IO) {
+      database.userDao().getFollowersPaged(userId, limit, offset)
+    }
+
+  suspend fun getFollowingPaged(userId: String, limit: Int = 25, offset: Int = 0): List<UserEntity> =
+    withContext(Dispatchers.IO) {
+      database.userDao().getFollowingPaged(userId, limit, offset)
+    }
+
+  suspend fun getProfileVisitsPaged(profileUserId: String, limit: Int = 25, offset: Int = 0): List<ProfileVisitEntity> =
+    withContext(Dispatchers.IO) {
+      database.userDao().getProfileVisitsPaged(profileUserId, limit, offset)
+    }
 
   fun observeUserRoom(userId: String): Flow<RoomEntity?> =
     database.roomDao().observeRoomByOwnerId(userId)

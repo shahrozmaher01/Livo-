@@ -90,6 +90,10 @@ fun VoiceRoomScreen(
 
   val seats by repository.observeSeatsForRoom(roomId).collectAsState(initial = emptyList())
   val messages by repository.observeMessagesForRoom(roomId).collectAsState(initial = emptyList())
+  val sessionJoinedAtMillis by repository.currentRoomJoinedAtMillis.collectAsState()
+  val sessionMessages = remember(messages, sessionJoinedAtMillis) {
+    if (sessionJoinedAtMillis > 0L) messages.filter { it.timestamp >= sessionJoinedAtMillis } else messages
+  }
   val pinnedMessages by repository.roomEngine.observePinnedMessages(roomId).collectAsState(initial = emptyList())
   val participants by repository.observeConnectedParticipants(roomId).collectAsState(initial = emptyList())
   val staffList by repository.roomEngine.observeRoomMemberPermissions(roomId).collectAsState(initial = emptyList())
@@ -339,9 +343,9 @@ fun VoiceRoomScreen(
   }
 
   // Auto-scroll chat & dismiss floating gift banner
-  LaunchedEffect(messages.size) {
-    if (messages.isNotEmpty()) {
-      chatListState.animateScrollToItem(messages.size - 1)
+  LaunchedEffect(sessionMessages.size) {
+    if (sessionMessages.isNotEmpty()) {
+      chatListState.animateScrollToItem(sessionMessages.size - 1)
     }
   }
   LaunchedEffect(latestGiftBanner) {
@@ -430,7 +434,7 @@ fun VoiceRoomScreen(
     return
   }
 
-  val canEditSettings = isOwner || isPlatformAdmin || (staffRecord?.roomRole in listOf(RoomRoleType.SUPER_ADMIN.name, RoomRoleType.ADMIN.name))
+  val canEditSettings = isOwner || isPlatformAdmin
   val canManageNotices = isOwner || RoomPermission.MANAGE_ANNOUNCEMENTS in myPermissions
   val canManageChat = isOwner || RoomPermission.RESTRICT_CHAT in myPermissions
   val canMuteAll = isOwner || RoomPermission.MUTE_USERS in myPermissions
@@ -553,7 +557,7 @@ fun VoiceRoomScreen(
         )
 
         RoomChatStream(
-          messages = messages,
+          messages = sessionMessages,
           listState = chatListState,
           vipLevelsById = vipLevelsById,
           activeCpLevelsByUserId = activeCpLevelsByUserId,
@@ -1051,6 +1055,7 @@ fun VoiceRoomScreen(
       canMuteAll = canMuteAll,
       canLockSeats = canLockSeats,
       canDeleteMessages = isOwner || isPlatformAdmin || RoomPermission.DELETE_MESSAGES in myPermissions,
+      isCurrentUserSeated = seats.any { it.userId == userId },
       repository = repository,
       onSelectOption = { opt ->
         activeSheet = when (opt) {
@@ -1107,6 +1112,15 @@ fun VoiceRoomScreen(
           }
           "MINIMIZE" -> {
             onLeaveRoom()
+            RoomModalSheet.NONE
+          }
+          "LEAVE_SEAT" -> {
+            seats.find { it.userId == userId }?.let { mySeat ->
+              scope.launch {
+                repository.roomEngine.leaveSeat(roomId, mySeat.seatIndex)
+                Toast.makeText(context, "Left seat #${mySeat.seatIndex + 1}", Toast.LENGTH_SHORT).show()
+              }
+            }
             RoomModalSheet.NONE
           }
           else -> RoomModalSheet.NONE

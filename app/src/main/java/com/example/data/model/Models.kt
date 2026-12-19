@@ -108,6 +108,18 @@ data class FollowEntity(
   val createdAt: Long = System.currentTimeMillis()
 )
 
+@Entity(tableName = "profile_visits")
+data class ProfileVisitEntity(
+  @PrimaryKey val id: String, // "${profileUserId}__${visitorUserId}"
+  val profileUserId: String,
+  val visitorUserId: String,
+  val visitorLivoId: Long = 0L,
+  val visitorName: String = "",
+  val visitorAvatar: String = "",
+  val visitedAt: Long = System.currentTimeMillis(),
+  val visitCount: Int = 1
+)
+
 // ============================================================================
 // 3. Voice Rooms & Seats
 // ============================================================================
@@ -712,9 +724,9 @@ data class PayoutRequestEntity(
   val userAvatar: String = "",
   val diamondsAmount: Long,
   val payoutUsdAmount: Double,
-  val paymentMethod: String, // "COIN_RESELLER", "BANK_TRANSFER", "PAYPAL", "USDT_TRC20", "UPI"
+  val paymentMethod: String, // "JAZZCASH", "EASYPAISA", "BANK_TRANSFER", "COIN_RESELLER", "PAYPAL", "USDT_TRC20"
   val accountDetails: String,
-  val status: String = "PENDING", // PENDING, ACCEPTED, REJECTED, PROCESSING, COMPLETED, CANCELLED, APPROVED
+  val status: String = "PENDING", // PENDING, ACCEPTED, REJECTED, PROCESSING, PAID, COMPLETED, CANCELLED, APPROVED
   val adminNote: String? = null,
   val processedAt: Long? = null,
   val createdAt: Long = System.currentTimeMillis(),
@@ -724,7 +736,13 @@ data class PayoutRequestEntity(
   val resellerName: String = "",
   val exchangeRate: Double = 0.0,
   val estimatedCashAmount: Double = 0.0,
-  val currencyCode: String = "USD"
+  val currencyCode: String = "USD",
+  val paymentProofUrl: String = "",
+  val paymentTransactionId: String = "",
+  val accountHolderName: String = "",
+  val maskedAccountDetails: String = "",
+  val settlementUpdatedAt: Long = 0L,
+  val diamondRefunded: Boolean = false
 )
 
 // ============================================================================

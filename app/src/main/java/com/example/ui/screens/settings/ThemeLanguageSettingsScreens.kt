@@ -59,26 +59,11 @@ fun ThemeCustomizationScreen(
     .collectAsState(initial = UserThemePreferencesEntity(userId = userId))
   val presets by repository.themeAndLanguage.observeEnabledThemes().collectAsState(initial = emptyList())
 
-  var pendingBgUri by remember { mutableStateOf<Uri?>(null) }
-  var isCompressingBg by remember { mutableStateOf(false) }
-  var isApplyingBg by remember { mutableStateOf(false) }
-  var stagedBgBase64 by remember { mutableStateOf<String?>(null) }
-  var stagedBgHash by remember { mutableStateOf("") }
-  var stagedSizeKb by remember { mutableIntStateOf(0) }
-
-  val bgPickerLauncher = rememberLauncherForActivityResult(
-    contract = ActivityResultContracts.PickVisualMedia()
-  ) { uri ->
-    if (uri != null) {
-      pendingBgUri = uri
-    }
-  }
-
   Scaffold(
     containerColor = themeState.screenContainerColor,
     topBar = {
       TopAppBar(
-        title = { Text(livoStr("profile_themes", "Themes & Appearance"), fontWeight = FontWeight.Bold) },
+        title = { Text(livoStr("profile_themes", "Themes & Colors"), fontWeight = FontWeight.Bold) },
         navigationIcon = {
           IconButton(onClick = onBackClick, modifier = Modifier.size(48.dp)) {
             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -96,209 +81,23 @@ fun ThemeCustomizationScreen(
         .padding(padding)
     ) {
       item {
-        Text("Base Appearance Mode", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = MaterialTheme.colorScheme.onBackground)
-        Spacer(modifier = Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-          listOf(
-            Triple("WHITE", "Light Mode", Icons.Default.LightMode),
-            Triple("BLACK", "Dark Mode", Icons.Default.DarkMode),
-            Triple("CUSTOM", "Custom BG", Icons.Default.Wallpaper)
-          ).forEach { (mode, label, icon) ->
-            val selected = prefs.themeMode == mode
-            Surface(
-              shape = RoundedCornerShape(14.dp),
-              color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.2f) else themeState.cardColor,
-              border = BorderStroke(if (selected) 1.5.dp else 0.8.dp, if (selected) MaterialTheme.colorScheme.primary else themeState.borderColor),
-              modifier = Modifier
-                .weight(1f)
-                .heightIn(min = 68.dp)
-                .clickable {
-                  scope.launch {
-                    repository.themeAndLanguage.saveUserThemePrefs(
-                      prefs.copy(userId = userId, themeMode = mode)
-                    )
-                  }
-                }
-                .testTag("theme_mode_$mode")
-            ) {
-              Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-                modifier = Modifier.padding(10.dp)
-              ) {
-                Icon(icon, contentDescription = label, tint = MaterialTheme.colorScheme.primary)
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(label, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-              }
-            }
-          }
-        }
-      }
-
-      item {
         Card(
           shape = RoundedCornerShape(16.dp),
           colors = CardDefaults.cardColors(containerColor = themeState.cardColor),
           border = BorderStroke(0.8.dp, themeState.borderColor)
         ) {
           Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(14.dp)) {
-            Text("Custom App Background & Live Preview", fontWeight = FontWeight.Bold, fontSize = 14.sp)
-            val previewBgSource = stagedBgBase64?.takeIf { it.isNotBlank() }
-              ?: prefs.bgBase64.ifBlank { prefs.customBackgroundUrl }
-            val hasStaged = !stagedBgBase64.isNullOrBlank()
-            val scrimAlpha = prefs.overlayAlpha.coerceIn(0.40f, 0.80f)
-
-            // Live miniature phone preview BEFORE applying
-            Row(
-              horizontalArrangement = Arrangement.spacedBy(12.dp),
-              verticalAlignment = Alignment.CenterVertically,
-              modifier = Modifier.fillMaxWidth()
-            ) {
-              Box(
-                modifier = Modifier
-                  .width(126.dp)
-                  .height(216.dp)
-                  .clip(RoundedCornerShape(18.dp))
-                  .border(2.dp, if (hasStaged) LivoCyan else themeState.borderColor, RoundedCornerShape(18.dp))
-                  .background(Brush.verticalGradient(listOf(Color(prefs.customBgPrimaryHex), Color(prefs.customBgSecondaryHex))))
-              ) {
-                if (previewBgSource.isNotBlank()) {
-                  LivoMediaImage(
-                    model = previewBgSource,
-                    contentDescription = "Wallpaper Live Preview",
-                    contentScale = ContentScale.Crop,
-                    alpha = prefs.backgroundBrightness.coerceIn(0.25f, 1f),
-                    modifier = Modifier.fillMaxSize()
-                  )
-                  Box(
-                    modifier = Modifier
-                      .fillMaxSize()
-                      .background(Color.Black.copy(alpha = scrimAlpha))
-                  )
-                }
-                // Simulated UI inside phone preview
-                Column(
-                  verticalArrangement = Arrangement.SpaceBetween,
-                  modifier = Modifier
-                    .fillMaxSize()
-                    .padding(10.dp)
-                ) {
-                  Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = Color(0xBB0A0D1C),
-                    modifier = Modifier.fillMaxWidth()
-                  ) {
-                    Text(
-                      text = if (hasStaged) "Preview ($stagedSizeKb KB)" else if (previewBgSource.isNotBlank()) "Active Theme" else "Default Dark",
-                      color = Color.White,
-                      fontSize = 9.sp,
-                      fontWeight = FontWeight.Bold,
-                      maxLines = 1,
-                      overflow = TextOverflow.Ellipsis,
-                      modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
-                    )
-                  }
-                  Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = Color(0xCC13152A),
-                    border = BorderStroke(0.8.dp, LivoViolet.copy(alpha = 0.7f)),
-                    modifier = Modifier.fillMaxWidth()
-                  ) {
-                    Column(modifier = Modifier.padding(8.dp)) {
-                      Text("Live Voice Room", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                      Text("40% dark scrim protects readability", color = LivoCyanLight, fontSize = 8.sp)
-                    }
-                  }
-                }
-              }
-
-              Column(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.weight(1f)
-              ) {
-                Button(
-                  onClick = {
-                    bgPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                  },
-                  enabled = !isCompressingBg && !isApplyingBg,
-                  modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp).testTag("choose_gallery_bg_button")
-                ) {
-                  if (isCompressingBg) {
-                    CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Preparing...", fontSize = 12.sp)
-                  } else {
-                    Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(17.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Choose from gallery", fontSize = 12.sp)
-                  }
-                }
-
-                Button(
-                  onClick = {
-                    val b64 = stagedBgBase64 ?: return@Button
-                    isApplyingBg = true
-                    scope.launch {
-                      val res = repository.themeAndLanguage.applyCustomWallpaperBase64(
-                        bgBase64DataUri = b64,
-                        bgHash = stagedBgHash,
-                        brightness = prefs.backgroundBrightness,
-                        overlayAlpha = 0.40f,
-                        blurIntensity = prefs.blurIntensity,
-                        imageFitMode = prefs.imageFitMode,
-                        applyScope = "WHOLE_APP"
-                      )
-                      isApplyingBg = false
-                      res.onSuccess {
-                        stagedBgBase64 = null
-                        stagedBgHash = ""
-                        stagedSizeKb = 0
-                        Toast.makeText(context, "Custom background applied across Livo!", Toast.LENGTH_SHORT).show()
-                      }.onFailure { err ->
-                        Toast.makeText(context, err.message ?: "Failed to save custom background", Toast.LENGTH_LONG).show()
-                      }
-                    }
-                  },
-                  enabled = hasStaged && !isApplyingBg && !isCompressingBg,
-                  colors = ButtonDefaults.buttonColors(containerColor = SpeakingGreen, contentColor = Color.White),
-                  modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp).testTag("apply_custom_bg_button")
-                ) {
-                  if (isApplyingBg) {
-                    CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Applying...", fontSize = 12.sp)
-                  } else {
-                    Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(17.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Apply", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                  }
-                }
-
-                OutlinedButton(
-                  onClick = {
-                    stagedBgBase64 = null
-                    stagedBgHash = ""
-                    stagedSizeKb = 0
-                    isApplyingBg = true
-                    scope.launch {
-                      val res = repository.themeAndLanguage.resetThemeToDefault()
-                      isApplyingBg = false
-                      res.onSuccess {
-                        Toast.makeText(context, "Reset to default Livo theme", Toast.LENGTH_SHORT).show()
-                      }.onFailure { err ->
-                        Toast.makeText(context, err.message ?: "Reset failed", Toast.LENGTH_SHORT).show()
-                      }
-                    }
-                  },
-                  enabled = !isApplyingBg && !isCompressingBg,
-                  modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp).testTag("reset_default_bg_button")
-                ) {
-                  Text("Reset to default", fontSize = 12.sp)
-                }
-              }
-            }
-
-            Text("Quick Solid / Gradient Palettes", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+              text = "Color Theme Palettes",
+              fontWeight = FontWeight.Bold,
+              fontSize = 15.sp,
+              color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+              text = "Choose a color palette applied across Home, Chats, Profile, Rankings, and Reels. Room wallpapers can still be changed inside each voice room.",
+              fontSize = 12.sp,
+              color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
             val palettes = remember {
               listOf(
                 Triple("Midnight Violet", 0xFF060714L, 0xFF1E1046L),
@@ -308,14 +107,12 @@ fun ThemeCustomizationScreen(
                 Triple("Royal Amber", 0xFF1F1304L, 0xFF3E2608L)
               )
             }
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
               items(palettes) { (name, c1, c2) ->
-                Box(
-                  contentAlignment = Alignment.Center,
+                val isSelected = prefs.customBgPrimaryHex == c1 && prefs.customBgSecondaryHex == c2
+                Column(
+                  horizontalAlignment = Alignment.CenterHorizontally,
                   modifier = Modifier
-                    .size(54.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Brush.verticalGradient(listOf(Color(c1), Color(c2))))
                     .clickable {
                       scope.launch {
                         repository.themeAndLanguage.saveUserThemePrefs(
@@ -324,80 +121,53 @@ fun ThemeCustomizationScreen(
                             themeMode = "CUSTOM",
                             customBgType = "GRADIENT",
                             customBgPrimaryHex = c1,
-                            customBgSecondaryHex = c2
+                            customBgSecondaryHex = c2,
+                            bgBase64 = "",
+                            customBackgroundUrl = "",
+                            applyScope = "WHOLE_APP"
                           )
                         )
+                        Toast.makeText(context, "Applied $name palette", Toast.LENGTH_SHORT).show()
                       }
                     }
+                    .testTag("theme_palette_${name.lowercase().replace(' ', '_')}")
                 ) {
-                  Text(name.take(3), color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                }
-              }
-            }
-
-            Text("Brightness: ${(prefs.backgroundBrightness * 100).toInt()}%", fontSize = 12.sp)
-            Slider(
-              value = prefs.backgroundBrightness,
-              onValueChange = { v ->
-                scope.launch {
-                  repository.themeAndLanguage.saveUserThemePrefs(prefs.copy(userId = userId, backgroundBrightness = v))
-                }
-              },
-              valueRange = 0.25f..1f
-            )
-
-            Text("Dark Scrim Overlay: ${(prefs.overlayAlpha.coerceIn(0.40f, 0.80f) * 100).toInt()}%", fontSize = 12.sp)
-            Slider(
-              value = prefs.overlayAlpha.coerceIn(0.40f, 0.80f),
-              onValueChange = { v ->
-                scope.launch {
-                  repository.themeAndLanguage.saveUserThemePrefs(prefs.copy(userId = userId, overlayAlpha = v))
-                }
-              },
-              valueRange = 0.40f..0.80f
-            )
-
-            Text("Blur: ${prefs.blurIntensity.toInt()} dp", fontSize = 12.sp)
-            Slider(
-              value = prefs.blurIntensity,
-              onValueChange = { v ->
-                scope.launch {
-                  repository.themeAndLanguage.saveUserThemePrefs(prefs.copy(userId = userId, blurIntensity = v))
-                }
-              },
-              valueRange = 0f..20f
-            )
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-              listOf("CROP", "FIT", "CENTER").forEach { fit ->
-                FilterChip(
-                  selected = prefs.imageFitMode == fit,
-                  onClick = {
-                    scope.launch {
-                      repository.themeAndLanguage.saveUserThemePrefs(prefs.copy(userId = userId, imageFitMode = fit))
+                  Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                      .size(58.dp)
+                      .clip(RoundedCornerShape(14.dp))
+                      .background(Brush.verticalGradient(listOf(Color(c1), Color(c2))))
+                      .border(
+                        width = if (isSelected) 2.dp else 1.dp,
+                        color = if (isSelected) LivoGold else themeState.borderColor,
+                        shape = RoundedCornerShape(14.dp)
+                      )
+                  ) {
+                    if (isSelected) {
+                      Icon(Icons.Default.Check, contentDescription = "Selected", tint = LivoGold, modifier = Modifier.size(20.dp))
                     }
-                  },
-                  label = { Text(fit, fontSize = 11.sp) }
-                )
+                  }
+                  Spacer(modifier = Modifier.height(4.dp))
+                  Text(name.split(" ").first(), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                }
               }
             }
 
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.SpaceBetween,
-              modifier = Modifier.fillMaxWidth()
-            ) {
-              Text("Apply to Whole App", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-              Switch(
-                checked = prefs.applyScope == "WHOLE_APP",
-                onCheckedChange = { checked ->
-                  scope.launch {
-                    repository.themeAndLanguage.saveUserThemePrefs(
-                      prefs.copy(userId = userId, applyScope = if (checked) "WHOLE_APP" else "PER_SCREEN")
-                    )
+            OutlinedButton(
+              onClick = {
+                scope.launch {
+                  val res = repository.themeAndLanguage.resetThemeToDefault()
+                  res.onSuccess {
+                    Toast.makeText(context, "Reset to default Livo theme", Toast.LENGTH_SHORT).show()
+                  }.onFailure { err ->
+                    Toast.makeText(context, err.message ?: "Reset failed", Toast.LENGTH_SHORT).show()
                   }
                 }
-              )
+              },
+              modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("reset_default_theme_button")
+            ) {
+              Text("Reset to default colors", fontSize = 12.5.sp)
             }
           }
         }
@@ -430,7 +200,7 @@ fun ThemeCustomizationScreen(
             Column(modifier = Modifier.weight(1f)) {
               Text(preset.name, fontWeight = FontWeight.Bold, fontSize = 14.sp)
               Text(
-                text = "${preset.baseMode} • ${if (preset.isFree || preset.coinPrice <= 0L) "Free" else "${preset.coinPrice} Coins"}",
+                text = if (preset.isFree || preset.coinPrice <= 0L) "Free" else "${preset.coinPrice} Coins",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 11.sp
               )
@@ -442,7 +212,7 @@ fun ThemeCustomizationScreen(
                   Toast.makeText(context, "Applied ${preset.name}", Toast.LENGTH_SHORT).show()
                 }
               },
-              modifier = Modifier.heightIn(min = 44.dp)
+              modifier = Modifier.heightIn(min = 48.dp)
             ) {
               Text(if (isActive) "Active" else "Apply", fontSize = 12.sp)
             }
@@ -450,32 +220,6 @@ fun ThemeCustomizationScreen(
         }
       }
     }
-  }
-
-  if (pendingBgUri != null) {
-    ImageCropDialog(
-      sourceUri = pendingBgUri!!,
-      title = "Crop App Background (9:16)",
-      isCircularPreview = false,
-      aspectRatio = 9f / 16f,
-      onCropped = { croppedUri ->
-        pendingBgUri = null
-        isCompressingBg = true
-        scope.launch {
-          val encoded = repository.encodeImageWithPreset(croppedUri, LivoImagePreset.APP_BACKGROUND)
-          isCompressingBg = false
-          encoded.onSuccess { res ->
-            stagedBgBase64 = res.dataUri
-            stagedBgHash = res.hash
-            stagedSizeKb = (res.base64ByteSize / 1024).coerceAtLeast(1)
-            Toast.makeText(context, "Preview ready (${stagedSizeKb} KB). Tap Apply to save!", Toast.LENGTH_SHORT).show()
-          }.onFailure { err ->
-            Toast.makeText(context, err.message ?: "Failed to process background image", Toast.LENGTH_LONG).show()
-          }
-        }
-      },
-      onDismiss = { pendingBgUri = null }
-    )
   }
 }
 

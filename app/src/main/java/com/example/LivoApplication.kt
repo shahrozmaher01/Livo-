@@ -20,5 +20,6 @@ class LivoApplication : Application() {
     database = LivoDatabase.getDatabase(this)
     voiceEngine = VoiceEngine(this)
     repository = LivoRepository(this, database, voiceEngine)
+    repository.presenceManager.register()
   }
 }

@@ -230,13 +230,13 @@ class PlatformUpgradeSystemTest {
     )
     database.roomMusicDao().upsertTrack(track)
 
-    // Guest cannot control music initially
+    // All active-room participants can access room music; banned users and closed rooms cannot
     repository.switchAccount(guest.id)
-    assertFalse(repository.roomMusic.canControlMusic(room, null, guest))
-    val deniedPlay = repository.roomMusic.playTrack(room, track)
-    assertTrue(deniedPlay.isFailure)
+    assertTrue(repository.roomMusic.canControlMusic(room, null, guest))
+    assertFalse(repository.roomMusic.canControlMusic(room, null, guest.copy(isBanned = true)))
+    assertFalse(repository.roomMusic.canControlMusic(room.copy(isActive = false, status = "CLOSED"), null, guest))
 
-    // Host grants music control to guest
+    // Host can still manage authorized controller records
     repository.switchAccount(host.id)
     repository.roomMusic.grantMusicControl(room, guest.id).getOrThrow()
     val stateAfterGrant = database.roomMusicDao().getMusicState(room.id)
@@ -261,11 +261,12 @@ class PlatformUpgradeSystemTest {
     )
     assertEquals(120_000L, clamped)
 
-    // Host revokes guest music control
+    // Host revokes guest from authorized controllers list; active non-banned participants still retain room music access
     repository.switchAccount(host.id)
     repository.roomMusic.revokeMusicControl(room, guest.id).getOrThrow()
     val stateAfterRevoke = database.roomMusicDao().getMusicState(room.id)
-    assertFalse(repository.roomMusic.canControlMusic(room, stateAfterRevoke, guest))
+    assertFalse(repository.roomMusic.parseAuthorizedControllers(stateAfterRevoke).contains(guest.id))
+    assertTrue(repository.roomMusic.canControlMusic(room, stateAfterRevoke, guest))
   }
 
   @Test

@@ -86,22 +86,18 @@ class SuiteACFeaturesTest {
     val track1 = catalog[0]
     val track2 = catalog[1]
 
-    // 1. Permission checks: owner & admin yes; guest no until granted
+    // 1. Permission checks: all non-banned participants in active rooms can control music; banned cannot
     assertTrue(repository.roomMusic.canControlMusic(room, null, owner))
     assertTrue(repository.roomMusic.canControlMusic(room, null, admin))
-    assertFalse(repository.roomMusic.canControlMusic(room, null, dj))
-    assertFalse(repository.roomMusic.canControlMusic(room, null, guest))
+    assertTrue(repository.roomMusic.canControlMusic(room, null, dj))
+    assertTrue(repository.roomMusic.canControlMusic(room, null, guest))
+    assertFalse(repository.roomMusic.canControlMusic(room, null, guest.copy(isBanned = true)))
 
-    // Owner grants DJ music control
+    // Owner grants DJ music control record
     assertTrue(repository.roomMusic.grantMusicControl(room, dj.id).isSuccess)
     val afterGrant = database.roomMusicDao().getMusicState(room.id)
     assertTrue(repository.roomMusic.canControlMusic(room, afterGrant, dj))
-    assertFalse(repository.roomMusic.canControlMusic(room, afterGrant, guest))
-
-    // Unauthorized guest cannot play or remove tracks
-    repository.switchAccount(guest.id)
-    assertTrue(repository.roomMusic.playTrack(room, track1).isFailure)
-    assertTrue(repository.roomMusic.removeTrack(room, track1.songId).isFailure)
+    assertTrue(repository.roomMusic.canControlMusic(room, afterGrant, guest))
 
     // Authorized DJ plays track1 and queues track2
     repository.switchAccount(dj.id)

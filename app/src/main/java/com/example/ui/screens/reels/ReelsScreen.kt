@@ -210,7 +210,8 @@ fun ReelsScreen(
   }
 
   val GoldColor = Color(0xFFF5BA42)
-  val DarkBg = Color.Black
+  val themeState = LocalLivoThemeState.current
+  val DarkBg = themeState.screenContainerColor
 
   Box(
     modifier = Modifier

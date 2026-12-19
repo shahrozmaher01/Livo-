@@ -1,6 +1,10 @@
 package com.example.ui.screens.wallet
 
+import android.net.Uri
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -791,9 +795,16 @@ fun WalletScreen(
                       incomingResellerOrders.take(15).forEach { order ->
                         ResellerOrderActionCard(
                           order = order,
-                          onUpdateStatus = { status, note ->
+                          onUploadProof = { uri -> repository.uploadPaymentProofImage(uri) },
+                          onUpdateStatus = { status, note, proofUrl, txId ->
                             coroutineScope.launch {
-                              val res = repository.updateResellerWithdrawalStatus(order.requestId, status, note)
+                              val res = repository.updateResellerWithdrawalStatus(
+                                requestId = order.requestId,
+                                newStatus = status,
+                                note = note,
+                                paymentProofUrl = proofUrl,
+                                paymentTransactionId = txId
+                              )
                               Toast.makeText(context, res.fold({ it }, { it.message ?: "Failed" }), Toast.LENGTH_LONG).show()
                             }
                           }
@@ -954,12 +965,13 @@ fun WalletScreen(
         avatarModel = resolvedAvatar,
         availableDiamonds = availableDiamonds,
         onDismiss = { selectedResellerForWithdraw = null },
-        onSubmit = { amount, method, details ->
+        onSubmit = { amount, method, details, holderName ->
           val res = repository.submitResellerDiamondWithdrawal(
             resellerId = reseller.resellerId,
             diamondsAmount = amount,
             paymentMethod = method,
-            accountDetails = details
+            accountDetails = details,
+            accountHolderName = holderName
           )
           res.onSuccess {
             selectedResellerForWithdraw = null
@@ -1100,18 +1112,19 @@ private fun ResellerWithdrawalSheetDialog(
   avatarModel: String,
   availableDiamonds: Long,
   onDismiss: () -> Unit,
-  onSubmit: suspend (Long, String, String) -> Unit
+  onSubmit: suspend (Long, String, String, String) -> Unit
 ) {
   val themeState = LocalLivoThemeState.current
   val scope = rememberCoroutineScope()
   val methods = remember(reseller.paymentMethods) {
-    reseller.paymentMethods.split(",").map { it.trim() }.filter { it.isNotBlank() }
-      .ifEmpty { listOf("Bank Transfer", "USDT", "Mobile Wallet") }
+    val base = reseller.paymentMethods.split(",").map { it.trim() }.filter { it.isNotBlank() }
+    (listOf("JazzCash", "EasyPaisa", "Bank Transfer") + base).distinct()
   }
   var selectedMethod by remember(reseller.resellerId) { mutableStateOf(methods.first()) }
   var diamondsInput by remember(reseller.resellerId) {
     mutableStateOf(reseller.minWithdrawalDiamonds.coerceAtMost(availableDiamonds.coerceAtLeast(reseller.minWithdrawalDiamonds)).toString())
   }
+  var holderName by remember { mutableStateOf("") }
   var accountDetails by remember { mutableStateOf("") }
   var isSubmitting by remember { mutableStateOf(false) }
 
@@ -1203,13 +1216,29 @@ private fun ResellerWithdrawalSheetDialog(
         }
 
         OutlinedTextField(
+          value = holderName,
+          onValueChange = { holderName = it },
+          label = { Text("Account Holder Name") },
+          placeholder = { Text("Full registered account title") },
+          singleLine = true,
+          modifier = Modifier.fillMaxWidth().testTag("withdraw_holder_input")
+        )
+
+        OutlinedTextField(
           value = accountDetails,
           onValueChange = { accountDetails = it },
-          label = { Text("Your Payout Account / Contact") },
-          placeholder = { Text("e.g. Account # / Wallet / WhatsApp") },
+          label = { Text("Account / Mobile Wallet Number") },
+          placeholder = { Text("e.g. 03001234567 or IBAN") },
           singleLine = true,
           modifier = Modifier.fillMaxWidth().testTag("withdraw_account_input")
         )
+        if (accountDetails.trim().length >= 4) {
+          Text(
+            text = "History displays masked: ****${accountDetails.trim().takeLast(4)}",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 10.5.sp
+          )
+        }
 
         Surface(
           shape = RoundedCornerShape(12.dp),
@@ -1228,7 +1257,7 @@ private fun ResellerWithdrawalSheetDialog(
               )
             }
             Text(
-              text = "Offline Settlement: Cash payout is coordinated directly offline with ${reseller.name}.",
+              text = "Offline Settlement: Cash payout is processed by ${reseller.name} with payment proof screenshot.",
               color = MaterialTheme.colorScheme.onSurfaceVariant,
               fontSize = 10.5.sp
             )
@@ -1236,11 +1265,11 @@ private fun ResellerWithdrawalSheetDialog(
         }
 
         Button(
-          enabled = !isSubmitting && diamondsValue > 0 && accountDetails.trim().length >= 3,
+          enabled = !isSubmitting && diamondsValue > 0 && holderName.trim().length >= 2 && accountDetails.trim().length >= 4,
           onClick = {
             isSubmitting = true
             scope.launch {
-              onSubmit(diamondsValue, selectedMethod, accountDetails)
+              onSubmit(diamondsValue, selectedMethod, accountDetails, holderName)
               isSubmitting = false
             }
           },
@@ -1267,11 +1296,16 @@ private fun UserWithdrawalHistoryCard(
 ) {
   val themeState = LocalLivoThemeState.current
   val dateFormat = remember { SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()) }
+  var showProofViewer by remember { mutableStateOf(false) }
   val statusColor = when (req.status.uppercase()) {
-    "COMPLETED", "APPROVED" -> SpeakingGreen
+    "COMPLETED", "PAID", "APPROVED" -> SpeakingGreen
     "ACCEPTED", "PROCESSING" -> LivoCyan
     "REJECTED", "CANCELLED" -> LivoRose
     else -> LivoGold
+  }
+  val maskedDisplay = req.maskedAccountDetails.ifBlank {
+    val raw = req.accountDetails.trim()
+    if (raw.length > 4) "****${raw.takeLast(4)}" else "****"
   }
   Card(
     shape = RoundedCornerShape(14.dp),
@@ -1293,20 +1327,35 @@ private fun UserWithdrawalHistoryCard(
             fontSize = 14.sp
           )
           Text(
-            text = "Reseller: ${req.resellerName.ifBlank { "Official Desk" }} • ${req.paymentMethod}",
+            text = "Reseller: ${req.resellerName.ifBlank { "Official Desk" }} • ${req.paymentMethod} ($maskedDisplay)",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 11.5.sp
           )
+          if (req.accountHolderName.isNotBlank()) {
+            Text(
+              text = "Holder: ${req.accountHolderName}",
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              fontSize = 11.sp
+            )
+          }
         }
         Surface(shape = RoundedCornerShape(8.dp), color = statusColor.copy(alpha = 0.18f)) {
           Text(
-            text = req.status,
+            text = if (req.status.equals("COMPLETED", true)) "PAID" else req.status,
             color = statusColor,
             fontWeight = FontWeight.ExtraBold,
             fontSize = 10.sp,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
           )
         }
+      }
+      if (req.paymentTransactionId.isNotBlank()) {
+        Text(
+          text = "Txn ID: ${req.paymentTransactionId}",
+          color = LivoCyan,
+          fontSize = 11.sp,
+          fontWeight = FontWeight.SemiBold
+        )
       }
       Text(
         text = "Ref: ${req.requestId} • ${dateFormat.format(Date(req.createdAt))}",
@@ -1320,6 +1369,31 @@ private fun UserWithdrawalHistoryCard(
           fontSize = 11.sp
         )
       }
+      if (req.paymentProofUrl.isNotBlank()) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+          modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(themeState.elevatedCardColor)
+            .clickable { showProofViewer = true }
+            .padding(8.dp)
+            .testTag("withdrawal_proof_thumb_${req.requestId}")
+        ) {
+          LivoMediaImage(
+            model = req.paymentProofUrl,
+            contentDescription = "Payment Proof Screenshot",
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.size(48.dp).clip(RoundedCornerShape(8.dp))
+          )
+          Column(modifier = Modifier.weight(1f)) {
+            Text("Payment Proof Available", color = SpeakingGreen, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            Text("Tap to view receipt screenshot", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.5.sp)
+          }
+          Icon(Icons.Default.ZoomIn, contentDescription = "View Proof", tint = LivoCyan)
+        }
+      }
       if (req.status.equals("PENDING", ignoreCase = true)) {
         OutlinedButton(
           onClick = onCancel,
@@ -1331,20 +1405,84 @@ private fun UserWithdrawalHistoryCard(
       }
     }
   }
+
+  if (showProofViewer && req.paymentProofUrl.isNotBlank()) {
+    PaymentProofViewerDialog(
+      imageUrl = req.paymentProofUrl,
+      title = "Payment Proof • ${req.requestId}",
+      transactionId = req.paymentTransactionId,
+      onDismiss = { showProofViewer = false }
+    )
+  }
+}
+
+@Composable
+private fun PaymentProofViewerDialog(
+  imageUrl: String,
+  title: String,
+  transactionId: String = "",
+  onDismiss: () -> Unit
+) {
+  Dialog(onDismissRequest = onDismiss) {
+    Surface(
+      shape = RoundedCornerShape(18.dp),
+      color = Color(0xFF0A0E1E),
+      border = BorderStroke(1.dp, LivoCyan.copy(alpha = 0.45f)),
+      modifier = Modifier.fillMaxWidth()
+    ) {
+      Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier.padding(14.dp)
+      ) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Text(title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+          IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
+            Icon(Icons.Default.Close, contentDescription = "Close proof viewer", tint = Color.White)
+          }
+        }
+        if (transactionId.isNotBlank()) {
+          Text("Transaction ID: $transactionId", color = LivoGoldLight, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        }
+        LivoMediaImage(
+          model = imageUrl,
+          contentDescription = "Full Payment Proof",
+          contentScale = ContentScale.Fit,
+          modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 240.dp, max = 460.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color.Black)
+        )
+      }
+    }
+  }
 }
 
 @Composable
 private fun ResellerOrderActionCard(
   order: PayoutRequestEntity,
-  onUpdateStatus: (String, String?) -> Unit
+  onUploadProof: suspend (Uri) -> Result<String>,
+  onUpdateStatus: (status: String, note: String?, proofUrl: String?, transactionId: String?) -> Unit
 ) {
+  val context = LocalContext.current
+  val scope = rememberCoroutineScope()
   val themeState = LocalLivoThemeState.current
-  val isFinal = order.status.uppercase() in listOf("COMPLETED", "REJECTED", "CANCELLED", "APPROVED")
+  val isFinal = order.status.uppercase() in listOf("COMPLETED", "PAID", "REJECTED", "CANCELLED", "APPROVED")
+
+  var showMarkPaidDialog by remember { mutableStateOf(false) }
+  var showRejectDialog by remember { mutableStateOf(false) }
+  var showProofViewer by remember { mutableStateOf(false) }
+
   Card(
     shape = RoundedCornerShape(12.dp),
     colors = CardDefaults.cardColors(containerColor = themeState.elevatedCardColor),
     border = BorderStroke(0.7.dp, themeState.borderColor),
-    modifier = Modifier.fillMaxWidth()
+    modifier = Modifier.fillMaxWidth().testTag("reseller_order_card_${order.requestId}")
   ) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(10.dp)) {
       Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
@@ -1356,20 +1494,42 @@ private fun ResellerOrderActionCard(
             fontSize = 13.sp
           )
           Text(
-            text = "${String.format("%,d", order.diamondsAmount)} 💎 → ${String.format(Locale.US, "%.2f", if (order.estimatedCashAmount > 0.0) order.estimatedCashAmount else order.payoutUsdAmount)} ${order.currencyCode} (${order.paymentMethod}: ${order.accountDetails})",
+            text = "${String.format("%,d", order.diamondsAmount)} 💎 → ${String.format(Locale.US, "%.2f", if (order.estimatedCashAmount > 0.0) order.estimatedCashAmount else order.payoutUsdAmount)} ${order.currencyCode}",
             color = LivoCyan,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.SemiBold
+          )
+          Text(
+            text = "${order.paymentMethod}${if (order.accountHolderName.isNotBlank()) " • ${order.accountHolderName}" else ""} • ${order.accountDetails}",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 11.sp
           )
         }
         Surface(shape = RoundedCornerShape(6.dp), color = LivoGold.copy(alpha = 0.2f)) {
-          Text(order.status, color = LivoGold, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp))
+          Text(
+            text = if (order.status.equals("COMPLETED", true)) "PAID" else order.status,
+            color = LivoGold,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+          )
+        }
+      }
+      if (order.paymentProofUrl.isNotBlank()) {
+        TextButton(
+          onClick = { showProofViewer = true },
+          modifier = Modifier.heightIn(min = 48.dp)
+        ) {
+          Icon(Icons.Default.ReceiptLong, contentDescription = null, tint = SpeakingGreen, modifier = Modifier.size(16.dp))
+          Spacer(modifier = Modifier.width(6.dp))
+          Text("View Uploaded Proof", color = SpeakingGreen, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         }
       }
       if (!isFinal) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
           if (order.status == "PENDING") {
             Button(
-              onClick = { onUpdateStatus("ACCEPTED", "Accepted by reseller") },
+              onClick = { onUpdateStatus("ACCEPTED", "Accepted by reseller", null, null) },
               colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0EA5E9)),
               contentPadding = PaddingValues(horizontal = 8.dp),
               modifier = Modifier.weight(1f).heightIn(min = 48.dp)
@@ -1378,7 +1538,7 @@ private fun ResellerOrderActionCard(
             }
           } else if (order.status == "ACCEPTED") {
             Button(
-              onClick = { onUpdateStatus("PROCESSING", "Transferring offline") },
+              onClick = { onUpdateStatus("PROCESSING", "Transferring offline", null, null) },
               colors = ButtonDefaults.buttonColors(containerColor = LivoViolet),
               contentPadding = PaddingValues(horizontal = 8.dp),
               modifier = Modifier.weight(1f).heightIn(min = 48.dp)
@@ -1387,24 +1547,172 @@ private fun ResellerOrderActionCard(
             }
           }
           Button(
-            onClick = { onUpdateStatus("COMPLETED", "Offline settlement completed") },
+            onClick = { showMarkPaidDialog = true },
             colors = ButtonDefaults.buttonColors(containerColor = SpeakingGreen),
             contentPadding = PaddingValues(horizontal = 8.dp),
-            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("reseller_mark_paid_button_${order.requestId}")
           ) {
-            Text("Complete", fontSize = 11.sp, color = Color.Black, fontWeight = FontWeight.Bold)
+            Text("Mark Paid", fontSize = 11.sp, color = Color.Black, fontWeight = FontWeight.Bold)
           }
           OutlinedButton(
-            onClick = { onUpdateStatus("REJECTED", "Rejected by reseller") },
+            onClick = { showRejectDialog = true },
             border = BorderStroke(1.dp, LivoRose),
             contentPadding = PaddingValues(horizontal = 8.dp),
-            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("reseller_reject_button_${order.requestId}")
           ) {
             Text("Reject", fontSize = 11.sp, color = LivoRose)
           }
         }
       }
     }
+  }
+
+  if (showMarkPaidDialog) {
+    var uploadedProofDataUri by remember { mutableStateOf(order.paymentProofUrl) }
+    var isUploadingProof by remember { mutableStateOf(false) }
+    var txIdInput by remember { mutableStateOf(order.paymentTransactionId) }
+    var noteInput by remember { mutableStateOf("Offline payment transferred") }
+
+    val proofPicker = rememberLauncherForActivityResult(
+      contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+      if (uri != null) {
+        isUploadingProof = true
+        scope.launch {
+          val uploaded = onUploadProof(uri)
+          isUploadingProof = false
+          uploaded.onSuccess { url ->
+            uploadedProofDataUri = url
+            Toast.makeText(context, "Payment proof attached!", Toast.LENGTH_SHORT).show()
+          }.onFailure { err ->
+            Toast.makeText(context, err.message ?: "Proof upload failed", Toast.LENGTH_LONG).show()
+          }
+        }
+      }
+    }
+
+    AlertDialog(
+      onDismissRequest = { if (!isUploadingProof) showMarkPaidDialog = false },
+      containerColor = themeState.cardColor,
+      title = { Text("Upload Proof & Mark Paid", fontWeight = FontWeight.Bold, fontSize = 16.sp) },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          Text(
+            "Payment proof screenshot is required before marking ${order.requestId} as Paid.",
+            fontSize = 12.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+          )
+          OutlinedButton(
+            onClick = {
+              proofPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            },
+            enabled = !isUploadingProof,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("upload_proof_screenshot_button")
+          ) {
+            if (isUploadingProof) {
+              CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+              Spacer(modifier = Modifier.width(8.dp))
+              Text("Uploading proof...")
+            } else {
+              Icon(Icons.Default.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
+              Spacer(modifier = Modifier.width(6.dp))
+              Text(if (uploadedProofDataUri.isNotBlank()) "Replace Proof Screenshot" else "Attach Proof Screenshot *")
+            }
+          }
+          if (uploadedProofDataUri.isNotBlank()) {
+            LivoMediaImage(
+              model = uploadedProofDataUri,
+              contentDescription = "Attached Payment Proof",
+              contentScale = ContentScale.Crop,
+              modifier = Modifier
+                .fillMaxWidth()
+                .height(110.dp)
+                .clip(RoundedCornerShape(10.dp))
+            )
+          }
+          OutlinedTextField(
+            value = txIdInput,
+            onValueChange = { txIdInput = it },
+            label = { Text("Transaction ID (optional)") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+          )
+          OutlinedTextField(
+            value = noteInput,
+            onValueChange = { noteInput = it },
+            label = { Text("Settlement Note") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+          )
+        }
+      },
+      confirmButton = {
+        Button(
+          enabled = !isUploadingProof && uploadedProofDataUri.isNotBlank(),
+          onClick = {
+            showMarkPaidDialog = false
+            onUpdateStatus("COMPLETED", noteInput, uploadedProofDataUri, txIdInput)
+          },
+          colors = ButtonDefaults.buttonColors(containerColor = SpeakingGreen),
+          modifier = Modifier.heightIn(min = 48.dp).testTag("confirm_mark_paid_button")
+        ) {
+          Text("Confirm Paid", color = Color.Black, fontWeight = FontWeight.Bold)
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { showMarkPaidDialog = false }) { Text("Cancel") }
+      }
+    )
+  }
+
+  if (showRejectDialog) {
+    var reason by remember { mutableStateOf("") }
+    AlertDialog(
+      onDismissRequest = { showRejectDialog = false },
+      containerColor = themeState.cardColor,
+      title = { Text("Reject Withdrawal?", fontWeight = FontWeight.Bold, fontSize = 16.sp) },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          Text(
+            "Held diamonds will be refunded automatically once (idempotent refund guard).",
+            fontSize = 12.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+          )
+          OutlinedTextField(
+            value = reason,
+            onValueChange = { reason = it },
+            label = { Text("Rejection Reason") },
+            placeholder = { Text("e.g. Invalid account number") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+          )
+        }
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            showRejectDialog = false
+            onUpdateStatus("REJECTED", reason.ifBlank { "Rejected by reseller" }, null, null)
+          },
+          colors = ButtonDefaults.buttonColors(containerColor = LivoRose),
+          modifier = Modifier.heightIn(min = 48.dp)
+        ) {
+          Text("Reject & Refund", color = Color.White, fontWeight = FontWeight.Bold)
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { showRejectDialog = false }) { Text("Cancel") }
+      }
+    )
+  }
+
+  if (showProofViewer && order.paymentProofUrl.isNotBlank()) {
+    PaymentProofViewerDialog(
+      imageUrl = order.paymentProofUrl,
+      title = "Payment Proof • ${order.requestId}",
+      transactionId = order.paymentTransactionId,
+      onDismiss = { showProofViewer = false }
+    )
   }
 }
 

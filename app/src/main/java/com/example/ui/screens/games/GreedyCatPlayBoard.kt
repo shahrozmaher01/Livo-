@@ -87,6 +87,14 @@ fun GreedyCatPlayableView(
   var isSubmittingResult by remember { mutableStateOf(false) }
   var matchSummary by remember { mutableStateOf<GreedyCatMatchSummary?>(null) }
   var restoredRunChecked by remember(userId, roomKey) { mutableStateOf(false) }
+  var playAgainCount by remember { mutableIntStateOf(0) }
+
+  LaunchedEffect(roomKey, runId, playAgainCount) {
+    if (roomKey.isNotBlank() && userId.isNotBlank()) {
+      val notifKey = if (playAgainCount > 0) runId else (roomSessionId ?: runId)
+      repository.greedyCat.notifyGreedyCatStarted(roomKey, notifKey)
+    }
+  }
 
   // Restore interrupted run cleanly if available
   LaunchedEffect(userId, roomKey) {
@@ -133,6 +141,7 @@ fun GreedyCatPlayableView(
     roundHistory = emptyList()
     isSubmittingResult = false
     matchSummary = null
+    playAgainCount += 1
   }
 
   fun persistRecoverySnapshot() {

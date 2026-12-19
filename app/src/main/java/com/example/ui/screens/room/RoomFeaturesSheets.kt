@@ -50,6 +50,7 @@ fun RoomMoreOptionsSheet(
   canMuteAll: Boolean = isOwner,
   canLockSeats: Boolean = isOwner,
   canDeleteMessages: Boolean = isOwner,
+  isCurrentUserSeated: Boolean = false,
   repository: LivoRepository,
   onSelectOption: (String) -> Unit,
   onDismiss: () -> Unit
@@ -59,7 +60,7 @@ fun RoomMoreOptionsSheet(
   val primaryText = MaterialTheme.colorScheme.onSurface
   val secondaryText = MaterialTheme.colorScheme.onSurfaceVariant
 
-  val options = remember(isOwner, canEditSettings, canManageNotices, canMuteAll, canLockSeats, canDeleteMessages) {
+  val options = remember(isOwner, canEditSettings, canManageNotices, canMuteAll, canLockSeats, canDeleteMessages, isCurrentUserSeated) {
     buildList {
       add(QuickOptionItem("INFO", "Room Info", Icons.Default.Info, LivoCyan))
       add(QuickOptionItem("MEMBERS", "Audience", Icons.Default.Groups, SpeakingGreen))
@@ -96,6 +97,9 @@ fun RoomMoreOptionsSheet(
       }
       add(QuickOptionItem("INVITE", "Invite Friends", Icons.Default.PersonAdd, LivoViolet))
       add(QuickOptionItem("SHARE", "Share Room", Icons.Default.Share, LivoCyan))
+      if (isCurrentUserSeated) {
+        add(QuickOptionItem("LEAVE_SEAT", "Leave Seat", Icons.Default.ExitToApp, LivoRose))
+      }
       add(QuickOptionItem("MINIMIZE", "Minimize", Icons.Default.PictureInPictureAlt, LivoCyan))
       add(QuickOptionItem("SAFETY", "Report/Safety", Icons.Default.Shield, LivoRose))
     }

@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,6 +53,7 @@ import com.example.ui.localization.livoStr
 import com.example.ui.screens.home.CreateRoomDialog
 import com.example.ui.screens.reels.StoryViewerDialog
 import com.example.ui.theme.*
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -95,6 +97,7 @@ fun ProfileScreen(
   // Real statistics from database
   val followingCount by repository.observeFollowingCount(userId).collectAsState(initial = 0)
   val followersCount by repository.observeFollowersCount(userId).collectAsState(initial = 0)
+  val uniqueVisitorsCount by repository.observeUniqueVisitorsCount(userId).collectAsState(initial = 0)
   val myRoom by repository.observeUserRoom(userId).collectAsState(initial = null)
   val myStories by repository.observeUserStories(userId).collectAsState(initial = emptyList())
   val levelProgress by repository.charmWealthLevels
@@ -158,7 +161,9 @@ fun ProfileScreen(
   var showFeedbackDialog by remember { mutableStateOf(false) }
   var showSettingsSheet by remember { mutableStateOf(false) }
   var showProfileStoryViewer by remember { mutableStateOf(false) }
-  val mutualFriends by repository.observeMutualFriends().collectAsState(initial = emptyList())
+  var isRefreshing by remember { mutableStateOf(false) }
+  var activeSocialListType by remember { mutableStateOf<SocialListType?>(null) }
+  var selectedSocialUser by remember { mutableStateOf<UserEntity?>(null) }
   val agencies by repository.observeAgencies().collectAsState(initial = emptyList())
   var myAgencyMembership by remember(userId) { mutableStateOf<AgencyMemberEntity?>(null) }
   LaunchedEffect(userId, agencies) {
@@ -167,6 +172,7 @@ fun ProfileScreen(
   val myAgency = remember(agencies, myAgencyMembership, userId) {
     agencies.firstOrNull { it.ownerId == userId || it.id == myAgencyMembership?.agencyId }
   }
+  val mutualFriends by repository.observeMutualFriends().collectAsState(initial = emptyList())
   val allReels by repository.reels.collectAsState()
   val myLivoPosts = remember(allReels, userId) {
     allReels.filter { it.creatorId == userId }
@@ -236,11 +242,26 @@ fun ProfileScreen(
       }
     }
 
-    LazyColumn(
-      contentPadding = PaddingValues(top = 12.dp, bottom = 72.dp),
+    PullToRefreshBox(
+      isRefreshing = isRefreshing,
+      onRefresh = {
+        if (!isRefreshing) {
+          isRefreshing = true
+          coroutineScope.launch {
+            runCatching { repository.refreshHomeRooms() }
+            delay(350)
+            isRefreshing = false
+          }
+        }
+      },
       modifier = Modifier
         .fillMaxSize()
         .statusBarsPadding()
+        .testTag("profile_pull_refresh")
+    ) {
+    LazyColumn(
+      contentPadding = PaddingValues(top = 12.dp, bottom = 72.dp),
+      modifier = Modifier.fillMaxSize()
     ) {
       // User Profile Header (wrapped in equipped ProfileCard decoration if active)
       item {
@@ -291,7 +312,7 @@ fun ProfileScreen(
                   photoUrl = currentUser?.avatarUrl,
                   frameUrl = currentUser?.activeFrameUrl,
                   equippedFrameId = currentUser?.equippedFrameId ?: "frame_none",
-                  size = 84.dp
+                  size = 64.dp
                 )
                 if (isUploadingAvatar) {
                   Box(
@@ -514,33 +535,23 @@ fun ProfileScreen(
                   val b = badgeMap[assign.badgeId]
                   if (b != null) {
                     Surface(
-                      shape = RoundedCornerShape(10.dp),
+                      shape = CircleShape,
                       color = elevatedBg,
-                      border = BorderStroke(0.8.dp, LivoGold.copy(alpha = 0.55f))
+                      border = BorderStroke(0.9.dp, LivoGold.copy(alpha = 0.65f)),
+                      modifier = Modifier.size(28.dp)
                     ) {
-                      Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                      ) {
+                      Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
                         if (b.imageUrl.isNotBlank()) {
                           LivoMediaImage(
                             model = b.imageUrl,
                             contentDescription = b.name,
                             modifier = Modifier
-                              .size(16.dp)
+                              .size(20.dp)
                               .clip(CircleShape)
                           )
                         } else {
-                          Text(b.iconEmoji, fontSize = 12.sp)
+                          Text(b.iconEmoji, fontSize = 14.sp)
                         }
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Text(
-                          text = b.name,
-                          color = textPrimaryColor,
-                          fontSize = 10.5.sp,
-                          fontWeight = FontWeight.SemiBold,
-                          maxLines = 1
-                        )
                       }
                     }
                   }
@@ -551,90 +562,21 @@ fun ProfileScreen(
         }
         }
 
-        // Gender, DOB, Mutual Friends, Agency & Decorations Strip
-        val activeDecorationsCount = remember(userDecorations, nowMillis) {
-          userDecorations.count { it.expiresAt <= 0L || it.expiresAt > nowMillis }
-        }
-        val cleanGender = currentUser?.gender?.takeIf { it.isNotBlank() && !it.equals("unspecified", true) }
-        val cleanDob = currentUser?.dateOfBirth?.takeIf { it.isNotBlank() }
-        if (cleanGender != null || cleanDob != null || myAgency != null || mutualFriends.isNotEmpty() || activeDecorationsCount > 0) {
+        // Compact Gender Icon + Auto-calculated Age only (no raw DOB, Mutual Friends, Agency, or Decorations chips on Mine)
+        val hasGenderOrAge = !currentUser?.gender.isNullOrBlank() && !currentUser?.gender.equals("unspecified", true) ||
+          computeAgeFromDob(currentUser?.dateOfBirth) != null
+        if (hasGenderOrAge) {
           Spacer(modifier = Modifier.height(10.dp))
-          LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.Start
           ) {
-            if (cleanGender != null) {
-              item {
-                Surface(shape = RoundedCornerShape(10.dp), color = cardBg, border = BorderStroke(0.7.dp, borderColor)) {
-                  Text(
-                    text = "Gender: $cleanGender",
-                    color = textSecondaryColor,
-                    fontSize = 11.sp,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                  )
-                }
-              }
-            }
-            if (cleanDob != null) {
-              item {
-                val dobVisibility = if (currentUser?.showDobPublicly == true) "Public" else "Private"
-                Surface(shape = RoundedCornerShape(10.dp), color = cardBg, border = BorderStroke(0.7.dp, borderColor)) {
-                  Text(
-                    text = "DOB: $cleanDob ($dobVisibility)",
-                    color = textSecondaryColor,
-                    fontSize = 11.sp,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                  )
-                }
-              }
-            }
-            item {
-              Surface(shape = RoundedCornerShape(10.dp), color = cardBg, border = BorderStroke(0.7.dp, LivoCyan.copy(alpha = 0.4f))) {
-                Text(
-                  text = "Mutual Friends: ${mutualFriends.size}",
-                  color = LivoCyan,
-                  fontSize = 11.sp,
-                  fontWeight = FontWeight.SemiBold,
-                  modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                )
-              }
-            }
-            if (myAgency != null) {
-              item {
-                Surface(
-                  shape = RoundedCornerShape(10.dp),
-                  color = cardBg,
-                  border = BorderStroke(0.7.dp, LivoGold.copy(alpha = 0.45f)),
-                  modifier = Modifier.clickable { onOpenAgency() }
-                ) {
-                  Text(
-                    text = "Agency: ${myAgency.name} (#${myAgency.agencyCode})",
-                    color = LivoGold,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                  )
-                }
-              }
-            }
-            if (activeDecorationsCount > 0) {
-              item {
-                Surface(
-                  shape = RoundedCornerShape(10.dp),
-                  color = cardBg,
-                  border = BorderStroke(0.7.dp, Color(0xFFA855F7).copy(alpha = 0.5f)),
-                  modifier = Modifier.clickable { onOpenBackpack() }
-                ) {
-                  Text(
-                    text = "✨ $activeDecorationsCount Decorations",
-                    color = Color(0xFFC084FC),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                  )
-                }
-              }
-            }
+            GenderAgeCompactBadge(
+              gender = currentUser?.gender,
+              dateOfBirth = currentUser?.dateOfBirth
+            )
           }
         }
 
@@ -643,19 +585,44 @@ fun ProfileScreen(
 
       // 4-Column Horizontal Statistics
       item {
+        val displayVisitorsCount = maxOf(uniqueVisitorsCount, currentUser?.visitorsCount ?: 0)
         Row(
           modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp),
           verticalAlignment = Alignment.CenterVertically
         ) {
-          StatColumn(count = "$followingCount", label = "Following", modifier = Modifier.weight(1f))
+          StatColumn(
+            count = "$followingCount",
+            label = "Following",
+            modifier = Modifier
+              .weight(1f)
+              .minimumInteractiveComponentSize()
+              .clickable { activeSocialListType = SocialListType.FOLLOWING }
+              .testTag("profile_following_stat")
+          )
           Box(modifier = Modifier.width(0.8.dp).height(26.dp).background(borderColor))
-          StatColumn(count = "$followersCount", label = "Fans", modifier = Modifier.weight(1f))
+          StatColumn(
+            count = "$followersCount",
+            label = "Fans",
+            modifier = Modifier
+              .weight(1f)
+              .minimumInteractiveComponentSize()
+              .clickable { activeSocialListType = SocialListType.FOLLOWERS }
+              .testTag("profile_fans_stat")
+          )
           Box(modifier = Modifier.width(0.8.dp).height(26.dp).background(borderColor))
           StatColumn(count = "${mutualFriends.size}", label = "Friends", modifier = Modifier.weight(1f))
           Box(modifier = Modifier.width(0.8.dp).height(26.dp).background(borderColor))
-          StatColumn(count = "${currentUser?.visitorsCount ?: 0}", label = "Visitors", modifier = Modifier.weight(1f))
+          StatColumn(
+            count = "$displayVisitorsCount",
+            label = "Visitors",
+            modifier = Modifier
+              .weight(1f)
+              .minimumInteractiveComponentSize()
+              .clickable { activeSocialListType = SocialListType.VISITORS }
+              .testTag("profile_visitors_stat")
+          )
         }
 
         Spacer(modifier = Modifier.height(14.dp))
@@ -721,15 +688,14 @@ fun ProfileScreen(
         Spacer(modifier = Modifier.height(12.dp))
       }
 
-      // Active Couple Card + Assigned Badges (Charm & Wealth level cards moved inside My Level sheet)
-      item {
-        Column(
-          verticalArrangement = Arrangement.spacedBy(10.dp),
-          modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 14.dp)
-        ) {
-          if (activeCouple != null && activeCouple!!.status.equals("ACTIVE", true)) {
+      // Active Couple Card only (compact profile_couple_card removed from Mine; CP List row remains below)
+      if (activeCouple != null && activeCouple!!.status.equals("ACTIVE", true)) {
+        item {
+          Box(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 14.dp)
+          ) {
             FullCpRelationshipCard(
               relationship = activeCouple,
               levelDesign = cpLevelDesign,
@@ -737,55 +703,9 @@ fun ProfileScreen(
               onClick = onOpenCpDetails
             )
           }
-          Card(
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = cardBg),
-            border = BorderStroke(1.dp, LivoRose.copy(alpha = 0.45f)),
-            modifier = Modifier
-              .fillMaxWidth()
-              .clickable { onOpenCpDetails() }
-              .testTag("profile_couple_card")
-          ) {
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.SpaceBetween,
-              modifier = Modifier.padding(12.dp)
-            ) {
-              val partnerName = activeCouple?.let { rel ->
-                if (rel.partnerOneId == userId) rel.partnerTwoName else rel.partnerOneName
-              }
-              Column(modifier = Modifier.weight(1f)) {
-                Text(
-                  text = if (partnerName != null) "💞 ${activeCouple?.relationshipTitle}: $partnerName" else "💖 Couple (CP) Space",
-                  color = textPrimaryColor,
-                  fontWeight = FontWeight.Bold,
-                  fontSize = 13.5.sp
-                )
-                Text(
-                  text = if (activeCouple != null) "CP Lv.${activeCouple?.coupleLevel} • ${activeCouple?.couplePoints} shared pts"
-                  else if (pendingCpCount > 0) "$pendingCpCount pending CP request(s) waiting"
-                  else "Search Livo ID to bind a Couple (50,000 Coins)",
-                  color = if (pendingCpCount > 0) LivoGold else textSecondaryColor,
-                  fontSize = 11.sp
-                )
-              }
-              if (pendingCpCount > 0) {
-                Surface(shape = CircleShape, color = LivoRose) {
-                  Text(
-                    "$pendingCpCount",
-                    color = Color.White,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                  )
-                }
-              }
-              Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Open CP Space", tint = LivoRose)
-            }
-          }
-        }
 
-        Spacer(modifier = Modifier.height(12.dp))
+          Spacer(modifier = Modifier.height(12.dp))
+        }
       }
 
       // Menu List Container 2A (VIP Center, Badge Center, CP List)
@@ -1079,6 +999,7 @@ fun ProfileScreen(
           Spacer(modifier = Modifier.height(16.dp))
         }
       }
+    }
     }
   }
 
@@ -1946,6 +1867,30 @@ fun ProfileScreen(
       initialStoryId = myStories.first().id,
       repository = repository,
       onDismiss = { showProfileStoryViewer = false }
+    )
+  }
+
+  activeSocialListType?.let { listType ->
+    if (userId.isNotBlank()) {
+      SocialListSheet(
+        profileUserId = userId,
+        listType = listType,
+        repository = repository,
+        onUserClick = { clicked ->
+          activeSocialListType = null
+          selectedSocialUser = clicked
+        },
+        onDismiss = { activeSocialListType = null }
+      )
+    }
+  }
+
+  selectedSocialUser?.let { target ->
+    UserProfileSheet(
+      user = target,
+      repository = repository,
+      onDismiss = { selectedSocialUser = null },
+      onOpenChat = { _ -> selectedSocialUser = null }
     )
   }
 }

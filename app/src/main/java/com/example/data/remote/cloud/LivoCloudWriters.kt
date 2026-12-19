@@ -319,6 +319,35 @@ class LivoCloudWriters(
     }
   }
 
+  suspend fun syncProfileVisit(visit: ProfileVisitEntity, isNewUniqueVisitor: Boolean): Result<Unit> {
+    val firestore = db() ?: return Result.success(Unit)
+    val uid = authUid() ?: return Result.success(Unit)
+    val targetId = sanitizeDocId(visit.profileUserId)
+    val visitorId = sanitizeDocId(visit.visitorUserId)
+    if (uid != visitorId || targetId == visitorId) return Result.success(Unit)
+    val pubRef = firestore.collection("public_profiles").document(targetId)
+    val visitRef = pubRef.collection("visitors").document(visitorId)
+    return try {
+      visitRef.set(FirestoreMappers.profileVisitToMap(visit)).await()
+      if (isNewUniqueVisitor) {
+        runCatching {
+          pubRef.update(
+            mapOf(
+              "visitorsCount" to FieldValue.increment(1L),
+              "updatedAt" to FieldValue.serverTimestamp()
+            )
+          ).await()
+        }
+      }
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.WRITE, visitRef.path)
+      Result.failure(e)
+    }
+  }
+
   // =========================================================================
   // Wallet, Ledger Transactions, Notifications & Inventory
   // =========================================================================
@@ -1422,6 +1451,10 @@ class LivoCloudWriters(
           "status" to req.status,
           "adminNote" to req.adminNote?.take(300),
           "processedAt" to req.processedAt,
+          "paymentProofUrl" to req.paymentProofUrl.take(450_000),
+          "paymentTransactionId" to req.paymentTransactionId.take(128),
+          "settlementUpdatedAt" to req.settlementUpdatedAt,
+          "diamondRefunded" to req.diamondRefunded,
           "updatedAt" to FieldValue.serverTimestamp()
         )
         @Suppress("UNCHECKED_CAST")

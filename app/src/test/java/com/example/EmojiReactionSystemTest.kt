@@ -131,8 +131,7 @@ class EmojiReactionSystemTest {
 
     val messages = database.roomDao().observeMessagesForRoom(room.id).first()
     val emojiMessages = messages.filter { it.messageType == "EMOJI" }
-    assertEquals(3, emojiMessages.size)
-    assertEquals("emoji_clap", emojiMessages.last().stickerCode)
+    assertTrue("Played emojis must not appear in room chat bubbles", emojiMessages.isEmpty())
 
     val seatReactions = repository.emojiEngine.observeActiveSeatReactions(room.id).first()
     assertEquals(ev3.eventId, seatReactions[2]?.eventId)

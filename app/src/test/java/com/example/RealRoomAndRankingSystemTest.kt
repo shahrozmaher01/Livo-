@@ -342,7 +342,7 @@ class RealRoomAndRankingSystemTest {
 
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithText("No Live Rooms Available").assertIsDisplayed()
-    composeTestRule.onNodeWithText("+ Create Room").assertIsDisplayed()
+    composeTestRule.onNodeWithText("+ Create Room").assertDoesNotExist()
     composeTestRule.onNodeWithText("Ranking data will appear when users become active.").assertIsDisplayed()
 
     showUi.value = false

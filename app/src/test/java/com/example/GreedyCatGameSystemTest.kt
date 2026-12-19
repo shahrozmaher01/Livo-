@@ -108,6 +108,8 @@ class GreedyCatGameSystemTest {
   @After
   fun tearDown() {
     runBlocking { repository.leaveCurrentRoomSuspending() }
+    repository.shutdown()
+    Thread.sleep(80)
     database.close()
   }
 

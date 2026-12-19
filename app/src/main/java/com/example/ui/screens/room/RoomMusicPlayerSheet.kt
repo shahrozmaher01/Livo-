@@ -133,7 +133,7 @@ fun RoomMusicPlayerSheet(
           Column {
             Text("Room Music Player", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
             Text(
-              text = if (canControl) "Live Sync • Controller Active" else "Live Sync • Listener Mode",
+              text = if (canControl) "Live Sync • All Participants" else "Live Sync • Listener Mode",
               color = if (canControl) SpeakingGreen else LivoGoldLight,
               fontSize = 11.sp
             )

@@ -107,6 +107,27 @@ interface UserDao {
 
   @Query("UPDATE users SET ownedRoomId = :roomId WHERE id = :userId")
   suspend fun updateOwnedRoomId(userId: String, roomId: String?)
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun upsertProfileVisit(visit: ProfileVisitEntity)
+
+  @Query("SELECT * FROM profile_visits WHERE id = :id LIMIT 1")
+  suspend fun getProfileVisitById(id: String): ProfileVisitEntity?
+
+  @Query("SELECT * FROM profile_visits WHERE profileUserId = :profileUserId ORDER BY visitedAt DESC LIMIT :limit OFFSET :offset")
+  suspend fun getProfileVisitsPaged(profileUserId: String, limit: Int, offset: Int): List<ProfileVisitEntity>
+
+  @Query("SELECT * FROM profile_visits WHERE profileUserId = :profileUserId ORDER BY visitedAt DESC LIMIT 150")
+  fun observeProfileVisits(profileUserId: String): Flow<List<ProfileVisitEntity>>
+
+  @Query("SELECT COUNT(*) FROM profile_visits WHERE profileUserId = :profileUserId")
+  fun observeUniqueVisitorsCount(profileUserId: String): Flow<Int>
+
+  @Query("SELECT u.* FROM users u INNER JOIN follows f ON u.id = f.followerId WHERE f.followingId = :userId ORDER BY f.createdAt DESC LIMIT :limit OFFSET :offset")
+  suspend fun getFollowersPaged(userId: String, limit: Int, offset: Int): List<UserEntity>
+
+  @Query("SELECT u.* FROM users u INNER JOIN follows f ON u.id = f.followingId WHERE f.followerId = :userId ORDER BY f.createdAt DESC LIMIT :limit OFFSET :offset")
+  suspend fun getFollowingPaged(userId: String, limit: Int, offset: Int): List<UserEntity>
 }
 
 @Dao

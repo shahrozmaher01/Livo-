@@ -201,15 +201,6 @@ class EmojiReactionEngine(
     emitLargeReaction: Boolean
   ): Result<RoomEmojiEventEntity> = withContext(Dispatchers.IO) {
     val user = getCurrentUser() ?: return@withContext Result.failure(IllegalStateException("Not logged in"))
-    val chatRes = roomEngineProvider().sendRoomChatMessage(
-      roomId = roomId,
-      content = emojiSymbol.ifBlank { emojiName },
-      messageType = "EMOJI",
-      stickerCode = emojiId
-    )
-    if (chatRes.isFailure) {
-      return@withContext Result.failure(chatRes.exceptionOrNull() ?: IllegalStateException("Unable to send emoji"))
-    }
 
     recordQuickEmojiUsage(
       userId = user.id,

@@ -13,6 +13,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -31,8 +32,10 @@ import com.example.ui.components.LivoBrandLogo
 import com.example.ui.components.LivoMediaImage
 import com.example.ui.components.LivoTopBar
 import com.example.ui.theme.*
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RoomsHubScreen(
   repository: LivoRepository,
@@ -59,6 +62,8 @@ fun RoomsHubScreen(
   var createError by remember { mutableStateOf<String?>(null) }
   var isOpeningMyRoom by remember { mutableStateOf(false) }
   var showClearRecentConfirm by remember { mutableStateOf(false) }
+  var isRefreshing by remember { mutableStateOf(false) }
+  val themeState = LocalLivoThemeState.current
   var pendingUnfollowItem by remember { mutableStateOf<LivoRepository.RoomSummaryCardItem?>(null) }
 
   Scaffold(
@@ -68,8 +73,25 @@ fun RoomsHubScreen(
         onBackClick = onBackClick
       )
     },
-    containerColor = Color(0xFF070B18)
+    containerColor = themeState.screenContainerColor
   ) { innerPadding ->
+    PullToRefreshBox(
+      isRefreshing = isRefreshing,
+      onRefresh = {
+        if (!isRefreshing) {
+          isRefreshing = true
+          scope.launch {
+            runCatching { repository.refreshHomeRooms() }
+            delay(350)
+            isRefreshing = false
+          }
+        }
+      },
+      modifier = Modifier
+        .fillMaxSize()
+        .padding(innerPadding)
+        .testTag("rooms_hub_pull_refresh")
+    ) {
     LazyColumn(
       contentPadding = PaddingValues(
         start = 16.dp,
@@ -80,7 +102,6 @@ fun RoomsHubScreen(
       verticalArrangement = Arrangement.spacedBy(16.dp),
       modifier = Modifier
         .fillMaxSize()
-        .padding(innerPadding)
         .testTag("rooms_hub_screen")
     ) {
       // =========================================================================
@@ -370,6 +391,7 @@ fun RoomsHubScreen(
           )
         }
       }
+    }
     }
   }
 

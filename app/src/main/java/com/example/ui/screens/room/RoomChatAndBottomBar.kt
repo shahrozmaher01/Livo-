@@ -59,10 +59,13 @@ fun RoomChatStream(
 ) {
   val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
   var pageSize by remember { mutableStateOf(50) }
-  val visibleMessages = remember(messages, pageSize) {
-    if (messages.size > pageSize) messages.takeLast(pageSize) else messages
+  val chatMessages = remember(messages) {
+    messages.filterNot { it.messageType == "EMOJI" }
   }
-  val hasEarlier = messages.size > visibleMessages.size
+  val visibleMessages = remember(chatMessages, pageSize) {
+    if (chatMessages.size > pageSize) chatMessages.takeLast(pageSize) else chatMessages
+  }
+  val hasEarlier = chatMessages.size > visibleMessages.size
 
   LazyColumn(
     state = listState,
@@ -72,7 +75,7 @@ fun RoomChatStream(
       .fillMaxWidth()
       .testTag("room_chat_list")
   ) {
-    if (messages.isEmpty()) {
+    if (chatMessages.isEmpty()) {
       item(key = "chat_empty_state") {
         Surface(
           shape = RoundedCornerShape(12.dp),
@@ -98,7 +101,7 @@ fun RoomChatStream(
           ) {
             TextButton(onClick = { pageSize += 50 }) {
               Text(
-                text = "Load earlier messages (${messages.size - visibleMessages.size} more)",
+                text = "Load earlier messages (${chatMessages.size - visibleMessages.size} more)",
                 color = LivoCyanLight,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold
@@ -136,16 +139,39 @@ fun RoomChatStream(
           }
         }
         "JOIN", "LEAVE", "SYSTEM" -> {
+          val sysSenderUser = msg.senderId?.let { usersById[it] }
+          val sysAvatar = msg.senderAvatar.orEmpty().ifBlank { sysSenderUser?.avatarUrl.orEmpty() }
+          val isActivityWithUser = msg.messageType == "SYSTEM" && (!msg.senderId.isNullOrBlank() || sysAvatar.isNotBlank()) && msg.senderName != "Livo Games"
           Surface(
             shape = RoundedCornerShape(10.dp),
-            color = Color(0x6612152A)
+            color = if (isActivityWithUser && msg.content.contains("Greedy Cat", ignoreCase = true)) Color(0x99281D4D) else Color(0x6612152A),
+            border = if (isActivityWithUser && msg.content.contains("Greedy Cat", ignoreCase = true)) BorderStroke(0.6.dp, LivoGold.copy(alpha = 0.55f)) else null
           ) {
-            Text(
-              text = if (msg.messageType == "SYSTEM") msg.content else "${msg.senderName} ${msg.content}",
-              color = if (msg.messageType == "JOIN") LivoCyanLight else TextTertiary,
-              fontSize = 11.sp,
-              modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-            )
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+              modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+            ) {
+              if (isActivityWithUser) {
+                UserAvatar(
+                  photoUrl = sysAvatar,
+                  frameUrl = sysSenderUser?.activeFrameUrl,
+                  equippedFrameId = sysSenderUser?.equippedFrameId,
+                  size = 22.dp,
+                  onClick = { msg.senderId?.let(onSenderClick) }
+                )
+              }
+              Text(
+                text = if (msg.messageType == "SYSTEM") msg.content else "${msg.senderName} ${msg.content}",
+                color = when {
+                  isActivityWithUser && msg.content.contains("Greedy Cat", ignoreCase = true) -> LivoGoldLight
+                  msg.messageType == "JOIN" -> LivoCyanLight
+                  else -> TextTertiary
+                },
+                fontSize = 11.sp,
+                fontWeight = if (isActivityWithUser && msg.content.contains("Greedy Cat", ignoreCase = true)) FontWeight.SemiBold else FontWeight.Normal
+              )
+            }
           }
         }
         "ANNOUNCEMENT" -> {
@@ -466,7 +492,7 @@ fun RoomBottomControlBar(
             .size(48.dp)
             .clip(CircleShape)
             .clickable {
-              openCuteShowcaseOnOpen = true
+              openCuteShowcaseOnOpen = false
               showEmojiTray = true
             }
             .testTag("room_animated_emoji_button")
@@ -554,36 +580,50 @@ fun RoomBottomControlBar(
         .fillMaxWidth()
         .padding(horizontal = 8.dp, vertical = 8.dp)
     ) {
-      // Mic Toggle (48dp touch target)
+      // Mic Toggle (compact 38dp visual inside 48dp accessible touch target)
       IconButton(
         onClick = onToggleMic,
         modifier = Modifier
           .size(48.dp)
-          .clip(CircleShape)
-          .background(if (isMuted) DarkSurfaceElevated else SpeakingGreen)
           .testTag("room_mic_button")
       ) {
-        Icon(
-          imageVector = if (isMuted) Icons.Default.MicOff else Icons.Default.Mic,
-          contentDescription = if (isMuted) "Unmute Mic" else "Mute Mic",
-          tint = Color.White
-        )
+        Box(
+          contentAlignment = Alignment.Center,
+          modifier = Modifier
+            .size(38.dp)
+            .clip(CircleShape)
+            .background(if (isMuted) DarkSurfaceElevated else SpeakingGreen)
+        ) {
+          Icon(
+            imageVector = if (isMuted) Icons.Default.MicOff else Icons.Default.Mic,
+            contentDescription = if (isMuted) "Unmute Mic" else "Mute Mic",
+            tint = Color.White,
+            modifier = Modifier.size(18.dp)
+          )
+        }
       }
 
-      // Speaker Mute Toggle (Double Mute system - independent from Mic)
+      // Speaker Mute Toggle (compact 38dp visual inside 48dp accessible touch target)
       IconButton(
         onClick = onToggleSpeakerMute,
         modifier = Modifier
           .size(48.dp)
-          .clip(CircleShape)
-          .background(if (isSpeakerMuted) LivoRose.copy(alpha = 0.85f) else DarkSurfaceElevated)
           .testTag("room_speaker_button")
       ) {
-        Icon(
-          imageVector = if (isSpeakerMuted) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
-          contentDescription = if (isSpeakerMuted) "Unmute Speaker" else "Mute Speaker",
-          tint = Color.White
-        )
+        Box(
+          contentAlignment = Alignment.Center,
+          modifier = Modifier
+            .size(38.dp)
+            .clip(CircleShape)
+            .background(if (isSpeakerMuted) LivoRose.copy(alpha = 0.85f) else DarkSurfaceElevated)
+        ) {
+          Icon(
+            imageVector = if (isSpeakerMuted) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
+            contentDescription = if (isSpeakerMuted) "Unmute Speaker" else "Mute Speaker",
+            tint = Color.White,
+            modifier = Modifier.size(18.dp)
+          )
+        }
       }
 
       // Chat Input Field + Send (multiline, stays visible above keyboard)
@@ -628,25 +668,6 @@ fun RoomBottomControlBar(
           .heightIn(min = 48.dp, max = 112.dp)
           .testTag("room_chat_input")
       )
-
-      // Emoji & Sticker Button
-      IconButton(
-        onClick = {
-          openCuteShowcaseOnOpen = false
-          showEmojiTray = !showEmojiTray
-        },
-        modifier = Modifier
-          .size(48.dp)
-          .clip(CircleShape)
-          .background(if (showEmojiTray) LivoViolet else DarkSurfaceElevated)
-          .testTag("room_emoji_sticker_button")
-      ) {
-        Icon(
-          imageVector = Icons.Default.EmojiEmotions,
-          contentDescription = "Emojis and Stickers",
-          tint = if (showEmojiTray) Color.White else LivoGoldLight
-        )
-      }
 
       // Virtual Gift Button
       IconButton(

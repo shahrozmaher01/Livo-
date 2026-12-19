@@ -159,9 +159,10 @@ class Converters {
     CpCardDesignEntity::class,
     ProfileCardEntity::class,
     FloatingScreenEntity::class,
-    AdminBadgeConfigEntity::class
+    AdminBadgeConfigEntity::class,
+    ProfileVisitEntity::class
   ],
-  version = 19,
+  version = 20,
   exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -2065,6 +2066,32 @@ abstract class LivoDatabase : RoomDatabase() {
       }
     }
 
+    val MIGRATION_19_20 = object : Migration(19, 20) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE payout_requests ADD COLUMN paymentProofUrl TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE payout_requests ADD COLUMN paymentTransactionId TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE payout_requests ADD COLUMN accountHolderName TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE payout_requests ADD COLUMN maskedAccountDetails TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE payout_requests ADD COLUMN settlementUpdatedAt INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE payout_requests ADD COLUMN diamondRefunded INTEGER NOT NULL DEFAULT 0")
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `profile_visits` (
+            `id` TEXT NOT NULL,
+            `profileUserId` TEXT NOT NULL,
+            `visitorUserId` TEXT NOT NULL,
+            `visitorLivoId` INTEGER NOT NULL,
+            `visitorName` TEXT NOT NULL,
+            `visitorAvatar` TEXT NOT NULL,
+            `visitedAt` INTEGER NOT NULL,
+            `visitCount` INTEGER NOT NULL,
+            PRIMARY KEY(`id`)
+          )
+          """.trimIndent()
+        )
+      }
+    }
+
     fun getDatabase(context: Context): LivoDatabase {
       return INSTANCE ?: synchronized(this) {
         val instance = Room.databaseBuilder(
@@ -2087,7 +2114,8 @@ abstract class LivoDatabase : RoomDatabase() {
             MIGRATION_15_16,
             MIGRATION_16_17,
             MIGRATION_17_18,
-            MIGRATION_18_19
+            MIGRATION_18_19,
+            MIGRATION_19_20
           )
           .fallbackToDestructiveMigration()
           .build()

@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -204,6 +205,8 @@ fun AnimatedCosmeticImage(
   }
 }
 
+const val AVATAR_FRAME_SCALE_FACTOR = 1.95f
+
 @Composable
 fun UserAvatar(
   photoUrl: String?,
@@ -211,12 +214,16 @@ fun UserAvatar(
   size: Dp = 56.dp,
   isSpeaking: Boolean = false,
   equippedFrameId: String? = null,
+  frameScale: Float = AVATAR_FRAME_SCALE_FACTOR,
   fallbackIcon: ImageVector = Icons.Default.Person,
   modifier: Modifier = Modifier,
   onClick: (() -> Unit)? = null
 ) {
   val cleanFrameUrl = frameUrl?.trim().orEmpty()
   val cleanPhotoUrl = photoUrl?.trim().orEmpty()
+  val cleanFrameId = equippedFrameId?.trim().orEmpty()
+  val hasBuiltInFrame = cleanFrameId.isNotBlank() && cleanFrameId != "frame_none"
+  val hasFrame = cleanFrameUrl.isNotBlank() || hasBuiltInFrame
 
   val infiniteTransition = rememberInfiniteTransition(label = "user_avatar_pulse")
   val pulseScale by infiniteTransition.animateFloat(
@@ -229,7 +236,7 @@ fun UserAvatar(
     label = "speaking_pulse"
   )
 
-  val outerFrameSize = if (cleanFrameUrl.isNotBlank()) size * 1.30f else size
+  val outerFrameSize = if (hasFrame) size * frameScale else size
   val interactiveMod = if (onClick != null) {
     Modifier
       .minimumInteractiveComponentSize()
@@ -242,7 +249,7 @@ fun UserAvatar(
     contentAlignment = Alignment.Center,
     modifier = modifier
       .then(interactiveMod)
-      .size(outerFrameSize)
+      .size(size)
   ) {
     if (isSpeaking) {
       Box(
@@ -291,7 +298,7 @@ fun UserAvatar(
         contentDescription = "Avatar Frame",
         contentScale = ContentScale.Fit,
         modifier = Modifier
-          .size(outerFrameSize)
+          .requiredSize(outerFrameSize)
           .testTag("user_avatar_frame_overlay")
       )
     } else {
@@ -299,6 +306,7 @@ fun UserAvatar(
         avatarUrl = cleanPhotoUrl,
         frameId = equippedFrameId,
         size = size,
+        frameScale = frameScale,
         isSpeaking = isSpeaking,
         onClick = null
       )

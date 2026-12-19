@@ -79,16 +79,19 @@ fun RoomThemeBackground(
       )
     }
 
-    // 2. Contrast & Theme Scrim (keeps seats & chat crisp)
+    // 2. Contrast & Theme Scrim (subtle when custom wallpaper is active so artwork shows clearly)
+    val startAlpha = if (customBg.isNotBlank()) 0.18f else 0.78f
+    val midAlpha = if (customBg.isNotBlank()) 0.12f else 0.62f
+    val endAlpha = if (customBg.isNotBlank()) 0.28f else 0.92f
     Box(
       modifier = Modifier
         .fillMaxSize()
         .background(
           Brush.verticalGradient(
             listOf(
-              Color(theme.bgStartArgb).copy(alpha = 0.78f),
-              Color(theme.bgMidArgb).copy(alpha = 0.62f),
-              Color(theme.bgEndArgb).copy(alpha = 0.92f)
+              Color(theme.bgStartArgb).copy(alpha = startAlpha),
+              Color(theme.bgMidArgb).copy(alpha = midAlpha),
+              Color(theme.bgEndArgb).copy(alpha = endAlpha)
             )
           )
         )

@@ -564,7 +564,7 @@
     },
     "PayoutRequest": {
       "title": "PayoutRequest",
-      "description": "User diamond withdrawal request reviewed by Official/Admin.",
+      "description": "User diamond withdrawal request reviewed by Official/Admin or assigned Coin Reseller.",
       "type": "object",
       "properties": {
         "requestId": { "type": "string" },
@@ -575,8 +575,16 @@
         "payoutUsdAmount": { "type": "number" },
         "paymentMethod": { "type": "string" },
         "accountDetails": { "type": "string" },
-        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "accountHolderName": { "type": "string" },
+        "maskedAccountDetails": { "type": "string" },
+        "resellerUserId": { "type": "string" },
+        "resellerName": { "type": "string" },
+        "paymentProofUrl": { "type": "string" },
+        "paymentTransactionId": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "ACCEPTED", "PROCESSING", "PAID", "COMPLETED", "APPROVED", "REJECTED", "CANCELLED"] },
         "adminNote": { "type": "string" },
+        "diamondRefunded": { "type": "boolean" },
+        "settlementUpdatedAt": { "type": "integer" },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())" }
       },
@@ -1166,6 +1174,24 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["achievementId", "title", "description", "targetType", "targetValue", "freeRewardPoints", "isEnabled", "updatedAt"]
+    },
+    "ProfileVisitor": {
+      "title": "ProfileVisitor",
+      "description": "Deduplicated profile visitor log keyed by visitorId under /public_profiles/{userId}/visitors/{visitorId}.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "profileUserId": { "type": "string" },
+        "visitorUserId": { "type": "string" },
+        "visitorLivoId": { "type": "integer" },
+        "visitorName": { "type": "string" },
+        "visitorAvatar": { "type": "string" },
+        "visitorEquippedFrameId": { "type": "string" },
+        "visitedAtMillis": { "type": "integer" },
+        "visitCount": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["profileUserId", "visitorUserId", "visitedAtMillis", "updatedAt"]
     }
   },
   "firestore": {
@@ -1196,6 +1222,10 @@
     "/public_profiles/{userId}": {
       "schema": "PublicProfile",
       "description": "Non-PII directory of active Livo users."
+    },
+    "/public_profiles/{userId}/visitors/{visitorId}": {
+      "schema": "ProfileVisitor",
+      "description": "Deduplicated visitors who opened this user's profile."
     },
     "/users/{userId}/wallet/{walletId}": {
       "schema": "CoinWallet",

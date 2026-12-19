@@ -787,6 +787,12 @@ object FirestoreMappers {
       "exchangeRate" to req.exchangeRate,
       "estimatedCashAmount" to req.estimatedCashAmount,
       "currencyCode" to req.currencyCode.take(16).ifBlank { "USD" },
+      "paymentProofUrl" to req.paymentProofUrl.take(450_000),
+      "paymentTransactionId" to req.paymentTransactionId.take(128),
+      "accountHolderName" to req.accountHolderName.take(120),
+      "maskedAccountDetails" to req.maskedAccountDetails.take(240),
+      "settlementUpdatedAt" to req.settlementUpdatedAt,
+      "diamondRefunded" to req.diamondRefunded,
       "createdAt" to FieldValue.serverTimestamp(),
       "updatedAt" to FieldValue.serverTimestamp()
     )
@@ -819,7 +825,41 @@ object FirestoreMappers {
       resellerName = d["resellerName"].asStr(""),
       exchangeRate = d["exchangeRate"].asDouble(0.0),
       estimatedCashAmount = d["estimatedCashAmount"].asDouble(0.0),
-      currencyCode = d["currencyCode"].asStr("USD")
+      currencyCode = d["currencyCode"].asStr("USD"),
+      paymentProofUrl = d["paymentProofUrl"].asStr(""),
+      paymentTransactionId = d["paymentTransactionId"].asStr(""),
+      accountHolderName = d["accountHolderName"].asStr(""),
+      maskedAccountDetails = d["maskedAccountDetails"].asStr(""),
+      settlementUpdatedAt = d["settlementUpdatedAt"].asLong(0L),
+      diamondRefunded = d["diamondRefunded"].asBool(false)
+    )
+  }
+
+  fun profileVisitToMap(visit: ProfileVisitEntity): Map<String, Any> = mapOf(
+    "profileUserId" to visit.profileUserId,
+    "visitorUserId" to visit.visitorUserId,
+    "visitorLivoId" to visit.visitorLivoId,
+    "visitorName" to visit.visitorName.take(80).ifBlank { "Member" },
+    "visitorAvatar" to visit.visitorAvatar.take(MAX_MEDIA_STR_LEN),
+    "visitedAt" to visit.visitedAt,
+    "visitCount" to visit.visitCount.coerceAtLeast(1),
+    "updatedAt" to FieldValue.serverTimestamp()
+  )
+
+  fun profileVisitFromDoc(doc: DocumentSnapshot): ProfileVisitEntity? {
+    val d = doc.data ?: return null
+    val profileUserId = d["profileUserId"].asStr()
+    val visitorUserId = d["visitorUserId"].asStr(doc.id)
+    if (profileUserId.isBlank() || visitorUserId.isBlank()) return null
+    return ProfileVisitEntity(
+      id = "${profileUserId}__${visitorUserId}",
+      profileUserId = profileUserId,
+      visitorUserId = visitorUserId,
+      visitorLivoId = d["visitorLivoId"].asLong(0L),
+      visitorName = d["visitorName"].asStr("Member"),
+      visitorAvatar = d["visitorAvatar"].asStr(""),
+      visitedAt = d["visitedAt"].asLong(doc.timestampMillis("updatedAt")),
+      visitCount = d["visitCount"].asInt(1).coerceAtLeast(1)
     )
   }
 

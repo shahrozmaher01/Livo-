@@ -19,6 +19,7 @@ class GreedyCatEngine(
 ) {
   private val dao = database.greedyCatDao()
   private val gamesDao = database.roomGamesDao()
+  private val startedNotificationKeys = java.util.Collections.synchronizedSet(linkedSetOf<String>())
 
   companion object {
     const val GAME_ID = "greedy_cat"
@@ -26,6 +27,46 @@ class GreedyCatEngine(
     const val MAX_MATCH_SCORE = 25_000
     const val SOLO_ROOM_KEY = ""
   }
+
+  fun markStartNotified(roomId: String, sessionOrRunId: String) {
+    if (roomId.isBlank() || sessionOrRunId.isBlank()) return
+    synchronized(startedNotificationKeys) {
+      startedNotificationKeys.add("$roomId::$sessionOrRunId")
+      if (startedNotificationKeys.size > 200) {
+        val it = startedNotificationKeys.iterator()
+        if (it.hasNext()) { it.next(); it.remove() }
+      }
+    }
+  }
+
+  suspend fun notifyGreedyCatStarted(roomId: String, sessionOrRunId: String): Boolean =
+    withContext(Dispatchers.IO) {
+      if (roomId.isBlank() || sessionOrRunId.isBlank()) return@withContext false
+      val actor = getCurrentUser() ?: return@withContext false
+      val room = database.roomDao().getRoomById(roomId) ?: return@withContext false
+      val key = "${room.id}::$sessionOrRunId"
+      val added = synchronized(startedNotificationKeys) {
+        val ok = startedNotificationKeys.add(key)
+        if (ok && startedNotificationKeys.size > 200) {
+          val it = startedNotificationKeys.iterator()
+          if (it.hasNext()) { it.next(); it.remove() }
+        }
+        ok
+      }
+      if (!added) return@withContext false
+      val msg = RoomMessageEntity(
+        roomId = room.id,
+        senderId = actor.id,
+        senderName = actor.nickname,
+        senderAvatar = actor.avatarUrl,
+        senderLivoId = actor.livoId,
+        messageType = "SYSTEM",
+        content = "🐱 ${actor.nickname} started Greedy Cat!"
+      )
+      database.roomDao().insertRoomMessage(msg)
+      cloudWriters()?.sendRoomMessage(msg)
+      true
+    }
 
   fun observeCatalogConfig(): Flow<RoomGameCatalogEntity?> =
     gamesDao.observeGameCatalog().map { list -> list.firstOrNull { it.gameId == GAME_ID } }
@@ -539,7 +580,8 @@ class GreedyCatEngine(
     gamesDao.insertHistory(historyEntry)
     cloudWriters()?.syncGameHistory(historyEntry)
 
-    if (roomEntity != null) {
+    // RoomGamesEngine.finalizeAndDistributeRewards posts the room summary for active "game_*" room sessions.
+    if (roomEntity != null && !sessionId.startsWith("game_")) {
       val roomMsg = RoomMessageEntity(
         roomId = roomEntity.id,
         senderId = actor.id,

@@ -11,6 +11,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,8 +31,10 @@ import com.example.data.repository.LivoRepository
 import com.example.data.repository.observeAdminBadgeConfig
 import com.example.ui.components.*
 import com.example.ui.theme.*
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RankingsScreen(
   repository: LivoRepository,
@@ -44,6 +47,7 @@ fun RankingsScreen(
   val secondaryText = MaterialTheme.colorScheme.onSurfaceVariant
   var selectedType by remember { mutableStateOf(RankingType.WEALTH) }
   var selectedPeriod by remember { mutableStateOf(RankingPeriod.ALL_TIME) }
+  var isRefreshing by remember { mutableStateOf(false) }
 
   val baseRankings by remember(selectedType, selectedPeriod) {
     repository.observeRankings(selectedType, selectedPeriod)
@@ -207,10 +211,22 @@ fun RankingsScreen(
     },
     containerColor = themeState.screenContainerColor
   ) { innerPadding ->
-    Box(
+    PullToRefreshBox(
+      isRefreshing = isRefreshing,
+      onRefresh = {
+        if (!isRefreshing) {
+          isRefreshing = true
+          coroutineScope.launch {
+            runCatching { repository.refreshHomeRooms() }
+            delay(350)
+            isRefreshing = false
+          }
+        }
+      },
       modifier = Modifier
         .fillMaxSize()
         .padding(innerPadding)
+        .testTag("rankings_pull_refresh")
     ) {
       if (rankings.isEmpty()) {
         EmptyStateView(

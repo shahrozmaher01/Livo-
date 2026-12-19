@@ -304,7 +304,7 @@ fun RoomEmojiPickerPanel(
               border = BorderStroke(0.8.dp, LivoCyan.copy(alpha = 0.45f))
             ) {
               Text(
-                text = "Playing above DP...",
+                text = "Playing on DP...",
                 color = LivoCyanLight,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -678,7 +678,7 @@ fun LargeAnimatedEmojiReactionView(
   )
   val floatOffsetY by infiniteTransition.animateFloat(
     initialValue = 0f,
-    targetValue = -4f,
+    targetValue = -1.5f,
     animationSpec = infiniteRepeatable(
       animation = tween(durationMillis = 340, easing = FastOutSlowInEasing),
       repeatMode = RepeatMode.Reverse
@@ -703,7 +703,7 @@ fun LargeAnimatedEmojiReactionView(
       .alpha(enterAlpha)
       .testTag("large_animated_emoji_${event.emojiId}")
   ) {
-    // Subtle transparent radial aura (never an opaque box)
+    // Minimal transparent radial aura so original emoji animation colors & aspect ratio stay crisp
     Box(
       modifier = Modifier
         .size(size * 0.92f)
@@ -711,7 +711,7 @@ fun LargeAnimatedEmojiReactionView(
         .background(
           Brush.radialGradient(
             listOf(
-              accentGlow.copy(alpha = 0.24f),
+              accentGlow.copy(alpha = 0.06f),
               Color.Transparent
             )
           )
@@ -775,17 +775,17 @@ fun FloatingAudienceEmojiReactionsRow(
       .testTag("room_audience_emoji_reactions")
   ) {
     reactions.forEach { ev ->
-      Box(
-        contentAlignment = Alignment.BottomCenter,
-        modifier = Modifier.padding(top = 40.dp)
+      Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+          .clip(RoundedCornerShape(14.dp))
+          .background(Color(0xAA141728))
+          .border(0.8.dp, LivoVioletLight.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+          .padding(horizontal = 8.dp, vertical = 5.dp)
       ) {
-        Column(
-          horizontalAlignment = Alignment.CenterHorizontally,
-          modifier = Modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(Color(0xAA141728))
-            .border(0.8.dp, LivoVioletLight.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
-            .padding(horizontal = 8.dp, vertical = 5.dp)
+        Box(
+          contentAlignment = Alignment.Center,
+          modifier = Modifier.size(38.dp)
         ) {
           if (ev.userAvatar.isNotBlank()) {
             LivoMediaImage(
@@ -793,14 +793,14 @@ fun FloatingAudienceEmojiReactionsRow(
               contentDescription = ev.userName,
               contentScale = ContentScale.Crop,
               modifier = Modifier
-                .size(34.dp)
+                .size(36.dp)
                 .clip(CircleShape)
             )
           } else {
             Box(
               contentAlignment = Alignment.Center,
               modifier = Modifier
-                .size(34.dp)
+                .size(36.dp)
                 .clip(CircleShape)
                 .background(LivoViolet.copy(alpha = 0.45f))
             ) {
@@ -812,25 +812,23 @@ fun FloatingAudienceEmojiReactionsRow(
               )
             }
           }
-          Spacer(modifier = Modifier.height(2.dp))
-          Text(
-            text = ev.userName,
-            color = Color.White,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+          // Animated sticker rendered directly OVER the audience user's DP
+          LargeAnimatedEmojiReactionView(
+            event = ev,
+            size = 34.dp,
+            modifier = Modifier
+              .align(Alignment.Center)
+              .zIndex(20f)
           )
         }
-
-        // Animated sticker positioned directly ABOVE the audience user's DP
-        LargeAnimatedEmojiReactionView(
-          event = ev,
-          size = 50.dp,
-          modifier = Modifier
-            .align(Alignment.TopCenter)
-            .offset(y = (-42).dp)
-            .zIndex(20f)
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+          text = ev.userName,
+          color = Color.White,
+          fontSize = 10.sp,
+          fontWeight = FontWeight.SemiBold,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis
         )
       }
     }

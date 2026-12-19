@@ -21,7 +21,8 @@ class RoomGamesEngine(
   private val database: LivoDatabase,
   private val getCurrentUser: () -> UserEntity?,
   private val onUserMutated: suspend (String) -> Unit,
-  private val cloudWriters: () -> LivoCloudWriters? = { null }
+  private val cloudWriters: () -> LivoCloudWriters? = { null },
+  private val onGreedyCatStarted: (roomId: String, sessionId: String) -> Unit = { _, _ -> }
 ) {
   private val dao = database.roomGamesDao()
 
@@ -163,6 +164,11 @@ class RoomGamesEngine(
       dao.upsertSession(session)
       cloudWriters()?.syncGameSession(session)
 
+      val startText = if (isGreedyCat) {
+        "🐱 ${actor.nickname} started Greedy Cat!"
+      } else {
+        "${game.iconEmoji} ${actor.nickname} started ${game.name}! Open Games to join!"
+      }
       val startMsg = RoomMessageEntity(
         roomId = roomId,
         senderId = actor.id,
@@ -170,10 +176,13 @@ class RoomGamesEngine(
         senderAvatar = actor.avatarUrl,
         senderLivoId = actor.livoId,
         messageType = "SYSTEM",
-        content = "${game.iconEmoji} ${actor.nickname} started ${game.name}! Open Games to join!"
+        content = startText
       )
       database.roomDao().insertRoomMessage(startMsg)
       cloudWriters()?.sendRoomMessage(startMsg)
+      if (isGreedyCat) {
+        onGreedyCatStarted(roomId, session.sessionId)
+      }
       Result.success(session)
     }
 
