@@ -534,7 +534,7 @@ fun RoomBottomControlBar(
   Column(
     modifier = Modifier
       .fillMaxWidth()
-      .background(Color(0xDD060813))
+      .background(Color(0x66060813))
       // union() takes max(ime, navigationBars) so there is zero empty gap above the keyboard.
       .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
   ) {

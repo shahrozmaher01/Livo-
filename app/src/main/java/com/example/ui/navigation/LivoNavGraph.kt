@@ -21,6 +21,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -816,7 +817,7 @@ fun MainTabContainer(
   onOpenChat: (String) -> Unit,
   onLogout: () -> Unit
 ) {
-  var selectedTab by remember { mutableStateOf(BottomTab.HOME) }
+  var selectedTab by rememberSaveable { mutableStateOf(BottomTab.HOME) }
   BackHandler(enabled = selectedTab != BottomTab.HOME) {
     selectedTab = BottomTab.HOME
   }

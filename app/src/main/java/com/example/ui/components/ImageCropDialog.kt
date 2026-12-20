@@ -75,6 +75,7 @@ fun ImageCropDialog(
   isCircularPreview: Boolean = true,
   aspectRatio: Float = 1f, // width / height
   outputMaxPx: Int = 1080,
+  fullScreenPreview: Boolean = false,
   onCropped: (Uri) -> Unit,
   onDismiss: () -> Unit
 ) {
@@ -167,8 +168,186 @@ fun ImageCropDialog(
 
   Dialog(
     onDismissRequest = { if (!isSaving) onDismiss() },
-    properties = DialogProperties(usePlatformDefaultWidth = false)
+    properties = DialogProperties(
+      usePlatformDefaultWidth = false,
+      decorFitsSystemWindows = !fullScreenPreview
+    )
   ) {
+    if (fullScreenPreview) {
+      val effectiveAspect = if (boxSize.width > 0 && boxSize.height > 0) {
+        boxSize.width.toFloat() / boxSize.height.toFloat()
+      } else aspectRatio
+
+      Box(
+        modifier = Modifier
+          .fillMaxSize()
+          .background(Color.Black)
+          .onSizeChanged { boxSize = it }
+          .pointerInput(loadedBitmap) {
+            detectTransformGestures { _, pan, zoom, _ ->
+              val newScale = (scale * zoom).coerceIn(1f, 4.5f)
+              val maxOffsetX = boxSize.width * 0.5f * (newScale - 1f).coerceAtLeast(0.35f)
+              val maxOffsetY = boxSize.height * 0.5f * (newScale - 1f).coerceAtLeast(0.35f)
+              scale = newScale
+              offsetX = (offsetX + pan.x).coerceIn(-maxOffsetX, maxOffsetX)
+              offsetY = (offsetY + pan.y).coerceIn(-maxOffsetY, maxOffsetY)
+            }
+          }
+          .testTag("image_crop_dialog")
+      ) {
+        val bmp = loadedBitmap
+        when {
+          loadError != null -> Text(
+            text = loadError!!,
+            color = Color(0xFFFF6B6B),
+            fontSize = 13.sp,
+            modifier = Modifier
+              .align(Alignment.Center)
+              .padding(24.dp)
+              .testTag("crop_error_text")
+          )
+          bmp == null -> CircularProgressIndicator(
+            color = LivoViolet,
+            modifier = Modifier.align(Alignment.Center)
+          )
+          else -> Image(
+            bitmap = bmp.asImageBitmap(),
+            contentDescription = "Full-screen wallpaper preview",
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+              .fillMaxSize()
+              .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+                translationX = offsetX
+                translationY = offsetY
+              }
+          )
+        }
+
+        // Top overlay toolbar
+        Surface(
+          color = Color(0xAA070A16),
+          modifier = Modifier
+            .fillMaxWidth()
+            .align(Alignment.TopCenter)
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier
+              .fillMaxWidth()
+              .statusBarsPadding()
+              .padding(horizontal = 8.dp, vertical = 6.dp)
+          ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              IconButton(onClick = onDismiss, enabled = !isSaving) {
+                Icon(Icons.Default.Close, contentDescription = "Cancel", tint = Color.White)
+              }
+              Column {
+                Text(title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                Text(
+                  "Pinch to zoom • Drag to reposition",
+                  color = Color.White.copy(alpha = 0.72f),
+                  fontSize = 11.sp
+                )
+              }
+            }
+            IconButton(
+              onClick = { extraRotation = (extraRotation + 90f) % 360f },
+              enabled = !isSaving && baseOrientedBitmap != null
+            ) {
+              Icon(Icons.Default.RotateRight, contentDescription = "Rotate", tint = Color.White)
+            }
+          }
+        }
+
+        // Bottom overlay controls
+        Surface(
+          color = Color(0xB8070A16),
+          modifier = Modifier
+            .fillMaxWidth()
+            .align(Alignment.BottomCenter)
+        ) {
+          Column(
+            modifier = Modifier
+              .fillMaxWidth()
+              .navigationBarsPadding()
+              .padding(horizontal = 16.dp, vertical = 12.dp)
+          ) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+              Text("Zoom", color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp)
+              Slider(
+                value = scale,
+                onValueChange = { scale = it },
+                valueRange = 1f..4f,
+                modifier = Modifier
+                  .weight(1f)
+                  .padding(horizontal = 8.dp)
+              )
+              Text("${String.format("%.1fx", scale)}", color = Color.White, fontSize = 11.sp)
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+              OutlinedButton(
+                onClick = onDismiss,
+                enabled = !isSaving,
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+              ) {
+                Text("Cancel", color = Color.White)
+              }
+              Button(
+                onClick = {
+                  val activeBmp = loadedBitmap ?: return@Button
+                  isSaving = true
+                  scope.launch {
+                    val res = withContext(Dispatchers.IO) {
+                      renderCroppedBitmapToFile(
+                        context = context,
+                        source = activeBmp,
+                        boxSize = boxSize,
+                        scale = scale,
+                        offsetX = offsetX,
+                        offsetY = offsetY,
+                        aspectRatio = effectiveAspect,
+                        outputMaxPx = outputMaxPx,
+                        fillFullBox = true
+                      )
+                    }
+                    isSaving = false
+                    res.onSuccess { uri -> onCropped(uri) }
+                      .onFailure { err ->
+                        Log.e(
+                          TAG,
+                          "Failed to save full-screen wallpaper (${err::class.java.simpleName}: ${err.message})",
+                          err
+                        )
+                        loadError = "${err::class.java.simpleName}: ${err.message ?: "Save failed"}"
+                      }
+                  }
+                },
+                enabled = !isSaving && loadedBitmap != null,
+                colors = ButtonDefaults.buttonColors(containerColor = LivoViolet),
+                modifier = Modifier
+                  .weight(1f)
+                  .heightIn(min = 48.dp)
+                  .testTag("confirm_crop_button")
+              ) {
+                if (isSaving) {
+                  CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.White)
+                } else {
+                  Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                  Spacer(modifier = Modifier.width(6.dp))
+                  Text("Apply Wallpaper", fontWeight = FontWeight.Bold)
+                }
+              }
+            }
+          }
+        }
+      }
+      return@Dialog
+    }
+
     Surface(
       shape = RoundedCornerShape(22.dp),
       color = Color(0xFF0E101E),
@@ -545,14 +724,15 @@ private fun renderCroppedBitmapToFile(
   offsetX: Float,
   offsetY: Float,
   aspectRatio: Float,
-  outputMaxPx: Int
+  outputMaxPx: Int,
+  fillFullBox: Boolean = false
 ): Result<Uri> = runCatching {
   val bw = boxSize.width.coerceAtLeast(300).toFloat()
   val bh = boxSize.height.coerceAtLeast(300).toFloat()
-  val frameW = if (aspectRatio >= 1f) bw * 0.84f else bh * 0.84f * aspectRatio
-  val frameH = (frameW / aspectRatio).coerceAtMost(bh * 0.84f)
-  val frameLeft = (bw - frameW) / 2f
-  val frameTop = (bh - frameH) / 2f
+  val frameW = if (fillFullBox) bw else if (aspectRatio >= 1f) bw * 0.84f else bh * 0.84f * aspectRatio
+  val frameH = if (fillFullBox) bh else (frameW / aspectRatio).coerceAtMost(bh * 0.84f)
+  val frameLeft = if (fillFullBox) 0f else (bw - frameW) / 2f
+  val frameTop = if (fillFullBox) 0f else (bh - frameH) / 2f
 
   // How ContentScale.Crop maps source bitmap into the box (bw x bh) at scale=1
   val baseScale = max(bw / source.width.toFloat(), bh / source.height.toFloat())
@@ -562,8 +742,15 @@ private fun renderCroppedBitmapToFile(
   val drawCenterX = bw / 2f + offsetX
   val drawCenterY = bh / 2f + offsetY
 
-  val outW = if (aspectRatio >= 1f) outputMaxPx else (outputMaxPx * aspectRatio).toInt().coerceAtLeast(256)
-  val outH = (outW / aspectRatio).toInt().coerceAtLeast(256)
+  val outW: Int
+  val outH: Int
+  if (aspectRatio >= 1f) {
+    outW = outputMaxPx
+    outH = (outW / aspectRatio).toInt().coerceAtLeast(256)
+  } else {
+    outH = outputMaxPx
+    outW = (outH * aspectRatio).toInt().coerceAtLeast(256)
+  }
   val outScale = outW.toFloat() / frameW
 
   val outBmp = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)

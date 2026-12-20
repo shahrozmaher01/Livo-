@@ -832,9 +832,11 @@ fun VoiceRoomScreen(
   pendingWallpaperCropUri?.let { srcUri ->
     ImageCropDialog(
       sourceUri = srcUri,
-      title = "Crop & Preview Wallpaper",
+      title = "Full-Screen Wallpaper Preview",
       isCircularPreview = false,
       aspectRatio = 9f / 16f,
+      outputMaxPx = 1280,
+      fullScreenPreview = true,
       onCropped = { croppedUri ->
         pendingWallpaperCropUri = null
         val r = currentRoom ?: return@ImageCropDialog

@@ -558,7 +558,8 @@ class LivoCloudMediaManager(
     val p = prefix.lowercase()
     val preset = when {
       f.contains("avatar") || f.contains("profile") || p == "dp" && !f.contains("room") -> LivoImagePreset.PROFILE_PHOTO
-      f.contains("room") && (p.contains("cover") || p.contains("bg") || p.contains("banner") || p.contains("wallpaper")) -> LivoImagePreset.ROOM_COVER
+      f.contains("room") && (p.contains("wallpaper") || p.contains("bg")) -> com.example.data.media.LivoImagePreset.ROOM_WALLPAPER
+      f.contains("room") && (p.contains("cover") || p.contains("banner")) -> LivoImagePreset.ROOM_COVER
       f.contains("room") -> LivoImagePreset.ROOM_DP
       f.contains("theme") || f.contains("background") || p.contains("bg") -> LivoImagePreset.APP_BACKGROUND
       f.contains("agenc") || p.contains("logo") -> LivoImagePreset.AGENCY_LOGO

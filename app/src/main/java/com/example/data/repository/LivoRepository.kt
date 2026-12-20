@@ -367,21 +367,18 @@ class LivoRepository(
     synced
   }
 
-  val giftCategories = listOf("Popular", "Love", "Premium", "Luxury", "Special", "Event", "Exclusive")
+  val giftCategories = listOf("Luxury", "Special", "Event", "Exclusive")
 
-  // Virtual Gifts Catalog (7 categories, preserving all existing gift IDs)
+  // Virtual Gifts Catalog (4 active categories, preserving all existing gift IDs)
   val giftCatalog = listOf(
-    // Popular
-    GiftItem("gift_rose", "Rose", 10, "🌹", "Popular", "SPARKLE"),
-    GiftItem("gift_coffee", "Warm Coffee", 50, "☕", "Popular", "SPARKLE"),
-    GiftItem("gift_lollipop", "Sweet Pop", 80, "🍭", "Popular", "SPARKLE"),
-    // Love
-    GiftItem("gift_heart", "Crystal Heart", 150, "💖", "Love", "HEART_BURST"),
-    GiftItem("gift_kiss", "Sweet Kiss", 300, "💋", "Love", "HEART_BURST"),
-    GiftItem("gift_bouquet", "Love Bouquet", 999, "💐", "Love", "PETALS"),
-    // Premium
-    GiftItem("gift_headphones", "Gold Headset", 800, "🎧", "Premium", "WAVE"),
-    GiftItem("gift_diamond_star", "Starlight Gem", 1500, "💎", "Premium", "SHINE"),
+    GiftItem("gift_rose", "Rose", 10, "🌹", "Special", "SPARKLE"),
+    GiftItem("gift_coffee", "Warm Coffee", 50, "☕", "Special", "SPARKLE"),
+    GiftItem("gift_lollipop", "Sweet Pop", 80, "🍭", "Special", "SPARKLE"),
+    GiftItem("gift_heart", "Crystal Heart", 150, "💖", "Event", "HEART_BURST"),
+    GiftItem("gift_kiss", "Sweet Kiss", 300, "💋", "Event", "HEART_BURST"),
+    GiftItem("gift_bouquet", "Love Bouquet", 999, "💐", "Event", "PETALS"),
+    GiftItem("gift_headphones", "Gold Headset", 800, "🎧", "Luxury", "WAVE"),
+    GiftItem("gift_diamond_star", "Starlight Gem", 1500, "💎", "Luxury", "SHINE"),
     // Luxury
     GiftItem("gift_ring", "Diamond Ring", 500, "💍", "Luxury", "SHINE"),
     GiftItem("gift_car", "Sports Car", 2000, "🏎️", "Luxury", "SPEED"),
@@ -1892,7 +1889,7 @@ class LivoRepository(
     if (room.ownerId != user.id && user.role != UserRole.OFFICIAL && user.role != UserRole.SUPER_ADMIN) {
       return@withContext Result.failure(IllegalStateException("Only the room owner can edit the Room Wallpaper."))
     }
-    val encoded = mediaManager.encodeImageWithPreset(uri, com.example.data.media.LivoImagePreset.ROOM_COVER)
+    val encoded = mediaManager.encodeImageWithPreset(uri, com.example.data.media.LivoImagePreset.ROOM_WALLPAPER)
       .getOrElse { return@withContext Result.failure(it) }
     val res = roomEngine.updateRoomCustomization(
       roomId = roomId,

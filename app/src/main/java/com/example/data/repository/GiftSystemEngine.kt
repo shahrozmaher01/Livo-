@@ -56,14 +56,11 @@ class GiftSystemEngine(
 
     if (dao.getGiftCategories().isEmpty()) {
       val defaultCategories = listOf(
-        GiftCategoryEntity("cat_popular", "Popular", "🔥", 1),
-        GiftCategoryEntity("cat_love", "Love", "💖", 2),
-        GiftCategoryEntity("cat_premium", "Premium", "💎", 3),
-        GiftCategoryEntity("cat_luxury", "Luxury", "👑", 4),
-        GiftCategoryEntity("cat_special", "Special", "✨", 5),
-        GiftCategoryEntity("cat_event", "Event", "🎉", 6),
-        GiftCategoryEntity("cat_exclusive", "Exclusive", "🚀", 7),
-        GiftCategoryEntity("cat_lucky", "Lucky", "🍀", 8)
+        GiftCategoryEntity("cat_luxury", "Luxury", "👑", 1),
+        GiftCategoryEntity("cat_special", "Special", "✨", 2),
+        GiftCategoryEntity("cat_event", "Event", "🎉", 3),
+        GiftCategoryEntity("cat_exclusive", "Exclusive", "🚀", 4),
+        GiftCategoryEntity("cat_lucky", "Lucky", "🍀", 5)
       )
       dao.insertCategories(defaultCategories)
     }
@@ -99,7 +96,6 @@ class GiftSystemEngine(
           g.category.equals("Luxury", true) -> "LUXURY"
           g.category.equals("Event", true) -> "EVENT"
           g.category.equals("Special", true) -> "SPECIAL"
-          g.category.equals("Premium", true) -> "PREMIUM"
           else -> "NORMAL"
         }
         DynamicGiftEntity(
@@ -108,7 +104,7 @@ class GiftSystemEngine(
           description = "${g.category} virtual gift for live voice appreciation",
           categoryId = catId,
           categoryName = g.category,
-          giftType = if (gType == "LUXURY") "PREMIUM" else gType,
+          giftType = gType,
           coinPrice = g.coinPrice,
           receiverDiamondReward = -1L,
           senderXpReward = (g.coinPrice / 10L).coerceAtLeast(1L),

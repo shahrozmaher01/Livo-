@@ -386,8 +386,9 @@ class SuperOfficialAdminSystemTest {
     }
     composeTestRule.waitForIdle()
 
-    // Official Panel header & Super Official Admin ID 10001001 badge displayed
-    composeTestRule.onNodeWithText("Level 1 — Official Panel Master Control").assertIsDisplayed()
+    // Level 1 Official banner card removed; 20-Module Control Center displayed
+    composeTestRule.onNodeWithText("Level 1 — Official Panel Master Control").assertDoesNotExist()
+    composeTestRule.onNodeWithText("Super Official Control Center (20 Modules)").assertIsDisplayed()
     composeTestRule.onNodeWithText("SUPER OFFICIAL ADMIN ID: 10001001").assertIsDisplayed()
 
     // Navigate into Module 2 (Users), Module 4 (Wallets), Module 16 (App Config), and Module 20 (Monitoring)

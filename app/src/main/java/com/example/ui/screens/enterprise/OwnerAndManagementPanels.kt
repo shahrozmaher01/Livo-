@@ -57,15 +57,6 @@ fun OwnerMasterDashboardView(
     verticalArrangement = Arrangement.spacedBy(12.dp),
     modifier = Modifier.fillMaxSize()
   ) {
-    item {
-      EnterpriseSectionBanner(
-        title = "Level 1 — Official Panel Master Control",
-        subtitle = "SUPER OFFICIAL ADMIN ID: $SUPER_OFFICIAL_ADMIN_LIVO_ID • Complete authority over all 20 control modules, 12 admin tiers, wallets, VIP 1–7, rooms, and global configuration.",
-        badgeText = "ID $SUPER_OFFICIAL_ADMIN_LIVO_ID",
-        icon = Icons.Default.VerifiedUser
-      )
-    }
-
     // 20-Module Super Official Control Center Grid
     item {
       Text(

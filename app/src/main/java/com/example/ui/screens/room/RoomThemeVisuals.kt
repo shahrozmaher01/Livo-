@@ -80,9 +80,9 @@ fun RoomThemeBackground(
     }
 
     // 2. Contrast & Theme Scrim (subtle when custom wallpaper is active so artwork shows clearly)
-    val startAlpha = if (customBg.isNotBlank()) 0.18f else 0.78f
-    val midAlpha = if (customBg.isNotBlank()) 0.12f else 0.62f
-    val endAlpha = if (customBg.isNotBlank()) 0.28f else 0.92f
+    val startAlpha = if (customBg.isNotBlank()) 0.24f else 0.78f
+    val midAlpha = if (customBg.isNotBlank()) 0.14f else 0.62f
+    val endAlpha = if (customBg.isNotBlank()) 0.34f else 0.92f
     Box(
       modifier = Modifier
         .fillMaxSize()

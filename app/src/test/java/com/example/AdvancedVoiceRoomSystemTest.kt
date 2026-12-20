@@ -328,8 +328,8 @@ class AdvancedVoiceRoomSystemTest {
     repository.switchAccount(owner.id)
     val room = repository.createRoom("Galaxy Arena", RoomCategory.GAMING, "", "", "Big event")
 
-    // Verify all 7 gift categories exist in catalog
-    val expectedCategories = setOf("Popular", "Love", "Premium", "Luxury", "Special", "Event", "Exclusive")
+    // Verify removed categories (Popular, Love, Premium) are gone and 4 active categories remain
+    val expectedCategories = setOf("Luxury", "Special", "Event", "Exclusive")
     assertEquals(expectedCategories, repository.giftCatalog.map { it.category }.toSet())
 
     // Assign MODERATOR with specific granular permissions

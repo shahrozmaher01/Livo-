@@ -209,6 +209,7 @@ fun EnterpriseHubScreen(
   val activePanel = myActivePanels.firstOrNull { it.panelId == selectedPanelId } ?: myActivePanels.first()
   val authorizedSections = remember(activePanel) { authorizedSectionsForPanel(activePanel) }
   var currentSection by remember(activePanel.panelId) { mutableStateOf(authorizedSections.first()) }
+  val sectionHistory = remember(activePanel.panelId) { mutableStateListOf<EnterpriseNavSection>() }
   if (!authorizedSections.contains(currentSection)) {
     currentSection = authorizedSections.first()
   }
@@ -217,8 +218,29 @@ fun EnterpriseHubScreen(
   var activeOfficialModule by remember(activePanel.panelId) { mutableStateOf<OfficialControlModule?>(null) }
   var selectedWalletUser by remember { mutableStateOf<UserEntity?>(null) }
 
-  BackHandler(enabled = activeOfficialModule != null && activeOfficialModule != OfficialControlModule.SUPER_DASHBOARD) {
+  val navigateToSection: (EnterpriseNavSection) -> Unit = { target ->
+    if (target != currentSection) {
+      sectionHistory.remove(target)
+      sectionHistory.add(currentSection)
+      currentSection = target
+    }
     activeOfficialModule = null
+  }
+
+  val handleBack: () -> Unit = {
+    when {
+      activeOfficialModule != null && activeOfficialModule != OfficialControlModule.SUPER_DASHBOARD -> {
+        activeOfficialModule = null
+      }
+      sectionHistory.isNotEmpty() -> {
+        currentSection = sectionHistory.removeAt(sectionHistory.lastIndex)
+      }
+      else -> onBackClick()
+    }
+  }
+
+  BackHandler(enabled = (activeOfficialModule != null && activeOfficialModule != OfficialControlModule.SUPER_DASHBOARD) || sectionHistory.isNotEmpty()) {
+    handleBack()
   }
 
   BoxWithConstraints(
@@ -235,17 +257,14 @@ fun EnterpriseHubScreen(
           contentColor = EnterpriseColors.TextMain,
           modifier = Modifier.statusBarsPadding().navigationBarsPadding()
         ) {
-          IconButton(onClick = onBackClick) {
+          IconButton(onClick = handleBack) {
             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = EnterpriseColors.GoldBright)
           }
           Spacer(modifier = Modifier.height(6.dp))
           authorizedSections.forEach { sec ->
             NavigationRailItem(
               selected = currentSection == sec && activeOfficialModule == null,
-              onClick = {
-                currentSection = sec
-                activeOfficialModule = null
-              },
+              onClick = { navigateToSection(sec) },
               icon = { Icon(navIconFor(sec), contentDescription = sec.title) },
               label = { Text(sec.title, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
               colors = NavigationRailItemDefaults.colors(
@@ -276,7 +295,7 @@ fun EnterpriseHubScreen(
               ) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                   if (!isExpandedScreen) {
-                    IconButton(onClick = onBackClick, modifier = Modifier.testTag("enterprise_back_button")) {
+                    IconButton(onClick = handleBack, modifier = Modifier.testTag("enterprise_back_button")) {
                       Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = EnterpriseColors.TextMain)
                     }
                   }
@@ -336,10 +355,7 @@ fun EnterpriseHubScreen(
                   authorizedSections.forEach { sec ->
                     Tab(
                       selected = currentSection == sec && activeOfficialModule == null,
-                      onClick = {
-                        currentSection = sec
-                        activeOfficialModule = null
-                      },
+                      onClick = { navigateToSection(sec) },
                       text = {
                         Text(
                           text = sec.title,
@@ -429,8 +445,13 @@ fun EnterpriseHubScreen(
                   resellers = resellerProfiles,
                   departments = departments,
                   onOpenSettingsSubTab = { idx ->
-                    ownerToolTab = idx
-                    currentSection = EnterpriseNavSection.SETTINGS
+                    val remapped = when {
+                      idx == 4 || idx == 5 -> 3 // Removed Lucky Gifts & Frames tabs redirect to Gifts
+                      idx > 5 -> idx - 2
+                      else -> idx
+                    }
+                    ownerToolTab = remapped
+                    navigateToSection(EnterpriseNavSection.SETTINGS)
                   },
                   onOpenModule = { mod ->
                     if (mod == OfficialControlModule.SUPER_DASHBOARD) {
@@ -464,7 +485,7 @@ fun EnterpriseHubScreen(
               if (activePanel.panelType == PanelType.OFFICIAL.name) {
                 Column(modifier = Modifier.fillMaxSize()) {
                   ScrollableTabRow(
-                    selectedTabIndex = ownerToolTab.coerceIn(0, 20),
+                    selectedTabIndex = ownerToolTab.coerceIn(0, 18),
                     containerColor = EnterpriseColors.SurfaceSidebar,
                     contentColor = EnterpriseColors.GoldBright
                   ) {
@@ -473,8 +494,6 @@ fun EnterpriseHubScreen(
                       "Currency & Payouts",
                       "Panel Builder",
                       "Gifts",
-                      "Lucky Gifts",
-                      "Frames",
                       "Rankings",
                       "VIP Admin",
                       "CP Config",
@@ -499,24 +518,22 @@ fun EnterpriseHubScreen(
                     1 -> CurrencyManagementAdminView(repository, currencySettings)
                     2 -> DynamicPanelBuilderView(repository, panelConfigs, panelTemplates)
                     3 -> OfficialGiftAdminView(repository)
-                    4 -> LuckyGiftManagementAdminView(repository)
-                    5 -> FrameManagementAdminView(repository)
-                    6 -> RankingManagementAdminView(repository)
-                    7 -> OfficialVipAdminView(repository)
-                    8 -> CpConfigAdminView(repository)
-                    9 -> VipConfigAdminView(repository)
-                    10 -> LazyColumn(contentPadding = PaddingValues(14.dp), modifier = Modifier.fillMaxSize()) {
+                    4 -> RankingManagementAdminView(repository)
+                    5 -> OfficialVipAdminView(repository)
+                    6 -> CpConfigAdminView(repository)
+                    7 -> VipConfigAdminView(repository)
+                    8 -> LazyColumn(contentPadding = PaddingValues(14.dp), modifier = Modifier.fillMaxSize()) {
                       item { BannerManagementSection(repository, isOfficialOwner = true) }
                     }
-                    11 -> OfficialGamesAdminView(repository)
-                    12 -> OfficialStoriesAdminView(repository)
-                    13 -> ManagerAssetStudioView(repository, isOwnerOrSuperAdmin = true)
-                    14 -> ManagerOperationsStudioView(repository, isOwnerOrSuperAdmin = true)
-                    15 -> OwnerCharmWealthAdminView(repository)
-                    16 -> OwnerThemeStoreAdminView(repository)
-                    17 -> OwnerLanguageAdminView(repository)
-                    18 -> OwnerAuthSecurityAdminView(repository)
-                    19 -> LivoModerationAdminView(repository)
+                    9 -> OfficialGamesAdminView(repository)
+                    10 -> OfficialStoriesAdminView(repository)
+                    11 -> ManagerAssetStudioView(repository, isOwnerOrSuperAdmin = true)
+                    12 -> ManagerOperationsStudioView(repository, isOwnerOrSuperAdmin = true)
+                    13 -> OwnerCharmWealthAdminView(repository)
+                    14 -> OwnerThemeStoreAdminView(repository)
+                    15 -> OwnerLanguageAdminView(repository)
+                    16 -> OwnerAuthSecurityAdminView(repository)
+                    17 -> LivoModerationAdminView(repository)
                     else -> CustomIdAdminView(panelRoleHint = "OFFICIAL")
                   }
                 }

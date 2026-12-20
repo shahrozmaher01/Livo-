@@ -432,7 +432,8 @@ class EnterpriseManagementSystemTest {
       }
     }
     composeTestRule.waitForIdle()
-    composeTestRule.onNodeWithText("Level 1 — Official Panel Master Control").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Level 1 — Official Panel Master Control").assertDoesNotExist()
+    composeTestRule.onNodeWithText("Super Official Control Center (20 Modules)").assertIsDisplayed()
 
     // 2. Switching to Regular User immediately isolates UI to NonPrivilegedPortalScreen
     repository.switchAccount(regularUser.id)
