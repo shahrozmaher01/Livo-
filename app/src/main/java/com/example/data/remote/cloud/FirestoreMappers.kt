@@ -128,7 +128,31 @@ object FirestoreMappers {
     val d = doc.data ?: return null
     val userId = d["userId"].asStr(doc.id)
     if (userId.isBlank()) return null
-    val livoId = d["livoId"].asLong(10000000L).coerceAtLeast(1000000L)
+    val rawLivoId = d["livoId"]
+    val livoIdStr = when (rawLivoId) {
+      is String -> rawLivoId.trim()
+      is Number -> rawLivoId.toLong().toString()
+      else -> "10000000"
+    }
+    val livoId = livoIdStr.toLongOrNull()?.coerceAtLeast(0L) ?: 10000000L
+    val permIdStr = when (val rawPerm = d["permanentLivoId"]) {
+      is String -> rawPerm.trim()
+      is Number -> rawPerm.toLong().toString()
+      else -> ""
+    }
+    val tempIdStr = (d["tempLivoId"] as? String)?.trim().orEmpty()
+    val tempExpMillis = when (val rawExp = d["tempExpiresAt"]) {
+      is Timestamp -> rawExp.toDate().time
+      is Number -> rawExp.toLong().takeIf { it > 0L }
+      else -> null
+    }
+    LivoCustomIdDisplayCache.put(
+      uid = userId,
+      currentId = livoIdStr,
+      permanentId = permIdStr,
+      tempId = tempIdStr,
+      tempExpiresAtMillis = tempExpMillis
+    )
     val rawCountryCode = d["countryCode"].asStr("US")
     val resolvedCountry = LivoCountries.findByCodeOrName(rawCountryCode)
     val countryName = d["countryName"].asStr("").ifBlank { resolvedCountry?.name.orEmpty() }

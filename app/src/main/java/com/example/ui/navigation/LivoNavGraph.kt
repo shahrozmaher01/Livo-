@@ -76,6 +76,12 @@ import com.example.ui.screens.wallet.WalletScreen
 import com.example.ui.theme.*
 import kotlinx.coroutines.launch
 
+private fun NavHostController.navigateSingleTop(route: String) {
+  navigate(route) {
+    launchSingleTop = true
+  }
+}
+
 @Composable
 fun LivoNavGraph(
   navController: NavHostController,
@@ -329,7 +335,7 @@ fun LivoNavGraph(
       val room = repository.getRoomByNumber(roomNum)
       onClearDeepLink()
       if (room != null) {
-        navController.navigate(Screen.VoiceRoom.createRoute(room.id))
+        navController.navigateSingleTop(Screen.VoiceRoom.createRoute(room.id))
       } else {
         Toast.makeText(context, "Room ID $roomNum not found or closed", Toast.LENGTH_SHORT).show()
       }
@@ -362,33 +368,33 @@ fun LivoNavGraph(
       composable(Screen.Main.route) {
         MainTabContainer(
           repository = repository,
-          onOpenRoom = { roomId -> navController.navigate(Screen.VoiceRoom.createRoute(roomId)) },
-          onOpenRoomsHub = { navController.navigate(Screen.RoomsHub.route) },
-          onOpenSearch = { navController.navigate(Screen.Search.route) },
-          onOpenWallet = { navController.navigate(Screen.Wallet.route) },
-          onOpenRankings = { navController.navigate(Screen.Rankings.route) },
-          onOpenNotifications = { navController.navigate(Screen.Notifications.route) },
-          onOpenEvents = { navController.navigate(Screen.Events.route) },
-          onOpenAgency = { navController.navigate(Screen.Agency.route) },
-          onOpenBackpack = { navController.navigate(Screen.Backpack.route) },
-          onOpenAdminPanel = { panelId -> navController.navigate(Screen.AdminPanel.createRoute(panelId)) },
-          onOpenVipCenter = { navController.navigate(Screen.VipCenter.route) },
-          onOpenCpDetails = { navController.navigate(Screen.CpDetails.route) },
-          onOpenThemeSettings = { navController.navigate(Screen.ThemeSettings.route) },
-          onOpenLanguageSettings = { navController.navigate(Screen.LanguageSettings.route) },
-          onOpenAccountSecurity = { navController.navigate(Screen.AccountSecurity.route) },
-          onOpenGreedyCat = { navController.navigate(Screen.GreedyCatLobby.route) },
+          onOpenRoom = { roomId -> navController.navigateSingleTop(Screen.VoiceRoom.createRoute(roomId)) },
+          onOpenRoomsHub = { navController.navigateSingleTop(Screen.RoomsHub.route) },
+          onOpenSearch = { navController.navigateSingleTop(Screen.Search.route) },
+          onOpenWallet = { navController.navigateSingleTop(Screen.Wallet.route) },
+          onOpenRankings = { navController.navigateSingleTop(Screen.Rankings.route) },
+          onOpenNotifications = { navController.navigateSingleTop(Screen.Notifications.route) },
+          onOpenEvents = { navController.navigateSingleTop(Screen.Events.route) },
+          onOpenAgency = { navController.navigateSingleTop(Screen.Agency.route) },
+          onOpenBackpack = { navController.navigateSingleTop(Screen.Backpack.route) },
+          onOpenAdminPanel = { panelId -> navController.navigateSingleTop(Screen.AdminPanel.createRoute(panelId)) },
+          onOpenVipCenter = { navController.navigateSingleTop(Screen.VipCenter.route) },
+          onOpenCpDetails = { navController.navigateSingleTop(Screen.CpDetails.route) },
+          onOpenThemeSettings = { navController.navigateSingleTop(Screen.ThemeSettings.route) },
+          onOpenLanguageSettings = { navController.navigateSingleTop(Screen.LanguageSettings.route) },
+          onOpenAccountSecurity = { navController.navigateSingleTop(Screen.AccountSecurity.route) },
+          onOpenGreedyCat = { navController.navigateSingleTop(Screen.GreedyCatLobby.route) },
           onOpenUserProfile = { user -> inspectedUser = user },
-          onOpenChat = { peerId -> navController.navigate(Screen.ChatDetail.createRoute(peerId)) },
+          onOpenChat = { peerId -> navController.navigateSingleTop(Screen.ChatDetail.createRoute(peerId)) },
           onNotificationClick = { notif ->
             when (notif.targetType) {
-              "REEL" -> navController.navigate(Screen.Reels.createRoute(reelId = notif.targetId))
-              "REEL_COMMENT" -> navController.navigate(Screen.Reels.createRoute(reelId = notif.targetId, openComments = true))
-              "STORY" -> navController.navigate(Screen.Reels.createRoute(storyId = notif.targetId))
-              "WITHDRAWAL" -> navController.navigate(Screen.Wallet.route)
-              "ROOM" -> if (notif.targetId.isNotBlank()) navController.navigate(Screen.VoiceRoom.createRoute(notif.targetId))
-              "AGENCY", "PANEL_INVITATION" -> navController.navigate(Screen.Agency.route)
-              "SECURITY" -> navController.navigate(Screen.AccountSecurity.route)
+              "REEL" -> navController.navigateSingleTop(Screen.Reels.createRoute(reelId = notif.targetId))
+              "REEL_COMMENT" -> navController.navigateSingleTop(Screen.Reels.createRoute(reelId = notif.targetId, openComments = true))
+              "STORY" -> navController.navigateSingleTop(Screen.Reels.createRoute(storyId = notif.targetId))
+              "WITHDRAWAL" -> navController.navigateSingleTop(Screen.Wallet.route)
+              "ROOM" -> if (notif.targetId.isNotBlank()) navController.navigateSingleTop(Screen.VoiceRoom.createRoute(notif.targetId))
+              "AGENCY", "PANEL_INVITATION" -> navController.navigateSingleTop(Screen.Agency.route)
+              "SECURITY" -> navController.navigateSingleTop(Screen.AccountSecurity.route)
             }
           },
           onLogout = {
@@ -409,7 +415,7 @@ fun LivoNavGraph(
       composable(Screen.RoomsHub.route) {
         RoomsHubScreen(
           repository = repository,
-          onOpenRoom = { roomId -> navController.navigate(Screen.VoiceRoom.createRoute(roomId)) },
+          onOpenRoom = { roomId -> navController.navigateSingleTop(Screen.VoiceRoom.createRoute(roomId)) },
           onBackClick = { navController.popBackStack() }
         )
       }
@@ -418,7 +424,7 @@ fun LivoNavGraph(
       composable(Screen.Search.route) {
         SearchScreen(
           repository = repository,
-          onOpenRoom = { roomId -> navController.navigate(Screen.VoiceRoom.createRoute(roomId)) },
+          onOpenRoom = { roomId -> navController.navigateSingleTop(Screen.VoiceRoom.createRoute(roomId)) },
           onOpenUserProfile = { user -> inspectedUser = user },
           onBackClick = { navController.popBackStack() }
         )
@@ -434,7 +440,7 @@ fun LivoNavGraph(
           roomId = roomId,
           repository = repository,
           onLeaveRoom = { navController.popBackStack() },
-          onOpenWallet = { navController.navigate(Screen.Wallet.route) },
+          onOpenWallet = { navController.navigateSingleTop(Screen.Wallet.route) },
           onOpenUserProfile = { user -> inspectedUser = user }
         )
       }
@@ -503,13 +509,13 @@ fun LivoNavGraph(
           repository = repository,
           onNotificationClick = { notif ->
             when (notif.targetType) {
-              "REEL" -> navController.navigate(Screen.Reels.createRoute(reelId = notif.targetId))
-              "REEL_COMMENT" -> navController.navigate(Screen.Reels.createRoute(reelId = notif.targetId, openComments = true))
-              "STORY" -> navController.navigate(Screen.Reels.createRoute(storyId = notif.targetId))
-              "WITHDRAWAL" -> navController.navigate(Screen.Wallet.route)
-              "ROOM" -> if (notif.targetId.isNotBlank()) navController.navigate(Screen.VoiceRoom.createRoute(notif.targetId))
-              "AGENCY", "PANEL_INVITATION" -> navController.navigate(Screen.Agency.route)
-              "SECURITY" -> navController.navigate(Screen.AccountSecurity.route)
+              "REEL" -> navController.navigateSingleTop(Screen.Reels.createRoute(reelId = notif.targetId))
+              "REEL_COMMENT" -> navController.navigateSingleTop(Screen.Reels.createRoute(reelId = notif.targetId, openComments = true))
+              "STORY" -> navController.navigateSingleTop(Screen.Reels.createRoute(storyId = notif.targetId))
+              "WITHDRAWAL" -> navController.navigateSingleTop(Screen.Wallet.route)
+              "ROOM" -> if (notif.targetId.isNotBlank()) navController.navigateSingleTop(Screen.VoiceRoom.createRoute(notif.targetId))
+              "AGENCY", "PANEL_INVITATION" -> navController.navigateSingleTop(Screen.Agency.route)
+              "SECURITY" -> navController.navigateSingleTop(Screen.AccountSecurity.route)
             }
           },
           onBackClick = { navController.popBackStack() }
@@ -521,7 +527,7 @@ fun LivoNavGraph(
         RankingsScreen(
           repository = repository,
           onOpenUserProfile = { user -> inspectedUser = user },
-          onOpenRoom = { roomId -> navController.navigate(Screen.VoiceRoom.createRoute(roomId)) }
+          onOpenRoom = { roomId -> navController.navigateSingleTop(Screen.VoiceRoom.createRoute(roomId)) }
         )
       }
 
@@ -542,8 +548,8 @@ fun LivoNavGraph(
           initialReelId = reelIdArg,
           initialOpenComments = openCommentsArg,
           initialStoryId = storyIdArg,
-          onOpenSearch = { navController.navigate(Screen.Search.route) },
-          onOpenNotifications = { navController.navigate(Screen.Notifications.route) },
+          onOpenSearch = { navController.navigateSingleTop(Screen.Search.route) },
+          onOpenNotifications = { navController.navigateSingleTop(Screen.Notifications.route) },
           onOpenUserProfile = { user -> inspectedUser = user },
           onBackClick = { navController.popBackStack() }
         )
@@ -554,7 +560,7 @@ fun LivoNavGraph(
         VipCenterScreen(
           repository = repository,
           onBackClick = { navController.popBackStack() },
-          onNavigateToWallet = { navController.navigate(Screen.Wallet.route) }
+          onNavigateToWallet = { navController.navigateSingleTop(Screen.Wallet.route) }
         )
       }
 
@@ -563,7 +569,7 @@ fun LivoNavGraph(
         CpOverviewAndHistoryScreen(
           repository = repository,
           onBackClick = { navController.popBackStack() },
-          onOpenCpRankings = { navController.navigate(Screen.Rankings.route) }
+          onOpenCpRankings = { navController.navigateSingleTop(Screen.Rankings.route) }
         )
       }
 
@@ -600,7 +606,7 @@ fun LivoNavGraph(
       composable(Screen.GreedyCatLobby.route) {
         GreedyCatLobbyScreen(
           repository = repository,
-          onStartPlay = { navController.navigate(Screen.GreedyCatPlay.route) },
+          onStartPlay = { navController.navigateSingleTop(Screen.GreedyCatPlay.route) },
           onBackClick = { navController.popBackStack() }
         )
       }
@@ -677,7 +683,7 @@ fun LivoNavGraph(
                 color = if (!isMicMuted) SpeakingGreen else LivoCyan,
                 shape = CircleShape
               )
-              .clickable { navController.navigate(Screen.VoiceRoom.createRoute(activeMiniRoom.id)) }
+              .clickable { navController.navigateSingleTop(Screen.VoiceRoom.createRoute(activeMiniRoom.id)) }
               .testTag("floating_mini_room_player")
           ) {
             if (miniCoverSrc.isNotBlank()) {
@@ -778,7 +784,7 @@ fun LivoNavGraph(
         onDismiss = { inspectedUser = null },
         onOpenChat = { peerId ->
           inspectedUser = null
-          navController.navigate(Screen.ChatDetail.createRoute(peerId))
+          navController.navigateSingleTop(Screen.ChatDetail.createRoute(peerId))
         }
       )
     }

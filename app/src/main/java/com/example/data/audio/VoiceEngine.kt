@@ -79,6 +79,8 @@ class VoiceEngine(private val context: Context) {
   private var noiseSuppressor: NoiseSuppressor? = null
   private var echoCanceler: AcousticEchoCanceler? = null
   private var recordingJob: Job? = null
+  private var connectJob: Job? = null
+  private val toneInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
 
   private val sampleRate = 16000
   private val channelInConfig = AudioFormat.CHANNEL_IN_MONO
@@ -256,13 +258,17 @@ class VoiceEngine(private val context: Context) {
     currentRoomId = roomId
     _connectionState.value = VoiceConnectionState.CONNECTING
 
-    engineScope.launch {
+    connectJob = engineScope.launch {
       try {
         setupAudioRouting()
+        if (!isActive || currentRoomId != roomId) return@launch
         initAudioTrack()
         delay(220)
+        if (!isActive || currentRoomId != roomId) return@launch
         _connectionState.value = VoiceConnectionState.CONNECTED
         Log.i("VoiceEngine", "Joined voice room $roomId successfully")
+      } catch (e: CancellationException) {
+        throw e
       } catch (e: Exception) {
         Log.e("VoiceEngine", "Failed to join voice room: ${e.message}", e)
         _connectionState.value = VoiceConnectionState.ERROR
@@ -272,19 +278,24 @@ class VoiceEngine(private val context: Context) {
 
   fun reconnectVoice(roomId: String? = currentRoomId) {
     val targetRoom = roomId ?: return
+    connectJob?.cancel()
+    currentRoomId = targetRoom
     _connectionState.value = VoiceConnectionState.RECONNECTING
     val wasMuted = _isMuted.value
     stopRecording()
     stopPlayback()
-    engineScope.launch {
+    connectJob = engineScope.launch {
       try {
         delay(250)
+        if (!isActive || currentRoomId != targetRoom) return@launch
         setupAudioRouting()
         initAudioTrack()
         _connectionState.value = VoiceConnectionState.CONNECTED
         if (!wasMuted) {
           startRecording()
         }
+      } catch (e: CancellationException) {
+        throw e
       } catch (e: Exception) {
         Log.e("VoiceEngine", "Reconnect error: ${e.message}", e)
         _connectionState.value = VoiceConnectionState.ERROR
@@ -293,6 +304,8 @@ class VoiceEngine(private val context: Context) {
   }
 
   fun leaveRoomVoice() {
+    connectJob?.cancel()
+    connectJob = null
     stopRecording()
     stopPlayback()
     restoreAudioRouting()
@@ -301,6 +314,11 @@ class VoiceEngine(private val context: Context) {
     _isSpeakerMuted.value = false
     _speakingLevel.value = 0f
     _connectionState.value = VoiceConnectionState.DISCONNECTED
+  }
+
+  fun release() {
+    leaveRoomVoice()
+    engineScope.cancel()
   }
 
   fun setMuted(muted: Boolean) {
@@ -348,18 +366,20 @@ class VoiceEngine(private val context: Context) {
   }
 
   private fun playToneSafe(tone: Int, durationMs: Int, volume: Int) {
+    if (!toneInFlight.compareAndSet(false, true)) return
     engineScope.launch {
       var tg: ToneGenerator? = null
       try {
         tg = ToneGenerator(AudioManager.STREAM_VOICE_CALL, volume)
         tg.startTone(tone, durationMs)
         delay(durationMs.toLong() + 30L)
-      } catch (_: Throwable) {
+      } catch (e: CancellationException) {
+        throw e
+      } catch (t: Throwable) {
+        Log.w("VoiceEngine", "ToneGenerator playback skipped: ${t.message}")
       } finally {
-        try {
-          tg?.release()
-        } catch (_: Throwable) {
-        }
+        runCatching { tg?.release() }
+        toneInFlight.set(false)
       }
     }
   }
@@ -367,12 +387,18 @@ class VoiceEngine(private val context: Context) {
   @SuppressLint("MissingPermission")
   private fun startRecording() {
     if (recordingJob?.isActive == true) return
+    stopRecording()
 
     val minBufSize = AudioRecord.getMinBufferSize(sampleRate, channelInConfig, audioEncoding)
+    if (minBufSize <= 0) {
+      Log.e("VoiceEngine", "Invalid AudioRecord minBufferSize=$minBufSize")
+      _connectionState.value = VoiceConnectionState.ERROR
+      return
+    }
     val bufferSize = (minBufSize * 2).coerceAtLeast(1024)
 
     try {
-      audioRecord = AudioRecord(
+      val record = AudioRecord(
         MediaRecorder.AudioSource.VOICE_COMMUNICATION,
         sampleRate,
         channelInConfig,
@@ -380,23 +406,29 @@ class VoiceEngine(private val context: Context) {
         bufferSize
       )
 
-      if (audioRecord?.state != AudioRecord.STATE_INITIALIZED) {
-        Log.e("VoiceEngine", "AudioRecord initialization failed")
+      if (record.state != AudioRecord.STATE_INITIALIZED) {
+        Log.e("VoiceEngine", "AudioRecord initialization failed (state=${record.state})")
+        runCatching { record.release() }
+        audioRecord = null
         _connectionState.value = VoiceConnectionState.ERROR
         return
       }
 
-      val sessionId = audioRecord!!.audioSessionId
+      audioRecord = record
+      val sessionId = record.audioSessionId
       attachAudioEffects(sessionId)
       applyPreferredDevices(_audioConfig.value)
 
-      audioRecord?.startRecording()
+      record.startRecording()
 
       recordingJob = engineScope.launch(Dispatchers.IO) {
         val buffer = ShortArray(512)
+        var consecutiveErrors = 0
         while (isActive && !_isMuted.value) {
-          val readCount = audioRecord?.read(buffer, 0, buffer.size) ?: 0
+          val activeRecord = audioRecord ?: break
+          val readCount = activeRecord.read(buffer, 0, buffer.size)
           if (readCount > 0) {
+            consecutiveErrors = 0
             var sumSquares = 0.0
             for (i in 0 until readCount) {
               val sample = buffer[i]
@@ -406,12 +438,22 @@ class VoiceEngine(private val context: Context) {
             val gainFactor = (_audioConfig.value.voiceVolume / 100f).coerceIn(0.2f, 1.5f)
             val normalizedLevel = ((rms / 32768.0).toFloat() * 3.5f * gainFactor).coerceIn(0f, 1f)
             _speakingLevel.value = normalizedLevel
+          } else if (readCount < 0) {
+            consecutiveErrors++
+            Log.w("VoiceEngine", "AudioRecord read error code=$readCount (#$consecutiveErrors)")
+            if (consecutiveErrors >= 5) {
+              _speakingLevel.value = 0f
+              break
+            }
           }
           delay(40)
         }
       }
+    } catch (e: CancellationException) {
+      throw e
     } catch (e: Exception) {
       Log.e("VoiceEngine", "Error starting recording: ${e.message}", e)
+      stopRecording()
     }
   }
 
@@ -463,7 +505,13 @@ class VoiceEngine(private val context: Context) {
   }
 
   private fun initAudioTrack() {
+    stopPlayback()
     val minBufSize = AudioTrack.getMinBufferSize(sampleRate, channelOutConfig, audioEncoding)
+    if (minBufSize <= 0) {
+      Log.e("VoiceEngine", "Invalid AudioTrack minBufferSize=$minBufSize")
+      _connectionState.value = VoiceConnectionState.ERROR
+      return
+    }
     val bufferSize = (minBufSize * 2).coerceAtLeast(1024)
 
     val audioAttributes = AudioAttributes.Builder()
@@ -477,7 +525,7 @@ class VoiceEngine(private val context: Context) {
       .setChannelMask(channelOutConfig)
       .build()
 
-    audioTrack = AudioTrack(
+    val track = AudioTrack(
       audioAttributes,
       audioFormat,
       bufferSize,
@@ -485,10 +533,16 @@ class VoiceEngine(private val context: Context) {
       AudioManager.AUDIO_SESSION_ID_GENERATE
     )
 
-    if (audioTrack?.state == AudioTrack.STATE_INITIALIZED) {
+    if (track.state == AudioTrack.STATE_INITIALIZED) {
+      audioTrack = track
       applyAudioTrackGain(_audioConfig.value)
       applyPreferredDevices(_audioConfig.value)
-      audioTrack?.play()
+      runCatching { track.play() }
+        .onFailure { Log.w("VoiceEngine", "AudioTrack play failed: ${it.message}") }
+    } else {
+      Log.e("VoiceEngine", "AudioTrack initialization failed (state=${track.state})")
+      runCatching { track.release() }
+      audioTrack = null
     }
   }
 

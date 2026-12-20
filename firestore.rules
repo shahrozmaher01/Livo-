@@ -129,9 +129,125 @@ service cloud.firestore {
         (!('grantedBy' in data) || (data.grantedBy is string && data.grantedBy.size() <= 128));
     }
 
+    function isValidLivoIdString(id) {
+      return id is string && id.matches('^[0-9]{1,8}$');
+    }
+
+    function isValidStoredLivoId(id) {
+      return isValidLivoIdString(id) || (id is int && id >= 1000000);
+    }
+
+    function getServerCustomIdRole() {
+      return isSuperOfficialRoot()
+        ? 'OFFICIAL'
+        : (exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+           get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role in ['OFFICIAL', 'MANAGER', 'SUPER_ADMIN'])
+          ? get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role
+          : (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['OFFICIAL', 'MANAGER', 'SUPER_ADMIN'])
+            ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role
+            : 'NONE';
+    }
+
+    function isAllowedCustomIdForRole(idStr, role) {
+      return isValidLivoIdString(idStr) && (
+        (role == 'OFFICIAL' && idStr.size() >= 1 && idStr.size() <= 3) ||
+        (role == 'MANAGER' && idStr.size() >= 4 && idStr.size() <= 5) ||
+        (role == 'SUPER_ADMIN' && idStr.size() >= 6 && idStr.size() <= 8)
+      );
+    }
+
+    function isCustomIdMigrationActor() {
+      return isSignedIn() && getServerCustomIdRole() in ['SUPER_ADMIN', 'OFFICIAL'];
+    }
+
+    function isValidCustomIdAssign(userId, role) {
+      let newId = incoming().livoId;
+      let regNewPath = /databases/$(database)/documents/livoIdRegistry/$(newId);
+      let pubPath = /databases/$(database)/documents/public_profiles/$(userId);
+      return isAllowedCustomIdForRole(newId, role) &&
+        !exists(regNewPath) &&
+        getAfter(regNewPath).data.ownerUid == userId &&
+        getAfter(regNewPath).data.livoId == newId &&
+        getAfter(regNewPath).data.status in ['active', 'temp_active'] &&
+        (!exists(pubPath) || getAfter(pubPath).data.livoId == newId) &&
+        (
+          (incoming().tempLivoId == '' && !('tempExpiresAt' in incoming()) && getAfter(regNewPath).data.isTemporary == false) ||
+          (incoming().tempLivoId == newId && incoming().tempExpiresAt is timestamp && getAfter(regNewPath).data.isTemporary == true &&
+            getAfter(regNewPath).data.expiresAt == incoming().tempExpiresAt)
+        );
+    }
+
+    function isValidCustomIdExtend(userId, role) {
+      let oldTemp = ('tempLivoId' in existing() && existing().tempLivoId is string) ? existing().tempLivoId : '';
+      let pubPath = /databases/$(database)/documents/public_profiles/$(userId);
+      return oldTemp.size() >= 1 &&
+        isAllowedCustomIdForRole(oldTemp, role) &&
+        incoming().livoId == existing().livoId &&
+        incoming().tempLivoId == oldTemp &&
+        incoming().tempExpiresAt is timestamp &&
+        (!('tempExpiresAt' in existing()) || incoming().tempExpiresAt > existing().tempExpiresAt) &&
+        getAfter(/databases/$(database)/documents/livoIdRegistry/$(oldTemp)).data.expiresAt == incoming().tempExpiresAt &&
+        (!exists(pubPath) || getAfter(pubPath).data.tempExpiresAt == incoming().tempExpiresAt);
+    }
+
+    function isValidCustomIdCancelOrRevert(userId, role) {
+      let oldTemp = ('tempLivoId' in existing() && existing().tempLivoId is string) ? existing().tempLivoId : '';
+      let oldPerm = ('permanentLivoId' in existing() && existing().permanentLivoId is string) ? existing().permanentLivoId : '';
+      let pubPath = /databases/$(database)/documents/public_profiles/$(userId);
+      let isSameShape = oldTemp.size() >= 1 && oldPerm.size() >= 1 &&
+        incoming().livoId == oldPerm &&
+        incoming().tempLivoId == '' &&
+        !('tempExpiresAt' in incoming()) &&
+        getAfter(/databases/$(database)/documents/livoIdRegistry/$(oldTemp)).data.status == 'temp_expired' &&
+        (!exists(pubPath) || getAfter(pubPath).data.livoId == oldPerm);
+      let isExpired = ('tempExpiresAt' in existing()) && existing().tempExpiresAt is timestamp &&
+        request.time > existing().tempExpiresAt;
+      return isSameShape && (
+        isAllowedCustomIdForRole(oldTemp, role) ||
+        (isExpired && (isOwner(userId) || role in ['OFFICIAL', 'MANAGER', 'SUPER_ADMIN']))
+      );
+    }
+
+    function isValidCustomIdUserUpdate(userId) {
+      let changed = incoming().diff(existing()).affectedKeys();
+      let onlyIdFields = changed.hasOnly([
+        'uid', 'livoId', 'permanentLivoId', 'tempLivoId', 'tempExpiresAt',
+        'livoIdUpdatedAt', 'livoIdAssignedBy', 'livoIdAssignmentHistory', 'updatedAt'
+      ]);
+      return onlyIdFields &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+        (
+          (incoming().livoId != existing().livoId && (
+            isValidCustomIdAssign(userId, getServerCustomIdRole()) ||
+            isValidCustomIdCancelOrRevert(userId, getServerCustomIdRole())
+          )) ||
+          (incoming().livoId == existing().livoId &&
+            changed.hasAny(['tempExpiresAt']) &&
+            isValidCustomIdExtend(userId, getServerCustomIdRole()))
+        );
+    }
+
+    function isValidCustomIdPublicUpdate(userId) {
+      let role = getServerCustomIdRole();
+      let changed = incoming().diff(existing()).affectedKeys();
+      let onlyPubIdFields = changed.hasOnly(['livoId', 'tempLivoId', 'tempExpiresAt', 'updatedAt']);
+      let userAfter = getAfter(/databases/$(database)/documents/users/$(userId)).data;
+      let userBefore = get(/databases/$(database)/documents/users/$(userId)).data;
+      let oldTemp = ('tempLivoId' in userBefore && userBefore.tempLivoId is string) ? userBefore.tempLivoId : '';
+      let isExpiredRevert = oldTemp.size() >= 1 &&
+        ('tempExpiresAt' in userBefore) && userBefore.tempExpiresAt is timestamp &&
+        request.time > userBefore.tempExpiresAt &&
+        incoming().livoId == userBefore.permanentLivoId;
+      return onlyPubIdFields &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+        userAfter.livoId == incoming().livoId &&
+        (isExpiredRevert || role in ['OFFICIAL', 'MANAGER', 'SUPER_ADMIN']);
+    }
+
     function isValidPrivateUser(data) {
       return data.userId is string && isValidId(data.userId) &&
-        data.livoId is int && data.livoId >= 1000000 &&
+        isValidStoredLivoId(data.livoId) &&
         data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
         data.nickname is string && data.nickname.size() >= 1 && data.nickname.size() <= 80 &&
         data.role is string && data.role.size() >= 2 && data.role.size() <= 40 &&
@@ -166,12 +282,19 @@ service cloud.firestore {
         (!('activeFrameUrl' in data) || (data.activeFrameUrl is string && data.activeFrameUrl.size() <= 450000)) &&
         (!('chatBubbleId' in data) || (data.chatBubbleId is string && data.chatBubbleId.size() <= 128)) &&
         (!('equippedProfileCardId' in data) || (data.equippedProfileCardId is string && data.equippedProfileCardId.size() <= 128)) &&
-        (!('equippedFloatingScreenId' in data) || (data.equippedFloatingScreenId is string && data.equippedFloatingScreenId.size() <= 128));
+        (!('equippedFloatingScreenId' in data) || (data.equippedFloatingScreenId is string && data.equippedFloatingScreenId.size() <= 128)) &&
+        (!('uid' in data) || (data.uid is string && data.uid == data.userId)) &&
+        (!('permanentLivoId' in data) || (data.permanentLivoId is string && (data.permanentLivoId == '' || isValidLivoIdString(data.permanentLivoId)))) &&
+        (!('tempLivoId' in data) || (data.tempLivoId is string && (data.tempLivoId == '' || isValidLivoIdString(data.tempLivoId)))) &&
+        (!('tempExpiresAt' in data) || data.tempExpiresAt is timestamp) &&
+        (!('livoIdUpdatedAt' in data) || data.livoIdUpdatedAt is timestamp) &&
+        (!('livoIdAssignedBy' in data) || (data.livoIdAssignedBy is string && data.livoIdAssignedBy.size() <= 128)) &&
+        (!('livoIdAssignmentHistory' in data) || (data.livoIdAssignmentHistory is list && data.livoIdAssignmentHistory.size() <= 30));
     }
 
     function isValidPublicProfile(data) {
       return data.userId is string && isValidId(data.userId) &&
-        data.livoId is int && data.livoId >= 1000000 &&
+        isValidStoredLivoId(data.livoId) &&
         data.nickname is string && data.nickname.size() >= 1 && data.nickname.size() <= 80 &&
         data.role is string && data.role.size() >= 2 && data.role.size() <= 40 &&
         data.level is int && data.level >= 1 && data.level <= 200 &&
@@ -202,7 +325,9 @@ service cloud.firestore {
         (!('activeFrameUrl' in data) || (data.activeFrameUrl is string && data.activeFrameUrl.size() <= 450000)) &&
         (!('chatBubbleId' in data) || (data.chatBubbleId is string && data.chatBubbleId.size() <= 128)) &&
         (!('equippedProfileCardId' in data) || (data.equippedProfileCardId is string && data.equippedProfileCardId.size() <= 128)) &&
-        (!('equippedFloatingScreenId' in data) || (data.equippedFloatingScreenId is string && data.equippedFloatingScreenId.size() <= 128));
+        (!('equippedFloatingScreenId' in data) || (data.equippedFloatingScreenId is string && data.equippedFloatingScreenId.size() <= 128)) &&
+        (!('tempLivoId' in data) || (data.tempLivoId is string && (data.tempLivoId == '' || isValidLivoIdString(data.tempLivoId)))) &&
+        (!('tempExpiresAt' in data) || data.tempExpiresAt is timestamp);
     }
 
     function isValidWallet(data) {
@@ -1015,8 +1140,9 @@ service cloud.firestore {
         incoming().userId == existing().userId &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time && (
-          isSuperOfficialRoot() ||
-          (isAdmin() && !isProtectedOfficialData(existing()) && !isReservedOfficialLivoId(incoming().livoId)) || (
+          isValidCustomIdUserUpdate(userId) ||
+          (isSuperOfficialRoot() && incoming().livoId == existing().livoId) ||
+          (isAdmin() && incoming().livoId == existing().livoId && !isProtectedOfficialData(existing()) && !isReservedOfficialLivoId(incoming().livoId)) || (
             isOwner(userId) &&
             incoming().livoId == existing().livoId &&
             incoming().role == existing().role &&
@@ -1303,8 +1429,9 @@ service cloud.firestore {
         incoming().userId == existing().userId &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time && (
-          isSuperOfficialRoot() ||
-          (isAdmin() && !isProtectedOfficialData(existing()) && !isReservedOfficialLivoId(incoming().livoId)) ||
+          isValidCustomIdPublicUpdate(userId) ||
+          (isSuperOfficialRoot() && incoming().livoId == existing().livoId) ||
+          (isAdmin() && incoming().livoId == existing().livoId && !isProtectedOfficialData(existing()) && !isReservedOfficialLivoId(incoming().livoId)) ||
           (isOwner(userId) && incoming().livoId == existing().livoId && incoming().role == existing().role && incoming().diff(existing()).affectedKeys().hasOnly([
             'nickname', 'avatarUrl', 'photoBase64', 'bio', 'gender',
             'countryCode', 'countryName', 'countryFlag', 'profileCompleted',
@@ -2819,6 +2946,133 @@ service cloud.firestore {
         (!('badgeIconUrl' in incoming()) || (incoming().badgeIconUrl is string && incoming().badgeIconUrl.size() <= 450000)) &&
         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
       allow delete: if isSuperOfficialRoot() && isValidId(configId);
+    }
+
+    match /panel_configs/{panelType} {
+      allow get, list: if isSignedIn();
+      allow create, update: if (isAdmin() || isSuperOfficialRoot()) && isValidId(panelType) &&
+        incoming().panelType == panelType &&
+        incoming().isEnabled is bool &&
+        incoming().isPublished is bool &&
+        incoming().modulesJson is string && incoming().modulesJson.size() <= 100000 &&
+        incoming().version is int && incoming().version >= 1 &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow delete: if isSuperOfficialRoot() && isValidId(panelType);
+    }
+
+    // =========================================================================
+    // 14. Custom ID Management System (Spark-safe, 1-8 digits, atomic tx)
+    // =========================================================================
+    match /livoIdRegistry/{livoId} {
+      allow get: if isSignedIn() && isValidLivoIdString(livoId);
+      allow list: if isSignedIn() && getServerCustomIdRole() in ['OFFICIAL', 'MANAGER', 'SUPER_ADMIN'];
+
+      allow create: if isSignedIn() &&
+        isValidLivoIdString(livoId) &&
+        incoming().livoId == livoId &&
+        incoming().ownerUid is string && isValidId(incoming().ownerUid) &&
+        incoming().assignedByUid == request.auth.uid &&
+        incoming().assignedAt is timestamp && incoming().assignedAt <= request.time &&
+        incoming().isTemporary is bool &&
+        (
+          // 1. Atomic admin assignment (strict digit range enforced from server-side role via get())
+          (
+            incoming().assignedByRole == getServerCustomIdRole() &&
+            isAllowedCustomIdForRole(livoId, getServerCustomIdRole()) &&
+            incoming().status in ['active', 'temp_active'] &&
+            getAfter(/databases/$(database)/documents/users/$(incoming().ownerUid)).data.livoId == livoId &&
+            (
+              (incoming().isTemporary == false && incoming().status == 'active' && !('expiresAt' in incoming())) ||
+              (incoming().isTemporary == true && incoming().status == 'temp_active' && incoming().expiresAt is timestamp)
+            )
+          ) ||
+          // 2. Reserve previous existing ID during an atomic admin assignment (never delete old IDs)
+          (
+            incoming().assignedByRole == getServerCustomIdRole() &&
+            getServerCustomIdRole() in ['OFFICIAL', 'MANAGER', 'SUPER_ADMIN'] &&
+            incoming().status == 'reserved' &&
+            incoming().isTemporary == false
+          ) ||
+          // 3. Safe batch migration by Super Admin / Official (never overwrites existing registry docs)
+          (
+            isCustomIdMigrationActor() &&
+            incoming().assignedByRole == 'MIGRATION' &&
+            incoming().status == 'active' &&
+            incoming().isTemporary == false
+          )
+        );
+
+      allow update: if isSignedIn() &&
+        isValidLivoIdString(livoId) &&
+        incoming().livoId == existing().livoId &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().assignedByUid == existing().assignedByUid &&
+        incoming().assignedByRole == existing().assignedByRole &&
+        incoming().assignedAt == existing().assignedAt &&
+        (
+          // Mark old active ID permanently reserved during reassignment
+          (
+            getServerCustomIdRole() in ['OFFICIAL', 'MANAGER', 'SUPER_ADMIN'] &&
+            incoming().status == 'reserved' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status'])
+          ) ||
+          // Extend active temporary ID (same role digit limits)
+          (
+            existing().status == 'temp_active' &&
+            incoming().status == 'temp_active' &&
+            isAllowedCustomIdForRole(livoId, getServerCustomIdRole()) &&
+            incoming().expiresAt is timestamp &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'expiresAt'])
+          ) ||
+          // Cancel temp ID (admin same role range) OR lazy expiry auto-revert (after request.time > tempExpiresAt)
+          (
+            existing().status == 'temp_active' &&
+            incoming().status == 'temp_expired' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status']) &&
+            (
+              isAllowedCustomIdForRole(livoId, getServerCustomIdRole()) ||
+              (
+                ('expiresAt' in existing()) && existing().expiresAt is timestamp &&
+                request.time > existing().expiresAt &&
+                getAfter(/databases/$(database)/documents/users/$(existing().ownerUid)).data.livoId ==
+                  get(/databases/$(database)/documents/users/$(existing().ownerUid)).data.permanentLivoId
+              )
+            )
+          )
+        );
+
+      // Registry records are permanent — never deleted or reassigned
+      allow delete: if false;
+    }
+
+    match /livoIdAudit/{auditId} {
+      allow get, list: if isSignedIn() && (
+        getServerCustomIdRole() in ['OFFICIAL', 'MANAGER', 'SUPER_ADMIN'] ||
+        resource.data.targetUid == request.auth.uid
+      );
+      allow create: if isSignedIn() &&
+        incoming().action in ['ASSIGN_PERMANENT', 'ASSIGN_TEMP', 'EXTEND_TEMP', 'CANCEL_TEMP', 'AUTO_REVERT_EXPIRED', 'MIGRATE_REGISTER'] &&
+        incoming().livoId is string && isValidLivoIdString(incoming().livoId) &&
+        incoming().targetUid is string && isValidId(incoming().targetUid) &&
+        incoming().byUid == request.auth.uid &&
+        incoming().at is timestamp && incoming().at <= request.time &&
+        incoming().details is string && incoming().details.size() <= 400 &&
+        (
+          getServerCustomIdRole() in ['OFFICIAL', 'MANAGER', 'SUPER_ADMIN'] ||
+          (incoming().action == 'AUTO_REVERT_EXPIRED' && incoming().targetUid == request.auth.uid)
+        );
+      allow update, delete: if false;
+    }
+
+    match /flaggedDuplicates/{dupId} {
+      allow get, list: if isSignedIn() && isCustomIdMigrationActor();
+      allow create, update: if isSignedIn() && isCustomIdMigrationActor() &&
+        isValidLivoIdString(dupId) &&
+        incoming().livoId == dupId &&
+        incoming().ownerUids is list && incoming().ownerUids.size() >= 1 &&
+        incoming().status in ['OPEN', 'RESOLVED'] &&
+        (!('notes' in incoming()) || (incoming().notes is string && incoming().notes.size() <= 300));
+      allow delete: if false;
     }
   }
 }

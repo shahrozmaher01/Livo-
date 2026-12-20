@@ -87,6 +87,7 @@ import coil.ImageLoader
 import coil.compose.AsyncImage
 import coil.decode.GifDecoder
 import coil.decode.ImageDecoderDecoder
+import coil.imageLoader
 import coil.request.ImageRequest
 import com.example.data.media.CloudinaryUploader
 import com.example.data.media.LivoImageProcessor
@@ -128,17 +129,8 @@ fun resolveBubbleTextColor(bubble: ChatBubbleEntity?): Color {
 @Composable
 fun rememberAnimatedImageLoader(): ImageLoader {
   val context = LocalContext.current
-  return remember(context) {
-    ImageLoader.Builder(context)
-      .components {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-          add(ImageDecoderDecoder.Factory())
-        } else {
-          add(GifDecoder.Factory())
-        }
-      }
-      .crossfade(false)
-      .build()
+  return remember(context.applicationContext) {
+    context.applicationContext.imageLoader
   }
 }
 

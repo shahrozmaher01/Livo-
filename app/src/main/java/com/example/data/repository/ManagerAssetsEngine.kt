@@ -325,14 +325,7 @@ class ManagerAssetsEngine(
       listOf(
         CustomFrameEntity("frm_aurora_crown", "Aurora Crown", "Shimmering cosmic halo", "VIP", "", "", "image/png", false, 0L, true, false, 0, -1, true, 1),
         CustomFrameEntity("frm_royal_gold", "Royal Sovereign", "Official gold filigree border", "ROYAL", "", "", "image/png", false, 800L, false, false, 0, 30, true, 2),
-        CustomFrameEntity("frm_neon_cyber", "Cyber Neon Ring", "Electric cyan neon ring", "GENERAL", "", "", "image/png", false, 400L, false, false, 0, 15, true, 3),
-        CustomFrameEntity("dec_celestial_halo", "Celestial Star Halo", "Floating starlight avatar decoration", "AVATAR_DECORATION", "", "", "image/png", false, 650L, false, false, 0, 30, true, 4),
-        CustomFrameEntity("dec_sakura_petals", "Sakura Glow Ring", "Blossom pink avatar aura decoration", "AVATAR_DECORATION", "", "", "image/png", false, 450L, false, false, 0, 30, true, 5)
-      ).forEach { dao.upsertFrame(it) }
-    } else if (existingFrames.none { it.category.equals("AVATAR_DECORATION", ignoreCase = true) }) {
-      listOf(
-        CustomFrameEntity("dec_celestial_halo", "Celestial Star Halo", "Floating starlight avatar decoration", "AVATAR_DECORATION", "", "", "image/png", false, 650L, false, false, 0, 30, true, 4),
-        CustomFrameEntity("dec_sakura_petals", "Sakura Glow Ring", "Blossom pink avatar aura decoration", "AVATAR_DECORATION", "", "", "image/png", false, 450L, false, false, 0, 30, true, 5)
+        CustomFrameEntity("frm_neon_cyber", "Cyber Neon Ring", "Electric cyan neon ring", "GENERAL", "", "", "image/png", false, 400L, false, false, 0, 15, true, 3)
       ).forEach { dao.upsertFrame(it) }
     }
     if (dao.observeAllEntryEffects().firstOrNull().isNullOrEmpty()) {

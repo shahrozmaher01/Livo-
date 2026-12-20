@@ -2743,7 +2743,8 @@ class EnterpriseManagementEngine(
     }
 
     val vipCap = when (panelType) {
-      PanelType.OFFICIAL, PanelType.MANAGER -> 7
+      PanelType.OFFICIAL -> 7
+      PanelType.MANAGER -> 5
       PanelType.SUPER_ADMIN -> 4
       PanelType.BD, PanelType.BD_LEADER -> 3
       else -> 0

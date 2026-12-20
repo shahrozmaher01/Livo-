@@ -261,7 +261,14 @@ class LivoCloudMediaManager(
           height = opts.outHeight
           if (size <= 0L) {
             resolver.openInputStream(uri)?.use { stream ->
-              size = stream.readBytes().size.toLong()
+              val buffer = ByteArray(8192)
+              var total = 0L
+              while (true) {
+                val read = stream.read(buffer)
+                if (read < 0) break
+                total += read
+              }
+              size = total
             }
           }
         }

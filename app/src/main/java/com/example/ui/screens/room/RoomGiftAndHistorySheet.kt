@@ -36,12 +36,20 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.SubcomposeAsyncImage
+import coil.request.ImageRequest
+import com.example.data.media.LivoImageProcessor
 import com.example.data.model.*
+import com.example.data.remote.cloud.LivoCloudMediaManager
 import com.example.data.repository.LivoRepository
 import com.example.ui.components.AnimatedCosmeticImage
 import com.example.ui.components.CoinPill
 import com.example.ui.components.LivoMediaImage
+import com.example.ui.components.rememberAnimatedImageLoader
 import com.example.ui.theme.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -108,7 +116,6 @@ fun RoomGiftAndBackpackSheet(
   var mainTab by remember { mutableStateOf(initialTab) }
 
   val publishedGifts by repository.giftEngine.observePublishedGifts().collectAsState(initial = emptyList())
-  val dynamicCategories by repository.giftEngine.observeCategories().collectAsState(initial = emptyList())
   val giftSettings by repository.giftEngine.observeGiftSettings().collectAsState(initial = GiftSystemSettingsEntity())
 
   fun effectiveSection(gift: DynamicGiftEntity): String {
@@ -129,22 +136,13 @@ fun RoomGiftAndBackpackSheet(
   val customGifts = remember(allowedGifts) { allowedGifts.filter { effectiveSection(it) == GiftSection.CUSTOM } }
   val flagGifts = remember(allowedGifts) { allowedGifts.filter { effectiveSection(it) == GiftSection.FLAG } }
 
-  val categoryNames = remember(dynamicCategories, normalGifts) {
-    val enabledCats = dynamicCategories.filter { it.isEnabled && !it.name.equals("Lucky", ignoreCase = true) }.map { it.name }
-    if (enabledCats.isNotEmpty()) enabledCats else normalGifts.map { it.categoryName }.distinct().ifEmpty { repository.giftCategories }
-  }
-  var selectedGiftCategory by remember(categoryNames) { mutableStateOf(categoryNames.firstOrNull() ?: "Popular") }
-  val giftsInCategory = remember(normalGifts, selectedGiftCategory) {
-    val filtered = normalGifts.filter { it.categoryName.equals(selectedGiftCategory, ignoreCase = true) }
-    if (filtered.isNotEmpty()) filtered else normalGifts
-  }
-  var selectedGiftId by remember(giftsInCategory) { mutableStateOf(giftsInCategory.firstOrNull()?.id ?: "") }
+  var selectedGiftId by remember(normalGifts) { mutableStateOf(normalGifts.firstOrNull()?.id ?: "") }
   var selectedLuckyGiftId by remember(luckyGifts) { mutableStateOf(luckyGifts.firstOrNull()?.id ?: "") }
   var selectedCpGiftId by remember(cpGifts) { mutableStateOf(cpGifts.firstOrNull()?.id ?: "") }
   var selectedCustomGiftId by remember(customGifts) { mutableStateOf(customGifts.firstOrNull()?.id ?: "") }
   var selectedFlagGiftId by remember(flagGifts) { mutableStateOf(flagGifts.firstOrNull()?.id ?: "") }
 
-  val selectedGift = giftsInCategory.find { it.id == selectedGiftId } ?: giftsInCategory.firstOrNull()
+  val selectedGift = normalGifts.find { it.id == selectedGiftId } ?: normalGifts.firstOrNull()
   val selectedLuckyGift = luckyGifts.find { it.id == selectedLuckyGiftId } ?: luckyGifts.firstOrNull()
   val selectedCpGift = cpGifts.find { it.id == selectedCpGiftId } ?: cpGifts.firstOrNull()
   val selectedCustomGift = customGifts.find { it.id == selectedCustomGiftId } ?: customGifts.firstOrNull()
@@ -304,7 +302,7 @@ fun RoomGiftAndBackpackSheet(
         containerColor = themeState.cardColor,
         edgePadding = 4.dp
       ) {
-        listOf("Gifts", "🍀 Lucky Gift", "💞 CP", "✨ Customs", "🏳️ Flags", "🎒 Bag", "History").forEachIndexed { idx, label ->
+        listOf("Gifts", "Lucky", "CP", "Customs", "Flags", "Bag", "History").forEachIndexed { idx, label ->
           Tab(
             selected = mainTab == idx,
             onClick = { mainTab = idx },
@@ -324,29 +322,18 @@ fun RoomGiftAndBackpackSheet(
       ) {
         when (mainTab) {
           0 -> {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-              items(categoryNames) { cat ->
-                FilterChip(
-                  selected = selectedGiftCategory == cat,
-                  onClick = { selectedGiftCategory = cat },
-                  label = { Text(cat, fontSize = 11.sp) }
-                )
-              }
-            }
-            Spacer(modifier = Modifier.height(6.dp))
-
-            if (giftsInCategory.isEmpty()) {
-              Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth().height(160.dp)) {
-                Text("No gifts", color = secondaryText, fontSize = 12.sp)
+            if (normalGifts.isEmpty()) {
+              Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth().height(180.dp)) {
+                Text("No gifts yet", color = secondaryText, fontSize = 12.sp)
               }
             } else {
               LazyVerticalGrid(
                 columns = GridCells.Fixed(4),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.heightIn(min = 140.dp, max = 210.dp)
+                modifier = Modifier.heightIn(min = 160.dp, max = 250.dp)
               ) {
-                items(giftsInCategory, key = { it.id }) { gift ->
+                items(normalGifts, key = { it.id }) { gift ->
                   val isSelected = selectedGift?.id == gift.id
                   Surface(
                     shape = RoundedCornerShape(12.dp),
@@ -356,10 +343,10 @@ fun RoomGiftAndBackpackSheet(
                   ) {
                     Column(
                       horizontalAlignment = Alignment.CenterHorizontally,
-                      modifier = Modifier.padding(8.dp)
+                      modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
                     ) {
-                      GiftThumbIcon(gift = gift, imageSize = 34.dp, emojiSize = 24.sp)
-                      Spacer(modifier = Modifier.height(2.dp))
+                      GiftThumbIcon(gift = gift, imageSize = 56.dp, emojiSize = 32.sp)
+                      Spacer(modifier = Modifier.height(3.dp))
                       Text(gift.name, color = primaryText, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                       Text("${String.format("%,d", gift.coinPrice)} 🪙", color = LivoGold, fontSize = 9.sp)
                     }
@@ -371,14 +358,14 @@ fun RoomGiftAndBackpackSheet(
           1 -> {
             if (luckyGifts.isEmpty()) {
               Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth().height(180.dp)) {
-                Text("No gifts", color = secondaryText, fontSize = 12.sp)
+                Text("No gifts yet", color = secondaryText, fontSize = 12.sp)
               }
             } else {
               LazyVerticalGrid(
                 columns = GridCells.Fixed(3),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.heightIn(min = 140.dp, max = 220.dp)
+                modifier = Modifier.heightIn(min = 160.dp, max = 250.dp)
               ) {
                 items(luckyGifts, key = { it.id }) { lucky ->
                   val isSelected = selectedLuckyGift?.id == lucky.id
@@ -389,8 +376,9 @@ fun RoomGiftAndBackpackSheet(
                     border = if (isSelected) BorderStroke(1.5.dp, SpeakingGreen) else BorderStroke(0.5.dp, themeState.borderColor),
                     modifier = Modifier.clickable { selectedLuckyGiftId = lucky.id }
                   ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(8.dp)) {
-                      GiftThumbIcon(gift = lucky, imageSize = 36.dp, emojiSize = 24.sp)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp)) {
+                      GiftThumbIcon(gift = lucky, imageSize = 56.dp, emojiSize = 32.sp)
+                      Spacer(modifier = Modifier.height(3.dp))
                       Text(lucky.name, color = primaryText, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                       Text("${lucky.coinPrice} 🪙", color = LivoGold, fontSize = 10.sp)
                       Text("+${rewardDiamonds} 💎", color = SpeakingGreen, fontSize = 9.sp)
@@ -628,15 +616,88 @@ private fun GiftThumbIcon(
   imageSize: androidx.compose.ui.unit.Dp,
   emojiSize: androidx.compose.ui.unit.TextUnit
 ) {
-  if (gift.iconUrl.isNotBlank()) {
-    AnimatedCosmeticImage(
-      mediaUrl = gift.iconUrl,
-      contentDescription = gift.name,
-      contentScale = ContentScale.Fit,
-      modifier = Modifier.size(imageSize)
-    )
-  } else {
-    Text(gift.iconEmoji.ifBlank { "🎁" }, fontSize = emojiSize)
+  val fallbackEmoji = gift.iconEmoji.ifBlank { "🎁" }
+  val source = gift.iconUrl.trim()
+  if (source.isBlank()) {
+    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(imageSize)) {
+      Text(fallbackEmoji, fontSize = emojiSize)
+    }
+    return
+  }
+
+  val context = LocalContext.current
+  val isBase64 = remember(source) { LivoImageProcessor.isBase64ImageSource(source) }
+  val isLivoMedia = remember(source) { source.startsWith("livo-media://", ignoreCase = true) }
+  var resolveDone by remember(source) { mutableStateOf(!isBase64 && !isLivoMedia) }
+  val resolvedFile by produceState<File?>(initialValue = null, key1 = source) {
+    if (!isBase64 && !isLivoMedia) {
+      value = null
+      resolveDone = true
+      return@produceState
+    }
+    resolveDone = false
+    value = withContext(Dispatchers.IO) {
+      when {
+        isLivoMedia -> LivoCloudMediaManager.resolveCachedOrDownloadMediaFile(context, source)
+        isBase64 -> LivoImageProcessor.decodeDataUriToCacheFile(
+          context = context,
+          dataUriOrBase64 = source,
+          fileKey = "gift_icon_${LivoImageProcessor.sha256Hex(source).take(20)}",
+          fallbackExtension = "png"
+        )
+        else -> null
+      }
+    }
+    resolveDone = true
+  }
+
+  val modelData: Any? = resolvedFile ?: if (!isBase64 && !isLivoMedia) source else null
+  val loader = rememberAnimatedImageLoader()
+
+  Box(
+    contentAlignment = Alignment.Center,
+    modifier = Modifier
+      .size(imageSize)
+      .background(Color.Transparent)
+  ) {
+    when {
+      modelData != null -> {
+        SubcomposeAsyncImage(
+          model = ImageRequest.Builder(context)
+            .data(modelData)
+            .allowHardware(false)
+            .build(),
+          imageLoader = loader,
+          contentDescription = gift.name,
+          contentScale = ContentScale.Fit,
+          loading = {
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+              CircularProgressIndicator(
+                strokeWidth = 1.8.dp,
+                color = LivoGold.copy(alpha = 0.7f),
+                modifier = Modifier.size(18.dp)
+              )
+            }
+          },
+          error = {
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+              Text(fallbackEmoji, fontSize = emojiSize)
+            }
+          },
+          modifier = Modifier.fillMaxSize()
+        )
+      }
+      !resolveDone -> {
+        CircularProgressIndicator(
+          strokeWidth = 1.8.dp,
+          color = LivoGold.copy(alpha = 0.7f),
+          modifier = Modifier.size(18.dp)
+        )
+      }
+      else -> {
+        Text(fallbackEmoji, fontSize = emojiSize)
+      }
+    }
   }
 }
 
@@ -653,14 +714,14 @@ private fun SectionGiftGrid(
 ) {
   if (gifts.isEmpty()) {
     Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth().height(180.dp)) {
-      Text("No gifts", color = secondaryText, fontSize = 12.sp)
+      Text("No gifts yet", color = secondaryText, fontSize = 12.sp)
     }
   } else {
     LazyVerticalGrid(
       columns = GridCells.Fixed(4),
       horizontalArrangement = Arrangement.spacedBy(8.dp),
       verticalArrangement = Arrangement.spacedBy(8.dp),
-      modifier = Modifier.heightIn(min = 140.dp, max = 220.dp)
+      modifier = Modifier.heightIn(min = 160.dp, max = 250.dp)
     ) {
       items(gifts, key = { it.id }) { gift ->
         val isSelected = selectedGiftId == gift.id
@@ -672,10 +733,10 @@ private fun SectionGiftGrid(
         ) {
           Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(8.dp)
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
           ) {
-            GiftThumbIcon(gift = gift, imageSize = 34.dp, emojiSize = 24.sp)
-            Spacer(modifier = Modifier.height(2.dp))
+            GiftThumbIcon(gift = gift, imageSize = 56.dp, emojiSize = 32.sp)
+            Spacer(modifier = Modifier.height(3.dp))
             Text(
               text = gift.name,
               color = primaryText,

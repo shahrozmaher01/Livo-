@@ -27,6 +27,46 @@ import com.example.ui.screens.enterprise.formatCompactNumber
 import kotlinx.coroutines.launch
 
 @Composable
+fun VipConfigAdminView(repository: LivoRepository) {
+  var vipStudioMode by remember { mutableStateOf(0) } // 0: VIP Rules & Levels, 1: VIP Card Studio
+
+  Column(modifier = Modifier.fillMaxSize()) {
+    TabRow(
+      selectedTabIndex = vipStudioMode,
+      containerColor = EnterpriseColors.SurfaceSidebar,
+      contentColor = EnterpriseColors.GoldBright
+    ) {
+      Tab(
+        selected = vipStudioMode == 0,
+        onClick = { vipStudioMode = 0 },
+        text = { Text("VIP Rules & Levels", fontSize = 11.5.sp, fontWeight = FontWeight.Bold) },
+        modifier = Modifier.testTag("vip_admin_mode_rules")
+      )
+      Tab(
+        selected = vipStudioMode == 1,
+        onClick = { vipStudioMode = 1 },
+        text = { Text("VIP Card Studio", fontSize = 11.5.sp, fontWeight = FontWeight.Bold) },
+        modifier = Modifier.testTag("vip_admin_mode_studio")
+      )
+    }
+
+    if (vipStudioMode == 1) {
+      LazyColumn(
+        contentPadding = PaddingValues(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier.fillMaxSize()
+      ) {
+        item {
+          OfficialVipStudioView(repository = repository)
+        }
+      }
+    } else {
+      OfficialVipAdminView(repository = repository)
+    }
+  }
+}
+
+@Composable
 fun OfficialVipAdminView(repository: LivoRepository) {
   val context = LocalContext.current
   val scope = rememberCoroutineScope()

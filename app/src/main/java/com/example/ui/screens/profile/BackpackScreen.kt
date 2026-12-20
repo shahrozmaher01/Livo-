@@ -68,7 +68,6 @@ fun BackpackScreen(
     listOf(
       "ENTRY_EFFECT" to "Entry Effects",
       "FRAME" to "Frames",
-      "AVATAR_DECORATION" to "Avatar Decor",
       "BUBBLE" to "Bubbles",
       "PROFILE_CARD" to "Profile Cards",
       "FLOATING_SCREEN" to "Floating Screens",

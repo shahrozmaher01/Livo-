@@ -45,7 +45,10 @@ fun NotificationsScreen(
   val secondaryText = MaterialTheme.colorScheme.onSurfaceVariant
   val currentUser by repository.currentUser.collectAsState()
   val userId = currentUser?.id.orEmpty()
-  val notifications by repository.observeNotifications(userId).collectAsState(initial = emptyList())
+  val rawNotifications by repository.observeNotifications(userId).collectAsState(initial = emptyList())
+  val notifications = remember(rawNotifications) {
+    rawNotifications.filterNot { it.type.equals("GIFT", ignoreCase = true) }
+  }
   val incomingInvitations by repository.enterprise.observeIncomingInvitations(userId)
     .collectAsState(initial = emptyList())
   val pendingInvitations = remember(incomingInvitations) {
@@ -97,7 +100,7 @@ fun NotificationsScreen(
         EmptyStateView(
           icon = Icons.Default.Notifications,
           title = "No notifications",
-          description = "You're all caught up! Panel invitations, gift alerts, follows, and room notices will appear here."
+          description = "You're all caught up! Panel invitations, follows, and room notices will appear here."
         )
       } else {
         LazyColumn(

@@ -616,7 +616,7 @@ fun SuperAdminFinancialAnalyticsView(repository: LivoRepository) {
             modifier = Modifier.fillMaxWidth().testTag("sa_target_livo_input")
           )
           LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            items(listOf(PanelType.MANAGER, PanelType.SUPER_ADMIN, PanelType.BD, PanelType.BD_LEADER, PanelType.AGENCY, PanelType.COIN_RESELLER)) { pt ->
+            items(listOf(PanelType.MANAGER, PanelType.SUPER_ADMIN, PanelType.BD, PanelType.AGENCY, PanelType.COIN_RESELLER)) { pt ->
               FilterChip(
                 selected = targetPanelType == pt,
                 onClick = { targetPanelType = pt },

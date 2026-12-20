@@ -3,6 +3,7 @@ package com.example.data.repository
 import com.example.data.local.LivoDatabase
 import com.example.data.model.*
 import com.example.data.remote.cloud.LivoCloudWriters
+import com.example.data.remote.cloud.syncVipLevelConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -393,7 +394,7 @@ class VipEngine(
       return@withContext override.maxVipLevel
     }
     when {
-      hasManager -> 7
+      hasManager -> 5
       hasSuperAdmin -> 4
       hasBd -> 3
       else -> 0
@@ -573,6 +574,85 @@ class VipEngine(
       )
     )
     Result.success(updated)
+  }
+
+  suspend fun adminSaveVipLevelDesign(config: VipLevelConfigEntity): Result<VipLevelConfigEntity> = withContext(Dispatchers.IO) {
+    ensureDefaultsSeeded()
+    val actor = requireOfficialAdmin().getOrElse { return@withContext Result.failure(it) }
+    if (config.level !in 1..7) return@withContext Result.failure(IllegalArgumentException("VIP level must be 1..7"))
+    if (config.base30DayCoins < 1000L) return@withContext Result.failure(IllegalArgumentException("Base 30-day Coins must be >= 1,000"))
+
+    val existing = dao.getVipLevel(config.level)
+    val sanitized = config.copy(
+      name = config.name.trim().ifBlank { existing?.name ?: VipCatalog.styleFor(config.level).name },
+      tagLabel = config.tagLabel.trim().ifBlank { "VIP ${config.level}" },
+      sampleBubbleText = config.sampleBubbleText.trim().ifBlank { "Welcome to Livo VIP!" },
+      durationDaysDefault = config.durationDaysDefault.coerceIn(1, 3650),
+      minSpendCoins = config.minSpendCoins.coerceAtLeast(0L),
+      updatedAt = System.currentTimeMillis()
+    )
+    dao.upsertVipLevel(sanitized)
+    if (existing == null || existing.base30DayCoins != sanitized.base30DayCoins) {
+      dao.insertVipPackages(buildPackagesForLevel(sanitized.level, sanitized.base30DayCoins))
+    }
+    runCatching {
+      cloudWriters()?.syncVipLevelConfig(sanitized)
+    }
+    dao.insertVipAdminLog(
+      VipAdminLogEntity(
+        adminUserId = actor.id,
+        adminName = actor.nickname,
+        targetUserId = null,
+        targetLivoId = null,
+        action = "VIP_CARD_STUDIO_SAVE",
+        previousValue = existing?.let { "${it.name} (${it.base30DayCoins}/30d)" } ?: "NONE",
+        newValue = "${sanitized.name} (${sanitized.base30DayCoins}/30d)",
+        reason = "Saved VIP ${sanitized.level} Card Studio configuration"
+      )
+    )
+    Result.success(sanitized)
+  }
+
+  suspend fun adminResetVipLevelDesign(level: Int): Result<VipLevelConfigEntity> = withContext(Dispatchers.IO) {
+    ensureDefaultsSeeded()
+    val actor = requireOfficialAdmin().getOrElse { return@withContext Result.failure(it) }
+    if (level !in 1..7) return@withContext Result.failure(IllegalArgumentException("VIP level must be 1..7"))
+    val style = VipCatalog.styleFor(level)
+    val resetEntity = VipLevelConfigEntity(
+      level = style.level,
+      name = style.name,
+      tagLabel = style.tag,
+      subtitle = style.entranceTitle,
+      base30DayCoins = style.base30dCoins,
+      primaryColorHex = style.primaryHex,
+      secondaryColorHex = style.secondaryHex,
+      glowColorHex = style.glowHex,
+      nameColorHex = style.nameColorHex,
+      badgeIcon = style.badgeEmoji,
+      frameName = "VIP ${style.level} Frame",
+      entranceStyle = style.entranceTitle,
+      benefitsSummary = style.perks.joinToString(" • "),
+      isEnabled = true,
+      updatedAt = System.currentTimeMillis()
+    )
+    dao.upsertVipLevel(resetEntity)
+    dao.insertVipPackages(buildPackagesForLevel(level, resetEntity.base30DayCoins))
+    runCatching {
+      cloudWriters()?.syncVipLevelConfig(resetEntity)
+    }
+    dao.insertVipAdminLog(
+      VipAdminLogEntity(
+        adminUserId = actor.id,
+        adminName = actor.nickname,
+        targetUserId = null,
+        targetLivoId = null,
+        action = "VIP_CARD_STUDIO_RESET",
+        previousValue = "Custom VIP $level",
+        newValue = "Default VIP $level",
+        reason = "Reset VIP $level to catalog defaults"
+      )
+    )
+    Result.success(resetEntity)
   }
 
   suspend fun adminToggleVipPackageEnabled(pkgId: String, enabled: Boolean): Result<VipPackageEntity> = withContext(Dispatchers.IO) {

@@ -118,7 +118,7 @@ class MainActivity : ComponentActivity() {
           var isSplashDone by remember { mutableStateOf(false) }
 
           LaunchedEffect(Unit) {
-            delay(850)
+            delay(250)
             isSplashDone = true
           }
 

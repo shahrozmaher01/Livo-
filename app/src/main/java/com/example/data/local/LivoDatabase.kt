@@ -162,7 +162,7 @@ class Converters {
     AdminBadgeConfigEntity::class,
     ProfileVisitEntity::class
   ],
-  version = 22,
+  version = 23,
   exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -2106,6 +2106,30 @@ abstract class LivoDatabase : RoomDatabase() {
       }
     }
 
+    val MIGRATION_22_23 = object : Migration(22, 23) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE vip_levels ADD COLUMN hasAvatarFrame INTEGER NOT NULL DEFAULT 1")
+        db.execSQL("ALTER TABLE vip_levels ADD COLUMN hasEntryEffect INTEGER NOT NULL DEFAULT 1")
+        db.execSQL("ALTER TABLE vip_levels ADD COLUMN hasChatBubble INTEGER NOT NULL DEFAULT 1")
+        db.execSQL("ALTER TABLE vip_levels ADD COLUMN hasSoundWaveRing INTEGER NOT NULL DEFAULT 1")
+        db.execSQL("ALTER TABLE vip_levels ADD COLUMN hasProfileCard INTEGER NOT NULL DEFAULT 1")
+        db.execSQL("ALTER TABLE vip_levels ADD COLUMN hasVipBadge INTEGER NOT NULL DEFAULT 1")
+        db.execSQL("ALTER TABLE vip_levels ADD COLUMN hasNameColor INTEGER NOT NULL DEFAULT 1")
+        db.execSQL("ALTER TABLE vip_levels ADD COLUMN hasExclusiveEmojis INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE vip_levels ADD COLUMN hasExclusiveGifts INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE vip_levels ADD COLUMN avatarFrameId TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE vip_levels ADD COLUMN entryEffectId TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE vip_levels ADD COLUMN chatBubbleId TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE vip_levels ADD COLUMN soundWaveId TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE vip_levels ADD COLUMN profileCardId TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE vip_levels ADD COLUMN badgeIconUrl TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE vip_levels ADD COLUMN nameColorEndHex INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE vip_levels ADD COLUMN sampleBubbleText TEXT NOT NULL DEFAULT 'Welcome to Livo VIP!'")
+        db.execSQL("ALTER TABLE vip_levels ADD COLUMN minSpendCoins INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE vip_levels ADD COLUMN durationDaysDefault INTEGER NOT NULL DEFAULT 30")
+      }
+    }
+
     fun getDatabase(context: Context): LivoDatabase {
       return INSTANCE ?: synchronized(this) {
         val instance = Room.databaseBuilder(
@@ -2131,7 +2155,8 @@ abstract class LivoDatabase : RoomDatabase() {
             MIGRATION_18_19,
             MIGRATION_19_20,
             MIGRATION_20_21,
-            MIGRATION_21_22
+            MIGRATION_21_22,
+            MIGRATION_22_23
           )
           .fallbackToDestructiveMigration()
           .build()

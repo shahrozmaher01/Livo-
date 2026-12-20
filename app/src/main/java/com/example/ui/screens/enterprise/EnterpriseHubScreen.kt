@@ -464,7 +464,7 @@ fun EnterpriseHubScreen(
               if (activePanel.panelType == PanelType.OFFICIAL.name) {
                 Column(modifier = Modifier.fillMaxSize()) {
                   ScrollableTabRow(
-                    selectedTabIndex = ownerToolTab.coerceIn(0, 18),
+                    selectedTabIndex = ownerToolTab.coerceIn(0, 20),
                     containerColor = EnterpriseColors.SurfaceSidebar,
                     contentColor = EnterpriseColors.GoldBright
                   ) {
@@ -478,6 +478,7 @@ fun EnterpriseHubScreen(
                       "Rankings",
                       "VIP Admin",
                       "CP Config",
+                      "VIP Config",
                       "Home Banners",
                       "Room Games",
                       "Stories & Media",
@@ -487,7 +488,8 @@ fun EnterpriseHubScreen(
                       "Theme Store",
                       "18 Languages",
                       "Auth & Security",
-                      "LIVO Moderation"
+                      "LIVO Moderation",
+                      "Custom IDs"
                     ).forEachIndexed { idx, lbl ->
                       Tab(selected = ownerToolTab == idx, onClick = { ownerToolTab = idx }, text = { Text(lbl, fontSize = 11.sp) })
                     }
@@ -502,18 +504,20 @@ fun EnterpriseHubScreen(
                     6 -> RankingManagementAdminView(repository)
                     7 -> OfficialVipAdminView(repository)
                     8 -> CpConfigAdminView(repository)
-                    9 -> LazyColumn(contentPadding = PaddingValues(14.dp), modifier = Modifier.fillMaxSize()) {
+                    9 -> VipConfigAdminView(repository)
+                    10 -> LazyColumn(contentPadding = PaddingValues(14.dp), modifier = Modifier.fillMaxSize()) {
                       item { BannerManagementSection(repository, isOfficialOwner = true) }
                     }
-                    10 -> OfficialGamesAdminView(repository)
-                    11 -> OfficialStoriesAdminView(repository)
-                    12 -> ManagerAssetStudioView(repository, isOwnerOrSuperAdmin = true)
-                    13 -> ManagerOperationsStudioView(repository, isOwnerOrSuperAdmin = true)
-                    14 -> OwnerCharmWealthAdminView(repository)
-                    15 -> OwnerThemeStoreAdminView(repository)
-                    16 -> OwnerLanguageAdminView(repository)
-                    17 -> OwnerAuthSecurityAdminView(repository)
-                    else -> LivoModerationAdminView(repository)
+                    11 -> OfficialGamesAdminView(repository)
+                    12 -> OfficialStoriesAdminView(repository)
+                    13 -> ManagerAssetStudioView(repository, isOwnerOrSuperAdmin = true)
+                    14 -> ManagerOperationsStudioView(repository, isOwnerOrSuperAdmin = true)
+                    15 -> OwnerCharmWealthAdminView(repository)
+                    16 -> OwnerThemeStoreAdminView(repository)
+                    17 -> OwnerLanguageAdminView(repository)
+                    18 -> OwnerAuthSecurityAdminView(repository)
+                    19 -> LivoModerationAdminView(repository)
+                    else -> CustomIdAdminView(panelRoleHint = "OFFICIAL")
                   }
                 }
               } else if (activePanel.panelType == PanelType.MANAGER.name || activePanel.panelType == PanelType.SUPER_ADMIN.name) {
@@ -521,10 +525,12 @@ fun EnterpriseHubScreen(
                 val subtabs = remember(canManageBanners) {
                   buildList {
                     add("Asset Studio")
+                    add("Custom IDs")
                     add("Media/Games/Emoji")
                     add("LIVO Moderation")
                     add("Security & Audit")
                     add("CP Config")
+                    add("VIP Config")
                     add("Gifts")
                     add("Room Games")
                     if (canManageBanners) add("Home Banners")
@@ -543,9 +549,11 @@ fun EnterpriseHubScreen(
                   }
                   when (subtabs[safeIdx]) {
                     "Asset Studio" -> ManagerAssetStudioView(repository, isOwnerOrSuperAdmin = isSuper)
+                    "Custom IDs" -> CustomIdAdminView(panelRoleHint = if (isSuper) "SUPER_ADMIN" else "MANAGER")
                     "Media/Games/Emoji" -> ManagerOperationsStudioView(repository, isOwnerOrSuperAdmin = isSuper)
                     "LIVO Moderation" -> LivoModerationAdminView(repository)
                     "CP Config" -> CpConfigAdminView(repository)
+                    "VIP Config" -> VipConfigAdminView(repository)
                     "Gifts" -> OfficialGiftAdminView(repository)
                     "Room Games" -> OfficialGamesAdminView(repository)
                     "Home Banners" -> LazyColumn(contentPadding = PaddingValues(14.dp), modifier = Modifier.fillMaxSize()) {

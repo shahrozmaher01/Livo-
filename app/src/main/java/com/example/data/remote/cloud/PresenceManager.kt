@@ -16,6 +16,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -56,6 +57,20 @@ class PresenceManager(
     }.onFailure {
       Log.w(TAG, "ProcessLifecycleOwner attach deferred: ${it.message}")
     }
+  }
+
+  fun unregister() {
+    if (!isRegistered) return
+    isRegistered = false
+    runCatching {
+      ProcessLifecycleOwner.get().lifecycle.removeObserver(this)
+    }
+    val rtdb = safeRtdbInstance()
+    rtdbListener?.let { listener ->
+      runCatching { rtdb?.getReference(".info/connected")?.removeEventListener(listener) }
+    }
+    rtdbListener = null
+    scope.cancel()
   }
 
   override fun onStart(owner: LifecycleOwner) {

@@ -155,7 +155,6 @@ fun ProfileScreen(
   var showEditProfileDialog by remember { mutableStateOf(false) }
   var showLevelSheet by remember { mutableStateOf(false) }
   var showCreateRoomDialog by remember { mutableStateOf(false) }
-  var showBadgeCenterSheet by remember { mutableStateOf(false) }
   var showStoreSheet by remember { mutableStateOf(false) }
   var showMyBubblesSheet by remember { mutableStateOf(false) }
   var showFeedbackDialog by remember { mutableStateOf(false) }
@@ -333,17 +332,6 @@ fun ProfileScreen(
                 }
               }
 
-              if (activeCouple != null && activeCouple!!.status.equals("ACTIVE", true)) {
-                CompactCpProfileBadge(
-                  relationship = activeCouple,
-                  levelDesign = cpLevelDesign,
-                  onClick = onOpenCpDetails,
-                  modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .offset(y = 6.dp)
-                )
-              }
-
               Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
@@ -501,31 +489,61 @@ fun ProfileScreen(
 
             Spacer(modifier = Modifier.height(6.dp))
 
-            // Real Livo ID with Copy Icon
+            // Real Livo ID (leading zeros preserved) + temp cute ID remaining days + lazy expiry check
+            val customIdEntries by com.example.data.model.LivoCustomIdDisplayCache.entries.collectAsState()
+            val displayEntry = customIdEntries[currentUser?.id]
+            val shownLivoId = displayEntry?.currentId?.ifBlank { null } ?: (currentUser?.livoId?.toString().orEmpty())
+            val tempExpiryMillis = displayEntry?.tempExpiresAtMillis
+            val hasTempId = !displayEntry?.tempId.isNullOrBlank() && tempExpiryMillis != null
+            val appContext = context.applicationContext ?: context
+            val customIdRepo = remember(appContext) { com.example.data.repository.LivoCustomIdRepository(appContext) }
+
+            LaunchedEffect(currentUser?.id) {
+              val uid = currentUser?.id.orEmpty()
+              if (uid.isNotBlank()) {
+                customIdRepo.checkAndRevertExpiredTempId(uid)
+              }
+            }
+
             Row(
               verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
               modifier = Modifier
                 .clip(RoundedCornerShape(6.dp))
                 .clickable {
-                  val idToCopy = currentUser?.livoId ?: 0L
                   val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                  clipboard.setPrimaryClip(ClipData.newPlainText("Livo ID", idToCopy.toString()))
-                  Toast.makeText(context, "ID copied: $idToCopy", Toast.LENGTH_SHORT).show()
+                  clipboard.setPrimaryClip(ClipData.newPlainText("Livo ID", shownLivoId))
+                  Toast.makeText(context, "ID copied: $shownLivoId", Toast.LENGTH_SHORT).show()
                 }
             ) {
               Text(
-                text = "ID:${currentUser?.livoId ?: ""}",
+                text = "ID:$shownLivoId",
                 color = LivoCyan,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold
               )
-              Spacer(modifier = Modifier.width(4.dp))
               Icon(
                 imageVector = Icons.Default.ContentCopy,
                 contentDescription = "Copy ID",
                 tint = LivoCyan,
                 modifier = Modifier.size(13.dp)
               )
+              if (hasTempId) {
+                Surface(
+                  shape = RoundedCornerShape(6.dp),
+                  color = LivoGold.copy(alpha = 0.2f),
+                  border = BorderStroke(0.6.dp, LivoGold.copy(alpha = 0.65f)),
+                  modifier = Modifier.testTag("profile_temp_id_remaining_chip")
+                ) {
+                  Text(
+                    text = "Cute • ${com.example.data.model.LivoCustomIdRules.remainingDaysLabel(tempExpiryMillis)}",
+                    color = LivoGold,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                  )
+                }
+              }
             }
 
             if (myBadgeAssignments.isNotEmpty()) {
@@ -569,21 +587,77 @@ fun ProfileScreen(
         }
         }
 
-        // Compact Gender Icon + Auto-calculated Age only (no raw DOB, Mutual Friends, Agency, or Decorations chips on Mine)
-        val hasGenderOrAge = !currentUser?.gender.isNullOrBlank() && !currentUser?.gender.equals("unspecified", true) ||
-          computeAgeFromDob(currentUser?.dateOfBirth) != null
-        if (hasGenderOrAge) {
+        val activeCpRel = activeCouple?.takeIf { it.status.equals("ACTIVE", true) }
+        if (activeCpRel != null) {
+          val isMePartnerOne = activeCpRel.partnerOneId == currentUser?.id
+          val partnerName = if (isMePartnerOne) activeCpRel.partnerTwoName else activeCpRel.partnerOneName
+          val cpBorderColor = Color(cpLevelDesign?.borderColorHex ?: 0xFFFACC15L).copy(alpha = 0.45f)
+          val cpHeartColor = Color(cpLevelDesign?.heartColorHex ?: 0xFFF43F5EL)
           Spacer(modifier = Modifier.height(10.dp))
-          Row(
+          Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = Color(0x9912162A),
+            border = BorderStroke(0.9.dp, cpBorderColor),
             modifier = Modifier
               .fillMaxWidth()
-              .padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.Start
+              .padding(horizontal = 16.dp)
+              .heightIn(min = 46.dp)
+              .clip(RoundedCornerShape(14.dp))
+              .clickable { onOpenCpDetails() }
+              .testTag("profile_cp_strip_row")
           ) {
-            GenderAgeCompactBadge(
-              gender = currentUser?.gender,
-              dateOfBirth = currentUser?.dateOfBirth
-            )
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 7.dp)
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+              ) {
+                UserAvatar(
+                  photoUrl = activeCpRel.partnerOneAvatar,
+                  size = 32.dp
+                )
+                Icon(
+                  imageVector = Icons.Default.Favorite,
+                  contentDescription = "CP Heart",
+                  tint = cpHeartColor,
+                  modifier = Modifier.size(16.dp)
+                )
+                UserAvatar(
+                  photoUrl = activeCpRel.partnerTwoAvatar,
+                  size = 32.dp
+                )
+              }
+              Text(
+                text = "Lv.${activeCpRel.coupleLevel}",
+                color = LivoGold,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.ExtraBold
+              )
+              if (partnerName.isNotBlank()) {
+                Text(
+                  text = partnerName,
+                  color = Color.White,
+                  fontSize = 13.sp,
+                  fontWeight = FontWeight.SemiBold,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                  modifier = Modifier.weight(1f)
+                )
+              } else {
+                Spacer(modifier = Modifier.weight(1f))
+              }
+              Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = "Open CP details",
+                tint = Color.White.copy(alpha = 0.7f),
+                modifier = Modifier.size(18.dp)
+              )
+            }
           }
         }
 
@@ -731,15 +805,6 @@ fun ProfileScreen(
               iconColor = Color(0xFFFBBF24),
               title = if (activeVipLevel > 0) "VIP Center (VIP $activeVipLevel)" else "VIP Center",
               onClick = onOpenVipCenter
-            )
-
-            HorizontalDivider(color = borderColor, thickness = 0.7.dp)
-
-            MenuItemRow(
-              icon = Icons.Default.Shield,
-              iconColor = Color(0xFFA855F7),
-              title = "Badge Center",
-              onClick = { showBadgeCenterSheet = true }
             )
 
             HorizontalDivider(color = borderColor, thickness = 0.7.dp)
@@ -1365,78 +1430,7 @@ fun ProfileScreen(
     )
   }
 
-  // 4. Badge Center Sheet
-  if (showBadgeCenterSheet) {
-    ModalBottomSheet(
-      onDismissRequest = { showBadgeCenterSheet = false },
-      containerColor = elevatedBg
-    ) {
-      Column(
-        modifier = Modifier
-          .fillMaxWidth()
-          .padding(20.dp)
-      ) {
-        Text(
-          text = "Badge Center",
-          color = textPrimaryColor,
-          fontSize = 20.sp,
-          fontWeight = FontWeight.Bold
-        )
-        Text(
-          text = "Earned badges, prestige honors & community medals",
-          color = textSecondaryColor,
-          fontSize = 13.sp
-        )
-        Spacer(modifier = Modifier.height(16.dp))
-
-        val userLvl = currentUser?.level ?: 1
-        val userWealth = currentUser?.wealthScore ?: 0L
-        val userCharm = currentUser?.charmScore ?: 0L
-        val wLevel = levelProgress.wealthLevel
-        val cLevel = levelProgress.charmLevel
-
-        val badges = listOf(
-          Triple("🛡️ Honor Shield", "Verified authentic community standing", Color(0xFF10B981)),
-          Triple("👑 Royal Crown Lv.$userLvl", "Attained Level $userLvl community influence", Color(0xFFA855F7)),
-          Triple("💎 Wealth Level $wLevel", "Total wealth: ${String.format(java.util.Locale.US, "%,d", userWealth)} coins spent", Color(0xFF38BDF8)),
-          Triple("🪽 Charm Level $cLevel", "Total charm: ${String.format(java.util.Locale.US, "%,d", userCharm)} diamonds received", Color(0xFF22D3EE))
-        )
-
-        badges.forEach { (name, desc, color) ->
-          Card(
-            shape = RoundedCornerShape(14.dp),
-            colors = CardDefaults.cardColors(containerColor = cardBg),
-            border = BorderStroke(1.dp, color.copy(alpha = 0.4f)),
-            modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp)
-          ) {
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              modifier = Modifier.padding(14.dp)
-            ) {
-              Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                  .size(38.dp)
-                  .clip(CircleShape)
-                  .background(color.copy(alpha = 0.2f))
-              ) {
-                Text(name.take(2), fontSize = 18.sp)
-              }
-              Spacer(modifier = Modifier.width(12.dp))
-              Column {
-                Text(name.drop(2).trim(), color = textPrimaryColor, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                Text(desc, color = textSecondaryColor, fontSize = 12.sp)
-              }
-            }
-          }
-        }
-
-        Spacer(modifier = Modifier.height(24.dp))
-      }
-    }
-  }
-
-  // 5. Unified 7-Category Store Sheet
+  // 5. Unified Store Sheet
   if (showStoreSheet) {
     var selectedCategory by remember { mutableStateOf(StoreCategory.ENTRY_EFFECT) }
     var isPurchasingId by remember { mutableStateOf<String?>(null) }
@@ -1486,7 +1480,7 @@ fun ProfileScreen(
           horizontalArrangement = Arrangement.spacedBy(8.dp),
           modifier = Modifier.fillMaxWidth()
         ) {
-          items(StoreCategory.values()) { cat ->
+          items(StoreCategory.values().filterNot { it == StoreCategory.AVATAR_DECORATION }) { cat ->
             val selected = selectedCategory == cat
             FilterChip(
               selected = selected,

@@ -712,7 +712,7 @@ fun ManagerAssetStudioView(
 
     item {
       LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        items(OfficialStudioCategory.entries) { cat ->
+        items(OfficialStudioCategory.entries.filterNot { it == OfficialStudioCategory.AVATAR_DECORATION }) { cat ->
           FilterChip(
             selected = selectedCategory == cat,
             onClick = {
@@ -985,21 +985,6 @@ fun ManagerAssetStudioView(
               OutlinedTextField(value = assetPrice, onValueChange = { assetPrice = it }, label = { Text("Coins") }, colors = enterpriseTextFieldColors(), singleLine = true, modifier = Modifier.weight(1f))
               OutlinedTextField(value = assetDurationDays, onValueChange = { assetDurationDays = it }, label = { Text("Days (-1)") }, colors = enterpriseTextFieldColors(), singleLine = true, modifier = Modifier.weight(1f))
               OutlinedTextField(value = assetOrder, onValueChange = { assetOrder = it }, label = { Text("Order/Lv") }, colors = enterpriseTextFieldColors(), singleLine = true, modifier = Modifier.weight(0.8f))
-            }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-              Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = isFree, onCheckedChange = { isFree = it })
-                Text("Free", color = EnterpriseColors.TextMain, fontSize = 11.5.sp)
-              }
-              Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = isVipOnly, onCheckedChange = { isVipOnly = it })
-                Text("VIP", color = EnterpriseColors.TextMain, fontSize = 11.5.sp)
-              }
-              Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = isAssetActive, onCheckedChange = { isAssetActive = it })
-                Text("Active", color = EnterpriseColors.TextMain, fontSize = 11.5.sp)
-              }
             }
 
             if (selectedCategory == OfficialStudioCategory.ENTRY_EFFECT || selectedCategory == OfficialStudioCategory.ENTRY_BANNER || selectedCategory == OfficialStudioCategory.FLOATING_SCREEN) {

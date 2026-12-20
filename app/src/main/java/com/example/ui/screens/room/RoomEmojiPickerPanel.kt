@@ -313,15 +313,6 @@ fun RoomEmojiPickerPanel(
                       modifier = Modifier.alpha(if (lockedVip) 0.55f else 1f)
                     )
                   }
-                  Spacer(modifier = Modifier.height(4.dp))
-                  Text(
-                    text = entity.name,
-                    color = if (lockedVip || isPaid) LivoGoldLight else TextSecondary,
-                    fontSize = 10.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center
-                  )
                 }
               }
             }

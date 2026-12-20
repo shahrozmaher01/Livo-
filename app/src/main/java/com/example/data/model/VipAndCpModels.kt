@@ -24,7 +24,29 @@ data class VipLevelConfigEntity(
   val entranceStyle: String,
   val benefitsSummary: String,
   val isEnabled: Boolean = true,
-  val updatedAt: Long = System.currentTimeMillis()
+  val updatedAt: Long = System.currentTimeMillis(),
+  // Per-level perk switches (VIP Card Studio)
+  val hasAvatarFrame: Boolean = true,
+  val hasEntryEffect: Boolean = true,
+  val hasChatBubble: Boolean = true,
+  val hasSoundWaveRing: Boolean = true,
+  val hasProfileCard: Boolean = true,
+  val hasVipBadge: Boolean = true,
+  val hasNameColor: Boolean = true,
+  val hasExclusiveEmojis: Boolean = false,
+  val hasExclusiveGifts: Boolean = false,
+  // Linked asset IDs & styling
+  val avatarFrameId: String = "",
+  val entryEffectId: String = "",
+  val chatBubbleId: String = "",
+  val soundWaveId: String = "",
+  val profileCardId: String = "",
+  val badgeIconUrl: String = "",
+  val nameColorEndHex: Long = 0L,
+  val sampleBubbleText: String = "Welcome to Livo VIP!",
+  // Rules
+  val minSpendCoins: Long = 0L,
+  val durationDaysDefault: Int = 30
 )
 
 @Entity(tableName = "vip_packages")

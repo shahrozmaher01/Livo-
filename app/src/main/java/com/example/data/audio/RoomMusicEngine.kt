@@ -29,6 +29,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -168,6 +169,11 @@ class RoomMusicEngine(
     _isBuffering.value = false
     _playbackError.value = null
     releaseMediaPlayer()
+  }
+
+  fun release() {
+    stopOnRoomExit()
+    engineScope.cancel()
   }
 
   fun canControlMusic(room: RoomEntity?, state: RoomMusicStateEntity?, user: UserEntity?): Boolean {
@@ -779,13 +785,15 @@ class RoomMusicEngine(
       }
     }
 
-    player.setOnErrorListener { _, what, extra ->
+    player.setOnErrorListener { mp, what, extra ->
       Log.w(TAG, "MediaPlayer error what=$what extra=$extra for $url")
       _isBuffering.value = false
       _playbackError.value = "Unable to stream track (code $what). Try another track or upload a local audio file."
-      synchronized(playerLock) {
-        isPlayerPreparing = false
-        isPlayerPrepared = false
+      val isCurrent = synchronized(playerLock) { mediaPlayer === mp }
+      if (isCurrent) {
+        releaseMediaPlayer()
+      } else {
+        runCatching { mp.release() }
       }
       true
     }
@@ -844,9 +852,10 @@ class RoomMusicEngine(
     durationSec: Int
   ): String? = runCatching {
     if (FirebaseApp.getApps(context).isEmpty()) return null
-    val bytes = file.readBytes()
+    val totalBytes = file.length()
+    if (totalBytes <= 0L) return null
     val chunkSize = 420 * 1024
-    val totalChunks = ((bytes.size + chunkSize - 1) / chunkSize).coerceAtLeast(1)
+    val totalChunks = ((totalBytes + chunkSize - 1) / chunkSize).toInt().coerceAtLeast(1)
     if (totalChunks > 55) return null
     val dbId = runCatching { context.getString(com.example.R.string.firestore_database_id).trim() }.getOrDefault("")
     val projId = runCatching { FirebaseApp.getInstance().options.projectId.orEmpty() }.getOrDefault("")
@@ -865,7 +874,7 @@ class RoomMusicEngine(
         "mediaType" to "AUDIO",
         "mimeType" to mimeType,
         "totalChunks" to totalChunks,
-        "totalBytes" to bytes.size.toLong(),
+        "totalBytes" to totalBytes,
         "durationSec" to durationSec,
         "thumbnailBase64" to "",
         "status" to "UPLOADING",
@@ -873,13 +882,24 @@ class RoomMusicEngine(
         "updatedAt" to FieldValue.serverTimestamp()
       )
     ).await()
-    for (idx in 0 until totalChunks) {
-      val start = idx * chunkSize
-      val end = minOf(bytes.size, start + chunkSize)
-      val encoded = android.util.Base64.encodeToString(bytes.copyOfRange(start, end), android.util.Base64.NO_WRAP)
-      assetRef.collection("chunks").document(idx.toString()).set(
-        mapOf("assetId" to assetId, "index" to idx, "data" to encoded)
-      ).await()
+    file.inputStream().use { input ->
+      val chunkBuf = ByteArray(chunkSize)
+      var idx = 0
+      while (idx < totalChunks) {
+        var filled = 0
+        while (filled < chunkSize) {
+          val read = input.read(chunkBuf, filled, chunkSize - filled)
+          if (read <= 0) break
+          filled += read
+        }
+        if (filled <= 0) break
+        val payload = if (filled == chunkBuf.size) chunkBuf else chunkBuf.copyOf(filled)
+        val encoded = android.util.Base64.encodeToString(payload, android.util.Base64.NO_WRAP)
+        assetRef.collection("chunks").document(idx.toString()).set(
+          mapOf("assetId" to assetId, "index" to idx, "data" to encoded)
+        ).await()
+        idx++
+      }
     }
     assetRef.update(mapOf("status" to "READY", "updatedAt" to FieldValue.serverTimestamp())).await()
     "livo-media://$assetId"

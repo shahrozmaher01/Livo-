@@ -170,7 +170,27 @@ suspend fun LivoCloudWriters.syncVipLevelConfig(v: VipLevelConfigEntity): Result
     "glowColorHex" to v.glowColorHex, "nameColorHex" to v.nameColorHex,
     "badgeIcon" to v.badgeIcon, "frameName" to v.frameName,
     "entranceStyle" to v.entranceStyle, "benefitsSummary" to v.benefitsSummary,
-    "isEnabled" to v.isEnabled, "updatedAt" to FieldValue.serverTimestamp()
+    "isEnabled" to v.isEnabled,
+    "hasAvatarFrame" to v.hasAvatarFrame,
+    "hasEntryEffect" to v.hasEntryEffect,
+    "hasChatBubble" to v.hasChatBubble,
+    "hasSoundWaveRing" to v.hasSoundWaveRing,
+    "hasProfileCard" to v.hasProfileCard,
+    "hasVipBadge" to v.hasVipBadge,
+    "hasNameColor" to v.hasNameColor,
+    "hasExclusiveEmojis" to v.hasExclusiveEmojis,
+    "hasExclusiveGifts" to v.hasExclusiveGifts,
+    "avatarFrameId" to v.avatarFrameId,
+    "entryEffectId" to v.entryEffectId,
+    "chatBubbleId" to v.chatBubbleId,
+    "soundWaveId" to v.soundWaveId,
+    "profileCardId" to v.profileCardId,
+    "badgeIconUrl" to v.badgeIconUrl,
+    "nameColorEndHex" to v.nameColorEndHex,
+    "sampleBubbleText" to v.sampleBubbleText,
+    "minSpendCoins" to v.minSpendCoins,
+    "durationDaysDefault" to v.durationDaysDefault,
+    "updatedAt" to FieldValue.serverTimestamp()
   ))
 
 suspend fun LivoCloudWriters.syncLevelTierConfig(t: LevelTierConfigEntity): Result<Unit> =
@@ -409,6 +429,20 @@ suspend fun LivoCloudWriters.publishLoginAuditLog(l: LoginAuditLogEntity): Resul
     "timestamp" to l.timestamp, "createdAt" to FieldValue.serverTimestamp()
   ))
 
+suspend fun LivoCloudWriters.syncPanelConfig(cfg: PanelConfigEntity): Result<Unit> =
+  writeDoc("panel_configs", cfg.panelType, mapOf(
+    "id" to cfg.id,
+    "panelType" to cfg.panelType,
+    "displayName" to cfg.displayName,
+    "isEnabled" to cfg.isEnabled,
+    "modulesJson" to cfg.modulesJson,
+    "isPublished" to cfg.isPublished,
+    "version" to cfg.version,
+    "lastUpdatedBy" to cfg.lastUpdatedBy,
+    "lastUpdatedAt" to cfg.lastUpdatedAt,
+    "updatedAt" to FieldValue.serverTimestamp()
+  ))
+
 // Real-time cloud listeners attached from LivoCloudSyncEngine.startCloudSync
 fun LivoCloudSyncEngine.attachPlatformUpgradeListeners(uid: String) {
   val firestore = firestoreOrNull() ?: return
@@ -562,7 +596,26 @@ fun LivoCloudSyncEngine.attachPlatformUpgradeListeners(uid: String) {
             badgeIcon = d.str("badgeIcon", "👑"), frameName = d.str("frameName"),
             entranceStyle = d.str("entranceStyle", "ROYAL_ARRIVAL"),
             benefitsSummary = d.str("benefitsSummary"),
-            isEnabled = d.boolVal("isEnabled", true)
+            isEnabled = d.boolVal("isEnabled", true),
+            hasAvatarFrame = d.boolVal("hasAvatarFrame", true),
+            hasEntryEffect = d.boolVal("hasEntryEffect", true),
+            hasChatBubble = d.boolVal("hasChatBubble", true),
+            hasSoundWaveRing = d.boolVal("hasSoundWaveRing", true),
+            hasProfileCard = d.boolVal("hasProfileCard", true),
+            hasVipBadge = d.boolVal("hasVipBadge", true),
+            hasNameColor = d.boolVal("hasNameColor", true),
+            hasExclusiveEmojis = d.boolVal("hasExclusiveEmojis", false),
+            hasExclusiveGifts = d.boolVal("hasExclusiveGifts", false),
+            avatarFrameId = d.str("avatarFrameId"),
+            entryEffectId = d.str("entryEffectId"),
+            chatBubbleId = d.str("chatBubbleId"),
+            soundWaveId = d.str("soundWaveId"),
+            profileCardId = d.str("profileCardId"),
+            badgeIconUrl = d.str("badgeIconUrl"),
+            nameColorEndHex = d.lng("nameColorEndHex", 0L),
+            sampleBubbleText = d.str("sampleBubbleText", "Welcome to Livo VIP!"),
+            minSpendCoins = d.lng("minSpendCoins", 0L),
+            durationDaysDefault = d.intVal("durationDaysDefault", 30)
           ))
         }
       }
@@ -831,6 +884,29 @@ fun LivoCloudSyncEngine.attachPlatformUpgradeListeners(uid: String) {
         isWhatsAppProviderConfigured = d.boolVal("isWhatsAppProviderConfigured"),
         updatedBy = d.str("updatedBy", "OFFICIAL")
       ))
+    }
+  })
+  addUpgradeRegistration(firestore.collection("panel_configs").addSnapshotListener { snaps, err ->
+    if (err != null || snaps == null) return@addSnapshotListener
+    upgradeSyncScope.launch {
+      snaps.documents.forEach { d ->
+        val pType = d.str("panelType", d.id)
+        if (pType.isNotBlank()) {
+          upgradeDatabase.panelDao().insertPanelConfig(
+            PanelConfigEntity(
+              id = d.str("id", pType),
+              panelType = pType,
+              displayName = d.str("displayName", pType),
+              isEnabled = d.boolVal("isEnabled", true),
+              modulesJson = d.str("modulesJson", "[]"),
+              isPublished = d.boolVal("isPublished", true),
+              version = d.intVal("version", 1).coerceAtLeast(1),
+              lastUpdatedBy = d.str("lastUpdatedBy", "Official"),
+              lastUpdatedAt = d.lng("lastUpdatedAt", d.timestampMillis("updatedAt"))
+            )
+          )
+        }
+      }
     }
   })
   attachCosmeticAndCpStudioListeners()

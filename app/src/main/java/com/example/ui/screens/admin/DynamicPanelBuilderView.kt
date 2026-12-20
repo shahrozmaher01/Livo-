@@ -159,7 +159,13 @@ fun DynamicPanelBuilderView(
           Text("Select Role to Configure", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
           Spacer(modifier = Modifier.height(10.dp))
           LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(PanelType.values()) { pType ->
+            val activePanelTypes = PanelType.values().filterNot {
+              it == PanelType.ADMIN_LEADER ||
+                it == PanelType.BD_LEADER ||
+                it == PanelType.AGENCY_LEADER ||
+                it == PanelType.HOSTING
+            }
+            items(activePanelTypes) { pType ->
               val isSel = selectedRoleType == pType
               FilterChip(
                 selected = isSel,
@@ -205,7 +211,11 @@ fun DynamicPanelBuilderView(
                 modules = editableModules,
                 isPublished = false
               )
-              Toast.makeText(context, res.getOrDefault("Draft saved!"), Toast.LENGTH_SHORT).show()
+              Toast.makeText(
+                context,
+                res.fold(onSuccess = { it }, onFailure = { it.message ?: "Failed to save draft" }),
+                Toast.LENGTH_SHORT
+              ).show()
             }
           },
           colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF334155)),
@@ -224,7 +234,11 @@ fun DynamicPanelBuilderView(
                 modules = editableModules,
                 isPublished = true
               )
-              Toast.makeText(context, res.getOrDefault("Published to backend!"), Toast.LENGTH_SHORT).show()
+              Toast.makeText(
+                context,
+                res.fold(onSuccess = { it }, onFailure = { it.message ?: "Failed to publish" }),
+                Toast.LENGTH_SHORT
+              ).show()
             }
           },
           colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF059669)),
@@ -310,8 +324,23 @@ fun DynamicPanelBuilderView(
             Switch(
               checked = isEnabled,
               onCheckedChange = { checked ->
-                editableModules = editableModules.map {
+                val updated = editableModules.map {
                   if (it.moduleId == mod.moduleId) it.copy(isEnabled = checked) else it
+                }
+                editableModules = updated
+                coroutineScope.launch {
+                  val res = repository.savePanelConfig(
+                    panelType = selectedRoleType.name,
+                    displayName = selectedRoleType.displayName,
+                    modules = updated,
+                    isPublished = currentConfig?.isPublished ?: true
+                  )
+                  res.onFailure { err ->
+                    editableModules = editableModules.map {
+                      if (it.moduleId == mod.moduleId) it.copy(isEnabled = !checked) else it
+                    }
+                    Toast.makeText(context, err.message ?: "Failed to sync setting", Toast.LENGTH_SHORT).show()
+                  }
                 }
               }
             )

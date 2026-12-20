@@ -224,7 +224,7 @@ fun FinanceAndCommissionsView(
           item {
             Text("Target Role:", color = EnterpriseColors.GoldBright, fontSize = 12.sp)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-              items(listOf(PanelType.BD, PanelType.BD_LEADER, PanelType.AGENCY, PanelType.AGENCY_LEADER, PanelType.HOSTING, PanelType.COIN_RESELLER, PanelType.SUPER_COIN_RESELLER)) { pt ->
+              items(listOf(PanelType.BD, PanelType.AGENCY, PanelType.COIN_RESELLER, PanelType.SUPER_COIN_RESELLER)) { pt ->
                 FilterChip(selected = targetRole == pt, onClick = { targetRole = pt }, label = { Text(pt.displayName, fontSize = 10.sp) })
               }
             }

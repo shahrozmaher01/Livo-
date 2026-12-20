@@ -490,6 +490,11 @@ class LivoCloudSyncEngine(
       attachGreedyCatListeners(uid)
       attachUpgradeFeatureListeners(uid, isOfficial)
 
+      // Lazy expiry check for temporary cute Livo IDs (no Cloud Functions required)
+      syncScope.launch {
+        com.example.data.repository.LivoCustomIdRepository(context).checkAndRevertExpiredTempId(uid)
+      }
+
       // 1. Own private user profile
       activeRegistrations += firestore.collection("users").document(uid)
         .addSnapshotListener { snap, err ->

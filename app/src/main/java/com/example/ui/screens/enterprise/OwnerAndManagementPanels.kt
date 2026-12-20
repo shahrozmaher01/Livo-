@@ -173,7 +173,7 @@ fun OwnerMasterDashboardView(
           Text("⭐ CP Config", color = EnterpriseColors.Sky, fontSize = 11.sp, fontWeight = FontWeight.Bold)
         }
         OutlinedButton(
-          onClick = { onOpenSettingsSubTab(9) },
+          onClick = { onOpenSettingsSubTab(10) },
           border = BorderStroke(0.9.dp, EnterpriseColors.Violet.copy(alpha = 0.6f)),
           contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
           modifier = Modifier.weight(1f).testTag("official_quick_banners_btn")
@@ -195,7 +195,7 @@ fun OwnerMasterDashboardView(
           Text("🎁 Gifts", color = EnterpriseColors.GoldBright, fontSize = 11.sp, fontWeight = FontWeight.Bold)
         }
         OutlinedButton(
-          onClick = { onOpenSettingsSubTab(10) },
+          onClick = { onOpenSettingsSubTab(11) },
           border = BorderStroke(0.9.dp, EnterpriseColors.Emerald.copy(alpha = 0.6f)),
           contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
           modifier = Modifier.weight(1f).testTag("official_quick_games_admin_btn")
@@ -203,7 +203,7 @@ fun OwnerMasterDashboardView(
           Text("🎮 Games", color = EnterpriseColors.Emerald, fontSize = 11.sp, fontWeight = FontWeight.Bold)
         }
         OutlinedButton(
-          onClick = { onOpenSettingsSubTab(11) },
+          onClick = { onOpenSettingsSubTab(12) },
           border = BorderStroke(0.9.dp, EnterpriseColors.Sky.copy(alpha = 0.6f)),
           contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
           modifier = Modifier.weight(1f).testTag("official_quick_stories_admin_btn")
@@ -213,7 +213,7 @@ fun OwnerMasterDashboardView(
       }
       Spacer(modifier = Modifier.height(6.dp))
       OutlinedButton(
-        onClick = { onOpenSettingsSubTab(18) },
+        onClick = { onOpenSettingsSubTab(19) },
         border = BorderStroke(0.9.dp, EnterpriseColors.Crimson.copy(alpha = 0.7f)),
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("official_quick_livo_mod_btn")
       ) {

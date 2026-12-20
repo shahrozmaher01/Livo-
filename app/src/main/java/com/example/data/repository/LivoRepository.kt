@@ -2665,8 +2665,7 @@ class LivoRepository(
         val receiver: UserEntity,
         val wallet: CoinWalletEntity,
         val diaTx: DiamondTransactionEntity,
-        val giftTx: GiftTransactionEntity,
-        val notif: NotificationEntity
+        val giftTx: GiftTransactionEntity
       )
 
       val txResult = runCatching {
@@ -2750,17 +2749,7 @@ class LivoRepository(
               charmScore = receiver.charmScore + (gift.charmPoints * count)
             )
             database.userDao().updateUser(updatedReceiver)
-
-            val giftNotif = NotificationEntity(
-              userId = receiver.id,
-              title = "Received Gift!",
-              content = "${sender.nickname} sent you ${count}x ${gift.name} (${gift.iconEmoji})!",
-              type = "GIFT",
-              targetType = if (room != null) "ROOM" else "NONE",
-              targetId = room?.id.orEmpty()
-            )
-            database.socialDao().insertNotification(giftNotif)
-            ReceiverUpdateBundle(updatedReceiver, updatedReceiverWallet, receiverDiaTx, giftTx, giftNotif)
+            ReceiverUpdateBundle(updatedReceiver, updatedReceiverWallet, receiverDiaTx, giftTx)
           }
 
           Quad(updatedSender, updatedSenderWallet, senderCoinTx, Pair(bundles, receiverNamesLabel))
@@ -2854,7 +2843,6 @@ class LivoRepository(
             cloudSyncEngine.writers.syncWallet(b.wallet)
             cloudSyncEngine.writers.syncDiamondTransaction(b.diaTx)
             cloudSyncEngine.writers.updateUserProfiles(b.receiver)
-            cloudSyncEngine.writers.syncNotification(b.notif)
           }
 
           cloudSyncEngine.writers.syncWallet(updatedSenderWallet)
@@ -3959,6 +3947,11 @@ class LivoRepository(
       lastUpdatedAt = System.currentTimeMillis()
     )
     database.panelDao().insertPanelConfig(entity)
+    val syncResult = cloudSyncEngine.writers.syncPanelConfig(entity)
+    if (syncResult.isFailure) {
+      val errMsg = syncResult.exceptionOrNull()?.message ?: "Firestore sync failed"
+      return@withContext Result.failure(IllegalStateException("Saved locally but failed to sync to cloud: $errMsg"))
+    }
 
     database.socialDao().insertAuditLog(
       AuditLogEntity(
@@ -4956,6 +4949,10 @@ class LivoRepository(
   fun shutdown() {
     runCatching { heartbeatJob?.cancel() }
     runCatching { leaveCurrentRoom() }
+    runCatching { cloudSyncEngine.stopCloudSync() }
+    runCatching { presenceManager.unregister() }
+    runCatching { roomMusic.release() }
+    runCatching { voiceEngine.release() }
     runCatching { cloudSyncScope.cancel() }
     runCatching { repoScope.cancel() }
   }
