@@ -150,9 +150,9 @@ class SuperOfficialAdminSystemTest {
     val suspendAttempt = repository.superAdmin.suspendUserTemporarily(superOfficialUser.id, 24, "Suspend test")
     assertTrue("Super Official 10001001 must never be suspended", suspendAttempt.isFailure)
 
-    // Verify all 19 EnterprisePermission entries exist and PanelType has 12 tiers
+    // Verify all 19 EnterprisePermission entries exist and PanelType has 13 tiers (incl. ASSISTANT_OFFICIAL)
     assertEquals(19, EnterprisePermission.entries.size)
-    assertEquals(12, PanelType.entries.size)
+    assertEquals(13, PanelType.entries.size)
   }
 
   @Test

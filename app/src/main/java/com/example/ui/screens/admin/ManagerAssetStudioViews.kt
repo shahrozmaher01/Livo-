@@ -71,6 +71,12 @@ fun ManagerAssetStudioView(
   val scope = rememberCoroutineScope()
   val currentUser by repository.currentUser.collectAsState()
   val userId = currentUser?.id.orEmpty()
+  val isOfficialOwner = currentUser?.let { it.role == UserRole.OFFICIAL || it.isSuperOfficialAdmin() } == true
+  val lockedRoleForActor = remember(currentUser?.role, isOfficialOwner) {
+    if (isOfficialOwner) null
+    else RoleAssetTarget.fromKey(RoleAssetTarget.roleKeyForUserRole(currentUser?.role ?: UserRole.MANAGER))
+  }
+  var studioMode by remember { mutableStateOf(0) } // 0 = Role-Based Decorations, 1 = Global Decorations
 
   var selectedCategory by remember { mutableStateOf(OfficialStudioCategory.ENTRY_EFFECT) }
   val canManageSelected by produceState(initialValue = isOwnerOrSuperAdmin, userId, selectedCategory) {
@@ -89,7 +95,6 @@ fun ManagerAssetStudioView(
   val managedMedia by repository.managerAssets.observeAllManagedMedia().collectAsState(initial = emptyList())
   val authThemes = remember(managedMedia) { managedMedia.filter { it.category.equals("AUTH_THEME", ignoreCase = true) } }
   val gifts by repository.managerAssets.observeStudioGifts().collectAsState(initial = emptyList())
-  val banners by repository.managerAssets.observeStudioBanners().collectAsState(initial = emptyList())
   val profileCards by repository.managerAssets.observeAllProfileCards().collectAsState(initial = emptyList())
   val floatingScreens by repository.managerAssets.observeAllFloatingScreens().collectAsState(initial = emptyList())
   val allUsers by repository.observeAllUsers().collectAsState(initial = emptyList())
@@ -144,15 +149,8 @@ fun ManagerAssetStudioView(
   var giftIconError by remember { mutableStateOf<String?>(null) }
   var isUploadingGiftIcon by remember { mutableStateOf(false) }
 
-  // Upload & AI Studio states
+  // Upload states
   var isUploading by remember { mutableStateOf(false) }
-  var lastPickedAssetUri by remember { mutableStateOf<Uri?>(null) }
-  var shaSuggestion by remember { mutableStateOf<ManagerAssetsEngine.AssetAiSuggestion?>(null) }
-  var aiPrompt by remember { mutableStateOf("") }
-  var isAiWorking by remember { mutableStateOf(false) }
-  var aiError by remember { mutableStateOf<String?>(null) }
-  var aiDraft by remember { mutableStateOf<ManagerAssetsEngine.AiStudioGeneratedDraft?>(null) }
-  var aiAnalysisSummary by remember { mutableStateOf<String?>(null) }
   var previewDialogItem by remember { mutableStateOf<UnifiedStudioRow?>(null) }
 
   fun resetForm() {
@@ -182,16 +180,10 @@ fun ManagerAssetStudioView(
     giftIconUrl = ""
     giftSection = GiftSection.NORMAL
     giftIconError = null
-    aiDraft = null
-    aiError = null
-    aiAnalysisSummary = null
-    shaSuggestion = null
   }
 
   val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
     if (uri != null) {
-      lastPickedAssetUri = uri
-      shaSuggestion = null
       scope.launch {
         isUploading = true
         val res = repository.managerAssets.uploadAssetFromUri(uri, selectedCategory.name, assetName.ifBlank { selectedCategory.label }, "IMAGE")
@@ -225,7 +217,7 @@ fun ManagerAssetStudioView(
   val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
     if (uri != null) {
       scope.launch {
-        if (selectedCategory == OfficialStudioCategory.ENTRY_EFFECT || selectedCategory == OfficialStudioCategory.ENTRY_BANNER) {
+        if (selectedCategory == OfficialStudioCategory.ENTRY_EFFECT) {
           val inspected = repository.mediaManager.inspectGiftVideoUri(uri)
           inspected.onSuccess { info ->
             pendingEntryVideoUri = uri
@@ -291,7 +283,7 @@ fun ManagerAssetStudioView(
     val actorName = currentUser?.nickname ?: "OFFICIAL"
 
     val res: Result<String> = when (selectedCategory) {
-      OfficialStudioCategory.ENTRY_EFFECT, OfficialStudioCategory.ENTRY_BANNER -> {
+      OfficialStudioCategory.ENTRY_EFFECT -> {
         var resolvedStorageVideoUrl = entryCloudinaryVideoUrl.ifBlank { effectVideoUrl }
         val pendingUri = pendingEntryVideoUri
         if (pendingUri != null) {
@@ -334,8 +326,6 @@ fun ManagerAssetStudioView(
             sortOrder = order,
             status = targetStatus,
             parentAssetId = effectiveParentId,
-            aiPrompt = aiPrompt.trim(),
-            aiAnalysis = aiAnalysisSummary.orEmpty(),
             targetType = EntryEffectTargetType.normalize(entryTargetType),
             targetValue = entryTargetValue.trim(),
             createdBy = actorName
@@ -357,7 +347,6 @@ fun ManagerAssetStudioView(
           sortOrder = order,
           status = targetStatus,
           parentAssetId = effectiveParentId,
-          aiPrompt = aiPrompt.trim(),
           createdBy = actorName
         )
       )
@@ -376,7 +365,6 @@ fun ManagerAssetStudioView(
           sortOrder = order,
           status = targetStatus,
           parentAssetId = effectiveParentId,
-          aiPrompt = aiPrompt.trim(),
           createdBy = actorName
         )
       )
@@ -395,7 +383,6 @@ fun ManagerAssetStudioView(
           sortOrder = order,
           status = targetStatus,
           parentAssetId = effectiveParentId,
-          aiPrompt = aiPrompt.trim(),
           createdBy = actorName
         )
       )
@@ -420,11 +407,10 @@ fun ManagerAssetStudioView(
           sortOrder = order,
           status = targetStatus,
           parentAssetId = effectiveParentId,
-          aiPrompt = aiPrompt.trim(),
           createdBy = actorName
         )
       )
-      OfficialStudioCategory.PROFILE_CARD, OfficialStudioCategory.CARD_DECORATION -> repository.managerAssets.saveProfileCard(
+      OfficialStudioCategory.PROFILE_CARD -> repository.managerAssets.saveProfileCard(
         (resolvedId?.let { id -> profileCards.firstOrNull { it.cardId == id } } ?: ProfileCardEntity(name = assetName.trim())).copy(
           name = assetName.trim(),
           description = assetDesc.trim(),
@@ -479,7 +465,6 @@ fun ManagerAssetStudioView(
           sortOrder = order,
           status = targetStatus,
           parentAssetId = effectiveParentId,
-          aiPrompt = aiPrompt.trim(),
           createdBy = actorName
         )
       )
@@ -544,8 +529,7 @@ fun ManagerAssetStudioView(
           isEnabled = forceEnabled,
           displayOrder = order,
           status = targetStatus,
-          parentAssetId = effectiveParentId,
-          aiPrompt = aiPrompt.trim()
+          parentAssetId = effectiveParentId
         )
       )
       OfficialStudioCategory.GIFT -> {
@@ -590,42 +574,16 @@ fun ManagerAssetStudioView(
           )
         )
       }
-      OfficialStudioCategory.BANNER -> repository.managerAssets.saveStudioBanner(
-        (resolvedId?.let { id -> banners.firstOrNull { it.id == id } }
-          ?: HomeBannerEntity(
-            id = "bnr_${java.util.UUID.randomUUID().toString().take(8)}",
-            title = assetName.trim(),
-            subtitle = assetDesc.trim(),
-            badgeText = assetSubCategory,
-            imageUrl = uploadedMediaUrl,
-            primaryColorHex = primaryColorHex,
-            secondaryColorHex = secondaryColorHex,
-            actionType = "DETAILS",
-            targetValue = "",
-            priorityOrder = order,
-            isEnabled = forceEnabled,
-            startTime = System.currentTimeMillis(),
-            endTime = System.currentTimeMillis() + 30L * 86_400_000L
-          )).copy(
-          title = assetName.trim(),
-          subtitle = assetDesc.trim(),
-          imageUrl = uploadedMediaUrl,
-          primaryColorHex = primaryColorHex,
-          secondaryColorHex = secondaryColorHex,
-          priorityOrder = order,
-          isEnabled = forceEnabled
-        )
-      )
     }
     Toast.makeText(context, res.fold({ it }, { it.message ?: "Save failed" }), Toast.LENGTH_SHORT).show()
     if (res.isSuccess) resetForm()
   }
 
   val catalogRows = remember(
-    selectedCategory, entryEffects, frames, avatarDecors, badges, bubbles, waves, vipLevels, charmTiers, authThemes, gifts, banners, profileCards, floatingScreens, statusFilter
+    selectedCategory, entryEffects, frames, avatarDecors, badges, bubbles, waves, vipLevels, charmTiers, authThemes, gifts, profileCards, floatingScreens, statusFilter
   ) {
     val raw: List<UnifiedStudioRow> = when (selectedCategory) {
-      OfficialStudioCategory.ENTRY_EFFECT, OfficialStudioCategory.ENTRY_BANNER -> entryEffects.map { e ->
+      OfficialStudioCategory.ENTRY_EFFECT -> entryEffects.map { e ->
         val vidTag = if (e.resolvedVideoUrl().isNotBlank()) "MP4 • " else ""
         val tgt = when (val tt = EntryEffectTargetType.normalize(e.targetType)) {
           EntryEffectTargetType.EQUIPPED -> "Equipped"
@@ -653,7 +611,7 @@ fun ManagerAssetStudioView(
       OfficialStudioCategory.BUBBLE -> bubbles.map { b ->
         UnifiedStudioRow(b.bubbleId, b.name, "Bubble (${b.textTheme}) • ${if (b.isFree) "Free" else "${b.coinPrice}c"}", b.mediaUrl, "💬", b.status, b.isEnabled, b.parentAssetId, b.durationDays, assignType = "BUBBLE")
       }
-      OfficialStudioCategory.PROFILE_CARD, OfficialStudioCategory.CARD_DECORATION -> profileCards.map { c ->
+      OfficialStudioCategory.PROFILE_CARD -> profileCards.map { c ->
         UnifiedStudioRow(c.cardId, c.name, "Profile Card • ${if (c.isFree) "Free" else "${c.coinPrice}c"}", c.mediaUrl, "🪪", c.status, c.isEnabled, "", c.durationDays, primaryColorHex = c.primaryColorHex, secondaryColorHex = c.secondaryColorHex, assignType = "PROFILE_CARD")
       }
       OfficialStudioCategory.FLOATING_SCREEN -> floatingScreens.map { s ->
@@ -683,9 +641,6 @@ fun ManagerAssetStudioView(
           videoUrl = g.videoUrl
         )
       }
-      OfficialStudioCategory.BANNER -> banners.map { b ->
-        UnifiedStudioRow(b.id, b.title, "Banner • Order ${b.priorityOrder}", b.imageUrl, "🎨", "PUBLISHED", b.isEnabled)
-      }
     }
     when (statusFilter) {
       "PUBLISHED" -> raw.filter { it.status == "PUBLISHED" }
@@ -696,6 +651,38 @@ fun ManagerAssetStudioView(
     }
   }
 
+  Column(modifier = Modifier.fillMaxSize()) {
+    Row(
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = 14.dp, vertical = 8.dp)
+    ) {
+      FilterChip(
+        selected = studioMode == 0,
+        onClick = { studioMode = 0 },
+        label = { Text("Role-Based Decorations", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
+        leadingIcon = { Icon(Icons.Default.AdminPanelSettings, contentDescription = null, modifier = Modifier.size(16.dp)) },
+        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).testTag("studio_mode_role_based")
+      )
+      FilterChip(
+        selected = studioMode == 1,
+        onClick = { studioMode = 1 },
+        label = { Text("Global Decorations", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
+        leadingIcon = { Icon(Icons.Default.Palette, contentDescription = null, modifier = Modifier.size(16.dp)) },
+        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).testTag("studio_mode_legacy")
+      )
+    }
+
+    if (studioMode == 0) {
+      RoleBasedAssetStudioView(
+        repository = repository,
+        lockedTargetRole = lockedRoleForActor,
+        initialSubTab = 0
+      )
+      return@Column
+    }
+
   LazyColumn(
     contentPadding = PaddingValues(14.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -703,10 +690,10 @@ fun ManagerAssetStudioView(
   ) {
     item {
       EnterpriseSectionBanner(
-        title = "Official AI Asset Studio (11 Categories)",
-        subtitle = "Create Drafts, Publish live, run Gemini AI Analysis & Non-Destructive AI Fixes across all Livo asset systems.",
-        badgeText = "AI STUDIO",
-        icon = Icons.Default.AutoAwesome
+        title = "Official Decorations",
+        subtitle = "Manually upload images, GIFs, animated WebP, videos & audio, preview live, save drafts, publish, and assign to users.",
+        badgeText = "DECORATIONS",
+        icon = Icons.Default.Palette
       )
     }
 
@@ -739,14 +726,11 @@ fun ManagerAssetStudioView(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
               Column(modifier = Modifier.weight(1f)) {
                 Text(
-                  text = if (editingId != null) "Editing ${selectedCategory.label}" else "Create / AI Studio • ${selectedCategory.label}",
+                  text = if (editingId != null) "Editing ${selectedCategory.label}" else "Create Decoration • ${selectedCategory.label}",
                   color = EnterpriseColors.GoldBright,
                   fontWeight = FontWeight.Bold,
                   fontSize = 14.sp
                 )
-                if (parentCopyId.isNotBlank()) {
-                  Text("AI Fix Copy linked to $parentCopyId (Non-Destructive)", color = EnterpriseColors.Sky, fontSize = 11.sp)
-                }
               }
               if (editingId != null || parentCopyId.isNotBlank()) {
                 TextButton(onClick = { resetForm() }, modifier = Modifier.heightIn(min = 48.dp)) {
@@ -755,7 +739,7 @@ fun ManagerAssetStudioView(
               }
             }
 
-            // Pickers + AI Analyze & Non-Destructive AI Fix Copy
+            // Manual Upload Picker (Image / GIF / Animated WebP)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
               if (uploadedMediaUrl.isNotBlank()) {
                 LivoMediaImage(
@@ -768,50 +752,11 @@ fun ManagerAssetStudioView(
               Button(
                 onClick = { imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                 enabled = !isUploading,
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("studio_pick_image_button")
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("studio_pick_image_button")
               ) {
                 Icon(Icons.Default.UploadFile, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(if (isUploading) "Uploading..." else "Image / GIF", fontSize = 11.sp)
-              }
-              OutlinedButton(
-                onClick = {
-                  scope.launch {
-                    isAiWorking = true
-                    aiError = null
-                    lastPickedAssetUri?.let { uri ->
-                      repository.managerAssets.analyzeDecorationAsset(context, uri, assetName).onSuccess { shaSuggestion = it }
-                    }
-                    val res = repository.managerAssets.analyzeAndOptionalFixAsset(
-                      context = context,
-                      category = selectedCategory,
-                      name = assetName.ifBlank { selectedCategory.label },
-                      description = assetDesc,
-                      currentStyle = effectStyle,
-                      currentImageUrl = uploadedMediaUrl,
-                      applyAiFix = false
-                    )
-                    isAiWorking = false
-                    res.onSuccess { out ->
-                      aiAnalysisSummary = out.report.summary
-                      effectStyle = out.report.recommendedStyle
-                      primaryColorHex = out.report.primaryColorHex
-                      secondaryColorHex = out.report.secondaryColorHex
-                      effectDurationSec = out.report.recommendedDurationSec
-                      if (aiPrompt.isBlank() && out.report.improvementPrompt.isNotBlank()) {
-                        aiPrompt = out.report.improvementPrompt
-                      }
-                      Toast.makeText(context, "Gemini analysis complete!", Toast.LENGTH_SHORT).show()
-                    }.onFailure { err ->
-                      aiError = err.message ?: "AI analysis failed"
-                    }
-                  }
-                },
-                enabled = !isAiWorking && (uploadedMediaUrl.isNotBlank() || assetName.isNotBlank()),
-                border = BorderStroke(1.dp, EnterpriseColors.Sky),
-                modifier = Modifier.heightIn(min = 48.dp).testTag("studio_ai_analyze_button")
-              ) {
-                Text(if (isAiWorking) "..." else "AI Analyze", color = EnterpriseColors.Sky, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(if (isUploading) "Uploading..." else "Upload Image / GIF / Animated WebP", fontSize = 11.5.sp)
               }
             }
 
@@ -854,121 +799,10 @@ fun ManagerAssetStudioView(
               }
             }
 
-            if (editingId != null && (selectedCategory == OfficialStudioCategory.ENTRY_EFFECT || selectedCategory == OfficialStudioCategory.FRAME || selectedCategory == OfficialStudioCategory.AVATAR_DECORATION || selectedCategory == OfficialStudioCategory.BADGE || selectedCategory == OfficialStudioCategory.BUBBLE || selectedCategory == OfficialStudioCategory.SOUND_WAVE || selectedCategory == OfficialStudioCategory.AUTH_THEME)) {
-              OutlinedButton(
-                onClick = {
-                  val sourceId = editingId ?: return@OutlinedButton
-                  scope.launch {
-                    isAiWorking = true
-                    aiError = null
-                    val res = repository.managerAssets.analyzeAndOptionalFixAsset(
-                      context = context,
-                      category = selectedCategory,
-                      name = assetName.ifBlank { selectedCategory.label },
-                      description = assetDesc,
-                      currentStyle = effectStyle,
-                      currentImageUrl = uploadedMediaUrl,
-                      applyAiFix = true
-                    )
-                    isAiWorking = false
-                    res.onSuccess { out ->
-                      aiAnalysisSummary = out.report.summary
-                      val fixedUri = out.fixedImageDataUri.orEmpty()
-                      if (fixedUri.isNotBlank()) {
-                        parentCopyId = sourceId
-                        assetName = "${assetName.trim()} (AI Fix)"
-                        uploadedMediaUrl = fixedUri
-                        effectStyle = out.report.recommendedStyle
-                        primaryColorHex = out.report.primaryColorHex
-                        secondaryColorHex = out.report.secondaryColorHex
-                        saveCurrentForm(targetStatus = "DRAFT", forceEnabled = false, overrideParentId = sourceId)
-                      }
-                    }.onFailure { err ->
-                      aiError = err.message ?: "AI Fix failed"
-                    }
-                  }
-                },
-                enabled = !isAiWorking,
-                border = BorderStroke(1.dp, EnterpriseColors.GoldPrimary),
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("studio_ai_fix_button")
-              ) {
-                Icon(Icons.Default.AutoFixNormal, contentDescription = null, tint = EnterpriseColors.GoldBright, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("AI Fix & Save Non-Destructive Draft Copy", color = EnterpriseColors.GoldBright, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
-              }
-            }
-
-            if (!aiAnalysisSummary.isNullOrBlank() || shaSuggestion != null) {
-              Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = EnterpriseColors.Sky.copy(alpha = 0.12f),
-                border = BorderStroke(0.8.dp, EnterpriseColors.Sky),
-                modifier = Modifier.fillMaxWidth().testTag("studio_ai_suggestion_card")
-              ) {
-                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                  aiAnalysisSummary?.let {
-                    Text("Gemini Asset Inspector", color = EnterpriseColors.Sky, fontWeight = FontWeight.Bold, fontSize = 11.sp)
-                    Text(it, color = EnterpriseColors.TextMain, fontSize = 11.sp)
-                  }
-                  shaSuggestion?.let { sug ->
-                    Text("${sug.widthPx}×${sug.heightPx}px • ${sug.base64Kb} KB${if (sug.isDuplicate) " • Duplicate of ${sug.duplicateAssetName}" else ""}", color = if (sug.isDuplicate) EnterpriseColors.Crimson else EnterpriseColors.TextMuted, fontSize = 10.5.sp)
-                  }
-                }
-              }
-            }
-
-            OfficialAiPromptEditorCard(
-              category = selectedCategory,
-              prompt = aiPrompt,
-              onPromptChange = { aiPrompt = it },
-              currentImageUrl = uploadedMediaUrl,
-              isGenerating = isAiWorking,
-              aiError = aiError,
-              aiDraft = aiDraft,
-              onGenerate = {
-                scope.launch {
-                  isAiWorking = true
-                  aiError = null
-                  val res = repository.managerAssets.generateAiAssetWithPreview(context, selectedCategory, aiPrompt, uploadedMediaUrl)
-                  isAiWorking = false
-                  res.onSuccess { aiDraft = it }.onFailure { aiError = it.message ?: "AI generation failed" }
-                }
-              },
-              onIterate = {
-                val baseUri = aiDraft?.imageDataUri ?: uploadedMediaUrl
-                scope.launch {
-                  isAiWorking = true
-                  aiError = null
-                  val res = repository.managerAssets.generateAiAssetWithPreview(context, selectedCategory, aiPrompt, baseUri)
-                  isAiWorking = false
-                  res.onSuccess { aiDraft = it }.onFailure { aiError = it.message ?: "AI iteration failed" }
-                }
-              },
-              onAccept = {
-                aiDraft?.let { draft ->
-                  assetName = draft.spec.name
-                  assetDesc = draft.spec.description
-                  uploadedMediaUrl = draft.imageDataUri
-                  effectStyle = draft.spec.animationStyle
-                  primaryColorHex = draft.spec.primaryColorHex
-                  secondaryColorHex = draft.spec.secondaryColorHex
-                  effectDurationSec = draft.spec.durationSec
-                  if (draft.spec.recommendedCoins > 0L) {
-                    isFree = false
-                    assetPrice = draft.spec.recommendedCoins.toString()
-                  }
-                  aiAnalysisSummary = draft.spec.analysisNotes.ifBlank { null }
-                  aiDraft = null
-                  Toast.makeText(context, "AI asset applied to editor!", Toast.LENGTH_SHORT).show()
-                }
-              },
-              onReject = { aiDraft = null }
-            )
-
             OutlinedTextField(
               value = assetName,
               onValueChange = { assetName = it },
-              label = { Text("Asset Name") },
+              label = { Text("Decoration Name") },
               colors = enterpriseTextFieldColors(),
               singleLine = true,
               modifier = Modifier.fillMaxWidth().testTag("studio_asset_name")
@@ -987,7 +821,7 @@ fun ManagerAssetStudioView(
               OutlinedTextField(value = assetOrder, onValueChange = { assetOrder = it }, label = { Text("Order/Lv") }, colors = enterpriseTextFieldColors(), singleLine = true, modifier = Modifier.weight(0.8f))
             }
 
-            if (selectedCategory == OfficialStudioCategory.ENTRY_EFFECT || selectedCategory == OfficialStudioCategory.ENTRY_BANNER || selectedCategory == OfficialStudioCategory.FLOATING_SCREEN) {
+            if (selectedCategory == OfficialStudioCategory.ENTRY_EFFECT || selectedCategory == OfficialStudioCategory.FLOATING_SCREEN) {
               EntryEffectStudioControls(
                 animationStyle = effectStyle,
                 onStyleChange = { effectStyle = it },
@@ -1013,7 +847,7 @@ fun ManagerAssetStudioView(
                 onClearBackground = { effectBgUrl = "" },
                 videoPreviewLabel = pendingEntryVideoLabel,
                 videoError = entryVideoError,
-                showTargetSelector = selectedCategory == OfficialStudioCategory.ENTRY_EFFECT || selectedCategory == OfficialStudioCategory.ENTRY_BANNER,
+                showTargetSelector = selectedCategory == OfficialStudioCategory.ENTRY_EFFECT,
                 targetType = entryTargetType,
                 targetValue = entryTargetValue,
                 onTargetTypeChange = { next ->
@@ -1175,11 +1009,8 @@ fun ManagerAssetStudioView(
             Column(modifier = Modifier.weight(1f)) {
               Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(row.title, color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                if (row.status == "DRAFT") {
+                  if (row.status == "DRAFT") {
                   Text("DRAFT", color = EnterpriseColors.Sky, fontWeight = FontWeight.Bold, fontSize = 10.sp)
-                }
-                if (row.parentAssetId.isNotBlank()) {
-                  Text("AI FIX", color = EnterpriseColors.GoldBright, fontWeight = FontWeight.Bold, fontSize = 10.sp)
                 }
               }
               Text(row.subtitle, color = EnterpriseColors.TextMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1189,18 +1020,17 @@ fun ManagerAssetStudioView(
               onCheckedChange = { enabled ->
                 scope.launch {
                   when (selectedCategory) {
-                      OfficialStudioCategory.ENTRY_EFFECT, OfficialStudioCategory.ENTRY_BANNER -> entryEffects.firstOrNull { it.effectId == row.id }?.let { repository.managerAssets.saveEntryEffect(it.copy(isEnabled = enabled, status = if (enabled) "PUBLISHED" else it.status)) }
+                      OfficialStudioCategory.ENTRY_EFFECT -> entryEffects.firstOrNull { it.effectId == row.id }?.let { repository.managerAssets.saveEntryEffect(it.copy(isEnabled = enabled, status = if (enabled) "PUBLISHED" else it.status)) }
                       OfficialStudioCategory.FRAME -> frames.firstOrNull { it.frameId == row.id }?.let { repository.managerAssets.saveFrame(it.copy(isEnabled = enabled)) }
                       OfficialStudioCategory.AVATAR_DECORATION -> avatarDecors.firstOrNull { it.frameId == row.id }?.let { repository.managerAssets.saveFrame(it.copy(isEnabled = enabled)) }
                       OfficialStudioCategory.BADGE -> badges.firstOrNull { it.badgeId == row.id }?.let { repository.managerAssets.saveBadge(it.copy(isEnabled = enabled)) }
                       OfficialStudioCategory.BUBBLE -> bubbles.firstOrNull { it.bubbleId == row.id }?.let { repository.managerAssets.saveBubble(it.copy(isEnabled = enabled)) }
-                      OfficialStudioCategory.PROFILE_CARD, OfficialStudioCategory.CARD_DECORATION -> profileCards.firstOrNull { it.cardId == row.id }?.let { repository.managerAssets.saveProfileCard(it.copy(isEnabled = enabled)) }
+                      OfficialStudioCategory.PROFILE_CARD -> profileCards.firstOrNull { it.cardId == row.id }?.let { repository.managerAssets.saveProfileCard(it.copy(isEnabled = enabled)) }
                       OfficialStudioCategory.FLOATING_SCREEN -> floatingScreens.firstOrNull { it.screenId == row.id }?.let { repository.managerAssets.saveFloatingScreen(it.copy(isEnabled = enabled)) }
                       OfficialStudioCategory.SOUND_WAVE -> waves.firstOrNull { it.waveId == row.id }?.let { repository.managerAssets.saveSoundWave(it.copy(isEnabled = enabled)) }
                       OfficialStudioCategory.VIP_RANK -> vipLevels.firstOrNull { "vip_${it.level}" == row.id }?.let { repository.managerAssets.saveStudioVipLevel(it.copy(isEnabled = enabled)) }
                       OfficialStudioCategory.AUTH_THEME -> authThemes.firstOrNull { it.mediaId == row.id }?.let { repository.managerAssets.saveManagedMedia(it.copy(isEnabled = enabled)) }
                       OfficialStudioCategory.GIFT -> gifts.firstOrNull { it.id == row.id }?.let { repository.managerAssets.saveStudioGift(it.copy(isAvailable = enabled)) }
-                      OfficialStudioCategory.BANNER -> banners.firstOrNull { it.id == row.id }?.let { repository.managerAssets.saveStudioBanner(it.copy(isEnabled = enabled)) }
                       else -> Unit
                   }
                 }
@@ -1227,7 +1057,7 @@ fun ManagerAssetStudioView(
                 effectVideoUrl = row.videoUrl
                 effectSoundUrl = row.soundUrl
                 effectBgUrl = row.backgroundUrl
-                if (selectedCategory == OfficialStudioCategory.ENTRY_EFFECT || selectedCategory == OfficialStudioCategory.ENTRY_BANNER) {
+                if (selectedCategory == OfficialStudioCategory.ENTRY_EFFECT) {
                   entryEffects.firstOrNull { it.effectId == row.id }?.let { e ->
                     assetName = e.name
                     assetDesc = e.description
@@ -1282,16 +1112,15 @@ fun ManagerAssetStudioView(
                 onClick = {
                   scope.launch {
                     when (selectedCategory) {
-                      OfficialStudioCategory.ENTRY_EFFECT, OfficialStudioCategory.ENTRY_BANNER -> repository.managerAssets.deleteEntryEffect(row.id)
+                      OfficialStudioCategory.ENTRY_EFFECT -> repository.managerAssets.deleteEntryEffect(row.id)
                       OfficialStudioCategory.FRAME, OfficialStudioCategory.AVATAR_DECORATION -> repository.managerAssets.deleteFrame(row.id)
                       OfficialStudioCategory.BADGE -> repository.managerAssets.deleteBadge(row.id)
                       OfficialStudioCategory.BUBBLE -> repository.managerAssets.deleteBubble(row.id)
-                      OfficialStudioCategory.PROFILE_CARD, OfficialStudioCategory.CARD_DECORATION -> repository.managerAssets.deleteProfileCard(row.id)
+                      OfficialStudioCategory.PROFILE_CARD -> repository.managerAssets.deleteProfileCard(row.id)
                       OfficialStudioCategory.FLOATING_SCREEN -> repository.managerAssets.deleteFloatingScreen(row.id)
                       OfficialStudioCategory.SOUND_WAVE -> repository.managerAssets.deleteSoundWave(row.id)
                       OfficialStudioCategory.AUTH_THEME -> repository.managerAssets.deleteManagedMedia(row.id)
                       OfficialStudioCategory.GIFT -> repository.managerAssets.deleteStudioGift(row.id)
-                      OfficialStudioCategory.BANNER -> repository.managerAssets.deleteStudioBanner(row.id)
                       else -> Unit
                     }
                   }
@@ -1306,6 +1135,7 @@ fun ManagerAssetStudioView(
       }
     }
   }
+  } // closes Column(modifier = Modifier.fillMaxSize())
 
   previewDialogItem?.let { item ->
     AssetLivePreviewDialog(

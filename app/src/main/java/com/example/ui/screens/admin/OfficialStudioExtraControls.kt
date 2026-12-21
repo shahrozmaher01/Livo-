@@ -95,19 +95,6 @@ fun CloudinaryEntryVideoControls(
   var uploadPreset by remember { mutableStateOf(storedCfg.uploadPreset) }
   var isUploading by remember { mutableStateOf(false) }
 
-  val bannerPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-    if (uri == null) return@rememberLauncherForActivityResult
-    scope.launch {
-      isUploading = true
-      val res = withContext(Dispatchers.IO) {
-        LivoImageProcessor.processTransparentAssetToBase64(context, uri, 720, 220, 380_000, true)
-      }
-      isUploading = false
-      res.onSuccess { onBannerUrlChange(it.dataUri) }
-        .onFailure { Toast.makeText(context, it.message ?: "Banner upload failed", Toast.LENGTH_SHORT).show() }
-    }
-  }
-
   val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
     if (uri == null) return@rememberLauncherForActivityResult
     scope.launch {
@@ -128,7 +115,7 @@ fun CloudinaryEntryVideoControls(
   }
 
   Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-    Text("Cloudinary Entry Video (<=2MB, 2-6s MP4/WebM) & Banner", color = EnterpriseColors.Sky, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+    Text("Cloudinary Entry Video (<=2MB, 2-6s MP4/WebM)", color = EnterpriseColors.Sky, fontWeight = FontWeight.Bold, fontSize = 12.sp)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
       OutlinedTextField(value = cloudName, onValueChange = { cloudName = it }, label = { Text("Cloud Name") }, colors = enterpriseTextFieldColors(), singleLine = true, modifier = Modifier.weight(1f))
       OutlinedTextField(value = uploadPreset, onValueChange = { uploadPreset = it }, label = { Text("Unsigned Preset") }, colors = enterpriseTextFieldColors(), singleLine = true, modifier = Modifier.weight(1f))
@@ -141,19 +128,11 @@ fun CloudinaryEntryVideoControls(
       modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
     ) { Text("Save Cloudinary Config", fontSize = 11.5.sp) }
 
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-      Button(
-        onClick = { bannerPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-        enabled = !isUploading,
-        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-      ) { Text(if (entryBannerUrl.isNotBlank()) "Banner Attached" else "Upload Entry Banner", fontSize = 11.sp) }
-
-      Button(
-        onClick = { videoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)) },
-        enabled = !isUploading,
-        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-      ) { Text(if (isUploading) "Uploading..." else if (entryEffectVideoUrl.isNotBlank()) "Video Attached" else "Upload MP4/WebM", fontSize = 11.sp) }
-    }
+    Button(
+      onClick = { videoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)) },
+      enabled = !isUploading,
+      modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+    ) { Text(if (isUploading) "Uploading..." else if (entryEffectVideoUrl.isNotBlank()) "Video Attached" else "Upload MP4/WebM", fontSize = 11.sp) }
   }
 }
 

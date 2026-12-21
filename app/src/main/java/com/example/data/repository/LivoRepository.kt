@@ -36,6 +36,7 @@ class LivoRepository(
   private val repoScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
   private val cloudSyncScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
   private val firebaseBindMutex = Mutex()
+  private val roomJoinMutex = Mutex()
   val webSocketClient = LivoWebSocketClient()
 
   private val _currentUser = MutableStateFlow<UserEntity?>(null)
@@ -260,6 +261,19 @@ class LivoRepository(
       cloudWriters = { cloudSyncEngine.writers },
       appContext = context,
       aiService = aiStudioService
+    )
+  }
+
+  val roleAssets: RoleBasedAssetEngine by lazy {
+    RoleBasedAssetEngine(
+      database = database,
+      getCurrentUser = { _currentUser.value },
+      onUserMutated = { mutatedId ->
+        if (_currentUser.value?.id == mutatedId) {
+          _currentUser.value = database.userDao().getUserById(mutatedId)
+        }
+      },
+      cloudWriters = { cloudSyncEngine.writers }
     )
   }
 
@@ -509,6 +523,7 @@ class LivoRepository(
         greedyCat.ensureDefaultsSeeded()
         banners.ensureInitialBannerSeeded()
         managerAssets.ensureSeeded()
+        roleAssets.ensureDefaultsSeeded()
         charmWealthLevels.ensureSeeded()
         themeAndLanguage.ensureSeeded()
         multiAuth.ensureSeeded()
@@ -1197,25 +1212,71 @@ class LivoRepository(
     database.roomDao().getRoomById(room.id) ?: room
   }
 
-  suspend fun joinRoom(roomId: String): Boolean = withContext(Dispatchers.IO) {
-    val user = _currentUser.value ?: return@withContext false
-    val room = database.roomDao().getRoomById(roomId) ?: return@withContext false
-    if (!room.isActive || room.status != "ACTIVE") return@withContext false
-
-    val accessCheck = roomEngine.checkRoomEntryAccess(roomId)
-    if (!accessCheck.allowed) return@withContext false
-
-    // Leave any previously joined room cleanly before joining the new one
-    val prevRoom = _currentRoom.value
-    if (prevRoom != null && prevRoom.id != roomId) {
-      leaveRoomInternal(prevRoom.id, user.id)
+  suspend fun ensureRoomLoaded(roomId: String, forceRefresh: Boolean = false): Result<RoomEntity> = withContext(Dispatchers.IO) {
+    val cleanRoomId = roomId.trim()
+    if (cleanRoomId.isBlank()) {
+      return@withContext Result.failure(IllegalArgumentException("Invalid room ID."))
     }
+    val localRoom = database.roomDao().getRoomById(cleanRoomId)
+    if (!forceRefresh && localRoom != null && localRoom.isActive && localRoom.status == "ACTIVE") {
+      return@withContext Result.success(localRoom)
+    }
+    val cloudRes = cloudSyncEngine.fetchRoomSnapshotFromCloud(cleanRoomId)
+    if (cloudRes.isSuccess) {
+      return@withContext cloudRes
+    }
+    if (localRoom != null && (!localRoom.isActive || localRoom.status != "ACTIVE")) {
+      return@withContext Result.failure(IllegalStateException("This room has been closed."))
+    }
+    cloudRes
+  }
+
+  suspend fun joinRoom(roomId: String): Boolean = joinRoomWithResult(roomId).isSuccess
+
+  suspend fun joinRoomWithResult(roomId: String): Result<RoomEntity> = withContext(Dispatchers.IO) {
+    val cleanRoomId = roomId.trim()
+    if (cleanRoomId.isBlank()) {
+      return@withContext Result.failure(IllegalArgumentException("Invalid room ID."))
+    }
+    val user = _currentUser.value
+      ?: return@withContext Result.failure(IllegalStateException("Please sign in to join this room."))
+
+    roomJoinMutex.withLock {
+      // Prevent duplicate concurrent/repeated joins for the exact same active room session
+      val existingActiveRoom = _currentRoom.value
+      if (existingActiveRoom != null &&
+        existingActiveRoom.id == cleanRoomId &&
+        currentRoomSessionUserId == user.id &&
+        existingActiveRoom.isActive &&
+        existingActiveRoom.status == "ACTIVE"
+      ) {
+        return@withLock Result.success(existingActiveRoom)
+      }
+
+      val loadedRes = ensureRoomLoaded(cleanRoomId)
+      val room = loadedRes.getOrElse { err ->
+        return@withLock Result.failure(err)
+      }
+      if (!room.isActive || room.status != "ACTIVE") {
+        return@withLock Result.failure(IllegalStateException("This room has been closed."))
+      }
+
+      val accessCheck = roomEngine.checkRoomEntryAccess(cleanRoomId)
+      if (!accessCheck.allowed) {
+        return@withLock Result.failure(IllegalStateException(accessCheck.reason.ifBlank { "Unable to join this room." }))
+      }
+
+      // Leave any previously joined room cleanly before joining the new one
+      val prevRoom = _currentRoom.value
+      if (prevRoom != null && prevRoom.id != cleanRoomId) {
+        leaveRoomInternal(prevRoom.id, user.id)
+      }
 
     val now = System.currentTimeMillis()
-    val existingParticipant = database.roomDao().getConnectedParticipantCount(roomId)
+    val existingParticipant = database.roomDao().getConnectedParticipantCount(cleanRoomId)
     // Composite key (roomId, userId) guarantees the same user is never counted twice
     val participantEntity = RoomParticipantEntity(
-      roomId = roomId,
+      roomId = cleanRoomId,
       userId = user.id,
       userLivoId = user.livoId,
       userName = user.nickname,
@@ -1226,8 +1287,8 @@ class LivoRepository(
     )
     database.roomDao().upsertParticipant(participantEntity)
 
-    val exactCount = database.roomDao().getConnectedParticipantCount(roomId)
-    val occupiedSeats = database.roomDao().getSeatsForRoom(roomId).count { it.userId != null }
+    val exactCount = database.roomDao().getConnectedParticipantCount(cleanRoomId)
+    val occupiedSeats = database.roomDao().getSeatsForRoom(cleanRoomId).count { it.userId != null }
     val updatedRoom = room.copy(
       listenersCount = exactCount,
       occupiedSeatsCount = occupiedSeats,
@@ -1240,10 +1301,10 @@ class LivoRepository(
     _currentRoomJoinedAtMillis.value = now
     _currentRoom.value = updatedRoom
 
-    cloudSyncEngine.startRoomDetailSync(roomId)
+    cloudSyncEngine.startRoomDetailSync(cleanRoomId)
     cloudSyncEngine.writers.upsertRoomParticipant(participantEntity)
     cloudSyncEngine.writers.updateRoomFields(
-      roomId,
+      cleanRoomId,
       mapOf(
         "listenersCount" to exactCount,
         "occupiedSeatsCount" to occupiedSeats,
@@ -1252,11 +1313,11 @@ class LivoRepository(
     )
 
     // Anti-inflation: record at most one verified join log per user per room every 60 minutes
-    val lastJoin = database.roomDao().getLastJoinLog(roomId, user.id)
+    val lastJoin = database.roomDao().getLastJoinLog(cleanRoomId, user.id)
     val oneHourAgo = now - 3_600_000L
     if (lastJoin == null || lastJoin.startedAt < oneHourAgo) {
       val joinLog = RoomActivityLogEntity(
-        roomId = roomId,
+        roomId = cleanRoomId,
         roomNumber = room.roomNumber,
         roomTitle = room.title,
         hostUserId = room.ownerId,
@@ -1275,7 +1336,7 @@ class LivoRepository(
     // Start host session log if this user is the room owner
     if (user.id == room.ownerId) {
       val hostSession = RoomActivityLogEntity(
-        roomId = roomId,
+        roomId = cleanRoomId,
         roomNumber = room.roomNumber,
         roomTitle = room.title,
         hostUserId = user.id,
@@ -1293,20 +1354,21 @@ class LivoRepository(
     }
 
     // Connect audio, synced music & websocket + keep room alive in foreground service
-    voiceEngine.joinRoomVoice(roomId)
-    roomMusic.attachToRoom(roomId)
+    voiceEngine.joinRoomVoice(cleanRoomId)
+    roomMusic.attachToRoom(cleanRoomId)
     VoiceRoomForegroundService.startOrUpdate(context, updatedRoom.title, updatedRoom.roomNumber)
-    presenceManager.onRoomStateChanged(roomId)
-    webSocketClient.connectToRoom(roomId)
-    startHeartbeat(roomId, user.id)
-    roomEngine.syncRoomCounts(roomId)
+    presenceManager.onRoomStateChanged(cleanRoomId)
+    webSocketClient.connectToRoom(cleanRoomId)
+    startHeartbeat(cleanRoomId, user.id)
+    roomEngine.syncRoomCounts(cleanRoomId)
     recordRecentRoomVisit(updatedRoom)
-    publishRoomEntryEventIfEligible(roomId)
+    publishRoomEntryEventIfEligible(cleanRoomId)
 
     if (existingParticipant != exactCount) {
-      roomEngine.recordNonSpamJoinMessage(roomId, user)
+      roomEngine.recordNonSpamJoinMessage(cleanRoomId, user)
     }
-    true
+    Result.success(updatedRoom)
+    }
   }
 
   suspend fun publishRoomEntryEventIfEligible(roomId: String): Boolean = withContext(Dispatchers.IO) {
@@ -1477,6 +1539,7 @@ class LivoRepository(
   fun leaveCurrentRoom() {
     heartbeatJob?.cancel()
     heartbeatJob = null
+    cloudSyncEngine.stopRoomDetailSync()
     VoiceRoomForegroundService.stop(context)
     val room = _currentRoom.value ?: return
     val user = _currentUser.value
@@ -1498,6 +1561,9 @@ class LivoRepository(
   }
 
   suspend fun leaveCurrentRoomSuspending() = withContext(Dispatchers.IO) {
+    heartbeatJob?.cancel()
+    heartbeatJob = null
+    cloudSyncEngine.stopRoomDetailSync()
     VoiceRoomForegroundService.stop(context)
     val room = _currentRoom.value ?: return@withContext
     val user = _currentUser.value
@@ -4270,7 +4336,7 @@ class LivoRepository(
         val isFin = id.contains("coin")
         val scope = when (pType) {
           PanelType.OFFICIAL, PanelType.SUPER_ADMIN, PanelType.ADMIN_LEADER -> "GLOBAL"
-          PanelType.MANAGER, PanelType.ADMIN, PanelType.BD, PanelType.BD_LEADER -> "ASSIGNED_ONLY"
+          PanelType.ASSISTANT_OFFICIAL, PanelType.MANAGER, PanelType.ADMIN, PanelType.BD, PanelType.BD_LEADER -> "ASSIGNED_ONLY"
           PanelType.AGENCY, PanelType.AGENCY_LEADER, PanelType.HOSTING -> "SELF_ONLY"
           PanelType.COIN_RESELLER, PanelType.SUPER_COIN_RESELLER -> "ASSIGNED_ONLY"
         }

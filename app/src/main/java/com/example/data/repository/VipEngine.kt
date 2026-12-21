@@ -304,8 +304,28 @@ class VipEngine(
     dao.equipVipItem(user.id, target.itemId)
 
     if (target.itemCategory == "VIP_FRAME") {
-      database.userDao().updateUser(user.copy(equippedFrameId = target.itemId))
+      val updatedUser = user.copy(equippedFrameId = target.itemId)
+      database.userDao().updateUser(updatedUser)
       onUserMutated(user.id)
+      cloudWriters()?.updateUserProfiles(updatedUser)
+    }
+    Result.success(Unit)
+  }
+
+  suspend fun unequipVipInventoryItem(itemId: String): Result<Unit> = withContext(Dispatchers.IO) {
+    val user = getCurrentUser() ?: return@withContext Result.failure(IllegalStateException("Not logged in"))
+    val items = dao.getVipInventory(user.id)
+    val target = items.firstOrNull { it.itemId == itemId }
+      ?: return@withContext Result.failure(IllegalArgumentException("VIP item not found"))
+
+    dao.upsertVipInventoryItem(target.copy(isEquipped = false))
+
+    if (target.itemCategory == "VIP_FRAME" && user.equippedFrameId == target.itemId) {
+      val updatedUser = user.copy(equippedFrameId = null, activeFrameUrl = "")
+      database.userDao().updateUser(updatedUser)
+      database.roomDao().updateSeatProfileForUser(user.id, user.nickname, user.avatarUrl, null)
+      onUserMutated(user.id)
+      cloudWriters()?.updateUserProfiles(updatedUser)
     }
     Result.success(Unit)
   }
@@ -388,10 +408,19 @@ class VipEngine(
     val hasSuperAdmin = actor.role == UserRole.SUPER_ADMIN || panels.any { it.panelType == PanelType.SUPER_ADMIN.name }
     val hasBd = actor.role == UserRole.BD || actor.role == UserRole.BD_LEADER ||
       panels.any { it.panelType == PanelType.BD.name || it.panelType == PanelType.BD_LEADER.name }
+    val hasAssistantOfficial = actor.role == UserRole.ASSISTANT_OFFICIAL ||
+      panels.any { it.panelType == PanelType.ASSISTANT_OFFICIAL.name }
 
     val override = database.enterpriseUpgradeDao().getVipOverride(actor.id)
     if (override != null && override.maxVipLevel in 1..7) {
       return@withContext override.maxVipLevel
+    }
+    if (hasAssistantOfficial && !hasManager && !hasSuperAdmin && !hasBd) {
+      val aoPerm = database.roleBasedAssetDao().getRolePermission(RoleAssetTarget.ASSISTANT_OFFICIAL.key)
+      if (aoPerm != null && !aoPerm.canSendVip) return@withContext 0
+      val aoAcc = database.roleBasedAssetDao().getAssistantOfficialAccount(actor.id)
+      if (aoAcc != null && (aoAcc.status != "ACTIVE" || (aoAcc.expiresAt in 1..now))) return@withContext 0
+      return@withContext (aoAcc?.maxVipLevel ?: aoPerm?.maxVipGiftLevel ?: 3).coerceIn(0, 7)
     }
     when {
       hasManager -> 5

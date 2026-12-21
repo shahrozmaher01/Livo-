@@ -130,9 +130,6 @@ fun ProfileScreen(
   val allProfileCards by repository.managerAssets
     .observeAllProfileCards()
     .collectAsState(initial = emptyList())
-  val allBubbles by repository.managerAssets
-    .observeAllBubbles()
-    .collectAsState(initial = emptyList())
   val cpLevelDesign by remember(activeCouple?.coupleLevel) {
     repository.cp.observeCpLevelDesign(activeCouple?.coupleLevel ?: 1)
   }.collectAsState(initial = null)
@@ -156,7 +153,6 @@ fun ProfileScreen(
   var showLevelSheet by remember { mutableStateOf(false) }
   var showCreateRoomDialog by remember { mutableStateOf(false) }
   var showStoreSheet by remember { mutableStateOf(false) }
-  var showMyBubblesSheet by remember { mutableStateOf(false) }
   var showFeedbackDialog by remember { mutableStateOf(false) }
   var showSettingsSheet by remember { mutableStateOf(false) }
   var showProfileStoryViewer by remember { mutableStateOf(false) }
@@ -940,15 +936,6 @@ fun ProfileScreen(
             HorizontalDivider(color = borderColor, thickness = 0.7.dp)
 
             MenuItemRow(
-              icon = Icons.Default.ChatBubble,
-              iconColor = LivoCyan,
-              title = "My Bubbles",
-              onClick = { showMyBubblesSheet = true }
-            )
-
-            HorizontalDivider(color = borderColor, thickness = 0.7.dp)
-
-            MenuItemRow(
               icon = Icons.Default.ShoppingBag,
               iconColor = Color(0xFFEC4899),
               title = "Store",
@@ -1434,6 +1421,12 @@ fun ProfileScreen(
   if (showStoreSheet) {
     var selectedCategory by remember { mutableStateOf(StoreCategory.ENTRY_EFFECT) }
     var isPurchasingId by remember { mutableStateOf<String?>(null) }
+    val storeRoleAssets by repository.roleAssets.observePublishedStoreRoleAssets().collectAsState(initial = emptyList())
+    val userRoleInv by repository.roleAssets.observeInventoryForUser(currentUser?.id.orEmpty()).collectAsState(initial = emptyList())
+    val ownedRoleAssetIds = remember(userRoleInv, nowMillis) {
+      userRoleInv.filter { it.status == "ACTIVE" && (it.expiresAt <= 0L || it.expiresAt > nowMillis) }
+        .map { it.assetId }.toSet()
+    }
     val ownedSet = remember(userDecorations, nowMillis) {
       userDecorations
         .filter { it.expiresAt <= 0L || it.expiresAt > nowMillis }
@@ -1499,7 +1492,7 @@ fun ProfileScreen(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        if (categoryItems.isEmpty()) {
+        if (categoryItems.isEmpty() && storeRoleAssets.isEmpty()) {
           Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
@@ -1517,6 +1510,97 @@ fun ProfileScreen(
             verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.weight(1f)
           ) {
+            if (storeRoleAssets.isNotEmpty()) {
+              item(key = "role_store_header") {
+                Text(
+                  text = "Livo Store Exclusives",
+                  color = LivoGold,
+                  fontWeight = FontWeight.Bold,
+                  fontSize = 13.sp,
+                  modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
+                )
+              }
+              items(storeRoleAssets, key = { "store_role_${it.assetId}" }) { rAsset ->
+                val isOwnedRole = rAsset.assetId in ownedRoleAssetIds
+                val isBuyingRole = isPurchasingId == rAsset.assetId
+                Card(
+                  shape = RoundedCornerShape(14.dp),
+                  colors = CardDefaults.cardColors(containerColor = cardBg),
+                  border = BorderStroke(0.8.dp, if (isOwnedRole) SpeakingGreen else LivoGold.copy(alpha = 0.5f)),
+                  modifier = Modifier.fillMaxWidth().testTag("store_role_item_${rAsset.assetId}")
+                ) {
+                  Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth().padding(12.dp)
+                  ) {
+                    Box(
+                      contentAlignment = Alignment.Center,
+                      modifier = Modifier
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(LivoViolet.copy(alpha = 0.25f))
+                    ) {
+                      if (rAsset.imageUrl.isNotBlank()) {
+                        LivoMediaImage(
+                          model = rAsset.imageUrl,
+                          contentDescription = rAsset.assetName,
+                          contentScale = ContentScale.Crop,
+                          modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp))
+                        )
+                      } else {
+                        Text("🎁", fontSize = 20.sp)
+                      }
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                      Text(rAsset.assetName, color = textPrimaryColor, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                      if (rAsset.description.isNotBlank()) {
+                        Text(rAsset.description, color = textSecondaryColor, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                      }
+                      Text(
+                        text = if (rAsset.coinPrice <= 0L) "Free • Permanent" else "🪙 ${String.format("%,d", rAsset.coinPrice)} Coins" + if (rAsset.durationDays > 0) " • ${rAsset.durationDays}d" else " • Permanent",
+                        color = LivoGold,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold
+                      )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Button(
+                      onClick = {
+                        if (isOwnedRole) {
+                          showStoreSheet = false
+                          onOpenBackpack()
+                        } else {
+                          isPurchasingId = rAsset.assetId
+                          coroutineScope.launch {
+                            val res = repository.roleAssets.purchaseStoreRoleAsset(rAsset.assetId)
+                            isPurchasingId = null
+                            res.onSuccess {
+                              Toast.makeText(context, "Purchased ${rAsset.assetName}!", Toast.LENGTH_SHORT).show()
+                            }.onFailure { err ->
+                              Toast.makeText(context, err.message ?: "Purchase failed", Toast.LENGTH_LONG).show()
+                            }
+                          }
+                        }
+                      },
+                      enabled = !isBuyingRole,
+                      colors = ButtonDefaults.buttonColors(
+                        containerColor = if (isOwnedRole) SpeakingGreen else Color(0xFFEC4899)
+                      ),
+                      modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                    ) {
+                      Text(
+                        text = if (isOwnedRole) "Owned" else if (rAsset.coinPrice <= 0L) "Claim" else "Buy",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp
+                      )
+                    }
+                  }
+                }
+              }
+            }
             items(categoryItems, key = { "${it.category.assetType}:${it.id}" }) { item ->
               val isOwned = "${item.category.assetType}:${item.id}" in ownedSet
               val isBuying = isPurchasingId == item.id
@@ -1775,89 +1859,6 @@ fun ProfileScreen(
         }
 
         Spacer(modifier = Modifier.height(16.dp))
-      }
-    }
-  }
-
-  if (showMyBubblesSheet) {
-    val ownedBubbleIds = remember(userDecorations, nowMillis) {
-      userDecorations.filter { it.assetType == "BUBBLE" && (it.expiresAt <= 0L || it.expiresAt > nowMillis) }
-        .map { it.assetId }
-        .toSet()
-    }
-    val availableBubbles = remember(allBubbles, ownedBubbleIds) {
-      allBubbles.filter { it.isEnabled && (it.isFree || it.bubbleId in ownedBubbleIds) }
-    }
-    ModalBottomSheet(
-      onDismissRequest = { showMyBubblesSheet = false },
-      containerColor = elevatedBg
-    ) {
-      Column(
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-        modifier = Modifier
-          .fillMaxWidth()
-          .heightIn(max = 520.dp)
-          .padding(horizontal = 18.dp, vertical = 12.dp)
-      ) {
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.SpaceBetween,
-          modifier = Modifier.fillMaxWidth()
-        ) {
-          Text("My Chat Bubbles", color = textPrimaryColor, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-          TextButton(onClick = {
-            coroutineScope.launch {
-              repository.managerAssets.equipChatBubble("")
-              Toast.makeText(context, "Reset to default bubble", Toast.LENGTH_SHORT).show()
-            }
-          }) { Text("Reset Default", color = LivoCyan) }
-        }
-        if (availableBubbles.isEmpty()) {
-          Text(
-            "No custom bubbles unlocked yet. Claim or buy one from the Livo Store!",
-            color = textSecondaryColor,
-            fontSize = 12.5.sp
-          )
-        } else {
-          LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(availableBubbles, key = { it.bubbleId }) { bubble ->
-              val isEquipped = currentUser?.chatBubbleId == bubble.bubbleId
-              Card(
-                shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(containerColor = cardBg),
-                border = BorderStroke(if (isEquipped) 1.5.dp else 0.8.dp, if (isEquipped) SpeakingGreen else borderColor),
-                modifier = Modifier.fillMaxWidth()
-              ) {
-                Row(
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.SpaceBetween,
-                  modifier = Modifier.padding(12.dp)
-                ) {
-                  Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
-                    Text(bubble.name, color = textPrimaryColor, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
-                    NinePatchChatBubble(bubble = bubble) { txtCol ->
-                      Text("Hello Livo!", color = txtCol, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                    }
-                  }
-                  Spacer(modifier = Modifier.width(10.dp))
-                  Button(
-                    onClick = {
-                      coroutineScope.launch {
-                        val res = repository.managerAssets.equipChatBubble(if (isEquipped) "" else bubble.bubbleId)
-                        Toast.makeText(context, res.fold({ it }, { it.message ?: "Failed" }), Toast.LENGTH_SHORT).show()
-                      }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = if (isEquipped) SpeakingGreen else LivoViolet),
-                    modifier = Modifier.heightIn(min = 48.dp)
-                  ) {
-                    Text(if (isEquipped) "Equipped" else "Equip", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                  }
-                }
-              }
-            }
-          }
-        }
-        Spacer(modifier = Modifier.height(12.dp))
       }
     }
   }

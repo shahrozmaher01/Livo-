@@ -9,6 +9,7 @@ import java.util.UUID
 // ============================================================================
 enum class UserRole(val displayName: String, val levelPriority: Int) {
   OFFICIAL("Official Owner", 120),
+  ASSISTANT_OFFICIAL("Assistant Official", 115),
   MANAGER("Manager", 110),
   SUPER_ADMIN("Super Admin", 100),
   ADMIN("Admin", 90),
@@ -622,6 +623,7 @@ data class CpPartnerInfo(
 
 enum class PanelType(val displayName: String, val hierarchyLevel: Int, val linkedRole: UserRole) {
   OFFICIAL("Official Panel", 1, UserRole.OFFICIAL),
+  ASSISTANT_OFFICIAL("Assistant Official Panel", 2, UserRole.ASSISTANT_OFFICIAL),
   MANAGER("Manager Panel", 2, UserRole.MANAGER),
   SUPER_ADMIN("Super Admin Panel", 3, UserRole.SUPER_ADMIN),
   ADMIN("Admin Panel", 4, UserRole.ADMIN),

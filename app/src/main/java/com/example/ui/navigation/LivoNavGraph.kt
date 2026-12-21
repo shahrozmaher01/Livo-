@@ -436,7 +436,8 @@ fun LivoNavGraph(
         route = Screen.VoiceRoom.route,
         arguments = listOf(navArgument("roomId") { type = NavType.StringType })
       ) { backStackEntry ->
-        val roomId = backStackEntry.arguments?.getString("roomId") ?: ""
+        val rawRoomId = backStackEntry.arguments?.getString("roomId") ?: ""
+        val roomId = runCatching { android.net.Uri.decode(rawRoomId) }.getOrDefault(rawRoomId)
         VoiceRoomScreen(
           roomId = roomId,
           repository = repository,

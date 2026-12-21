@@ -160,9 +160,18 @@ class Converters {
     ProfileCardEntity::class,
     FloatingScreenEntity::class,
     AdminBadgeConfigEntity::class,
-    ProfileVisitEntity::class
+    ProfileVisitEntity::class,
+    RolePermissionConfigEntity::class,
+    RoleAssignmentRecordEntity::class,
+    RoleAssetEntity::class,
+    AssistantOfficialAccountEntity::class,
+    RoleAssetInventoryEntity::class,
+    AssetDeliveryRecordEntity::class,
+    AssetDraftEntity::class,
+    RoleAssetCategoryEntity::class,
+    RoleActivityLogEntity::class
   ],
-  version = 23,
+  version = 24,
   exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -186,6 +195,7 @@ abstract class LivoDatabase : RoomDatabase() {
   abstract fun roomMusicDao(): RoomMusicDao
   abstract fun enterpriseUpgradeDao(): EnterpriseUpgradeDao
   abstract fun emojiDao(): EmojiDao
+  abstract fun roleBasedAssetDao(): RoleBasedAssetDao
 
   companion object {
     @Volatile
@@ -2130,6 +2140,20 @@ abstract class LivoDatabase : RoomDatabase() {
       }
     }
 
+    val MIGRATION_23_24 = object : Migration(23, 24) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("""CREATE TABLE IF NOT EXISTS `role_permissions` (`roleKey` TEXT NOT NULL, `canCreateAssets` INTEGER NOT NULL, `canPublishAssets` INTEGER NOT NULL, `canSendAssets` INTEGER NOT NULL, `canSendGifts` INTEGER NOT NULL, `canSendVip` INTEGER NOT NULL, `canManageUsers` INTEGER NOT NULL, `canViewReports` INTEGER NOT NULL, `canAccessStore` INTEGER NOT NULL, `maxVipGiftLevel` INTEGER NOT NULL, `maxDailyAssetSends` INTEGER NOT NULL, `updatedBy` TEXT NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`roleKey`))""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS `role_assignments` (`id` TEXT NOT NULL, `userId` TEXT NOT NULL, `userLivoId` INTEGER NOT NULL, `userName` TEXT NOT NULL, `roleKey` TEXT NOT NULL, `status` TEXT NOT NULL, `assignedBy` TEXT NOT NULL, `assignedByUid` TEXT NOT NULL, `assignedAt` INTEGER NOT NULL, `expiresAt` INTEGER NOT NULL, `notes` TEXT NOT NULL, PRIMARY KEY(`id`))""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS `role_assets` (`assetId` TEXT NOT NULL, `assetName` TEXT NOT NULL, `assetType` TEXT NOT NULL, `targetRole` TEXT NOT NULL, `imageUrl` TEXT NOT NULL, `animationUrl` TEXT NOT NULL, `description` TEXT NOT NULL, `coinPrice` INTEGER NOT NULL, `durationDays` INTEGER NOT NULL, `category` TEXT NOT NULL, `createdBy` TEXT NOT NULL, `createdByUid` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `status` TEXT NOT NULL, `isEnabled` INTEGER NOT NULL, PRIMARY KEY(`assetId`))""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS `assistant_official_accounts` (`userId` TEXT NOT NULL, `userLivoId` INTEGER NOT NULL, `userName` TEXT NOT NULL, `userAvatar` TEXT NOT NULL, `status` TEXT NOT NULL, `assignedUsersCount` INTEGER NOT NULL, `dailySendLimit` INTEGER NOT NULL, `maxVipLevel` INTEGER NOT NULL, `assignedBy` TEXT NOT NULL, `assignedAt` INTEGER NOT NULL, `expiresAt` INTEGER NOT NULL, `notes` TEXT NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`userId`))""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS `asset_inventory` (`inventoryId` TEXT NOT NULL, `userId` TEXT NOT NULL, `userLivoId` INTEGER NOT NULL, `userName` TEXT NOT NULL, `assetId` TEXT NOT NULL, `assetName` TEXT NOT NULL, `assetType` TEXT NOT NULL, `targetRole` TEXT NOT NULL, `imageUrl` TEXT NOT NULL, `animationUrl` TEXT NOT NULL, `isEquipped` INTEGER NOT NULL, `assignedBy` TEXT NOT NULL, `assignedByUid` TEXT NOT NULL, `acquiredAt` INTEGER NOT NULL, `expiresAt` INTEGER NOT NULL, `status` TEXT NOT NULL, PRIMARY KEY(`inventoryId`))""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS `asset_delivery_history` (`deliveryId` TEXT NOT NULL, `assetId` TEXT NOT NULL, `assetName` TEXT NOT NULL, `assetType` TEXT NOT NULL, `targetRole` TEXT NOT NULL, `recipientUserId` TEXT NOT NULL, `recipientLivoId` INTEGER NOT NULL, `recipientName` TEXT NOT NULL, `senderUserId` TEXT NOT NULL, `senderName` TEXT NOT NULL, `senderRole` TEXT NOT NULL, `durationDays` INTEGER NOT NULL, `coinPrice` INTEGER NOT NULL, `expiresAt` INTEGER NOT NULL, `deliveryType` TEXT NOT NULL, `notes` TEXT NOT NULL, `status` TEXT NOT NULL, `deliveredAt` INTEGER NOT NULL, PRIMARY KEY(`deliveryId`))""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS `asset_drafts` (`draftId` TEXT NOT NULL, `linkedAssetId` TEXT NOT NULL, `assetName` TEXT NOT NULL, `assetType` TEXT NOT NULL, `targetRole` TEXT NOT NULL, `imageUrl` TEXT NOT NULL, `animationUrl` TEXT NOT NULL, `description` TEXT NOT NULL, `coinPrice` INTEGER NOT NULL, `durationDays` INTEGER NOT NULL, `category` TEXT NOT NULL, `createdBy` TEXT NOT NULL, `createdByUid` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `status` TEXT NOT NULL, PRIMARY KEY(`draftId`))""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS `asset_categories` (`categoryId` TEXT NOT NULL, `name` TEXT NOT NULL, `assetType` TEXT NOT NULL, `description` TEXT NOT NULL, `sortOrder` INTEGER NOT NULL, `isEnabled` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`categoryId`))""")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS `role_activity_logs` (`logId` TEXT NOT NULL, `actorUid` TEXT NOT NULL, `actorName` TEXT NOT NULL, `actorRole` TEXT NOT NULL, `targetRole` TEXT NOT NULL, `targetUserId` TEXT NOT NULL, `action` TEXT NOT NULL, `summary` TEXT NOT NULL, `assetId` TEXT NOT NULL, `timestamp` INTEGER NOT NULL, PRIMARY KEY(`logId`))""")
+      }
+    }
+
     fun getDatabase(context: Context): LivoDatabase {
       return INSTANCE ?: synchronized(this) {
         val instance = Room.databaseBuilder(
@@ -2156,7 +2180,8 @@ abstract class LivoDatabase : RoomDatabase() {
             MIGRATION_19_20,
             MIGRATION_20_21,
             MIGRATION_21_22,
-            MIGRATION_22_23
+            MIGRATION_22_23,
+            MIGRATION_23_24
           )
           .fallbackToDestructiveMigration()
           .build()

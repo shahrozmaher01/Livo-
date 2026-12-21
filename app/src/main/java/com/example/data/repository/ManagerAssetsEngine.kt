@@ -50,7 +50,6 @@ class ManagerAssetsEngine(
 
   enum class OfficialStudioCategory(val label: String, val capabilityKey: String) {
     ENTRY_EFFECT("Entry Effects", "FRAMES"),
-    ENTRY_BANNER("Entry Banners", "FRAMES"),
     FRAME("Frames", "FRAMES"),
     AVATAR_DECORATION("Avatar Decor", "FRAMES"),
     BADGE("Badges", "BADGES"),
@@ -58,20 +57,12 @@ class ManagerAssetsEngine(
     BUBBLE("Chat Bubbles", "BUBBLES"),
     PROFILE_CARD("Profile Cards", "FRAMES"),
     FLOATING_SCREEN("Floating Screens", "FRAMES"),
-    CARD_DECORATION("Card Decor", "FRAMES"),
     SOUND_WAVE("Sound Waves", "SOUND_WAVES"),
     VIP_RANK("VIP Cards", "THEMES"),
     LEVEL_ICON("Level Icons", "LEVELS"),
     AUTH_THEME("Auth Themes", "AUTH"),
-    GIFT("Gift Assets", "MEDIA"),
-    BANNER("Banners & BG", "MEDIA")
+    GIFT("Gift Assets", "MEDIA")
   }
-
-  data class AiStudioGeneratedDraft(
-    val spec: AiAssetSpec,
-    val imageDataUri: String,
-    val previewBitmap: Bitmap
-  )
 
   data class AiEmojiGeneratedDraft(
     val spec: AiEmojiSpec,
@@ -532,11 +523,12 @@ class ManagerAssetsEngine(
     assetType: String, // FRAME, AVATAR_DECORATION, ENTRY_EFFECT, BUBBLE, SOUND_WAVE, BADGE, THEME
     assetId: String,
     assetName: String,
-    durationDays: Int = -1
+    durationDays: Int = -1,
+    overrideExpiresAt: Long? = null
   ): Result<String> = withContext(Dispatchers.IO) {
     val actor = getCurrentUser()?.nickname ?: "OFFICIAL"
     val now = System.currentTimeMillis()
-    val exp = if (durationDays > 0) now + durationDays.toLong() * 86_400_000L else -1L
+    val exp = overrideExpiresAt ?: if (durationDays > 0) now + durationDays.toLong() * 86_400_000L else -1L
     val ownership = UserDecorationOwnershipEntity(
       userId = targetUserId,
       assetType = assetType,
@@ -675,7 +667,23 @@ class ManagerAssetsEngine(
     val user = getCurrentUser() ?: return@withContext Result.failure(IllegalStateException("Not logged in"))
     val now = System.currentTimeMillis()
     val owned = dao.getUserDecoration(user.id, assetType, assetId)
-      ?: return@withContext Result.failure(IllegalStateException("Item is not owned in your Backpack."))
+
+    // Support direct badge assignments stored in user_badge_assignments without a separate ownership row
+    if (owned == null && assetType == "BADGE") {
+      val badgeAssign = dao.observeUserBadges(user.id).firstOrNull()?.firstOrNull { it.badgeId == assetId }
+        ?: return@withContext Result.failure(IllegalStateException("Badge is not owned in your Backpack."))
+      if (badgeAssign.expiresAt in 1..now) {
+        return@withContext Result.failure(IllegalStateException("This item has expired."))
+      }
+      val updatedAssign = badgeAssign.copy(isEquipped = equip)
+      dao.upsertUserBadgeAssignment(updatedAssign)
+      cloudWriters().syncUserBadgeAssignment(updatedAssign)
+      return@withContext Result.success(if (equip) "Equipped $assetName" else "Removed $assetName")
+    }
+
+    if (owned == null) {
+      return@withContext Result.failure(IllegalStateException("Item is not owned in your Backpack."))
+    }
     if (owned.expiresAt in 1..now) {
       return@withContext Result.failure(IllegalStateException("This item has expired."))
     }
@@ -686,15 +694,25 @@ class ManagerAssetsEngine(
         assetType = assetType,
         assetId = assetId,
         assetName = assetName.ifBlank { owned.assetName },
-        durationDays = if (owned.expiresAt > 0L) ((owned.expiresAt - now) / 86_400_000L).toInt().coerceAtLeast(1) else -1
+        overrideExpiresAt = owned.expiresAt
       ).map { "Equipped ${owned.assetName}" }
     } else {
       val updatedOwned = owned.copy(isEquipped = false)
       dao.upsertUserDecoration(updatedOwned)
       cloudWriters().syncUserDecorationOwnership(updatedOwned)
       if (assetType == "BADGE") {
-        dao.removeUserBadgeAssignment(user.id, assetId)
-        cloudWriters().deleteUserBadgeAssignment(user.id, assetId)
+        // Keep badge ownership intact — only mark as unequipped and sync to Firestore
+        val existingBadge = dao.observeUserBadges(user.id).firstOrNull()?.firstOrNull { it.badgeId == assetId }
+        val updatedBadge = (existingBadge ?: UserBadgeAssignmentEntity(
+          userId = user.id,
+          badgeId = assetId,
+          isEquipped = false,
+          assignedBy = owned.assignedBy,
+          assignedAt = owned.acquiredAt,
+          expiresAt = owned.expiresAt
+        )).copy(isEquipped = false)
+        dao.upsertUserBadgeAssignment(updatedBadge)
+        cloudWriters().syncUserBadgeAssignment(updatedBadge)
       } else if ((assetType == "FRAME" || assetType == "AVATAR_DECORATION") && user.equippedFrameId == assetId) {
         val updatedUser = user.copy(equippedFrameId = null, activeFrameUrl = "")
         database.userDao().updateUser(updatedUser)
@@ -722,8 +740,57 @@ class ManagerAssetsEngine(
         onUserMutated(user.id)
         cloudWriters().updateUserProfiles(updatedUser)
       }
-      Result.success("Unequipped ${owned.assetName}")
+      Result.success("Removed ${owned.assetName}")
     }
+  }
+
+  /**
+   * Automatically removes expired bubbles from active use without deleting ownership records.
+   * Synchronizes unequipped state and cleared chatBubbleId to Firestore.
+   */
+  suspend fun cleanupExpiredEquippedBubbles(userId: String): Int = withContext(Dispatchers.IO) {
+    if (userId.isBlank()) return@withContext 0
+    val now = System.currentTimeMillis()
+    val decorBubbles = dao.observeUserDecorations(userId).firstOrNull().orEmpty()
+      .filter { it.assetType == "BUBBLE" }
+    val expiredIds = mutableSetOf<String>()
+    var cleanedCount = 0
+
+    decorBubbles.forEach { dec ->
+      if (dec.expiresAt in 1..now) {
+        expiredIds += dec.assetId
+        if (dec.isEquipped) {
+          val unequipped = dec.copy(isEquipped = false)
+          dao.upsertUserDecoration(unequipped)
+          cloudWriters().syncUserDecorationOwnership(unequipped)
+          cleanedCount++
+        }
+      }
+    }
+
+    val roleBubbles = database.roleBasedAssetDao().observeInventoryForUser(userId).firstOrNull().orEmpty()
+      .filter { it.assetType == RoleAssetType.CHAT_BUBBLE }
+    roleBubbles.forEach { inv ->
+      if (inv.expiresAt in 1..now) {
+        expiredIds += inv.assetId
+        if (inv.isEquipped) {
+          val unequipped = inv.copy(isEquipped = false)
+          database.roleBasedAssetDao().upsertInventoryItem(unequipped)
+          cloudWriters().syncRoleAssetInventory(unequipped)
+          cleanedCount++
+        }
+      }
+    }
+
+    val user = database.userDao().getUserById(userId)
+    if (user != null && user.chatBubbleId.isNotBlank() && user.chatBubbleId in expiredIds) {
+      val updatedUser = user.copy(chatBubbleId = "")
+      database.userDao().updateUser(updatedUser)
+      onUserMutated(userId)
+      cloudWriters().updateUserProfiles(updatedUser)
+      cleanedCount++
+    }
+    cleanedCount
   }
 
   suspend fun acquireAndEquipDecoration(
@@ -1136,58 +1203,6 @@ class ManagerAssetsEngine(
         else -> null
       }
     }.getOrNull()
-  }
-
-  suspend fun generateAiAssetWithPreview(
-    context: Context,
-    category: OfficialStudioCategory,
-    prompt: String,
-    currentImageUrl: String = ""
-  ): Result<AiStudioGeneratedDraft> = withContext(Dispatchers.IO) {
-    if (prompt.isBlank()) {
-      return@withContext Result.failure(IllegalArgumentException("Enter an AI prompt first."))
-    }
-    val existingBitmap = decodeBitmapFromMediaUrl(context, currentImageUrl)
-    val specRes = aiService.generateAssetSpec(category.name, prompt)
-    val spec = specRes.getOrElse { return@withContext Result.failure(it) }
-    val visualPrompt = buildString {
-      append(spec.visualPrompt)
-      append(" Crisp mobile UI game/cosmetic asset centered on a deep dark navy #090D1F background, glowing violet and cyan luxury highlights, no text watermark.")
-    }
-    val bmp = aiService.generateOrEditVisual(visualPrompt, existingBitmap)
-      .getOrElse { return@withContext Result.failure(it) }
-    val dataUri = aiService.encodeBitmapForCatalog(bmp)
-    Result.success(AiStudioGeneratedDraft(spec = spec, imageDataUri = dataUri, previewBitmap = bmp))
-  }
-
-  suspend fun analyzeAndOptionalFixAsset(
-    context: Context,
-    category: OfficialStudioCategory,
-    name: String,
-    description: String,
-    currentStyle: String,
-    currentImageUrl: String,
-    applyAiFix: Boolean
-  ): Result<AiStudioAnalysisOutcome> = withContext(Dispatchers.IO) {
-    val bmp = decodeBitmapFromMediaUrl(context, currentImageUrl)
-    val report = aiService.analyzeAsset(category.name, name, description, currentStyle, bmp)
-      .getOrElse { return@withContext Result.failure(it) }
-    if (!applyAiFix) {
-      return@withContext Result.success(AiStudioAnalysisOutcome(report = report))
-    }
-    val fixInstruction = report.improvementPrompt.ifBlank {
-      "Refine contrast, glowing violet/cyan edge polish, and crisp centered framing for $name ($category)."
-    }
-    val fixedBmp = aiService.generateOrEditVisual(fixInstruction, bmp)
-      .getOrElse { return@withContext Result.failure(it) }
-    val fixedUri = aiService.encodeBitmapForCatalog(fixedBmp)
-    Result.success(
-      AiStudioAnalysisOutcome(
-        report = report,
-        fixedImageDataUri = fixedUri,
-        fixedBitmap = fixedBmp
-      )
-    )
   }
 
   suspend fun generateAiEmojiWithPreview(

@@ -159,12 +159,20 @@ fun VoiceRoomScreen(
   val framesById = remember(allFrames) { allFrames.associateBy { it.frameId } }
   val entryEffectsById = remember(allEntryEffects) { allEntryEffects.associateBy { it.effectId } }
   val bubblesByUser = remember(allBubbles, allEquippedDecor, allUsers) {
+    val now = System.currentTimeMillis()
     val mapById = allBubbles.associateBy { it.bubbleId }
-    val fromDecor = allEquippedDecor.filter { it.assetType == "BUBBLE" && it.isEquipped }
+    val expiredByUser = allEquippedDecor
+      .filter { it.assetType == "BUBBLE" && it.expiresAt in 1..now }
+      .groupBy { it.userId }
+      .mapValues { (_, list) -> list.map { it.assetId }.toSet() }
+    val fromDecor = allEquippedDecor
+      .filter { it.assetType == "BUBBLE" && it.isEquipped && (it.expiresAt <= 0L || it.expiresAt > now) }
       .mapNotNull { dec -> mapById[dec.assetId]?.let { dec.userId to it } }
       .toMap()
     val fromUserField = allUsers.mapNotNull { u ->
-      u.chatBubbleId.takeIf { it.isNotBlank() }?.let { bid -> mapById[bid]?.let { u.id to it } }
+      val bid = u.chatBubbleId.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+      if (bid in expiredByUser[u.id].orEmpty()) return@mapNotNull null
+      mapById[bid]?.let { u.id to it }
     }.toMap()
     fromDecor + fromUserField
   }
@@ -182,9 +190,13 @@ fun VoiceRoomScreen(
       .mapValues { (_, list) -> list.mapNotNull { mapById[it.badgeId] } }
   }
 
-  // Security / Access Gate state
+  // Security / Access Gate & Loading / Error states
   var entryCheck by remember(roomId) { mutableStateOf<RoomEntryCheckResult?>(null) }
   var hasJoinedRoom by remember(roomId) { mutableStateOf(false) }
+  var isJoining by remember(roomId) { mutableStateOf(false) }
+  var joinError by remember(roomId) { mutableStateOf<String?>(null) }
+  var roomClosedByHostNotice by remember(roomId) { mutableStateOf(false) }
+  var isClosingSelf by remember(roomId) { mutableStateOf(false) }
 
   // UI modal & dialog states
   var activeSheet by remember { mutableStateOf(RoomModalSheet.NONE) }
@@ -345,29 +357,61 @@ fun VoiceRoomScreen(
     }
   }
 
-  // Evaluate access & join
-  suspend fun attemptJoin() {
-    val check = repository.roomEngine.checkRoomEntryAccess(roomId)
-    entryCheck = check
-    if (check.allowed) {
-      val joined = repository.joinRoom(roomId)
-      if (!joined) {
-        Toast.makeText(context, "Room is closed or unavailable", Toast.LENGTH_SHORT).show()
-        onLeaveRoom()
-      } else {
-        hasJoinedRoom = true
+  // Evaluate access & join with cloud fallback, duplicate-join guard, and real error feedback
+  suspend fun attemptJoin(forceRefresh: Boolean = false) {
+    if (isJoining) return
+    val cleanId = roomId.trim()
+    if (cleanId.isBlank()) {
+      joinError = "Invalid room ID."
+      return
+    }
+    if (userId.isBlank()) {
+      joinError = "Please sign in to join this room."
+      return
+    }
+    isJoining = true
+    joinError = null
+    try {
+      val loadRes = repository.ensureRoomLoaded(cleanId, forceRefresh = forceRefresh)
+      if (loadRes.isFailure) {
+        joinError = loadRes.exceptionOrNull()?.message ?: "This room is unavailable."
+        return
       }
+      val check = repository.roomEngine.checkRoomEntryAccess(cleanId)
+      entryCheck = check
+      if (check.allowed) {
+        val joinRes = repository.joinRoomWithResult(cleanId)
+        joinRes.onSuccess {
+          hasJoinedRoom = true
+          joinError = null
+        }.onFailure { err ->
+          joinError = err.message ?: "Unable to join room. Please try again."
+        }
+      }
+    } finally {
+      isJoining = false
     }
   }
 
   LaunchedEffect(roomId, userId) {
-    if (userId.isNotBlank()) {
+    if (roomId.isBlank()) {
+      joinError = "Invalid room ID."
+    } else if (userId.isNotBlank()) {
       if (repository.isUserAlreadyInActiveRoomSession(roomId)) {
         hasJoinedRoom = true
+        joinError = null
         entryCheck = RoomEntryCheckResult(true, "Already joined")
       } else {
         attemptJoin()
       }
+    }
+  }
+
+  // Notify participants immediately if the owner closes or deletes the room mid-session
+  LaunchedEffect(observedRoom?.isActive, observedRoom?.status, hasJoinedRoom, isClosingSelf) {
+    val r = observedRoom
+    if (hasJoinedRoom && !isClosingSelf && r != null && (!r.isActive || r.status != "ACTIVE")) {
+      roomClosedByHostNotice = true
     }
   }
 
@@ -438,38 +482,149 @@ fun VoiceRoomScreen(
     }
   }
 
-  // Private / Password / Restricted Gate before entering room
+  // Loading / Error states while validating and joining room (never blank screen)
   val gate = entryCheck
-  if (!hasJoinedRoom && gate != null && !gate.allowed) {
-    RoomEntryGateScreen(
-      roomTitle = currentRoom?.title.orEmpty(),
-      roomNumber = currentRoom?.roomNumber ?: 0L,
-      entryResult = gate,
-      onVerifyPassword = { raw ->
-        scope.launch {
-          val res = repository.roomEngine.verifyRoomPassword(roomId, raw)
-          if (res.isSuccess) {
-            attemptJoin()
-          } else {
-            Toast.makeText(context, res.exceptionOrNull()?.message ?: "Wrong password", Toast.LENGTH_SHORT).show()
+  if (!hasJoinedRoom) {
+    when {
+      isJoining || (joinError == null && gate == null) -> {
+        Box(
+          contentAlignment = Alignment.Center,
+          modifier = Modifier
+            .fillMaxSize()
+            .background(DarkBackground)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .testTag("room_loading_state")
+        ) {
+          Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            modifier = Modifier.padding(horizontal = 32.dp)
+          ) {
+            CircularProgressIndicator(color = Color(0xFF22D3EE), strokeWidth = 3.dp)
+            Text(
+              text = "Opening room...",
+              color = Color.White,
+              fontSize = 16.sp,
+              fontWeight = FontWeight.Bold
+            )
+            currentRoom?.title?.takeIf { it.isNotBlank() }?.let { title ->
+              Text(
+                text = title,
+                color = Color(0xFFCBD5E1),
+                fontSize = 13.sp
+              )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            TextButton(
+              onClick = onLeaveRoom,
+              modifier = Modifier
+                .defaultMinSize(minHeight = 48.dp)
+                .testTag("room_loading_back_button")
+            ) {
+              Text("Cancel", color = Color(0xFF94A3B8), fontWeight = FontWeight.SemiBold)
+            }
           }
         }
-      },
-      onRequestApproval = { msg ->
-        scope.launch {
-          repository.roomEngine.submitJoinRequest(roomId, msg)
-          entryCheck = repository.roomEngine.checkRoomEntryAccess(roomId)
+        return
+      }
+      joinError != null -> {
+        Box(
+          contentAlignment = Alignment.Center,
+          modifier = Modifier
+            .fillMaxSize()
+            .background(DarkBackground)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .testTag("room_join_error_state")
+        ) {
+          Surface(
+            color = Color(0xFF12182D),
+            shape = RoundedCornerShape(20.dp),
+            border = BorderStroke(1.dp, Color(0xFF334155)),
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 24.dp)
+          ) {
+            Column(
+              horizontalAlignment = Alignment.CenterHorizontally,
+              verticalArrangement = Arrangement.spacedBy(12.dp),
+              modifier = Modifier.padding(24.dp)
+            ) {
+              Text(
+                text = "Couldn't Open Room",
+                color = Color.White,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold
+              )
+              Text(
+                text = joinError.orEmpty(),
+                color = Color(0xFFCBD5E1),
+                fontSize = 13.5.sp
+              )
+              Spacer(modifier = Modifier.height(6.dp))
+              Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxWidth()
+              ) {
+                OutlinedButton(
+                  onClick = onLeaveRoom,
+                  border = BorderStroke(1.dp, Color(0xFF475569)),
+                  modifier = Modifier
+                    .weight(1f)
+                    .defaultMinSize(minHeight = 48.dp)
+                    .testTag("room_error_back_button")
+                ) {
+                  Text("Back", color = Color(0xFFE2E8F0), fontWeight = FontWeight.SemiBold)
+                }
+                Button(
+                  onClick = { scope.launch { attemptJoin(forceRefresh = true) } },
+                  colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF8B5CF6)),
+                  modifier = Modifier
+                    .weight(1f)
+                    .defaultMinSize(minHeight = 48.dp)
+                    .testTag("room_error_retry_button")
+                ) {
+                  Text("Retry", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+              }
+            }
+          }
         }
-      },
-      onSubmitAppeal = { reason ->
-        scope.launch {
-          repository.roomEngine.submitRoomAppeal(roomId, "ROOM_ENTRY", reason)
-          Toast.makeText(context, "Appeal sent to room owner", Toast.LENGTH_SHORT).show()
-        }
-      },
-      onBack = onLeaveRoom
-    )
-    return
+        return
+      }
+      gate != null && !gate.allowed -> {
+        RoomEntryGateScreen(
+          roomTitle = currentRoom?.title.orEmpty(),
+          roomNumber = currentRoom?.roomNumber ?: 0L,
+          entryResult = gate,
+          onVerifyPassword = { raw ->
+            scope.launch {
+              val res = repository.roomEngine.verifyRoomPassword(roomId, raw)
+              if (res.isSuccess) {
+                attemptJoin()
+              } else {
+                Toast.makeText(context, res.exceptionOrNull()?.message ?: "Wrong password", Toast.LENGTH_SHORT).show()
+              }
+            }
+          },
+          onRequestApproval = { msg ->
+            scope.launch {
+              repository.roomEngine.submitJoinRequest(roomId, msg)
+              entryCheck = repository.roomEngine.checkRoomEntryAccess(roomId)
+            }
+          },
+          onSubmitAppeal = { reason ->
+            scope.launch {
+              repository.roomEngine.submitRoomAppeal(roomId, "ROOM_ENTRY", reason)
+              Toast.makeText(context, "Appeal sent to room owner", Toast.LENGTH_SHORT).show()
+            }
+          },
+          onBack = onLeaveRoom
+        )
+        return
+      }
+    }
   }
 
   val canEditSettings = isOwner || isPlatformAdmin
@@ -794,6 +949,7 @@ fun VoiceRoomScreen(
         onLeaveRoom()
       },
       onCloseRoom = {
+        isClosingSelf = true
         showExitConfirmDialog = false
         val idToClose = r?.id ?: roomId
         scope.launch {
@@ -802,6 +958,40 @@ fun VoiceRoomScreen(
         }
       },
       onDismiss = { showExitConfirmDialog = false }
+    )
+  }
+
+  if (roomClosedByHostNotice) {
+    AlertDialog(
+      onDismissRequest = {
+        roomClosedByHostNotice = false
+        repository.leaveCurrentRoom()
+        onLeaveRoom()
+      },
+      containerColor = Color(0xFF12182D),
+      title = { Text("Room Closed", color = Color.White, fontWeight = FontWeight.Bold) },
+      text = {
+        Text(
+          "This voice room has been closed by the host.",
+          color = Color(0xFFCBD5E1),
+          fontSize = 13.5.sp
+        )
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            roomClosedByHostNotice = false
+            repository.leaveCurrentRoom()
+            onLeaveRoom()
+          },
+          colors = ButtonDefaults.buttonColors(containerColor = LivoRose),
+          modifier = Modifier
+            .defaultMinSize(minHeight = 48.dp)
+            .testTag("room_closed_ok_button")
+        ) {
+          Text("Leave Room", color = Color.White, fontWeight = FontWeight.Bold)
+        }
+      }
     )
   }
 

@@ -30,11 +30,19 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items as colItems
+import com.example.data.model.ChatBubbleEntity
+import com.example.data.model.RoleAssetTarget
+import com.example.data.model.RoleAssetType
 import com.example.data.model.UserDecorationOwnershipEntity
 import com.example.data.repository.LivoRepository
 import com.example.ui.components.*
 import com.example.ui.theme.*
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @Composable
 fun BackpackScreen(
@@ -51,6 +59,15 @@ fun BackpackScreen(
   val storeCatalog by repository.managerAssets.observeUnifiedStoreCatalog().collectAsState(initial = emptyList())
   val userDecorations by repository.managerAssets.observeUserDecorations(userId).collectAsState(initial = emptyList())
   val userBadges by repository.managerAssets.observeUserBadges(userId).collectAsState(initial = emptyList())
+  val roleInventory by repository.roleAssets.observeInventoryForUser(userId).collectAsState(initial = emptyList())
+  val allBubbles by repository.managerAssets.observeAllBubbles().collectAsState(initial = emptyList())
+
+  // Automatically remove expired bubbles from active use without deleting ownership records
+  LaunchedEffect(userId, userDecorations.size, roleInventory.size) {
+    if (userId.isNotBlank()) {
+      repository.managerAssets.cleanupExpiredEquippedBubbles(userId)
+    }
+  }
 
   var selectedTab by remember { mutableStateOf(0) }
   var previewItem by remember { mutableStateOf<BackpackDisplayItem?>(null) }
@@ -59,16 +76,66 @@ fun BackpackScreen(
   val catalogMap = remember(storeCatalog) {
     storeCatalog.associateBy { "${it.category.assetType}:${it.id}" }
   }
+  val bubblesById = remember(allBubbles) {
+    allBubbles.associateBy { it.bubbleId }
+  }
 
   val ownedValid = remember(userDecorations, now) {
     userDecorations.filter { it.expiresAt <= 0L || it.expiresAt > now }
   }
 
+  // Complete My Bubbles list (owned/received/gifted/role-assigned, including expired status so users see expiry clearly)
+  val myBubbleItems = remember(userDecorations, roleInventory, bubblesById, catalogMap, currentUser?.chatBubbleId, now) {
+    val fromDecor = userDecorations
+      .filter { it.assetType == "BUBBLE" }
+      .map { own ->
+        val entity = bubblesById[own.assetId]
+        val cat = catalogMap["BUBBLE:${own.assetId}"]
+        val expired = own.expiresAt in 1..now
+        val active = !expired && (currentUser?.chatBubbleId == own.assetId || own.isEquipped)
+        MyBubbleDisplayItem(
+          assetId = own.assetId,
+          inventoryId = null,
+          isRoleAsset = false,
+          name = entity?.name?.ifBlank { own.assetName } ?: own.assetName.ifBlank { cat?.name ?: own.assetId },
+          description = entity?.description?.ifBlank { cat?.description.orEmpty() } ?: cat?.description ?: "Chat Bubble",
+          mediaUrl = entity?.mediaUrl?.ifBlank { cat?.mediaUrl.orEmpty() } ?: cat?.mediaUrl.orEmpty(),
+          bubbleEntity = entity,
+          isEquipped = active,
+          isExpired = expired,
+          expiresAt = own.expiresAt
+        )
+      }
+    val seenIds = fromDecor.map { it.assetId }.toSet()
+    val fromRole = roleInventory
+      .filter { it.assetType == RoleAssetType.CHAT_BUBBLE && it.assetId !in seenIds }
+      .map { r ->
+        val entity = bubblesById[r.assetId]
+        val expired = r.status != "ACTIVE" || (r.expiresAt in 1..now)
+        val active = !expired && (currentUser?.chatBubbleId == r.assetId || r.isEquipped)
+        MyBubbleDisplayItem(
+          assetId = r.assetId,
+          inventoryId = r.inventoryId,
+          isRoleAsset = true,
+          name = r.assetName,
+          description = "${RoleAssetTarget.fromKey(r.targetRole).displayName} Exclusive Bubble",
+          mediaUrl = r.imageUrl,
+          bubbleEntity = entity,
+          isEquipped = active,
+          isExpired = expired,
+          expiresAt = r.expiresAt
+        )
+      }
+    (fromDecor + fromRole).sortedWith(compareByDescending<MyBubbleDisplayItem> { it.isEquipped }.thenBy { it.isExpired })
+  }
+
+  var previewBubbleItem by remember { mutableStateOf<MyBubbleDisplayItem?>(null) }
+
   val tabs = remember {
     listOf(
       "ENTRY_EFFECT" to "Entry Effects",
       "FRAME" to "Frames",
-      "BUBBLE" to "Bubbles",
+      "BUBBLE" to "My Bubbles",
       "PROFILE_CARD" to "Profile Cards",
       "FLOATING_SCREEN" to "Floating Screens",
       "SOUND_WAVE" to "Sound Waves",
@@ -111,20 +178,22 @@ fun BackpackScreen(
     }
     if (currentTabType == "BADGE") {
       val existingIds = fromDecorations.map { it.assetId }.toSet()
-      val badgeExtras = userBadges.filter { it.badgeId !in existingIds }.map { assign ->
-        val cat = catalogMap["BADGE:${assign.badgeId}"]
-        BackpackDisplayItem(
-          assetType = "BADGE",
-          assetId = assign.badgeId,
-          name = cat?.name ?: assign.badgeId,
-          description = cat?.description ?: "Assigned Badge",
-          mediaUrl = cat?.mediaUrl.orEmpty(),
-          previewEmoji = cat?.previewEmoji ?: "🏅",
-          primaryColorHex = cat?.primaryColorHex ?: 0xFFF59E0BL,
-          isEquipped = assign.isEquipped,
-          expiresAt = assign.expiresAt
-        )
-      }
+      val badgeExtras = userBadges
+        .filter { it.badgeId !in existingIds && (it.expiresAt <= 0L || it.expiresAt > now) }
+        .map { assign ->
+          val cat = catalogMap["BADGE:${assign.badgeId}"]
+          BackpackDisplayItem(
+            assetType = "BADGE",
+            assetId = assign.badgeId,
+            name = cat?.name ?: assign.badgeId,
+            description = cat?.description ?: "Assigned Badge",
+            mediaUrl = cat?.mediaUrl.orEmpty(),
+            previewEmoji = cat?.previewEmoji ?: "🏅",
+            primaryColorHex = cat?.primaryColorHex ?: 0xFFF59E0BL,
+            isEquipped = assign.isEquipped,
+            expiresAt = assign.expiresAt
+          )
+        }
       fromDecorations + badgeExtras
     } else {
       fromDecorations
@@ -194,7 +263,10 @@ fun BackpackScreen(
         }
       }
 
-      if (vipInventory.isNotEmpty()) {
+      val activeVipInventory = remember(vipInventory, now) {
+        vipInventory.filter { it.expiresAt > now }
+      }
+      if (activeVipInventory.isNotEmpty()) {
         Spacer(modifier = Modifier.height(10.dp))
         Text(
           text = "VIP Unlocked Items",
@@ -208,22 +280,28 @@ fun BackpackScreen(
           horizontalArrangement = Arrangement.spacedBy(8.dp),
           modifier = Modifier.fillMaxWidth()
         ) {
-          rowItems(vipInventory, key = { it.itemId }) { vipItem ->
-            val expired = vipItem.expiresAt <= now
+          rowItems(activeVipInventory, key = { it.itemId }) { vipItem ->
             val daysLeft = ((vipItem.expiresAt - now) / 86_400_000L).coerceAtLeast(0L)
+            val isActive = vipItem.isEquipped
             Card(
               shape = RoundedCornerShape(12.dp),
               colors = CardDefaults.cardColors(
-                containerColor = if (vipItem.isEquipped && !expired) LivoViolet.copy(alpha = 0.22f) else themeState.cardColor
+                containerColor = if (isActive) LivoViolet.copy(alpha = 0.22f) else themeState.cardColor
               ),
-              border = if (vipItem.isEquipped && !expired) BorderStroke(1.2.dp, LivoGold) else BorderStroke(0.6.dp, themeState.borderColor),
+              border = if (isActive) BorderStroke(1.2.dp, LivoGold) else BorderStroke(0.6.dp, themeState.borderColor),
               modifier = Modifier
-                .width(130.dp)
-                .clickable(enabled = !expired) {
+                .width(136.dp)
+                .defaultMinSize(minHeight = 48.dp)
+                .clickable {
                   coroutineScope.launch {
-                    val res = repository.vip.equipVipInventoryItem(vipItem.itemId)
+                    val res = if (isActive) {
+                      repository.vip.unequipVipInventoryItem(vipItem.itemId)
+                    } else {
+                      repository.vip.equipVipInventoryItem(vipItem.itemId)
+                    }
                     res.onSuccess {
-                      Toast.makeText(context, "Equipped ${vipItem.itemName}", Toast.LENGTH_SHORT).show()
+                      val verb = if (isActive) "Removed" else "Equipped"
+                      Toast.makeText(context, "$verb ${vipItem.itemName}", Toast.LENGTH_SHORT).show()
                     }.onFailure { err ->
                       Toast.makeText(context, err.message ?: "Failed", Toast.LENGTH_SHORT).show()
                     }
@@ -235,8 +313,74 @@ fun BackpackScreen(
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(vipItem.itemName, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 11.sp, maxLines = 1)
                 Text(
-                  text = if (expired) "Expired" else "${daysLeft}d left",
-                  color = if (expired) LivoRose else SpeakingGreen,
+                  text = if (isActive) "Equipped • Remove" else "${daysLeft}d left • Equip",
+                  color = if (isActive) LivoGold else SpeakingGreen,
+                  fontSize = 9.sp,
+                  fontWeight = FontWeight.SemiBold
+                )
+              }
+            }
+          }
+        }
+      }
+
+      val activeRoleInv = remember(roleInventory, now) {
+        roleInventory.filter { it.status == "ACTIVE" && (it.expiresAt <= 0L || it.expiresAt > now) }
+      }
+      if (activeRoleInv.isNotEmpty()) {
+        Spacer(modifier = Modifier.height(10.dp))
+        Text(
+          text = "Role & Store Exclusive Assets",
+          color = Color(0xFFA855F7),
+          fontWeight = FontWeight.Bold,
+          fontSize = 13.sp,
+          modifier = Modifier.align(Alignment.Start)
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        LazyRow(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          rowItems(activeRoleInv, key = { it.inventoryId }) { rItem ->
+            val isActive = rItem.isEquipped
+            val roleLabel = RoleAssetTarget.fromKey(rItem.targetRole).displayName
+            Card(
+              shape = RoundedCornerShape(12.dp),
+              colors = CardDefaults.cardColors(
+                containerColor = if (isActive) Color(0xFF4C1D95).copy(alpha = 0.45f) else themeState.cardColor
+              ),
+              border = if (isActive) BorderStroke(1.2.dp, LivoGold) else BorderStroke(0.6.dp, Color(0xFFA855F7).copy(alpha = 0.5f)),
+              modifier = Modifier
+                .width(144.dp)
+                .defaultMinSize(minHeight = 48.dp)
+                .clickable {
+                  coroutineScope.launch {
+                    val res = repository.roleAssets.toggleEquipRoleAsset(rItem.inventoryId, !isActive)
+                    res.onSuccess { msg ->
+                      Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                    }.onFailure { err ->
+                      Toast.makeText(context, err.message ?: "Blocked", Toast.LENGTH_LONG).show()
+                    }
+                  }
+                }
+                .testTag("backpack_role_item_${rItem.assetId}")
+            ) {
+              Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(10.dp)) {
+                if (rItem.imageUrl.isNotBlank()) {
+                  LivoMediaImage(
+                    model = rItem.imageUrl,
+                    contentDescription = rItem.assetName,
+                    modifier = Modifier.size(36.dp).clip(RoundedCornerShape(8.dp))
+                  )
+                } else {
+                  Text("👑", fontSize = 20.sp)
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(rItem.assetName, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 11.sp, maxLines = 1)
+                Text(roleLabel, color = Color(0xFFC084FC), fontSize = 9.sp, maxLines = 1)
+                Text(
+                  text = if (isActive) "Equipped • Remove" else "Tap to Equip",
+                  color = if (isActive) LivoGold else SpeakingGreen,
                   fontSize = 9.sp,
                   fontWeight = FontWeight.SemiBold
                 )
@@ -266,7 +410,67 @@ fun BackpackScreen(
 
       Spacer(modifier = Modifier.height(12.dp))
 
-      if (tabItems.isEmpty()) {
+      if (currentTabType == "BUBBLE") {
+        if (myBubbleItems.isEmpty()) {
+          Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+              .fillMaxWidth()
+              .weight(1f)
+          ) {
+            EmptyStateView(
+              icon = Icons.Default.Backpack,
+              title = "No Bubbles in My Bubbles",
+              description = "Purchased, gifted, or role-assigned chat bubbles appear here."
+            )
+          }
+        } else {
+          LazyColumn(
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier
+              .fillMaxWidth()
+              .weight(1f)
+              .testTag("backpack_my_bubbles_list")
+          ) {
+            colItems(myBubbleItems, key = { it.assetId }) { bItem ->
+              MyBubbleBackpackCard(
+                item = bItem,
+                onPreview = { previewBubbleItem = bItem },
+                onUse = {
+                  coroutineScope.launch {
+                    val res = if (bItem.isRoleAsset && bItem.inventoryId != null) {
+                      repository.roleAssets.toggleEquipRoleAsset(bItem.inventoryId, true)
+                    } else {
+                      repository.managerAssets.toggleEquipBackpackItem(
+                        assetType = "BUBBLE",
+                        assetId = bItem.assetId,
+                        assetName = bItem.name,
+                        equip = true
+                      )
+                    }
+                    Toast.makeText(context, res.fold({ it }, { it.message ?: "Cannot equip bubble" }), Toast.LENGTH_SHORT).show()
+                  }
+                },
+                onRemove = {
+                  coroutineScope.launch {
+                    val res = if (bItem.isRoleAsset && bItem.inventoryId != null) {
+                      repository.roleAssets.toggleEquipRoleAsset(bItem.inventoryId, false)
+                    } else {
+                      repository.managerAssets.toggleEquipBackpackItem(
+                        assetType = "BUBBLE",
+                        assetId = bItem.assetId,
+                        assetName = bItem.name,
+                        equip = false
+                      )
+                    }
+                    Toast.makeText(context, res.fold({ it }, { it.message ?: "Cannot remove bubble" }), Toast.LENGTH_SHORT).show()
+                  }
+                }
+              )
+            }
+          }
+        }
+      } else if (tabItems.isEmpty()) {
         Box(
           contentAlignment = Alignment.Center,
           modifier = Modifier
@@ -381,9 +585,10 @@ fun BackpackScreen(
               previewItem = null
             }
           },
-          colors = ButtonDefaults.buttonColors(containerColor = if (item.isEquipped) LivoRose else SpeakingGreen)
+          colors = ButtonDefaults.buttonColors(containerColor = if (item.isEquipped) LivoRose else SpeakingGreen),
+          modifier = Modifier.defaultMinSize(minHeight = 48.dp)
         ) {
-          Text(if (item.isEquipped) "Deactivate" else "Activate", color = Color.White, fontWeight = FontWeight.Bold)
+          Text(if (item.isEquipped) "Remove" else "Equip", color = Color.White, fontWeight = FontWeight.Bold)
         }
       },
       dismissButton = {
@@ -392,6 +597,205 @@ fun BackpackScreen(
         }
       }
     )
+  }
+  // My Bubbles Live Preview Dialog
+  previewBubbleItem?.let { bItem ->
+    AlertDialog(
+      onDismissRequest = { previewBubbleItem = null },
+      containerColor = themeState.elevatedCardColor,
+      title = {
+        Text(bItem.name, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
+      },
+      text = {
+        Column(
+          horizontalAlignment = Alignment.CenterHorizontally,
+          verticalArrangement = Arrangement.spacedBy(12.dp),
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          if (bItem.bubbleEntity != null) {
+            NinePatchChatBubble(bubble = bItem.bubbleEntity) { txtCol ->
+              Text("Hello Livo! Sample chat message.", color = txtCol, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            }
+          } else if (bItem.mediaUrl.isNotBlank()) {
+            LivoMediaImage(
+              model = bItem.mediaUrl,
+              contentDescription = bItem.name,
+              contentScale = ContentScale.Fit,
+              modifier = Modifier
+                .fillMaxWidth()
+                .height(92.dp)
+                .clip(RoundedCornerShape(14.dp))
+            )
+          } else {
+            Text("💬 ${bItem.name}", color = LivoCyan, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+          }
+          Text(
+            text = formatBubbleExpiry(bItem.expiresAt, bItem.isExpired),
+            color = if (bItem.isExpired) LivoRose else LivoGold,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold
+          )
+          Text(
+            text = when {
+              bItem.isExpired -> "Status: Expired (cannot be equipped)"
+              bItem.isEquipped -> "Status: Equipped in chat"
+              else -> "Status: Not Equipped"
+            },
+            color = if (bItem.isEquipped) SpeakingGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 12.sp
+          )
+        }
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            coroutineScope.launch {
+              val equipNext = !bItem.isEquipped
+              val res = if (bItem.isRoleAsset && bItem.inventoryId != null) {
+                repository.roleAssets.toggleEquipRoleAsset(bItem.inventoryId, equipNext)
+              } else {
+                repository.managerAssets.toggleEquipBackpackItem(
+                  assetType = "BUBBLE",
+                  assetId = bItem.assetId,
+                  assetName = bItem.name,
+                  equip = equipNext
+                )
+              }
+              Toast.makeText(context, res.fold({ it }, { it.message ?: "Action failed" }), Toast.LENGTH_SHORT).show()
+              previewBubbleItem = null
+            }
+          },
+          enabled = !bItem.isExpired || bItem.isEquipped,
+          colors = ButtonDefaults.buttonColors(containerColor = if (bItem.isEquipped) LivoRose else SpeakingGreen),
+          modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+        ) {
+          Text(if (bItem.isEquipped) "Remove" else "Use", color = Color.White, fontWeight = FontWeight.Bold)
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { previewBubbleItem = null }) {
+          Text("Close", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+      }
+    )
+  }
+}
+
+private data class MyBubbleDisplayItem(
+  val assetId: String,
+  val inventoryId: String?,
+  val isRoleAsset: Boolean,
+  val name: String,
+  val description: String,
+  val mediaUrl: String,
+  val bubbleEntity: ChatBubbleEntity?,
+  val isEquipped: Boolean,
+  val isExpired: Boolean,
+  val expiresAt: Long
+)
+
+private fun formatBubbleExpiry(expiresAt: Long, isExpired: Boolean): String {
+  if (expiresAt <= 0L) return "Expiry: Permanent"
+  val formatted = SimpleDateFormat("MMM d, yyyy", Locale.US).format(Date(expiresAt))
+  return if (isExpired) "Expired ($formatted)" else "Expires: $formatted"
+}
+
+@Composable
+private fun MyBubbleBackpackCard(
+  item: MyBubbleDisplayItem,
+  onPreview: () -> Unit,
+  onUse: () -> Unit,
+  onRemove: () -> Unit
+) {
+  val themeState = LocalLivoThemeState.current
+  val statusColor = when {
+    item.isExpired -> LivoRose
+    item.isEquipped -> SpeakingGreen
+    else -> MaterialTheme.colorScheme.onSurfaceVariant
+  }
+  val statusLabel = when {
+    item.isExpired -> "Expired"
+    item.isEquipped -> "Equipped"
+    else -> "Not Equipped"
+  }
+  Card(
+    shape = RoundedCornerShape(14.dp),
+    colors = CardDefaults.cardColors(
+      containerColor = if (item.isEquipped) SpeakingGreen.copy(alpha = 0.12f) else themeState.cardColor
+    ),
+    border = BorderStroke(
+      width = if (item.isEquipped) 1.4.dp else 0.8.dp,
+      color = if (item.isEquipped) SpeakingGreen else if (item.isExpired) LivoRose.copy(alpha = 0.45f) else themeState.borderColor
+    ),
+    modifier = Modifier
+      .fillMaxWidth()
+      .testTag("backpack_bubble_card_${item.assetId}")
+  ) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(12.dp)) {
+      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.weight(1f)) {
+          Text(item.name, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+          Text(formatBubbleExpiry(item.expiresAt, item.isExpired), color = if (item.isExpired) LivoRose else LivoGold, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        }
+        Surface(
+          shape = RoundedCornerShape(8.dp),
+          color = statusColor.copy(alpha = 0.18f),
+          border = BorderStroke(0.6.dp, statusColor.copy(alpha = 0.6f))
+        ) {
+          Text(statusLabel, color = statusColor, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+        }
+      }
+
+      // Live Bubble Image / Animation Preview
+      Box(
+        contentAlignment = Alignment.CenterStart,
+        modifier = Modifier
+          .fillMaxWidth()
+          .clip(RoundedCornerShape(10.dp))
+          .background(themeState.screenContainerColor.copy(alpha = 0.65f))
+          .padding(horizontal = 10.dp, vertical = 8.dp)
+      ) {
+        if (item.bubbleEntity != null) {
+          NinePatchChatBubble(bubble = item.bubbleEntity) { txtCol ->
+            Text("Hello Livo!", color = txtCol, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+          }
+        } else if (item.mediaUrl.isNotBlank()) {
+          LivoMediaImage(
+            model = item.mediaUrl,
+            contentDescription = item.name,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.height(48.dp).fillMaxWidth()
+          )
+        } else {
+          Text("💬 ${item.name}", color = LivoCyan, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        }
+      }
+
+      // Preview, Use & Remove Buttons
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+        OutlinedButton(
+          onClick = onPreview,
+          modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).testTag("bubble_preview_${item.assetId}")
+        ) {
+          Text("Preview", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+        }
+        Button(
+          onClick = onUse,
+          enabled = !item.isExpired && !item.isEquipped,
+          colors = ButtonDefaults.buttonColors(containerColor = SpeakingGreen),
+          modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).testTag("bubble_use_${item.assetId}")
+        ) {
+          Text("Use", color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+        }
+        OutlinedButton(
+          onClick = onRemove,
+          enabled = item.isEquipped,
+          modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).testTag("bubble_remove_${item.assetId}")
+        ) {
+          Text("Remove", color = if (item.isEquipped) LivoRose else MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+        }
+      }
+    }
   }
 }
 
@@ -448,7 +852,7 @@ private fun OwnedBackpackItemCard(
         }
         IconButton(
           onClick = onPreview,
-          modifier = Modifier.align(Alignment.TopEnd).size(26.dp)
+          modifier = Modifier.align(Alignment.TopEnd)
         ) {
           Icon(
             imageVector = Icons.Default.Visibility,
@@ -479,17 +883,17 @@ private fun OwnedBackpackItemCard(
       Button(
         onClick = onToggleEquip,
         colors = ButtonDefaults.buttonColors(
-          containerColor = if (item.isEquipped) SpeakingGreen else LivoViolet
+          containerColor = if (item.isEquipped) LivoRose else LivoViolet
         ),
         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
         modifier = Modifier
           .fillMaxWidth()
-          .height(34.dp)
+          .defaultMinSize(minHeight = 48.dp)
       ) {
         Text(
-          text = if (item.isEquipped) "Active" else "Inactive • Activate",
+          text = if (item.isEquipped) "Remove" else "Equip",
           color = Color.White,
-          fontSize = 11.sp,
+          fontSize = 12.sp,
           fontWeight = FontWeight.Bold
         )
       }

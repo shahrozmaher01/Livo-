@@ -5,7 +5,7 @@ sealed class Screen(val route: String) {
   object Main : Screen("main")
   object Search : Screen("search")
   object VoiceRoom : Screen("voice_room/{roomId}") {
-    fun createRoute(roomId: String) = "voice_room/$roomId"
+    fun createRoute(roomId: String) = "voice_room/${android.net.Uri.encode(roomId)}"
   }
   object ChatDetail : Screen("chat/{userId}") {
     fun createRoute(userId: String) = "chat/$userId"

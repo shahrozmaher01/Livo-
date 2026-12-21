@@ -43,6 +43,9 @@ enum class EnterprisePermission(val displayName: String, val description: String
 
     fun defaultCeilingFor(panelType: PanelType): Set<EnterprisePermission> = when (panelType) {
       PanelType.OFFICIAL -> ALL
+      PanelType.ASSISTANT_OFFICIAL -> setOf(
+        VIEW, CREATE, EDIT, APPROVE, REJECT, ASSIGN, VIEW_HISTORY, USER_MANAGEMENT, REPORTS_ACCESS
+      )
       PanelType.MANAGER -> setOf(
         VIEW, CREATE, EDIT, APPROVE, REJECT, ASSIGN, TRANSFER, MANAGE, SUSPEND, RESTORE,
         EXPORT, VIEW_HISTORY, FINANCIAL_ACCESS, USER_MANAGEMENT, AGENCY_MANAGEMENT,

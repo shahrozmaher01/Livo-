@@ -92,6 +92,9 @@ private fun authorizedSectionsForPanel(panel: EnterprisePanelEntity): List<Enter
       if (perms.contains(EnterprisePermission.REPORTS_ACCESS)) list += EnterpriseNavSection.REPORTS
       list += EnterpriseNavSection.NOTIFICATIONS
     }
+    PanelType.ASSISTANT_OFFICIAL -> {
+      return listOf(EnterpriseNavSection.DASHBOARD)
+    }
     PanelType.COIN_RESELLER, PanelType.SUPER_COIN_RESELLER -> {
       list += EnterpriseNavSection.COIN_RESELLERS
       if (perms.contains(EnterprisePermission.FINANCIAL_ACCESS)) list += EnterpriseNavSection.FINANCE
@@ -165,6 +168,21 @@ fun EnterpriseHubScreen(
           panelType = PanelType.OFFICIAL.name,
           hierarchyLevel = 1,
           permissionsCsv = EnterprisePermission.toCsv(EnterprisePermission.ALL),
+          status = "ACTIVE"
+        )
+      ) + active
+    } else if (user.role == UserRole.ASSISTANT_OFFICIAL && active.none { it.panelType == PanelType.ASSISTANT_OFFICIAL.name }) {
+      listOf(
+        EnterprisePanelEntity(
+          panelId = "PNL-AO-${user.livoId}",
+          accountId = "ACC-${user.livoId}",
+          userId = user.id,
+          userLivoId = user.livoId,
+          userName = user.nickname,
+          userAvatar = user.avatarUrl,
+          panelType = PanelType.ASSISTANT_OFFICIAL.name,
+          hierarchyLevel = PanelType.ASSISTANT_OFFICIAL.hierarchyLevel,
+          permissionsCsv = EnterprisePermission.toCsv(EnterprisePermission.defaultCeilingFor(PanelType.ASSISTANT_OFFICIAL)),
           status = "ACTIVE"
         )
       ) + active
@@ -463,6 +481,7 @@ fun EnterpriseHubScreen(
                   },
                   onRefreshMetrics = { refreshTrigger++ }
                 )
+                PanelType.ASSISTANT_OFFICIAL.name -> AssistantOfficialPanelScreen(repository)
                 PanelType.BD.name, PanelType.BD_LEADER.name -> BdOperationsView(activePanel, repository, bdProfiles, allAgencies)
                 PanelType.AGENCY.name, PanelType.AGENCY_LEADER.name -> AgencyOperationsView(activePanel, repository, allAgencies, hostProfiles)
                 PanelType.HOSTING.name -> HostingOperationsView(activePanel, repository, hostProfiles, allAgencies)
@@ -485,7 +504,7 @@ fun EnterpriseHubScreen(
               if (activePanel.panelType == PanelType.OFFICIAL.name) {
                 Column(modifier = Modifier.fillMaxSize()) {
                   ScrollableTabRow(
-                    selectedTabIndex = ownerToolTab.coerceIn(0, 18),
+                    selectedTabIndex = ownerToolTab.coerceIn(0, 20),
                     containerColor = EnterpriseColors.SurfaceSidebar,
                     contentColor = EnterpriseColors.GoldBright
                   ) {
@@ -501,14 +520,16 @@ fun EnterpriseHubScreen(
                       "Home Banners",
                       "Room Games",
                       "Stories & Media",
-                      "Asset Studio",
+                      "Decorations",
                       "Media/Games/Emoji",
                       "Charm & Wealth",
                       "Theme Store",
                       "18 Languages",
                       "Auth & Security",
                       "LIVO Moderation",
-                      "Custom IDs"
+                      "Custom IDs",
+                      "Role Permissions",
+                      "Assistant Official"
                     ).forEachIndexed { idx, lbl ->
                       Tab(selected = ownerToolTab == idx, onClick = { ownerToolTab = idx }, text = { Text(lbl, fontSize = 11.sp) })
                     }
@@ -534,14 +555,16 @@ fun EnterpriseHubScreen(
                     15 -> OwnerLanguageAdminView(repository)
                     16 -> OwnerAuthSecurityAdminView(repository)
                     17 -> LivoModerationAdminView(repository)
-                    else -> CustomIdAdminView(panelRoleHint = "OFFICIAL")
+                    18 -> CustomIdAdminView(panelRoleHint = "OFFICIAL")
+                    19 -> RolePermissionControlView(repository)
+                    else -> AssistantOfficialPanelScreen(repository)
                   }
                 }
               } else if (activePanel.panelType == PanelType.MANAGER.name || activePanel.panelType == PanelType.SUPER_ADMIN.name) {
                 val isSuper = activePanel.panelType == PanelType.SUPER_ADMIN.name || currentUser?.role == UserRole.SUPER_ADMIN
                 val subtabs = remember(canManageBanners) {
                   buildList {
-                    add("Asset Studio")
+                    add("Decorations")
                     add("Custom IDs")
                     add("Media/Games/Emoji")
                     add("LIVO Moderation")
@@ -565,7 +588,7 @@ fun EnterpriseHubScreen(
                     }
                   }
                   when (subtabs[safeIdx]) {
-                    "Asset Studio" -> ManagerAssetStudioView(repository, isOwnerOrSuperAdmin = isSuper)
+                    "Decorations" -> ManagerAssetStudioView(repository, isOwnerOrSuperAdmin = isSuper)
                     "Custom IDs" -> CustomIdAdminView(panelRoleHint = if (isSuper) "SUPER_ADMIN" else "MANAGER")
                     "Media/Games/Emoji" -> ManagerOperationsStudioView(repository, isOwnerOrSuperAdmin = isSuper)
                     "LIVO Moderation" -> LivoModerationAdminView(repository)

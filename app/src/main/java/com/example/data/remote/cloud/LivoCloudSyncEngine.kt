@@ -1734,7 +1734,13 @@ class LivoCloudSyncEngine(
         }
         if (activeRoomSyncId != roomId || activeSyncUid != uid || snap == null) return@addSnapshotListener
         if (!snap.exists()) {
-          syncScope.launch { database.roomDao().closeRoom(roomId) }
+          syncScope.launch {
+            val existing = database.roomDao().getRoomById(roomId)
+            database.roomDao().closeRoom(roomId)
+            if (existing != null) {
+              onActiveRoomSynced(existing.copy(isActive = false, status = "CLOSED"))
+            }
+          }
           return@addSnapshotListener
         }
         val room = FirestoreMappers.roomFromDoc(snap) ?: return@addSnapshotListener
@@ -1931,6 +1937,91 @@ class LivoCloudSyncEngine(
       attachRoomEntryListener(roomRef, roomId, joinWindowStart) { ev ->
         onRoomEntryEventReceived(ev)
       }
+    }
+  }
+
+  suspend fun fetchRoomSnapshotFromCloud(
+    roomId: String,
+    timeoutMs: Long = 10_000L
+  ): Result<RoomEntity> = withContext(Dispatchers.IO) {
+    val cleanId = roomId.trim()
+    if (cleanId.isBlank()) {
+      return@withContext Result.failure(IllegalArgumentException("Invalid room ID."))
+    }
+    val firestore = firestoreOrNull()
+      ?: return@withContext Result.failure(IllegalStateException("Unable to reach server. Please check your connection and try again."))
+    val roomRef = firestore.collection("rooms").document(cleanId)
+    try {
+      val snap = withTimeout(timeoutMs) {
+        roomRef.get().await()
+      }
+      if (!snap.exists()) {
+        database.roomDao().closeRoom(cleanId)
+        return@withContext Result.failure(NoSuchElementException("This room does not exist or has been deleted."))
+      }
+      val room = FirestoreMappers.roomFromDoc(snap)
+        ?: return@withContext Result.failure(IllegalStateException("Room data is unavailable or corrupted."))
+      database.roomDao().insertRoom(room)
+      if (activeRoomSyncId == cleanId) {
+        onActiveRoomSynced(room)
+      }
+      if (!room.isActive || room.status != "ACTIVE") {
+        return@withContext Result.failure(IllegalStateException("This room has been closed."))
+      }
+      // Best-effort preload of owner profile, seats, and participants so room UI opens populated
+      runCatching {
+        if (room.ownerId.isNotBlank() && database.userDao().getUserById(room.ownerId) == null) {
+          val ownerDoc = withTimeout(5_000L) {
+            firestore.collection("public_profiles").document(room.ownerId).get().await()
+          }
+          FirestoreMappers.userFromDoc(ownerDoc)?.let { owner ->
+            database.userDao().insertUser(owner)
+          }
+        }
+      }
+      runCatching {
+        val seatSnaps = withTimeout(5_000L) {
+          roomRef.collection("seats").whereEqualTo("roomId", cleanId).get().await()
+        }
+        val cloudSeats = seatSnaps.documents.mapNotNull { FirestoreMappers.seatFromDoc(it) }
+        if (cloudSeats.isNotEmpty()) {
+          database.roomDao().insertSeats(cloudSeats)
+        }
+      }
+      runCatching {
+        val partSnaps = withTimeout(5_000L) {
+          roomRef.collection("participants")
+            .whereEqualTo("roomId", cleanId)
+            .whereEqualTo("isConnected", true)
+            .get()
+            .await()
+        }
+        val cloudParts = partSnaps.documents.mapNotNull { FirestoreMappers.participantFromDoc(it) }
+        cloudParts.forEach { database.roomDao().upsertParticipant(it) }
+      }
+      Result.success(room)
+    } catch (e: CancellationException) {
+      if (e is TimeoutCancellationException) {
+        Result.failure(IllegalStateException("Connection timed out while opening the room. Please try again."))
+      } else {
+        throw e
+      }
+    } catch (e: com.google.firebase.firestore.FirebaseFirestoreException) {
+      val msg = when (e.code) {
+        com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED ->
+          "You don't have permission to open this room. Please sign in and try again."
+        com.google.firebase.firestore.FirebaseFirestoreException.Code.NOT_FOUND ->
+          "This room does not exist or has been deleted."
+        com.google.firebase.firestore.FirebaseFirestoreException.Code.UNAVAILABLE,
+        com.google.firebase.firestore.FirebaseFirestoreException.Code.DEADLINE_EXCEEDED ->
+          "Network unavailable. Please check your connection and try again."
+        else -> e.message?.takeIf { it.isNotBlank() } ?: "Unable to open this room."
+      }
+      Log.w(TAG, "fetchRoomSnapshotFromCloud($cleanId) failed: ${e.code} ${e.message}")
+      Result.failure(IllegalStateException(msg, e))
+    } catch (e: Exception) {
+      Log.w(TAG, "fetchRoomSnapshotFromCloud($cleanId) error: ${e.message}")
+      Result.failure(IllegalStateException(e.message ?: "Unable to open this room.", e))
     }
   }
 

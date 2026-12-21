@@ -910,4 +910,5 @@ fun LivoCloudSyncEngine.attachPlatformUpgradeListeners(uid: String) {
     }
   })
   attachCosmeticAndCpStudioListeners()
+  attachRoleAssetListeners(uid)
 }
