@@ -97,7 +97,8 @@ suspend fun LivoCloudWriters.syncRoleAsset(a: RoleAssetEntity): Result<Unit> =
     "assetId" to a.assetId,
     "assetName" to a.assetName,
     "assetType" to a.assetType,
-    "targetRole" to a.targetRole,
+    "targetRole" to RoleAssetTarget.encodeTargetRoleKeys(RoleAssetTarget.parseTargetRoleKeys(a.targetRole)),
+    "targetRoles" to RoleAssetTarget.parseTargetRoleKeys(a.targetRole),
     "imageUrl" to a.imageUrl,
     "animationUrl" to a.animationUrl,
     "description" to a.description,
@@ -141,7 +142,8 @@ suspend fun LivoCloudWriters.syncRoleAssetInventory(item: RoleAssetInventoryEnti
     "assetId" to item.assetId,
     "assetName" to item.assetName,
     "assetType" to item.assetType,
-    "targetRole" to item.targetRole,
+    "targetRole" to RoleAssetTarget.encodeTargetRoleKeys(RoleAssetTarget.parseTargetRoleKeys(item.targetRole)),
+    "targetRoles" to RoleAssetTarget.parseTargetRoleKeys(item.targetRole),
     "imageUrl" to item.imageUrl,
     "animationUrl" to item.animationUrl,
     "isEquipped" to item.isEquipped,
@@ -153,13 +155,17 @@ suspend fun LivoCloudWriters.syncRoleAssetInventory(item: RoleAssetInventoryEnti
     "updatedAt" to FieldValue.serverTimestamp()
   ))
 
+suspend fun LivoCloudWriters.deleteRoleAssetInventory(inventoryId: String): Result<Unit> =
+  deleteRoleDoc("asset_inventory", inventoryId)
+
 suspend fun LivoCloudWriters.syncAssetDeliveryRecord(rec: AssetDeliveryRecordEntity): Result<Unit> =
   writeRoleDoc("asset_delivery_history", rec.deliveryId, mapOf(
     "deliveryId" to rec.deliveryId,
     "assetId" to rec.assetId,
     "assetName" to rec.assetName,
     "assetType" to rec.assetType,
-    "targetRole" to rec.targetRole,
+    "targetRole" to RoleAssetTarget.encodeTargetRoleKeys(RoleAssetTarget.parseTargetRoleKeys(rec.targetRole)),
+    "targetRoles" to RoleAssetTarget.parseTargetRoleKeys(rec.targetRole),
     "recipientUserId" to rec.recipientUserId,
     "recipientLivoId" to rec.recipientLivoId,
     "recipientName" to rec.recipientName,
@@ -181,7 +187,8 @@ suspend fun LivoCloudWriters.syncAssetDraft(d: AssetDraftEntity): Result<Unit> =
     "linkedAssetId" to d.linkedAssetId,
     "assetName" to d.assetName,
     "assetType" to d.assetType,
-    "targetRole" to d.targetRole,
+    "targetRole" to RoleAssetTarget.encodeTargetRoleKeys(RoleAssetTarget.parseTargetRoleKeys(d.targetRole)),
+    "targetRoles" to RoleAssetTarget.parseTargetRoleKeys(d.targetRole),
     "imageUrl" to d.imageUrl,
     "animationUrl" to d.animationUrl,
     "description" to d.description,
@@ -232,6 +239,16 @@ fun LivoCloudSyncEngine.attachRoleAssetListeners(uid: String) {
   fun DocumentSnapshot.lng(k: String, d: Long = 0L): Long = (get(k) as? Number)?.toLong() ?: d
   fun DocumentSnapshot.intVal(k: String, d: Int = 0): Int = (get(k) as? Number)?.toInt() ?: d
   fun DocumentSnapshot.boolVal(k: String, d: Boolean = false): Boolean = getBoolean(k) ?: d
+  fun DocumentSnapshot.targetRolesCsv(default: String = RoleAssetTarget.STORE.key): String {
+    val arr = (get("targetRoles") as? List<*>)?.mapNotNull { it as? String }?.filter { it.isNotBlank() }.orEmpty()
+    if (arr.isNotEmpty()) {
+      val encoded = RoleAssetTarget.encodeTargetRoleKeys(arr)
+      if (encoded.isNotBlank()) return encoded
+    }
+    val raw = getString("targetRole")
+    val encoded = RoleAssetTarget.encodeTargetRoleKeys(RoleAssetTarget.parseTargetRoleKeys(raw))
+    return encoded.ifBlank { default }
+  }
 
   addUpgradeRegistration(firestore.collection("role_permissions").addSnapshotListener { snaps, err ->
     if (err != null || snaps == null) return@addSnapshotListener
@@ -269,7 +286,7 @@ fun LivoCloudSyncEngine.attachRoleAssetListeners(uid: String) {
               assetId = d.str("assetId", d.id),
               assetName = name,
               assetType = d.str("assetType", RoleAssetType.FRAME),
-              targetRole = d.str("targetRole", RoleAssetTarget.STORE.key),
+              targetRole = d.targetRolesCsv(RoleAssetTarget.STORE.key),
               imageUrl = d.str("imageUrl"),
               animationUrl = d.str("animationUrl"),
               description = d.str("description"),
@@ -327,7 +344,7 @@ fun LivoCloudSyncEngine.attachRoleAssetListeners(uid: String) {
             assetId = d.str("assetId"),
             assetName = d.str("assetName"),
             assetType = d.str("assetType"),
-            targetRole = d.str("targetRole"),
+            targetRole = d.targetRolesCsv(RoleAssetTarget.STORE.key),
             imageUrl = d.str("imageUrl"),
             animationUrl = d.str("animationUrl"),
             isEquipped = d.boolVal("isEquipped"),
@@ -371,7 +388,7 @@ fun LivoCloudSyncEngine.attachRoleAssetListeners(uid: String) {
             assetId = d.str("assetId"),
             assetName = d.str("assetName"),
             assetType = d.str("assetType"),
-            targetRole = d.str("targetRole"),
+            targetRole = d.targetRolesCsv(RoleAssetTarget.STORE.key),
             recipientUserId = d.str("recipientUserId"),
             recipientLivoId = d.lng("recipientLivoId"),
             recipientName = d.str("recipientName"),

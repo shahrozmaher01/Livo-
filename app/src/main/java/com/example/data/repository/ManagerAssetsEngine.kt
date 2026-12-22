@@ -539,11 +539,37 @@ class ManagerAssetsEngine(
       acquiredAt = now,
       expiresAt = exp
     )
-    val existingTypeItems = dao.observeUserDecorations(targetUserId).firstOrNull().orEmpty()
-      .filter { it.assetType == assetType && it.isEquipped && it.assetId != assetId }
-    dao.unequipDecorationType(targetUserId, assetType)
-    existingTypeItems.forEach { prev ->
-      cloudWriters().syncUserDecorationOwnership(prev.copy(isEquipped = false))
+    val decorTypesToClear = when (assetType) {
+      "FRAME", "AVATAR_DECORATION" -> listOf("FRAME", "AVATAR_DECORATION")
+      else -> listOf(assetType)
+    }
+    val roleTypesToClear = when (assetType) {
+      "FRAME", "AVATAR_DECORATION" -> listOf(RoleAssetType.FRAME, RoleAssetType.DECORATION)
+      "BUBBLE" -> listOf(RoleAssetType.CHAT_BUBBLE)
+      else -> listOf(assetType)
+    }
+    val vipCategoryToClear = when (assetType) {
+      "FRAME", "AVATAR_DECORATION" -> "VIP_FRAME"
+      "ENTRY_EFFECT" -> "VIP_ENTRANCE"
+      "BUBBLE" -> "VIP_CHAT_BUBBLE"
+      else -> null
+    }
+    val existingDecor = dao.observeUserDecorations(targetUserId).firstOrNull().orEmpty()
+    decorTypesToClear.forEach { dt ->
+      existingDecor.filter { it.assetType == dt && it.isEquipped && it.assetId != assetId }.forEach { prev ->
+        cloudWriters().syncUserDecorationOwnership(prev.copy(isEquipped = false))
+      }
+      dao.unequipDecorationType(targetUserId, dt)
+    }
+    roleTypesToClear.forEach { rt ->
+      val prevRole = database.roleBasedAssetDao().getInventoryItemsByType(targetUserId, rt).filter { it.isEquipped }
+      database.roleBasedAssetDao().unequipInventoryType(targetUserId, rt)
+      prevRole.forEach { prev ->
+        cloudWriters().syncRoleAssetInventory(prev.copy(isEquipped = false))
+      }
+    }
+    if (vipCategoryToClear != null) {
+      database.growthAndBannerDao().unequipVipCategory(targetUserId, vipCategoryToClear)
     }
     dao.upsertUserDecoration(ownership)
     if (assetType == "BADGE") {
@@ -689,6 +715,9 @@ class ManagerAssetsEngine(
     }
 
     if (equip) {
+      if (owned.expiresAt in 1..now) {
+        return@withContext Result.failure(IllegalStateException("This item has expired."))
+      }
       assignDecorationToUser(
         targetUserId = user.id,
         assetType = assetType,
@@ -740,25 +769,93 @@ class ManagerAssetsEngine(
         onUserMutated(user.id)
         cloudWriters().updateUserProfiles(updatedUser)
       }
-      Result.success("Removed ${owned.assetName}")
+      Result.success("Unequipped ${owned.assetName}")
     }
+  }
+
+  /**
+   * Explicitly and permanently deletes an owned item from the current user's Backpack.
+   * Unequips the item first if active, keeps coin balances untouched, and syncs deletion to Firestore.
+   */
+  suspend fun deleteBackpackItem(
+    assetType: String,
+    assetId: String
+  ): Result<String> = withContext(Dispatchers.IO) {
+    val user = getCurrentUser() ?: return@withContext Result.failure(IllegalStateException("Not logged in"))
+    val owned = dao.getUserDecoration(user.id, assetType, assetId)
+    val badgeAssign = if (assetType == "BADGE") {
+      dao.observeUserBadges(user.id).firstOrNull()?.firstOrNull { it.badgeId == assetId }
+    } else null
+
+    if (owned == null && badgeAssign == null) {
+      return@withContext Result.failure(IllegalStateException("Item is not in your Backpack."))
+    }
+
+    val itemName = owned?.assetName?.ifBlank { assetId } ?: assetId
+    val freshUser = database.userDao().getUserById(user.id) ?: user
+    val clearedUser = when {
+      (assetType == "FRAME" || assetType == "AVATAR_DECORATION") && freshUser.equippedFrameId == assetId -> {
+        database.roomDao().updateSeatProfileForUser(freshUser.id, freshUser.nickname, freshUser.avatarUrl, null)
+        freshUser.copy(equippedFrameId = null, activeFrameUrl = "")
+      }
+      assetType == "ENTRY_EFFECT" && freshUser.equippedEntryEffectId == assetId ->
+        freshUser.copy(equippedEntryEffectId = null)
+      assetType == "BUBBLE" && freshUser.chatBubbleId == assetId ->
+        freshUser.copy(chatBubbleId = "")
+      assetType == "PROFILE_CARD" && freshUser.equippedProfileCardId == assetId ->
+        freshUser.copy(equippedProfileCardId = "")
+      assetType == "FLOATING_SCREEN" && freshUser.equippedFloatingScreenId == assetId ->
+        freshUser.copy(equippedFloatingScreenId = "")
+      else -> freshUser
+    }
+    if (clearedUser != freshUser) {
+      database.userDao().updateUser(clearedUser)
+      onUserMutated(user.id)
+      cloudWriters().updateUserProfiles(clearedUser)
+    }
+
+    if (owned != null) {
+      dao.deleteUserDecoration(user.id, assetType, assetId)
+      cloudWriters().deleteUserDecorationOwnership(user.id, assetType, assetId)
+    }
+    if (assetType == "BADGE" && badgeAssign != null) {
+      dao.removeUserBadgeAssignment(user.id, assetId)
+      cloudWriters().deleteUserBadgeAssignment(user.id, assetId)
+    }
+    Result.success("Deleted $itemName from Backpack")
   }
 
   /**
    * Automatically removes expired bubbles from active use without deleting ownership records.
    * Synchronizes unequipped state and cleared chatBubbleId to Firestore.
    */
-  suspend fun cleanupExpiredEquippedBubbles(userId: String): Int = withContext(Dispatchers.IO) {
+  suspend fun cleanupExpiredEquippedBubbles(userId: String): Int =
+    cleanupExpiredEquippedDecorations(userId)
+
+  /**
+   * Automatically unequips any expired owned decoration (Bubble, Profile Card, Frame, Entry Effect,
+   * Floating Screen, Sound Wave, Badge) without deleting ownership records, syncing cleanly to Firestore.
+   */
+  suspend fun cleanupExpiredEquippedDecorations(userId: String): Int = withContext(Dispatchers.IO) {
     if (userId.isBlank()) return@withContext 0
     val now = System.currentTimeMillis()
-    val decorBubbles = dao.observeUserDecorations(userId).firstOrNull().orEmpty()
-      .filter { it.assetType == "BUBBLE" }
-    val expiredIds = mutableSetOf<String>()
+    val allDecor = dao.observeUserDecorations(userId).firstOrNull().orEmpty()
+    val expiredBubbles = mutableSetOf<String>()
+    val expiredFrames = mutableSetOf<String>()
+    val expiredEntryEffects = mutableSetOf<String>()
+    val expiredProfileCards = mutableSetOf<String>()
+    val expiredFloatingScreens = mutableSetOf<String>()
     var cleanedCount = 0
 
-    decorBubbles.forEach { dec ->
+    allDecor.forEach { dec ->
       if (dec.expiresAt in 1..now) {
-        expiredIds += dec.assetId
+        when (dec.assetType) {
+          "BUBBLE" -> expiredBubbles += dec.assetId
+          "FRAME", "AVATAR_DECORATION" -> expiredFrames += dec.assetId
+          "ENTRY_EFFECT" -> expiredEntryEffects += dec.assetId
+          "PROFILE_CARD" -> expiredProfileCards += dec.assetId
+          "FLOATING_SCREEN" -> expiredFloatingScreens += dec.assetId
+        }
         if (dec.isEquipped) {
           val unequipped = dec.copy(isEquipped = false)
           dao.upsertUserDecoration(unequipped)
@@ -768,11 +865,16 @@ class ManagerAssetsEngine(
       }
     }
 
-    val roleBubbles = database.roleBasedAssetDao().observeInventoryForUser(userId).firstOrNull().orEmpty()
-      .filter { it.assetType == RoleAssetType.CHAT_BUBBLE }
-    roleBubbles.forEach { inv ->
+    val allRoleInv = database.roleBasedAssetDao().observeInventoryForUser(userId).firstOrNull().orEmpty()
+    allRoleInv.forEach { inv ->
       if (inv.expiresAt in 1..now) {
-        expiredIds += inv.assetId
+        when (inv.assetType) {
+          RoleAssetType.CHAT_BUBBLE -> expiredBubbles += inv.assetId
+          RoleAssetType.FRAME, RoleAssetType.DECORATION -> expiredFrames += inv.assetId
+          RoleAssetType.ENTRY_EFFECT -> expiredEntryEffects += inv.assetId
+          RoleAssetType.PROFILE_CARD -> expiredProfileCards += inv.assetId
+          RoleAssetType.FLOATING_SCREEN -> expiredFloatingScreens += inv.assetId
+        }
         if (inv.isEquipped) {
           val unequipped = inv.copy(isEquipped = false)
           database.roleBasedAssetDao().upsertInventoryItem(unequipped)
@@ -783,12 +885,30 @@ class ManagerAssetsEngine(
     }
 
     val user = database.userDao().getUserById(userId)
-    if (user != null && user.chatBubbleId.isNotBlank() && user.chatBubbleId in expiredIds) {
-      val updatedUser = user.copy(chatBubbleId = "")
-      database.userDao().updateUser(updatedUser)
-      onUserMutated(userId)
-      cloudWriters().updateUserProfiles(updatedUser)
-      cleanedCount++
+    if (user != null) {
+      var updatedUser = user
+      if (updatedUser.chatBubbleId.isNotBlank() && updatedUser.chatBubbleId in expiredBubbles) {
+        updatedUser = updatedUser.copy(chatBubbleId = "")
+      }
+      if (!updatedUser.equippedFrameId.isNullOrBlank() && updatedUser.equippedFrameId in expiredFrames) {
+        updatedUser = updatedUser.copy(equippedFrameId = null, activeFrameUrl = "")
+        database.roomDao().updateSeatProfileForUser(userId, updatedUser.nickname, updatedUser.avatarUrl, null)
+      }
+      if (!updatedUser.equippedEntryEffectId.isNullOrBlank() && updatedUser.equippedEntryEffectId in expiredEntryEffects) {
+        updatedUser = updatedUser.copy(equippedEntryEffectId = null)
+      }
+      if (updatedUser.equippedProfileCardId.isNotBlank() && updatedUser.equippedProfileCardId in expiredProfileCards) {
+        updatedUser = updatedUser.copy(equippedProfileCardId = "")
+      }
+      if (updatedUser.equippedFloatingScreenId.isNotBlank() && updatedUser.equippedFloatingScreenId in expiredFloatingScreens) {
+        updatedUser = updatedUser.copy(equippedFloatingScreenId = "")
+      }
+      if (updatedUser != user) {
+        database.userDao().updateUser(updatedUser)
+        onUserMutated(userId)
+        cloudWriters().updateUserProfiles(updatedUser)
+        cleanedCount++
+      }
     }
     cleanedCount
   }

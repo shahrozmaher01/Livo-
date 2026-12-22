@@ -4,10 +4,13 @@ import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -738,20 +741,165 @@ fun PanelLifecycleCard(
 }
 
 @Composable
+internal fun CreatePanelFormContent(
+  allowedTypes: List<PanelType>,
+  parentPermissions: Set<EnterprisePermission>,
+  departments: List<DepartmentEntity>,
+  simplifiedMode: Boolean,
+  livoIdText: String,
+  onLivoIdChange: (String) -> Unit,
+  selectedType: PanelType,
+  onSelectedTypeChange: (PanelType) -> Unit,
+  durationDays: Int,
+  onDurationDaysChange: (Int) -> Unit,
+  customDaysText: String,
+  onCustomDaysChange: (String) -> Unit,
+  deptId: String,
+  onDeptIdChange: (String) -> Unit,
+  maxAcctText: String,
+  onMaxAcctChange: (String) -> Unit,
+  coinLimitText: String,
+  onCoinLimitChange: (String) -> Unit,
+  chosenPerms: Set<EnterprisePermission>,
+  onChosenPermsChange: (Set<EnterprisePermission>) -> Unit,
+  notes: String,
+  onNotesChange: (String) -> Unit
+) {
+  val durationOptions = remember(simplifiedMode) {
+    if (simplifiedMode) {
+      listOf(7 to "7d", 15 to "15d", 30 to "30d")
+    } else {
+      listOf(7 to "7d", 15 to "15d", 30 to "30d", 90 to "90d", 180 to "180d", 365 to "365d", -1 to "Perm")
+    }
+  }
+  Column(
+    verticalArrangement = Arrangement.spacedBy(8.dp),
+    modifier = Modifier
+      .fillMaxWidth()
+      .heightIn(max = 420.dp)
+      .verticalScroll(rememberScrollState())
+  ) {
+    OutlinedTextField(
+      value = livoIdText,
+      onValueChange = { onLivoIdChange(it.filter { ch -> ch.isDigit() }) },
+      label = { Text("Target Registered User LIVO ID") },
+      colors = enterpriseTextFieldColors(),
+      modifier = Modifier.fillMaxWidth().testTag("panel_target_livo_id_input")
+    )
+    Text("Select Role Level", color = EnterpriseColors.GoldBright, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+    Row(
+      horizontalArrangement = Arrangement.spacedBy(6.dp),
+      modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+    ) {
+      allowedTypes.forEach { pt ->
+        FilterChip(
+          selected = selectedType == pt,
+          onClick = { onSelectedTypeChange(pt) },
+          label = { Text("L${pt.hierarchyLevel} ${pt.displayName}", fontSize = 10.5.sp) },
+          modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("create_panel_role_${pt.name}")
+        )
+      }
+    }
+    Text("Validity Duration", color = EnterpriseColors.GoldBright, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+    Row(
+      horizontalArrangement = Arrangement.spacedBy(6.dp),
+      modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+    ) {
+      durationOptions.forEach { (d, lbl) ->
+        FilterChip(
+          selected = durationDays == d && (simplifiedMode || customDaysText.isBlank()),
+          onClick = {
+            onDurationDaysChange(d)
+            onCustomDaysChange("")
+          },
+          label = { Text(lbl, fontSize = 10.5.sp) },
+          modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("create_panel_duration_$d")
+        )
+      }
+    }
+    if (!simplifiedMode) {
+      OutlinedTextField(
+        value = customDaysText,
+        onValueChange = { onCustomDaysChange(it.filter { ch -> ch.isDigit() }) },
+        label = { Text("Or Custom Days") },
+        colors = enterpriseTextFieldColors(),
+        modifier = Modifier.fillMaxWidth()
+      )
+    }
+    OutlinedTextField(
+      value = deptId,
+      onValueChange = onDeptIdChange,
+      label = { Text("Department ID (e.g. GLOBAL or DEPT code)") },
+      colors = enterpriseTextFieldColors(),
+      modifier = Modifier.fillMaxWidth()
+    )
+    if (departments.isNotEmpty()) {
+      Row(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+      ) {
+        departments.forEach { d ->
+          AssistChip(onClick = { onDeptIdChange(d.id) }, label = { Text(d.code, fontSize = 10.sp) })
+        }
+      }
+    }
+    if (!simplifiedMode) {
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+        OutlinedTextField(
+          value = maxAcctText,
+          onValueChange = { onMaxAcctChange(it.filter { c -> c.isDigit() }) },
+          label = { Text("Max Sub-Accts") },
+          colors = enterpriseTextFieldColors(),
+          modifier = Modifier.weight(1f)
+        )
+        OutlinedTextField(
+          value = coinLimitText,
+          onValueChange = { onCoinLimitChange(it.filter { c -> c.isDigit() }) },
+          label = { Text("Coin Inv Limit") },
+          colors = enterpriseTextFieldColors(),
+          modifier = Modifier.weight(1f)
+        )
+      }
+      Text("RBAC Permissions (Capped by Parent Authority)", color = EnterpriseColors.GoldBright, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+      parentPermissions.forEach { perm ->
+        val checked = chosenPerms.contains(perm)
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onChosenPermsChange(if (checked) chosenPerms - perm else chosenPerms + perm) }
+        ) {
+          Checkbox(checked = checked, onCheckedChange = { onChosenPermsChange(if (it) chosenPerms + perm else chosenPerms - perm) })
+          Text(perm.displayName, color = EnterpriseColors.TextMain, fontSize = 11.5.sp)
+        }
+      }
+    }
+    OutlinedTextField(
+      value = notes,
+      onValueChange = onNotesChange,
+      label = { Text("Internal Assignment Notes") },
+      colors = enterpriseTextFieldColors(),
+      modifier = Modifier.fillMaxWidth()
+    )
+  }
+}
+
+@Composable
 fun CreatePanelDialog(
   allowedTypes: List<PanelType>,
   parentPermissions: Set<EnterprisePermission>,
   departments: List<DepartmentEntity>,
   initialSelectedType: PanelType? = null,
+  simplifiedMode: Boolean = false,
   onDismiss: () -> Unit,
   onSubmit: (Long, PanelType, Int, Set<EnterprisePermission>, String, Int, Long, String) -> Unit
 ) {
   var livoIdText by remember { mutableStateOf("") }
-  var selectedType by remember(initialSelectedType) {
+  var selectedType by remember(initialSelectedType, allowedTypes) {
     mutableStateOf(
       initialSelectedType?.takeIf { allowedTypes.contains(it) }
         ?: allowedTypes.firstOrNull()
-        ?: PanelType.ADMIN
+        ?: PanelType.BD
     )
   }
   var durationDays by remember { mutableStateOf(30) }
@@ -769,123 +917,51 @@ fun CreatePanelDialog(
     containerColor = EnterpriseColors.SurfaceCard,
     title = { Text("Create & Assign Subordinate Panel", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 15.sp) },
     text = {
-      LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.heightIn(max = 420.dp)) {
-        item {
-          OutlinedTextField(
-            value = livoIdText,
-            onValueChange = { livoIdText = it.filter { ch -> ch.isDigit() } },
-            label = { Text("Target Registered User LIVO ID") },
-            colors = enterpriseTextFieldColors(),
-            modifier = Modifier.fillMaxWidth().testTag("panel_target_livo_id_input")
-          )
-        }
-        item {
-          Text("Select Role Level", color = EnterpriseColors.GoldBright, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-          LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            items(allowedTypes) { pt ->
-              FilterChip(
-                selected = selectedType == pt,
-                onClick = { selectedType = pt },
-                label = { Text("L${pt.hierarchyLevel} ${pt.displayName}", fontSize = 10.5.sp) }
-              )
-            }
-          }
-        }
-        item {
-          Text("Validity Duration", color = EnterpriseColors.GoldBright, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-          LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            items(listOf(7 to "7d", 15 to "15d", 30 to "30d", 90 to "90d", 180 to "180d", 365 to "365d", -1 to "Perm")) { (d, lbl) ->
-              FilterChip(
-                selected = durationDays == d && customDaysText.isBlank(),
-                onClick = {
-                  durationDays = d
-                  customDaysText = ""
-                },
-                label = { Text(lbl, fontSize = 10.5.sp) }
-              )
-            }
-          }
-          OutlinedTextField(
-            value = customDaysText,
-            onValueChange = { customDaysText = it.filter { ch -> ch.isDigit() } },
-            label = { Text("Or Custom Days") },
-            colors = enterpriseTextFieldColors(),
-            modifier = Modifier.fillMaxWidth()
-          )
-        }
-        item {
-          OutlinedTextField(
-            value = deptId,
-            onValueChange = { deptId = it },
-            label = { Text("Department ID (e.g. GLOBAL or DEPT code)") },
-            colors = enterpriseTextFieldColors(),
-            modifier = Modifier.fillMaxWidth()
-          )
-          if (departments.isNotEmpty()) {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-              items(departments) { d ->
-                AssistChip(onClick = { deptId = d.id }, label = { Text(d.code, fontSize = 10.sp) })
-              }
-            }
-          }
-        }
-        item {
-          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(
-              value = maxAcctText,
-              onValueChange = { maxAcctText = it.filter { c -> c.isDigit() } },
-              label = { Text("Max Sub-Accts") },
-              colors = enterpriseTextFieldColors(),
-              modifier = Modifier.weight(1f)
-            )
-            OutlinedTextField(
-              value = coinLimitText,
-              onValueChange = { coinLimitText = it.filter { c -> c.isDigit() } },
-              label = { Text("Coin Inv Limit") },
-              colors = enterpriseTextFieldColors(),
-              modifier = Modifier.weight(1f)
-            )
-          }
-        }
-        item {
-          Text("RBAC Permissions (Capped by Parent Authority)", color = EnterpriseColors.GoldBright, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-        }
-        items(parentPermissions.toList()) { perm ->
-          val checked = chosenPerms.contains(perm)
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-              .fillMaxWidth()
-              .clickable { chosenPerms = if (checked) chosenPerms - perm else chosenPerms + perm }
-          ) {
-            Checkbox(checked = checked, onCheckedChange = { chosenPerms = if (it) chosenPerms + perm else chosenPerms - perm })
-            Text(perm.displayName, color = EnterpriseColors.TextMain, fontSize = 11.5.sp)
-          }
-        }
-        item {
-          OutlinedTextField(
-            value = notes,
-            onValueChange = { notes = it },
-            label = { Text("Internal Assignment Notes") },
-            colors = enterpriseTextFieldColors(),
-            modifier = Modifier.fillMaxWidth()
-          )
-        }
-      }
+      CreatePanelFormContent(
+        allowedTypes = allowedTypes,
+        parentPermissions = parentPermissions,
+        departments = departments,
+        simplifiedMode = simplifiedMode,
+        livoIdText = livoIdText,
+        onLivoIdChange = { livoIdText = it },
+        selectedType = selectedType,
+        onSelectedTypeChange = { selectedType = it },
+        durationDays = durationDays,
+        onDurationDaysChange = { durationDays = it },
+        customDaysText = customDaysText,
+        onCustomDaysChange = { customDaysText = it },
+        deptId = deptId,
+        onDeptIdChange = { deptId = it },
+        maxAcctText = maxAcctText,
+        onMaxAcctChange = { maxAcctText = it },
+        coinLimitText = coinLimitText,
+        onCoinLimitChange = { coinLimitText = it },
+        chosenPerms = chosenPerms,
+        onChosenPermsChange = { chosenPerms = it },
+        notes = notes,
+        onNotesChange = { notes = it }
+      )
     },
     confirmButton = {
       Button(
         onClick = {
           val idLong = livoIdText.toLongOrNull() ?: return@Button
-          val effDays = customDaysText.toIntOrNull()?.takeIf { it > 0 } ?: durationDays
+          val effDays = if (simplifiedMode) durationDays else (customDaysText.toIntOrNull()?.takeIf { it > 0 } ?: durationDays)
+          val effPerms = if (simplifiedMode) {
+            EnterprisePermission.defaultCeilingFor(selectedType).intersect(parentPermissions)
+          } else {
+            chosenPerms
+          }
+          val effMaxAcct = if (simplifiedMode) 0 else (maxAcctText.toIntOrNull() ?: 0)
+          val effCoinLimit = if (simplifiedMode) 0L else (coinLimitText.toLongOrNull() ?: 0L)
           onSubmit(
             idLong,
             selectedType,
             effDays,
-            chosenPerms,
+            effPerms,
             deptId,
-            maxAcctText.toIntOrNull() ?: 0,
-            coinLimitText.toLongOrNull() ?: 0L,
+            effMaxAcct,
+            effCoinLimit,
             notes
           )
         },
@@ -910,24 +986,31 @@ fun ManagementTierView(
   allUsers: List<UserEntity>,
   allRooms: List<RoomEntity>,
   allReports: List<ReportEntity>,
-  departments: List<DepartmentEntity>
+  departments: List<DepartmentEntity>,
+  isPreScoped: Boolean = false
 ) {
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
   val panelType = runCatching { PanelType.valueOf(activePanel.panelType) }.getOrDefault(PanelType.ADMIN)
   val myPerms = EnterprisePermission.fromCsv(activePanel.permissionsCsv)
+  val isRestrictedTier = panelType == PanelType.MANAGER ||
+    panelType == PanelType.SUPER_ADMIN ||
+    panelType == PanelType.BD ||
+    panelType == PanelType.BD_LEADER
 
   var showCreateSubPanel by remember { mutableStateOf(false) }
   var searchQuery by remember { mutableStateOf("") }
   var announcementTitle by remember { mutableStateOf("") }
   var announcementBody by remember { mutableStateOf("") }
 
-  // Enforce department isolation on Manager views
-  val scopedPanels = remember(allPanels, activePanel) {
-    if (panelType == PanelType.MANAGER && activePanel.departmentId != "GLOBAL") {
-      allPanels.filter { it.departmentId == activePanel.departmentId && it.hierarchyLevel > activePanel.hierarchyLevel }
-    } else {
+  // Strictly scope subordinate panels to the logged-in user's hierarchy tree
+  val scopedPanels = remember(allPanels, activePanel, isPreScoped) {
+    if (isPreScoped) {
+      allPanels
+    } else if (panelType == PanelType.OFFICIAL) {
       allPanels.filter { it.hierarchyLevel > activePanel.hierarchyLevel }
+    } else {
+      computeHierarchyScope(activePanel, allPanels, emptyList(), emptyList(), emptyList()).subordinatePanels
     }
   }
 
@@ -940,8 +1023,8 @@ fun ManagementTierView(
       EnterpriseSectionBanner(
         title = "Level ${panelType.hierarchyLevel} — ${panelType.displayName}",
         subtitle = when (panelType) {
-          PanelType.MANAGER -> "Department Scope: ${activePanel.departmentId}. Oversee Super Admins, Admins, BDs, Agencies & escalations."
-          PanelType.SUPER_ADMIN -> "Regional/operational oversight across Admins, Agencies, Hosts, and moderation queues."
+          PanelType.MANAGER -> "Department Scope: ${activePanel.departmentId}. Oversee subordinate accounts, BDs & agencies assigned under your hierarchy."
+          PanelType.SUPER_ADMIN -> "Oversight for subordinate accounts, BDs & agencies assigned under your hierarchy."
           PanelType.ADMIN -> "Inspect user profiles, rooms, complaints, and enforce community safety rules."
           PanelType.ADMIN_LEADER -> "Supervise Admin team performance, review escalations, and publish team notices."
           else -> "Subordinate operations workspace."
@@ -957,7 +1040,7 @@ fun ManagementTierView(
         Button(
           onClick = { showCreateSubPanel = true },
           colors = ButtonDefaults.buttonColors(containerColor = EnterpriseColors.GoldPrimary, contentColor = Color.Black),
-          modifier = Modifier.fillMaxWidth().height(48.dp)
+          modifier = Modifier.fillMaxWidth().height(48.dp).testTag("open_create_sub_panel_btn")
         ) {
           Icon(Icons.Default.GroupAdd, contentDescription = "Assign Subordinate Panel")
           Spacer(modifier = Modifier.width(6.dp))
@@ -966,8 +1049,8 @@ fun ManagementTierView(
       }
     }
 
-    // Admin Leader Team Announcements
-    if (panelType == PanelType.ADMIN_LEADER || panelType == PanelType.MANAGER || panelType == PanelType.OFFICIAL) {
+    // Internal Team Announcement — removed from Manager, Super Admin, and BD panels
+    if (panelType == PanelType.ADMIN_LEADER || panelType == PanelType.OFFICIAL) {
       item {
         Card(
           colors = CardDefaults.cardColors(containerColor = EnterpriseColors.SurfaceCard),
@@ -997,10 +1080,64 @@ fun ManagementTierView(
       }
     }
 
-    // User & Moderation Search (for Admin / Admin Leader / Super Admin / Manager)
+    // Subordinate Panels Under Oversight (strictly scoped to logged-in hierarchy)
+    item {
+      Text("Subordinates Panel in Scope (${scopedPanels.size})", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.testTag("subordinates_panel_in_scope_header"))
+    }
+    if (scopedPanels.isEmpty()) {
+      item {
+        Surface(
+          shape = RoundedCornerShape(12.dp),
+          color = EnterpriseColors.SurfaceCard,
+          border = BorderStroke(0.7.dp, EnterpriseColors.BorderSubtle),
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Text(
+            text = "No subordinate accounts or panels assigned under your hierarchy yet.",
+            color = EnterpriseColors.TextMuted,
+            fontSize = 12.sp,
+            modifier = Modifier.padding(14.dp)
+          )
+        }
+      }
+    } else {
+      items(scopedPanels, key = { it.panelId }) { pnl ->
+        PanelLifecycleCard(
+          panel = pnl,
+          canManage = myPerms.contains(EnterprisePermission.SUSPEND) || myPerms.contains(EnterprisePermission.EDIT),
+          onExtend30d = {
+            scope.launch {
+              val res = repository.enterprise.extendPanelExpiry(pnl.panelId, 30)
+              Toast.makeText(context, res.fold({ it }, { it.message ?: "Error" }), Toast.LENGTH_SHORT).show()
+            }
+          },
+          onToggleStatus = {
+            scope.launch {
+              val next = if (pnl.status == "ACTIVE") "SUSPENDED" else "ACTIVE"
+              val res = repository.enterprise.updatePanelStatus(pnl.panelId, next, "Supervisor status action")
+              Toast.makeText(context, res.fold({ it }, { it.message ?: "Error" }), Toast.LENGTH_SHORT).show()
+            }
+          },
+          onEditPerms = {},
+          onDelete = {
+            scope.launch {
+              val res = repository.enterprise.deletePanel(pnl.panelId, "Supervisor removal")
+              Toast.makeText(context, res.fold({ it }, { it.message ?: "Error" }), Toast.LENGTH_SHORT).show()
+            }
+          }
+        )
+      }
+    }
+
+    // User & Moderation Search (for restricted tiers, only show matched users after searching)
     if (myPerms.contains(EnterprisePermission.USER_MANAGEMENT)) {
       item {
-        Text("User & Complaint Moderation (${allUsers.size} Users, ${allReports.size} Reports)", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+        Text(
+          text = if (isRestrictedTier) "User Lookup & Moderation" else "User & Complaint Moderation (${allUsers.size} Users, ${allReports.size} Reports)",
+          color = EnterpriseColors.TextMain,
+          fontWeight = FontWeight.Bold,
+          fontSize = 14.sp
+        )
         Spacer(modifier = Modifier.height(6.dp))
         OutlinedTextField(
           value = searchQuery,
@@ -1008,18 +1145,70 @@ fun ManagementTierView(
           label = { Text("Search User by LIVO ID or Nickname") },
           leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search") },
           colors = enterpriseTextFieldColors(),
-          modifier = Modifier.fillMaxWidth()
+          modifier = Modifier.fillMaxWidth().testTag("management_user_search_input")
         )
       }
 
-      val matchedUsers = allUsers.filter {
-        searchQuery.isBlank() || it.livoId.toString().contains(searchQuery.trim()) || it.nickname.contains(searchQuery.trim(), true)
-      }.take(12)
+      val matchedUsers = if (isRestrictedTier && searchQuery.isBlank()) {
+        emptyList()
+      } else {
+        allUsers.filter {
+          searchQuery.isBlank() || it.livoId.toString().contains(searchQuery.trim()) || it.nickname.contains(searchQuery.trim(), true)
+        }.take(12)
+      }
 
-      items(matchedUsers, key = { it.id }) { u ->
+      if (isRestrictedTier && searchQuery.isBlank()) {
+        item {
+          Text(
+            "Enter a LIVO ID or nickname to search for a user.",
+            color = EnterpriseColors.TextMuted,
+            fontSize = 11.5.sp
+          )
+        }
+      } else {
+        items(matchedUsers, key = { it.id }) { u ->
+          Card(
+            colors = CardDefaults.cardColors(containerColor = EnterpriseColors.SurfaceCard),
+            border = BorderStroke(0.8.dp, EnterpriseColors.BorderSubtle),
+            modifier = Modifier.fillMaxWidth()
+          ) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+              modifier = Modifier.padding(12.dp).fillMaxWidth()
+            ) {
+              Column(modifier = Modifier.weight(1f)) {
+                Text("${u.nickname} (ID: ${u.livoId})", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Text("Role: ${u.role.displayName} • Status: ${if (u.isBanned) "BANNED" else "ACTIVE"}", color = EnterpriseColors.TextMuted, fontSize = 11.sp)
+              }
+              if (u.role != UserRole.OFFICIAL) {
+                Button(
+                  onClick = {
+                    scope.launch {
+                      val res = repository.enterprise.setUserBanStatus(u.livoId, !u.isBanned, "Moderation review by ${activePanel.userName}")
+                      Toast.makeText(context, res.fold({ it }, { it.message ?: "Error" }), Toast.LENGTH_SHORT).show()
+                    }
+                  },
+                  colors = ButtonDefaults.buttonColors(
+                    containerColor = if (u.isBanned) EnterpriseColors.Emerald else EnterpriseColors.Crimson
+                  ),
+                  contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                ) { Text(if (u.isBanned) "Unban" else "Ban", fontSize = 11.sp) }
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // Active Rooms Inspection (Official / Admin / Admin Leader)
+    if (!isRestrictedTier) {
+      item {
+        Text("Live Rooms Inspection (${allRooms.size})", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+      }
+      items(allRooms, key = { it.id }) { room ->
         Card(
           colors = CardDefaults.cardColors(containerColor = EnterpriseColors.SurfaceCard),
-          border = BorderStroke(0.8.dp, EnterpriseColors.BorderSubtle),
           modifier = Modifier.fillMaxWidth()
         ) {
           Row(
@@ -1027,84 +1216,17 @@ fun ManagementTierView(
             horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier.padding(12.dp).fillMaxWidth()
           ) {
-            Column(modifier = Modifier.weight(1f)) {
-              Text("${u.nickname} (ID: ${u.livoId})", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-              Text("Role: ${u.role.displayName} • Status: ${if (u.isBanned) "BANNED" else "ACTIVE"}", color = EnterpriseColors.TextMuted, fontSize = 11.sp)
+            Column {
+              Text("${room.title} (#${room.roomNumber})", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+              Text("Owner: ${room.ownerName} • Online: ${room.listenersCount}", color = EnterpriseColors.TextMuted, fontSize = 11.sp)
             }
-            if (u.role != UserRole.OFFICIAL) {
-              Button(
-                onClick = {
-                  scope.launch {
-                    val res = repository.enterprise.setUserBanStatus(u.livoId, !u.isBanned, "Moderation review by ${activePanel.userName}")
-                    Toast.makeText(context, res.fold({ it }, { it.message ?: "Error" }), Toast.LENGTH_SHORT).show()
-                  }
-                },
-                colors = ButtonDefaults.buttonColors(
-                  containerColor = if (u.isBanned) EnterpriseColors.Emerald else EnterpriseColors.Crimson
-                ),
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-              ) { Text(if (u.isBanned) "Unban" else "Ban", fontSize = 11.sp) }
-            }
+            EnterpriseStatusPill(room.status, EnterpriseColors.Emerald)
           }
         }
       }
     }
 
-    // Subordinate Panels Under Oversight
-    item {
-      Text("Subordinate Panels in Scope (${scopedPanels.size})", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-    }
-    items(scopedPanels, key = { it.panelId }) { pnl ->
-      PanelLifecycleCard(
-        panel = pnl,
-        canManage = myPerms.contains(EnterprisePermission.SUSPEND) || myPerms.contains(EnterprisePermission.EDIT),
-        onExtend30d = {
-          scope.launch {
-            val res = repository.enterprise.extendPanelExpiry(pnl.panelId, 30)
-            Toast.makeText(context, res.fold({ it }, { it.message ?: "Error" }), Toast.LENGTH_SHORT).show()
-          }
-        },
-        onToggleStatus = {
-          scope.launch {
-            val next = if (pnl.status == "ACTIVE") "SUSPENDED" else "ACTIVE"
-            val res = repository.enterprise.updatePanelStatus(pnl.panelId, next, "Supervisor status action")
-            Toast.makeText(context, res.fold({ it }, { it.message ?: "Error" }), Toast.LENGTH_SHORT).show()
-          }
-        },
-        onEditPerms = {},
-        onDelete = {
-          scope.launch {
-            val res = repository.enterprise.deletePanel(pnl.panelId, "Supervisor removal")
-            Toast.makeText(context, res.fold({ it }, { it.message ?: "Error" }), Toast.LENGTH_SHORT).show()
-          }
-        }
-      )
-    }
-
-    // Active Rooms Inspection
-    item {
-      Text("Live Rooms Inspection (${allRooms.size})", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-    }
-    items(allRooms, key = { it.id }) { room ->
-      Card(
-        colors = CardDefaults.cardColors(containerColor = EnterpriseColors.SurfaceCard),
-        modifier = Modifier.fillMaxWidth()
-      ) {
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.SpaceBetween,
-          modifier = Modifier.padding(12.dp).fillMaxWidth()
-        ) {
-          Column {
-            Text("${room.title} (#${room.roomNumber})", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-            Text("Owner: ${room.ownerName} • Online: ${room.listenersCount}", color = EnterpriseColors.TextMuted, fontSize = 11.sp)
-          }
-          EnterpriseStatusPill(room.status, EnterpriseColors.Emerald)
-        }
-      }
-    }
-
-    if (panelType == PanelType.OFFICIAL || panelType == PanelType.MANAGER || panelType == PanelType.SUPER_ADMIN) {
+    if (panelType == PanelType.OFFICIAL) {
       item {
         HorizontalDivider(color = EnterpriseColors.BorderSubtle)
         Spacer(modifier = Modifier.height(6.dp))
@@ -1119,11 +1241,12 @@ fun ManagementTierView(
   }
 
   if (showCreateSubPanel) {
-    val subTypes = PanelType.values().filter { it.hierarchyLevel > activePanel.hierarchyLevel }
+    val subTypes = allowedSubordinatePanelTypesFor(activePanel)
     CreatePanelDialog(
       allowedTypes = subTypes,
       parentPermissions = myPerms,
       departments = departments,
+      simplifiedMode = isRestrictedTier,
       onDismiss = { showCreateSubPanel = false },
       onSubmit = { livoId, pt, days, perms, deptId, maxAcct, coinLim, note ->
         scope.launch {

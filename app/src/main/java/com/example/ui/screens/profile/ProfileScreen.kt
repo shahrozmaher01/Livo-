@@ -81,8 +81,14 @@ fun ProfileScreen(
   val activeVipLevel by repository.vip.observeActiveVipLevel(userId).collectAsState(initial = 0)
   val userPanels by repository.enterprise.observePanelsForUser(userId).collectAsState(initial = emptyList())
   val nowMillis = System.currentTimeMillis()
-  val activeAssignedPanels = remember(userPanels, nowMillis) {
-    userPanels.filter { it.status == "ACTIVE" && (it.expiresAt <= 0L || it.expiresAt > nowMillis) }
+  val activeAssignedPanels = remember(userPanels, userId, nowMillis) {
+    if (userId.isBlank()) {
+      emptyList()
+    } else {
+      userPanels
+        .filter { it.userId == userId && it.status == "ACTIVE" && (it.expiresAt <= 0L || it.expiresAt > nowMillis) }
+        .distinctBy { it.panelId }
+    }
   }
   val canAccessEnterprisePanel = remember(currentUser, activeAssignedPanels) {
     val u = currentUser
@@ -135,9 +141,29 @@ fun ProfileScreen(
   }.collectAsState(initial = null)
   val allCpHearts by repository.cp.observeAllCpHearts().collectAsState(initial = emptyList())
 
-  val equippedProfileCard = remember(allProfileCards, currentUser?.equippedProfileCardId) {
-    val cardId = currentUser?.equippedProfileCardId.orEmpty()
-    if (cardId.isBlank()) null else allProfileCards.firstOrNull { it.cardId == cardId }
+  val allRoleAssets by repository.roleAssets
+    .observeAllRoleAssets()
+    .collectAsState(initial = emptyList())
+  val myRoleInventory by repository.roleAssets
+    .observeInventoryForUser(userId)
+    .collectAsState(initial = emptyList())
+  val equippedProfileCard = remember(allProfileCards, currentUser?.equippedProfileCardId, userDecorations, allRoleAssets, myRoleInventory) {
+    val cardId = currentUser?.equippedProfileCardId.orEmpty().trim()
+    if (cardId.isBlank()) return@remember null
+    val now = System.currentTimeMillis()
+    val decorRecord = userDecorations.firstOrNull { it.assetType == "PROFILE_CARD" && it.assetId == cardId }
+    if (decorRecord != null && decorRecord.expiresAt in 1..now) return@remember null
+    val invRecord = myRoleInventory.firstOrNull { it.assetType == com.example.data.model.RoleAssetType.PROFILE_CARD && it.assetId == cardId }
+    if (invRecord != null && (invRecord.status != "ACTIVE" || invRecord.expiresAt in 1..now)) return@remember null
+    allProfileCards.firstOrNull { it.cardId == cardId }
+      ?: allRoleAssets.firstOrNull { it.assetId == cardId && it.assetType == com.example.data.model.RoleAssetType.PROFILE_CARD }?.let { ra ->
+        com.example.data.model.ProfileCardEntity(
+          cardId = ra.assetId,
+          name = ra.assetName,
+          description = ra.description,
+          mediaUrl = ra.imageUrl
+        )
+      }
   }
   val selectedCpHeart = remember(allCpHearts, cpLevelDesign, activeCouple?.coupleLevel) {
     val level = activeCouple?.coupleLevel ?: 1
@@ -255,15 +281,17 @@ fun ProfileScreen(
         .testTag("profile_pull_refresh")
     ) {
     LazyColumn(
-      contentPadding = PaddingValues(top = 12.dp, bottom = 72.dp),
+      contentPadding = PaddingValues(top = 6.dp, bottom = 68.dp),
       modifier = Modifier.fillMaxSize()
     ) {
-      // User Profile Header (clean dark-theme layout; profile card frame is room-only)
+      // User Profile Header (Profile Card appears strictly when manually equipped by the user)
       item {
         ProfileCardDecorationOverlay(
           card = equippedProfileCard,
-          showFrame = false,
-          modifier = Modifier.fillMaxWidth()
+          showFrame = equippedProfileCard != null,
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = if (equippedProfileCard != null) 12.dp else 0.dp)
         ) {
           val hasAvatarFrame = !currentUser?.activeFrameUrl.isNullOrBlank() ||
             (!currentUser?.equippedFrameId.isNullOrBlank() && currentUser?.equippedFrameId != "frame_none")
@@ -583,81 +611,7 @@ fun ProfileScreen(
         }
         }
 
-        val activeCpRel = activeCouple?.takeIf { it.status.equals("ACTIVE", true) }
-        if (activeCpRel != null) {
-          val isMePartnerOne = activeCpRel.partnerOneId == currentUser?.id
-          val partnerName = if (isMePartnerOne) activeCpRel.partnerTwoName else activeCpRel.partnerOneName
-          val cpBorderColor = Color(cpLevelDesign?.borderColorHex ?: 0xFFFACC15L).copy(alpha = 0.45f)
-          val cpHeartColor = Color(cpLevelDesign?.heartColorHex ?: 0xFFF43F5EL)
-          Spacer(modifier = Modifier.height(10.dp))
-          Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = Color(0x9912162A),
-            border = BorderStroke(0.9.dp, cpBorderColor),
-            modifier = Modifier
-              .fillMaxWidth()
-              .padding(horizontal = 16.dp)
-              .heightIn(min = 46.dp)
-              .clip(RoundedCornerShape(14.dp))
-              .clickable { onOpenCpDetails() }
-              .testTag("profile_cp_strip_row")
-          ) {
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
-              modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 7.dp)
-            ) {
-              Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
-              ) {
-                UserAvatar(
-                  photoUrl = activeCpRel.partnerOneAvatar,
-                  size = 32.dp
-                )
-                Icon(
-                  imageVector = Icons.Default.Favorite,
-                  contentDescription = "CP Heart",
-                  tint = cpHeartColor,
-                  modifier = Modifier.size(16.dp)
-                )
-                UserAvatar(
-                  photoUrl = activeCpRel.partnerTwoAvatar,
-                  size = 32.dp
-                )
-              }
-              Text(
-                text = "Lv.${activeCpRel.coupleLevel}",
-                color = LivoGold,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.ExtraBold
-              )
-              if (partnerName.isNotBlank()) {
-                Text(
-                  text = partnerName,
-                  color = Color.White,
-                  fontSize = 13.sp,
-                  fontWeight = FontWeight.SemiBold,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis,
-                  modifier = Modifier.weight(1f)
-                )
-              } else {
-                Spacer(modifier = Modifier.weight(1f))
-              }
-              Icon(
-                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = "Open CP details",
-                tint = Color.White.copy(alpha = 0.7f),
-                modifier = Modifier.size(18.dp)
-              )
-            }
-          }
-        }
-
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(8.dp))
       }
 
       // 4-Column Horizontal Statistics
@@ -702,15 +656,15 @@ fun ProfileScreen(
           )
         }
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(8.dp))
       }
 
-      // Action Cards (My Level, My Wallet, My Agency, My Room)
+      // Action Cards (My Level, My Wallet, My Agency, My Room) - Compact
       item {
         Card(
-          shape = RoundedCornerShape(18.dp),
+          shape = RoundedCornerShape(14.dp),
           colors = CardDefaults.cardColors(containerColor = cardBg),
-          border = BorderStroke(1.dp, borderColor),
+          border = BorderStroke(0.9.dp, borderColor),
           modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 14.dp)
@@ -718,7 +672,7 @@ fun ProfileScreen(
           Row(
             modifier = Modifier
               .fillMaxWidth()
-              .padding(vertical = 14.dp, horizontal = 8.dp),
+              .padding(vertical = 8.dp, horizontal = 6.dp),
             horizontalArrangement = Arrangement.SpaceAround,
             verticalAlignment = Alignment.CenterVertically
           ) {
@@ -762,10 +716,10 @@ fun ProfileScreen(
           }
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(8.dp))
       }
 
-      // Active Couple Card only (compact profile_couple_card removed from Mine; CP List row remains below)
+      // Active Couple Card only (compact height on Profile)
       if (activeCouple != null && activeCouple!!.status.equals("ACTIVE", true)) {
         item {
           Box(
@@ -777,20 +731,21 @@ fun ProfileScreen(
               relationship = activeCouple,
               levelDesign = cpLevelDesign,
               customHeart = selectedCpHeart,
+              compact = true,
               onClick = onOpenCpDetails
             )
           }
 
-          Spacer(modifier = Modifier.height(12.dp))
+          Spacer(modifier = Modifier.height(8.dp))
         }
       }
 
-      // Menu List Container 2A (VIP Center, Badge Center, CP List)
+      // Menu List Container 2A (VIP Center, CP List)
       item {
         Card(
-          shape = RoundedCornerShape(18.dp),
+          shape = RoundedCornerShape(14.dp),
           colors = CardDefaults.cardColors(containerColor = cardBg),
-          border = BorderStroke(1.dp, borderColor),
+          border = BorderStroke(0.9.dp, borderColor),
           modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 14.dp)
@@ -814,16 +769,16 @@ fun ProfileScreen(
           }
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(8.dp))
       }
 
-      // MY ASSIGNED PANELS (Only shown when user holds active Enterprise panels)
+      // MY ASSIGNED PANELS (Compact — strictly panels assigned to this user)
       if (activeAssignedPanels.isNotEmpty()) {
         item {
           Card(
-            shape = RoundedCornerShape(18.dp),
+            shape = RoundedCornerShape(12.dp),
             colors = CardDefaults.cardColors(containerColor = cardBg),
-            border = BorderStroke(1.dp, Color(0xFFFBBF24).copy(alpha = 0.45f)),
+            border = BorderStroke(0.9.dp, Color(0xFFFBBF24).copy(alpha = 0.45f)),
             modifier = Modifier
               .fillMaxWidth()
               .padding(horizontal = 14.dp)
@@ -832,28 +787,16 @@ fun ProfileScreen(
             Column(
               modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-              verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+              verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-              Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
-              ) {
-                Text(
-                  text = "MY ASSIGNED PANELS",
-                  color = LivoGold,
-                  fontSize = 11.5.sp,
-                  fontWeight = FontWeight.ExtraBold,
-                  letterSpacing = 0.8.sp
-                )
-                Text(
-                  text = "${activeAssignedPanels.size} Active",
-                  color = SpeakingGreen,
-                  fontSize = 11.sp,
-                  fontWeight = FontWeight.Bold
-                )
-              }
+              Text(
+                text = "MY ASSIGNED PANELS",
+                color = LivoGold,
+                fontSize = 9.5.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 0.7.sp
+              )
 
               activeAssignedPanels.forEach { pnl ->
                 val pType = runCatching { PanelType.valueOf(pnl.panelType) }.getOrNull()
@@ -864,46 +807,54 @@ fun ProfileScreen(
                   "${daysLeft}d left"
                 }
                 Surface(
-                  shape = RoundedCornerShape(12.dp),
+                  shape = RoundedCornerShape(9.dp),
                   color = elevatedBg,
-                  border = BorderStroke(0.8.dp, borderColor),
+                  border = BorderStroke(0.7.dp, borderColor),
                   modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(min = 38.dp)
                     .clickable { onOpenAdminPanel(pnl.panelId) }
                     .testTag("assigned_panel_item_${pnl.panelId}")
                 ) {
                   Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                   ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                    Row(
+                      verticalAlignment = Alignment.CenterVertically,
+                      modifier = Modifier.weight(1f)
+                    ) {
                       Icon(
                         imageVector = Icons.Default.AdminPanelSettings,
                         contentDescription = pType?.displayName ?: pnl.panelType,
                         tint = LivoGold,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(16.dp)
                       )
-                      Spacer(modifier = Modifier.width(10.dp))
-                      Column {
-                        Text(
-                          text = pType?.displayName ?: pnl.panelType,
-                          color = textPrimaryColor,
-                          fontSize = 13.5.sp,
-                          fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                          text = "L${pnl.hierarchyLevel} • ${pnl.panelId} • $expiryLabel",
-                          color = textSecondaryColor,
-                          fontSize = 10.5.sp
-                        )
-                      }
+                      Spacer(modifier = Modifier.width(8.dp))
+                      Text(
+                        text = pType?.displayName ?: pnl.panelType,
+                        color = textPrimaryColor,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                      )
                     }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                      text = expiryLabel,
+                      color = SpeakingGreen,
+                      fontSize = 10.sp,
+                      fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(modifier = Modifier.width(2.dp))
                     Icon(
                       imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                       contentDescription = "Open Panel",
                       tint = LivoGold,
-                      modifier = Modifier.size(20.dp)
+                      modifier = Modifier.size(16.dp)
                     )
                   }
                 }
@@ -911,16 +862,16 @@ fun ProfileScreen(
             }
           }
 
-          Spacer(modifier = Modifier.height(12.dp))
+          Spacer(modifier = Modifier.height(8.dp))
         }
       }
 
       // Menu List Container 2B (Backpack, Store, Share Livo, Feedback, Setting)
       item {
         Card(
-          shape = RoundedCornerShape(18.dp),
+          shape = RoundedCornerShape(14.dp),
           colors = CardDefaults.cardColors(containerColor = cardBg),
-          border = BorderStroke(1.dp, borderColor),
+          border = BorderStroke(0.9.dp, borderColor),
           modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 14.dp)
@@ -1941,24 +1892,24 @@ private fun ActionSquircleItem(
     Box(
       contentAlignment = Alignment.Center,
       modifier = Modifier
-        .size(48.dp)
-        .clip(RoundedCornerShape(14.dp))
+        .size(38.dp)
+        .clip(RoundedCornerShape(11.dp))
         .background(gradient)
     ) {
       Icon(
         imageVector = icon,
         contentDescription = title,
         tint = Color.White,
-        modifier = Modifier.size(24.dp)
+        modifier = Modifier.size(19.dp)
       )
     }
 
-    Spacer(modifier = Modifier.height(6.dp))
+    Spacer(modifier = Modifier.height(4.dp))
 
     Text(
       text = title,
       color = MaterialTheme.colorScheme.onSurface,
-      fontSize = 11.5.sp,
+      fontSize = 10.5.sp,
       fontWeight = FontWeight.Medium
     )
   }
@@ -1977,7 +1928,7 @@ private fun MenuItemRow(
     modifier = Modifier
       .fillMaxWidth()
       .clickable(onClick = onClick)
-      .padding(horizontal = 14.dp, vertical = 12.dp)
+      .padding(horizontal = 14.dp, vertical = 9.dp)
   ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
       Icon(

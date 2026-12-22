@@ -182,8 +182,8 @@ object FirestoreMappers {
       followersCount = d["followersCount"].asInt(0),
       followingCount = d["followingCount"].asInt(0),
       visitorsCount = d["visitorsCount"].asInt(0),
-      equippedFrameId = d["equippedFrameId"].asNullableStr(),
-      equippedEntryEffectId = d["equippedEntryEffectId"].asNullableStr(),
+      equippedFrameId = d["equippedFrameId"].asNullableStr()?.takeIf { it.isNotBlank() },
+      equippedEntryEffectId = d["equippedEntryEffectId"].asNullableStr()?.takeIf { it.isNotBlank() },
       isOnline = d["isOnline"].asBool(false),
       isBanned = d["isBanned"].asBool(false),
       isVerified = d["isVerified"].asBool(false),
@@ -246,10 +246,10 @@ object FirestoreMappers {
       if (room.backgroundUrl.startsWith("data:image/", ignoreCase = true)) room.backgroundUrl else ""
     }
     return mapOf(
-      "roomNumber" to room.roomNumber.coerceIn(100000L, 9999999L),
+      "roomNumber" to (if (room.ownerLivoId > 0L) room.ownerLivoId else room.roomNumber.coerceAtLeast(1L)),
       "title" to room.title.take(100).ifBlank { "Voice Room" },
       "ownerId" to room.ownerId,
-      "ownerLivoId" to room.ownerLivoId.coerceAtLeast(1000000L),
+      "ownerLivoId" to room.ownerLivoId.coerceAtLeast(1L),
       "ownerName" to room.ownerName.take(80).ifBlank { "Host" },
       "ownerAvatar" to room.ownerAvatar.take(MAX_MEDIA_STR_LEN),
       "coverUrl" to room.coverUrl.take(MAX_MEDIA_STR_LEN),
@@ -291,7 +291,7 @@ object FirestoreMappers {
     val backgroundUrl = d["backgroundUrl"].asStr("").ifBlank { coverB64 }
     return RoomEntity(
       id = doc.id,
-      roomNumber = d["roomNumber"].asLong(100000L),
+      roomNumber = d["ownerLivoId"].asLong(0L).takeIf { it > 0L } ?: d["roomNumber"].asLong(100000L),
       title = d["title"].asStr("Voice Room"),
       ownerId = ownerId,
       ownerLivoId = d["ownerLivoId"].asLong(10000000L),

@@ -456,6 +456,7 @@ fun LivoNavGraph(
         ChatDetailScreen(
           peerUserId = peerUserId,
           repository = repository,
+          onOpenUserProfile = { user -> inspectedUser = user },
           onBackClick = { navController.popBackStack() }
         )
       }
@@ -787,6 +788,10 @@ fun LivoNavGraph(
         onOpenChat = { peerId ->
           inspectedUser = null
           navController.navigateSingleTop(Screen.ChatDetail.createRoute(peerId))
+        },
+        onOpenRoom = { roomId ->
+          inspectedUser = null
+          navController.navigateSingleTop(Screen.VoiceRoom.createRoute(roomId))
         }
       )
     }

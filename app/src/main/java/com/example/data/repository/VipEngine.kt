@@ -226,7 +226,7 @@ class VipEngine(
     )
     dao.insertVipTransaction(vipTx)
 
-    unlockVipBackpackItems(user.id, targetLevel, newExpiresAt, autoEquip = true)
+    unlockVipBackpackItems(user.id, targetLevel, newExpiresAt, autoEquip = false)
 
     val notifType = when (actionType) {
       "RENEW" -> "RENEWED"
@@ -303,8 +303,42 @@ class VipEngine(
     dao.unequipVipCategory(user.id, target.itemCategory)
     dao.equipVipItem(user.id, target.itemId)
 
+    val decorTypesToClear = when (target.itemCategory) {
+      "VIP_FRAME" -> listOf("FRAME", "AVATAR_DECORATION")
+      "VIP_ENTRANCE" -> listOf("ENTRY_EFFECT")
+      "VIP_CHAT_BUBBLE" -> listOf("BUBBLE")
+      else -> emptyList()
+    }
+    val roleTypesToClear = when (target.itemCategory) {
+      "VIP_FRAME" -> listOf(RoleAssetType.FRAME, RoleAssetType.DECORATION)
+      "VIP_ENTRANCE" -> listOf(RoleAssetType.ENTRY_EFFECT)
+      "VIP_CHAT_BUBBLE" -> listOf(RoleAssetType.CHAT_BUBBLE)
+      else -> emptyList()
+    }
+    if (decorTypesToClear.isNotEmpty()) {
+      decorTypesToClear.forEach { dt ->
+        database.platformUpgradeDao().unequipDecorationType(user.id, dt)
+      }
+    }
+    if (roleTypesToClear.isNotEmpty()) {
+      roleTypesToClear.forEach { rt ->
+        database.roleBasedAssetDao().unequipInventoryType(user.id, rt)
+      }
+    }
+
     if (target.itemCategory == "VIP_FRAME") {
-      val updatedUser = user.copy(equippedFrameId = target.itemId)
+      val updatedUser = user.copy(equippedFrameId = target.itemId, activeFrameUrl = "")
+      database.userDao().updateUser(updatedUser)
+      database.roomDao().updateSeatProfileForUser(user.id, user.nickname, user.avatarUrl, target.itemId)
+      onUserMutated(user.id)
+      cloudWriters()?.updateUserProfiles(updatedUser)
+    } else if (target.itemCategory == "VIP_ENTRANCE") {
+      val updatedUser = user.copy(equippedEntryEffectId = target.itemId)
+      database.userDao().updateUser(updatedUser)
+      onUserMutated(user.id)
+      cloudWriters()?.updateUserProfiles(updatedUser)
+    } else if (target.itemCategory == "VIP_CHAT_BUBBLE") {
+      val updatedUser = user.copy(chatBubbleId = target.itemId)
       database.userDao().updateUser(updatedUser)
       onUserMutated(user.id)
       cloudWriters()?.updateUserProfiles(updatedUser)
@@ -324,6 +358,16 @@ class VipEngine(
       val updatedUser = user.copy(equippedFrameId = null, activeFrameUrl = "")
       database.userDao().updateUser(updatedUser)
       database.roomDao().updateSeatProfileForUser(user.id, user.nickname, user.avatarUrl, null)
+      onUserMutated(user.id)
+      cloudWriters()?.updateUserProfiles(updatedUser)
+    } else if (target.itemCategory == "VIP_ENTRANCE" && user.equippedEntryEffectId == target.itemId) {
+      val updatedUser = user.copy(equippedEntryEffectId = null)
+      database.userDao().updateUser(updatedUser)
+      onUserMutated(user.id)
+      cloudWriters()?.updateUserProfiles(updatedUser)
+    } else if (target.itemCategory == "VIP_CHAT_BUBBLE" && user.chatBubbleId == target.itemId) {
+      val updatedUser = user.copy(chatBubbleId = "")
+      database.userDao().updateUser(updatedUser)
       onUserMutated(user.id)
       cloudWriters()?.updateUserProfiles(updatedUser)
     }
@@ -492,7 +536,7 @@ class VipEngine(
       notes = "Assigned by ${actor.nickname}: ${reason.ifBlank { "Official Grant" }}"
     )
     dao.insertVipTransaction(vipTx)
-    unlockVipBackpackItems(target.id, vipLevel, newExpiresAt, autoEquip = true)
+    unlockVipBackpackItems(target.id, vipLevel, newExpiresAt, autoEquip = false)
     cloudWriters()?.syncVipMembership(membership)
     cloudWriters()?.syncVipTransaction(vipTx, asAdminAction = true)
 

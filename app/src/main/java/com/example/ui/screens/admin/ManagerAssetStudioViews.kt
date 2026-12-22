@@ -65,7 +65,8 @@ private data class UnifiedStudioRow(
 @Composable
 fun ManagerAssetStudioView(
   repository: LivoRepository,
-  isOwnerOrSuperAdmin: Boolean
+  isOwnerOrSuperAdmin: Boolean,
+  restrictedSendOnly: Boolean = false
 ) {
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
@@ -649,6 +650,16 @@ fun ManagerAssetStudioView(
       "INACTIVE" -> raw.filter { !it.isEnabled }
       else -> raw
     }
+  }
+
+  if (restrictedSendOnly) {
+    RoleBasedAssetStudioView(
+      repository = repository,
+      lockedTargetRole = lockedRoleForActor,
+      initialSubTab = 1,
+      sendOnlyMode = true
+    )
+    return
   }
 
   Column(modifier = Modifier.fillMaxSize()) {

@@ -80,35 +80,55 @@ fun BdOperationsView(
 
     if (isLeader) {
       item {
-        Text("BD Team Profiles (${bds.size})", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+        Text(
+          text = if (activePanel.panelType == PanelType.OFFICIAL.name) "BD Team Profiles (${bds.size})" else "BDs in Your Hierarchy (${bds.size})",
+          color = EnterpriseColors.TextMain,
+          fontWeight = FontWeight.Bold,
+          fontSize = 14.sp
+        )
       }
-      items(bds, key = { it.bdId }) { bd ->
-        Card(
-          colors = CardDefaults.cardColors(containerColor = EnterpriseColors.SurfaceCard),
-          border = BorderStroke(0.8.dp, EnterpriseColors.BorderSubtle),
-          modifier = Modifier.fillMaxWidth()
-        ) {
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier.padding(12.dp).fillMaxWidth()
+      if (bds.isEmpty()) {
+        item {
+          Text("No BDs assigned under your hierarchy yet.", color = EnterpriseColors.TextMuted, fontSize = 12.sp)
+        }
+      } else {
+        items(bds, key = { it.bdId }) { bd ->
+          Card(
+            colors = CardDefaults.cardColors(containerColor = EnterpriseColors.SurfaceCard),
+            border = BorderStroke(0.8.dp, EnterpriseColors.BorderSubtle),
+            modifier = Modifier.fillMaxWidth()
           ) {
-            Column {
-              Text("${bd.name} (${bd.bdId})", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-              Text("LIVO ${bd.userLivoId} • Dept: ${bd.departmentId} • Paid: ${bd.totalPaidOut}", color = EnterpriseColors.TextMuted, fontSize = 11.sp)
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+              modifier = Modifier.padding(12.dp).fillMaxWidth()
+            ) {
+              Column {
+                Text("${bd.name} (${bd.bdId})", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Text("LIVO ${bd.userLivoId} • Dept: ${bd.departmentId} • Paid: ${bd.totalPaidOut}", color = EnterpriseColors.TextMuted, fontSize = 11.sp)
+              }
+              EnterpriseStatusPill(bd.status, if (bd.status == "ACTIVE") EnterpriseColors.Emerald else EnterpriseColors.GoldPrimary)
             }
-            EnterpriseStatusPill(bd.status, if (bd.status == "ACTIVE") EnterpriseColors.Emerald else EnterpriseColors.GoldPrimary)
           }
         }
       }
     }
 
     item {
-      Text("Agencies Under BD Management (${agencies.size})", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+      Text(
+        text = if (activePanel.panelType == PanelType.OFFICIAL.name) "Agencies Under BD Management (${agencies.size})" else "Agencies in Your Hierarchy (${agencies.size})",
+        color = EnterpriseColors.TextMain,
+        fontWeight = FontWeight.Bold,
+        fontSize = 14.sp
+      )
     }
     if (agencies.isEmpty()) {
       item {
-        Text("No agencies registered yet.", color = EnterpriseColors.TextMuted, fontSize = 12.sp)
+        Text(
+          text = if (activePanel.panelType == PanelType.OFFICIAL.name) "No agencies registered yet." else "No agencies assigned under your hierarchy yet.",
+          color = EnterpriseColors.TextMuted,
+          fontSize = 12.sp
+        )
       }
     } else {
       items(agencies, key = { it.id }) { agency ->

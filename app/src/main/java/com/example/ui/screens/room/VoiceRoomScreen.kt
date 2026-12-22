@@ -134,6 +134,7 @@ fun VoiceRoomScreen(
   val allCustomEmojis by repository.managerAssets.observeAllCustomEmojis().collectAsState(initial = emptyList())
   val adminBadgeCfg by repository.managerAssets.observeAdminBadgeConfig().collectAsState(initial = AdminBadgeConfigEntity())
   val allFloatingScreens by repository.managerAssets.observeAllFloatingScreens().collectAsState(initial = emptyList())
+  val allRoleAssets by repository.roleAssets.observeAllRoleAssets().collectAsState(initial = emptyList())
   val floatingScreensById = remember(allFloatingScreens) { allFloatingScreens.associateBy { it.screenId } }
   val customEmojisById = remember(allCustomEmojis) { allCustomEmojis.associateBy { it.emojiId } }
   val recentEmojiStats by remember(userId) {
@@ -158,9 +159,19 @@ fun VoiceRoomScreen(
 
   val framesById = remember(allFrames) { allFrames.associateBy { it.frameId } }
   val entryEffectsById = remember(allEntryEffects) { allEntryEffects.associateBy { it.effectId } }
-  val bubblesByUser = remember(allBubbles, allEquippedDecor, allUsers) {
+  val bubblesByUser = remember(allBubbles, allRoleAssets, allEquippedDecor, allUsers) {
     val now = System.currentTimeMillis()
-    val mapById = allBubbles.associateBy { it.bubbleId }
+    val roleBubbleMap = allRoleAssets
+      .filter { it.assetType == com.example.data.model.RoleAssetType.CHAT_BUBBLE && it.isEnabled }
+      .associate { ra ->
+        ra.assetId to ChatBubbleEntity(
+          bubbleId = ra.assetId,
+          name = ra.assetName,
+          description = ra.description,
+          mediaUrl = ra.imageUrl
+        )
+      }
+    val mapById = roleBubbleMap + allBubbles.associateBy { it.bubbleId }
     val expiredByUser = allEquippedDecor
       .filter { it.assetType == "BUBBLE" && it.expiresAt in 1..now }
       .groupBy { it.userId }
@@ -177,8 +188,10 @@ fun VoiceRoomScreen(
     fromDecor + fromUserField
   }
   val wavesByUser = remember(allSoundWaves, allEquippedDecor) {
+    val now = System.currentTimeMillis()
     val mapById = allSoundWaves.associateBy { it.waveId }
-    allEquippedDecor.filter { it.assetType == "SOUND_WAVE" && it.isEquipped }
+    allEquippedDecor
+      .filter { it.assetType == "SOUND_WAVE" && it.isEquipped && (it.expiresAt <= 0L || it.expiresAt > now) }
       .mapNotNull { dec -> mapById[dec.assetId]?.let { dec.userId to it } }
       .toMap()
   }

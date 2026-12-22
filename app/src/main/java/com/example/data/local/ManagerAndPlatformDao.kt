@@ -98,6 +98,9 @@ interface ManagerAndPlatformDao {
   @Query("UPDATE user_decoration_ownership SET isEquipped = 0 WHERE userId = :userId AND assetType = :assetType")
   suspend fun unequipDecorationType(userId: String, assetType: String)
 
+  @Query("DELETE FROM user_decoration_ownership WHERE userId = :userId AND assetType = :assetType AND assetId = :assetId")
+  suspend fun deleteUserDecoration(userId: String, assetType: String, assetId: String)
+
   @Query("DELETE FROM user_decoration_ownership WHERE assetType = :assetType AND assetId = :assetId")
   suspend fun deleteOwnershipForAsset(assetType: String, assetId: String)
 

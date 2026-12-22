@@ -1084,6 +1084,7 @@ private fun ConversationItemRow(
 fun ChatDetailScreen(
   peerUserId: String,
   repository: LivoRepository,
+  onOpenUserProfile: (UserEntity) -> Unit = {},
   onBackClick: () -> Unit
 ) {
   val context = LocalContext.current
@@ -1266,7 +1267,12 @@ fun ChatDetailScreen(
         title = {
           Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+              .fillMaxWidth()
+              .clickable(enabled = peerUser != null) {
+                peerUser?.let(onOpenUserProfile)
+              }
+              .testTag("chat_detail_peer_header")
           ) {
             Box(
               contentAlignment = Alignment.BottomEnd,
@@ -1646,60 +1652,64 @@ private fun PrivateMessageBubble(
   val secondaryText = MaterialTheme.colorScheme.onSurfaceVariant
   val isTextMessage = msg.mediaType.uppercase(Locale.US) !in listOf("IMAGE", "VOICE")
 
-  Row(
-    horizontalArrangement = if (isMe) Arrangement.End else Arrangement.Start,
-    modifier = Modifier.fillMaxWidth()
-  ) {
-    if (isTextMessage && customBubble != null) {
-      NinePatchChatBubble(
-        bubble = customBubble,
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp),
-        modifier = Modifier.widthIn(max = 280.dp)
-      ) { resolvedTextColor ->
-        Column {
-          Text(
-            text = msg.content,
-            color = resolvedTextColor,
-            fontSize = 14.sp
-          )
-          Spacer(modifier = Modifier.height(4.dp))
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.End,
-            modifier = Modifier.align(Alignment.End)
-          ) {
+  BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+    val responsiveMaxWidth = (maxWidth * 0.84f).coerceAtLeast(180.dp)
+    Row(
+      horizontalArrangement = if (isMe) Arrangement.End else Arrangement.Start,
+      modifier = Modifier.fillMaxWidth()
+    ) {
+      if (isTextMessage && customBubble != null) {
+        NinePatchChatBubble(
+          bubble = customBubble,
+          contentPadding = PaddingValues(horizontal = 16.dp, vertical = 11.dp),
+          modifier = Modifier.widthIn(min = 64.dp, max = responsiveMaxWidth)
+        ) { resolvedTextColor ->
+          Column {
             Text(
-              text = timeText,
-              color = resolvedTextColor.copy(alpha = 0.78f),
-              fontSize = 10.sp
+              text = msg.content,
+              color = resolvedTextColor,
+              fontSize = 14.sp,
+              lineHeight = 20.sp,
+              softWrap = true
             )
-            if (isMe) {
-              Spacer(modifier = Modifier.width(4.dp))
-              Icon(
-                imageVector = Icons.Default.DoneAll,
-                contentDescription = "Delivered",
-                tint = resolvedTextColor.copy(alpha = 0.9f),
-                modifier = Modifier.size(13.dp)
+            Spacer(modifier = Modifier.height(4.dp))
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.End,
+              modifier = Modifier.align(Alignment.End)
+            ) {
+              Text(
+                text = timeText,
+                color = resolvedTextColor.copy(alpha = 0.78f),
+                fontSize = 10.sp
               )
+              if (isMe) {
+                Spacer(modifier = Modifier.width(4.dp))
+                Icon(
+                  imageVector = Icons.Default.DoneAll,
+                  contentDescription = "Delivered",
+                  tint = resolvedTextColor.copy(alpha = 0.9f),
+                  modifier = Modifier.size(13.dp)
+                )
+              }
             }
           }
         }
+        return@Row
       }
-      return@Row
-    }
 
-    Surface(
-      shape = RoundedCornerShape(
-        topStart = 16.dp,
-        topEnd = 16.dp,
-        bottomStart = if (isMe) 16.dp else 2.dp,
-        bottomEnd = if (isMe) 2.dp else 16.dp
-      ),
-      color = if (isMe) Color(0xFF9333EA) else themeState.cardColor,
-      border = if (isMe) null else BorderStroke(0.6.dp, themeState.borderColor),
-      modifier = Modifier.widthIn(max = 280.dp)
-    ) {
-      Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)) {
+      Surface(
+        shape = RoundedCornerShape(
+          topStart = 16.dp,
+          topEnd = 16.dp,
+          bottomStart = if (isMe) 16.dp else 2.dp,
+          bottomEnd = if (isMe) 2.dp else 16.dp
+        ),
+        color = if (isMe) Color(0xFF9333EA) else themeState.cardColor,
+        border = if (isMe) null else BorderStroke(0.6.dp, themeState.borderColor),
+        modifier = Modifier.widthIn(min = 64.dp, max = responsiveMaxWidth)
+      ) {
+        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
         when (msg.mediaType.uppercase(Locale.US)) {
           "IMAGE" -> {
             val imgSrc = msg.mediaData.ifBlank { msg.content }
@@ -1771,7 +1781,9 @@ private fun PrivateMessageBubble(
             Text(
               text = msg.content,
               color = if (isMe) Color.White else primaryText,
-              fontSize = 14.sp
+              fontSize = 14.sp,
+              lineHeight = 20.sp,
+              softWrap = true
             )
           }
         }
@@ -1796,6 +1808,7 @@ private fun PrivateMessageBubble(
               modifier = Modifier.size(13.dp)
             )
           }
+        }
         }
       }
     }

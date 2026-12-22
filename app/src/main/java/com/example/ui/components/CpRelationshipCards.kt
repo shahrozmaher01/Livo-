@@ -62,6 +62,7 @@ fun FullCpRelationshipCard(
   relationship: CoupleRelationshipEntity?,
   levelDesign: CpLevelDesignEntity? = null,
   customHeart: CpHeartEntity? = null,
+  compact: Boolean = false,
   onClick: (() -> Unit)? = null,
   modifier: Modifier = Modifier
 ) {
@@ -157,24 +158,30 @@ fun FullCpRelationshipCard(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
           .fillMaxWidth()
-          .padding(horizontal = 16.dp, vertical = 14.dp)
+          .padding(
+            horizontal = if (compact) 12.dp else 16.dp,
+            vertical = if (compact) 8.dp else 14.dp
+          )
       ) {
         // Golden Header Crest
         Surface(
-          shape = RoundedCornerShape(12.dp),
+          shape = RoundedCornerShape(10.dp),
           color = primaryColor.copy(alpha = 0.24f),
           border = BorderStroke(0.9.dp, borderColor.copy(alpha = 0.75f))
         ) {
           Text(
             text = "${relationship.relationshipTitle} • ${design.levelTitle}",
             color = glowColor,
-            fontSize = 11.sp,
+            fontSize = if (compact) 9.5.sp else 11.sp,
             fontWeight = FontWeight.ExtraBold,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+            modifier = Modifier.padding(
+              horizontal = if (compact) 8.dp else 10.dp,
+              vertical = if (compact) 1.5.dp else 3.dp
+            )
           )
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(if (compact) 6.dp else 12.dp))
 
         Row(
           verticalAlignment = Alignment.CenterVertically,
@@ -196,14 +203,14 @@ fun FullCpRelationshipCard(
               UserAvatar(
                 photoUrl = relationship.partnerOneAvatar,
                 frameUrl = leftFrame,
-                size = 54.dp
+                size = if (compact) 38.dp else 54.dp
               )
             }
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(if (compact) 3.dp else 6.dp))
             Text(
               text = relationship.partnerOneName,
               color = textColor,
-              fontSize = 12.sp,
+              fontSize = if (compact) 10.5.sp else 12.sp,
               fontWeight = FontWeight.Bold,
               maxLines = 1,
               overflow = TextOverflow.Ellipsis
@@ -227,7 +234,7 @@ fun FullCpRelationshipCard(
               if (design.heartGlowEnabled) {
                 Box(
                   modifier = Modifier
-                    .size(56.dp)
+                    .size(if (compact) 36.dp else 56.dp)
                     .clip(CircleShape)
                     .background(
                       Brush.radialGradient(
@@ -242,19 +249,19 @@ fun FullCpRelationshipCard(
                   mediaUrl = heartUrl,
                   contentDescription = customHeart?.name ?: "CP Heart",
                   contentScale = ContentScale.Fit,
-                  modifier = Modifier.size(44.dp)
+                  modifier = Modifier.size(if (compact) 28.dp else 44.dp)
                 )
               } else {
                 Icon(
                   imageVector = Icons.Default.Favorite,
                   contentDescription = "CP Heart",
                   tint = heartColor,
-                  modifier = Modifier.size(40.dp)
+                  modifier = Modifier.size(if (compact) 26.dp else 40.dp)
                 )
               }
             }
 
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(if (compact) 2.dp else 4.dp))
 
             Surface(
               shape = RoundedCornerShape(10.dp),
@@ -264,10 +271,13 @@ fun FullCpRelationshipCard(
               Text(
                 text = "Lv.${relationship.coupleLevel}",
                 color = Color.White,
-                fontSize = 11.sp,
+                fontSize = if (compact) 9.5.sp else 11.sp,
                 fontWeight = FontWeight.ExtraBold,
                 modifier = Modifier
-                  .padding(horizontal = 10.dp, vertical = 2.dp)
+                  .padding(
+                    horizontal = if (compact) 7.dp else 10.dp,
+                    vertical = if (compact) 1.dp else 2.dp
+                  )
                   .testTag("full_cp_card_level_badge")
               )
             }
@@ -288,14 +298,14 @@ fun FullCpRelationshipCard(
               UserAvatar(
                 photoUrl = relationship.partnerTwoAvatar,
                 frameUrl = rightFrame,
-                size = 54.dp
+                size = if (compact) 38.dp else 54.dp
               )
             }
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(if (compact) 3.dp else 6.dp))
             Text(
               text = relationship.partnerTwoName,
               color = textColor,
-              fontSize = 12.sp,
+              fontSize = if (compact) 10.5.sp else 12.sp,
               fontWeight = FontWeight.Bold,
               maxLines = 1,
               overflow = TextOverflow.Ellipsis
@@ -304,19 +314,22 @@ fun FullCpRelationshipCard(
         }
 
         if (design.showDurationBadge) {
-          Spacer(modifier = Modifier.height(10.dp))
+          Spacer(modifier = Modifier.height(if (compact) 5.dp else 10.dp))
           Surface(
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(12.dp),
             color = Color(0xCC0F172A),
             border = BorderStroke(1.dp, borderColor.copy(alpha = 0.8f))
           ) {
             Text(
               text = durationText,
               color = glowColor,
-              fontSize = 11.5.sp,
+              fontSize = if (compact) 10.sp else 11.5.sp,
               fontWeight = FontWeight.ExtraBold,
               modifier = Modifier
-                .padding(horizontal = 14.dp, vertical = 4.dp)
+                .padding(
+                  horizontal = if (compact) 10.dp else 14.dp,
+                  vertical = if (compact) 2.dp else 4.dp
+                )
                 .testTag("full_cp_card_duration")
             )
           }

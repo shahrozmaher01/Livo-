@@ -13,6 +13,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
+import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -57,6 +58,7 @@ fun RoomsHubScreen(
     repository.observeFollowedRoomsWithDetails(userId)
   }.collectAsState(initial = emptyList())
 
+  var selectedTab by remember { mutableStateOf(0) } // 0: Recently, 1: Followed
   var showCreateMyRoomDialog by remember { mutableStateOf(false) }
   var isCreatingMyRoom by remember { mutableStateOf(false) }
   var createError by remember { mutableStateOf<String?>(null) }
@@ -69,8 +71,23 @@ fun RoomsHubScreen(
   Scaffold(
     topBar = {
       LivoTopBar(
-        title = "My Room • Recent • Followed",
-        onBackClick = onBackClick
+        title = "Mine",
+        onBackClick = onBackClick,
+        actions = {
+          if (selectedTab == 0 && recentRooms.isNotEmpty()) {
+            IconButton(
+              onClick = { showClearRecentConfirm = true },
+              modifier = Modifier.testTag("rooms_hub_clear_recent_button")
+            ) {
+              Icon(
+                imageVector = Icons.Default.DeleteSweep,
+                contentDescription = "Clear Recent History",
+                tint = LivoRose,
+                modifier = Modifier.size(20.dp)
+              )
+            }
+          }
+        }
       )
     },
     containerColor = themeState.screenContainerColor
@@ -92,306 +109,394 @@ fun RoomsHubScreen(
         .padding(innerPadding)
         .testTag("rooms_hub_pull_refresh")
     ) {
-    LazyColumn(
-      contentPadding = PaddingValues(
-        start = 16.dp,
-        end = 16.dp,
-        top = 12.dp,
-        bottom = 32.dp
-      ),
-      verticalArrangement = Arrangement.spacedBy(16.dp),
-      modifier = Modifier
-        .fillMaxSize()
-        .testTag("rooms_hub_screen")
-    ) {
-      // =========================================================================
-      // SECTION 1: MY ROOM
-      // =========================================================================
-      item {
-        Text(
-          text = "MY ROOM",
-          color = LivoGold,
-          fontSize = 12.sp,
-          fontWeight = FontWeight.ExtraBold,
-          letterSpacing = 1.sp,
-          modifier = Modifier.testTag("rooms_hub_my_room_header")
-        )
-        Spacer(modifier = Modifier.height(8.dp))
+      LazyColumn(
+        contentPadding = PaddingValues(
+          start = 14.dp,
+          end = 14.dp,
+          top = 10.dp,
+          bottom = 28.dp
+        ),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier
+          .fillMaxSize()
+          .testTag("rooms_hub_screen")
+      ) {
+        // =========================================================================
+        // SECTION 1: COMPACT MY ROOM CARD (Room ID strictly == User ID)
+        // =========================================================================
+        item {
+          val owned = myRoom
+          val syncedMyRoomId = currentUser?.livoId?.takeIf { it > 0L }
+            ?: owned?.ownerLivoId?.takeIf { it > 0L }
+            ?: owned?.roomNumber
+            ?: 0L
 
-        val owned = myRoom
-        if (owned != null) {
-          val isLive = owned.isActive && owned.status.equals("ACTIVE", ignoreCase = true)
-          val dpSrc = owned.dpBase64.ifBlank { owned.coverBase64 }.ifBlank { owned.coverUrl }.ifBlank { owned.ownerAvatar }
-          Card(
-            shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = Color(0xFF0E1428)),
-            border = BorderStroke(1.dp, if (isLive) SpeakingGreen.copy(alpha = 0.65f) else LivoViolet.copy(alpha = 0.45f)),
-            modifier = Modifier
-              .fillMaxWidth()
-              .clickable(enabled = !isOpeningMyRoom) {
-                isOpeningMyRoom = true
-                scope.launch {
-                  val res = repository.openOrCreateMyRoom()
-                  isOpeningMyRoom = false
-                  res.onSuccess { opened -> onOpenRoom(opened.id) }
-                    .onFailure { err ->
-                      if (err.message == "CREATE_MY_ROOM_REQUIRED") {
-                        showCreateMyRoomDialog = true
-                      } else {
-                        Toast.makeText(context, err.message ?: "Unable to open My Room", Toast.LENGTH_SHORT).show()
-                      }
-                    }
-                }
-              }
-              .testTag("rooms_hub_my_room_card")
-          ) {
-            Column(
-              horizontalAlignment = Alignment.CenterHorizontally,
+          if (owned != null) {
+            val isLive = owned.isActive && owned.status.equals("ACTIVE", ignoreCase = true)
+            val dpSrc = owned.dpBase64.ifBlank { owned.coverBase64 }.ifBlank { owned.coverUrl }.ifBlank { owned.ownerAvatar }
+            Card(
+              shape = RoundedCornerShape(16.dp),
+              colors = CardDefaults.cardColors(containerColor = Color(0xFF0E1428)),
+              border = BorderStroke(
+                1.dp,
+                if (isLive) SpeakingGreen.copy(alpha = 0.55f) else LivoViolet.copy(alpha = 0.45f)
+              ),
               modifier = Modifier
                 .fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(Color(0xFF131A35), Color(0xFF0B1022))))
-                .padding(16.dp)
-            ) {
-              // 4x4 Square DP
-              Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                  .size(124.dp)
-                  .aspectRatio(1f)
-                  .clip(RoundedCornerShape(18.dp))
-                  .background(Color(0xFF1A2242))
-                  .border(1.5.dp, LivoCyan.copy(alpha = 0.55f), RoundedCornerShape(18.dp))
-              ) {
-                if (dpSrc.isNotBlank()) {
-                  LivoMediaImage(
-                    model = dpSrc,
-                    contentDescription = owned.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                  )
-                } else {
-                  LivoBrandLogo(size = 56.dp, showGlow = false)
+                .clickable(enabled = !isOpeningMyRoom) {
+                  isOpeningMyRoom = true
+                  scope.launch {
+                    val res = repository.openOrCreateMyRoom()
+                    isOpeningMyRoom = false
+                    res.onSuccess { opened -> onOpenRoom(opened.id) }
+                      .onFailure { err ->
+                        if (err.message == "CREATE_MY_ROOM_REQUIRED") {
+                          showCreateMyRoomDialog = true
+                        } else {
+                          Toast.makeText(context, err.message ?: "Unable to open My Room", Toast.LENGTH_SHORT).show()
+                        }
+                      }
+                  }
                 }
-
-                // LIVE / OFFLINE Pill
-                RoomStatusPill(
-                  isLive = isLive,
-                  modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(8.dp)
-                )
-              }
-
-              Spacer(modifier = Modifier.height(10.dp))
-
-              Text(
-                text = owned.title,
-                color = Color.White,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-              )
-              Spacer(modifier = Modifier.height(4.dp))
+                .testTag("rooms_hub_my_room_card")
+            ) {
               Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .background(Brush.horizontalGradient(listOf(Color(0xFF151C3A), Color(0xFF0B1022))))
+                  .padding(12.dp)
               ) {
-                Text(
-                  text = "ID: ${owned.roomNumber}",
-                  color = LivoCyanLight,
-                  fontSize = 12.sp,
-                  fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                  text = if (isLive) "• ${owned.listenersCount} online" else "• Tap to go LIVE",
-                  color = if (isLive) SpeakingGreen else TextSecondary,
-                  fontSize = 12.sp
+                Box(
+                  contentAlignment = Alignment.Center,
+                  modifier = Modifier
+                    .size(58.dp)
+                    .aspectRatio(1f)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(0xFF1A2242))
+                    .border(1.2.dp, LivoCyan.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
+                ) {
+                  if (dpSrc.isNotBlank()) {
+                    LivoMediaImage(
+                      model = dpSrc,
+                      contentDescription = owned.title,
+                      contentScale = ContentScale.Crop,
+                      modifier = Modifier.fillMaxSize()
+                    )
+                  } else {
+                    LivoBrandLogo(size = 32.dp, showGlow = false)
+                  }
+                }
+
+                Column(
+                  modifier = Modifier.weight(1f),
+                  verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                  Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                  ) {
+                    Text(
+                      text = "MY ROOM",
+                      color = LivoGold,
+                      fontSize = 10.sp,
+                      fontWeight = FontWeight.ExtraBold,
+                      letterSpacing = 0.8.sp,
+                      modifier = Modifier.testTag("rooms_hub_my_room_header")
+                    )
+                    RoomStatusPill(isLive = isLive)
+                  }
+                  Text(
+                    text = owned.title,
+                    color = Color.White,
+                    fontSize = 14.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                  )
+                  Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                  ) {
+                    Text(
+                      text = "ID: $syncedMyRoomId",
+                      color = LivoCyanLight,
+                      fontSize = 11.5.sp,
+                      fontWeight = FontWeight.SemiBold,
+                      modifier = Modifier.testTag("rooms_hub_my_room_id")
+                    )
+                    Row(
+                      verticalAlignment = Alignment.CenterVertically,
+                      horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                      Icon(
+                        imageVector = Icons.Default.GraphicEq,
+                        contentDescription = "Live users",
+                        tint = if (isLive) SpeakingGreen else TextSecondary,
+                        modifier = Modifier.size(12.dp)
+                      )
+                      Text(
+                        text = if (isLive) "${owned.listenersCount}" else "0",
+                        color = if (isLive) SpeakingGreen else TextSecondary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                      )
+                    }
+                  }
+                }
+
+                Icon(
+                  imageVector = Icons.Default.ChevronRight,
+                  contentDescription = "Enter My Room",
+                  tint = LivoGold,
+                  modifier = Modifier.size(22.dp)
                 )
               }
+            }
+          } else {
+            Card(
+              shape = RoundedCornerShape(16.dp),
+              colors = CardDefaults.cardColors(containerColor = Color(0xFF0E1428)),
+              border = BorderStroke(1.dp, LivoViolet.copy(alpha = 0.5f)),
+              modifier = Modifier
+                .fillMaxWidth()
+                .testTag("rooms_hub_create_my_room_card")
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .padding(12.dp)
+              ) {
+                Box(
+                  contentAlignment = Alignment.Center,
+                  modifier = Modifier
+                    .size(52.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(LivoViolet.copy(alpha = 0.25f))
+                ) {
+                  Icon(
+                    imageVector = Icons.Default.AddHome,
+                    contentDescription = "Create My Room",
+                    tint = LivoCyanLight,
+                    modifier = Modifier.size(26.dp)
+                  )
+                }
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                  Text(
+                    text = "My Room",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp,
+                    modifier = Modifier.testTag("rooms_hub_my_room_header")
+                  )
+                  Text(
+                    text = if (syncedMyRoomId > 0L) "ID: $syncedMyRoomId • Tap to launch" else "Create your permanent voice room",
+                    color = TextSecondary,
+                    fontSize = 11.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                  )
+                }
+                Button(
+                  onClick = { showCreateMyRoomDialog = true },
+                  colors = ButtonDefaults.buttonColors(containerColor = LivoViolet),
+                  shape = RoundedCornerShape(10.dp),
+                  contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                  modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("rooms_hub_create_my_room_button")
+                ) {
+                  Text("Create", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+              }
+            }
+          }
+        }
+
+        // =========================================================================
+        // SECTION 2: RECENTLY | FOLLOWED TABS
+        // =========================================================================
+        item {
+          TabRow(
+            selectedTabIndex = selectedTab,
+            containerColor = Color(0xFF0E1428),
+            contentColor = Color.White,
+            indicator = { tabPositions ->
+              if (selectedTab < tabPositions.size) {
+                TabRowDefaults.SecondaryIndicator(
+                  modifier = Modifier.tabIndicatorOffset(tabPositions[selectedTab]),
+                  height = 2.5.dp,
+                  color = LivoCyanLight
+                )
+              }
+            },
+            divider = {
+              HorizontalDivider(color = DarkSurfaceBorder, thickness = 0.8.dp)
+            },
+            modifier = Modifier
+              .fillMaxWidth()
+              .clip(RoundedCornerShape(12.dp))
+              .border(0.8.dp, DarkSurfaceBorder, RoundedCornerShape(12.dp))
+          ) {
+            Tab(
+              selected = selectedTab == 0,
+              onClick = { selectedTab = 0 },
+              modifier = Modifier
+                .heightIn(min = 48.dp)
+                .testTag("rooms_hub_tab_recently")
+            ) {
+              Text(
+                text = "Recently",
+                color = if (selectedTab == 0) Color.White else TextSecondary,
+                fontSize = 13.5.sp,
+                fontWeight = if (selectedTab == 0) FontWeight.Bold else FontWeight.Medium
+              )
+            }
+            Tab(
+              selected = selectedTab == 1,
+              onClick = { selectedTab = 1 },
+              modifier = Modifier
+                .heightIn(min = 48.dp)
+                .testTag("rooms_hub_tab_followed")
+            ) {
+              Text(
+                text = "Followed",
+                color = if (selectedTab == 1) Color.White else TextSecondary,
+                fontSize = 13.5.sp,
+                fontWeight = if (selectedTab == 1) FontWeight.Bold else FontWeight.Medium
+              )
+            }
+          }
+        }
+
+        // =========================================================================
+        // SECTION 3: TAB CONTENT (Compact Professional Room Cards)
+        // =========================================================================
+        if (selectedTab == 0) {
+          if (recentRooms.isEmpty()) {
+            item {
+              Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = Color(0xFF0E1428),
+                border = BorderStroke(0.8.dp, DarkSurfaceBorder),
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .testTag("rooms_hub_recent_empty")
+              ) {
+                Column(
+                  horizontalAlignment = Alignment.CenterHorizontally,
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 24.dp, horizontal = 16.dp)
+                ) {
+                  Icon(
+                    imageVector = Icons.Default.History,
+                    contentDescription = null,
+                    tint = TextSecondary,
+                    modifier = Modifier.size(30.dp)
+                  )
+                  Spacer(modifier = Modifier.height(6.dp))
+                  Text(
+                    text = "No recently visited rooms yet",
+                    color = Color.White,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 13.5.sp
+                  )
+                  Text(
+                    text = "Rooms you join will appear here automatically.",
+                    color = TextSecondary,
+                    fontSize = 11.5.sp
+                  )
+                }
+              }
+            }
+          } else {
+            items(recentRooms, key = { "recent_${it.roomId}" }) { item ->
+              RoomsHubEntryRow(
+                item = item,
+                testTag = "rooms_hub_recent_item_${item.roomId}",
+                trailingAction = null,
+                onClick = {
+                  scope.launch {
+                    val res = repository.openFollowedOrRecentRoom(item.roomId)
+                    res.onSuccess { onOpenRoom(item.roomId) }
+                      .onFailure { err -> Toast.makeText(context, err.message ?: "Room unavailable", Toast.LENGTH_SHORT).show() }
+                  }
+                }
+              )
             }
           }
         } else {
-          Card(
-            shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = Color(0xFF0E1428)),
-            border = BorderStroke(1.dp, LivoViolet.copy(alpha = 0.5f)),
-            modifier = Modifier
-              .fillMaxWidth()
-              .testTag("rooms_hub_create_my_room_card")
-          ) {
-            Column(
-              horizontalAlignment = Alignment.CenterHorizontally,
-              verticalArrangement = Arrangement.spacedBy(10.dp),
-              modifier = Modifier
-                .fillMaxWidth()
-                .padding(20.dp)
-            ) {
-              Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                  .size(64.dp)
-                  .clip(RoundedCornerShape(16.dp))
-                  .background(LivoViolet.copy(alpha = 0.25f))
-              ) {
-                Icon(
-                  imageVector = Icons.Default.AddHome,
-                  contentDescription = "Create My Room",
-                  tint = LivoCyanLight,
-                  modifier = Modifier.size(32.dp)
-                )
-              }
-              Text(
-                text = "You haven't created your personal room yet",
-                color = Color.White,
-                fontWeight = FontWeight.Bold,
-                fontSize = 15.sp
-              )
-              Text(
-                text = "Create your permanent Livo voice room to host friends anytime with a single tap.",
-                color = TextSecondary,
-                fontSize = 12.sp
-              )
-              Button(
-                onClick = { showCreateMyRoomDialog = true },
-                colors = ButtonDefaults.buttonColors(containerColor = LivoViolet),
-                shape = RoundedCornerShape(12.dp),
+          if (followedRooms.isEmpty()) {
+            item {
+              Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = Color(0xFF0E1428),
+                border = BorderStroke(0.8.dp, DarkSurfaceBorder),
                 modifier = Modifier
                   .fillMaxWidth()
-                  .heightIn(min = 48.dp)
-                  .testTag("rooms_hub_create_my_room_button")
+                  .testTag("rooms_hub_followed_empty")
               ) {
-                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Create My Room", fontWeight = FontWeight.Bold)
+                Column(
+                  horizontalAlignment = Alignment.CenterHorizontally,
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 24.dp, horizontal = 16.dp)
+                ) {
+                  Icon(
+                    imageVector = Icons.Default.FavoriteBorder,
+                    contentDescription = null,
+                    tint = TextSecondary,
+                    modifier = Modifier.size(30.dp)
+                  )
+                  Spacer(modifier = Modifier.height(6.dp))
+                  Text(
+                    text = "No followed user rooms",
+                    color = Color.White,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 13.5.sp
+                  )
+                  Text(
+                    text = "Follow users to see their rooms appear here automatically.",
+                    color = TextSecondary,
+                    fontSize = 11.5.sp
+                  )
+                }
               }
+            }
+          } else {
+            items(followedRooms, key = { "followed_${it.roomId}" }) { item ->
+              RoomsHubEntryRow(
+                item = item,
+                testTag = "rooms_hub_followed_item_${item.roomId}",
+                trailingAction = {
+                  IconButton(
+                    onClick = { pendingUnfollowItem = item },
+                    modifier = Modifier.testTag("rooms_hub_unfollow_${item.roomId}")
+                  ) {
+                    Icon(
+                      imageVector = Icons.Default.PersonRemove,
+                      contentDescription = "Unfollow ${item.roomName}",
+                      tint = LivoRose,
+                      modifier = Modifier.size(18.dp)
+                    )
+                  }
+                },
+                onClick = {
+                  scope.launch {
+                    val res = repository.openFollowedOrRecentRoom(item.roomId)
+                    res.onSuccess { onOpenRoom(item.roomId) }
+                      .onFailure { err -> Toast.makeText(context, err.message ?: "Room unavailable", Toast.LENGTH_SHORT).show() }
+                  }
+                }
+              )
             }
           }
         }
       }
-
-      // =========================================================================
-      // SECTION 2: RECENTLY VISITED ROOMS
-      // =========================================================================
-      item {
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.SpaceBetween,
-          modifier = Modifier.fillMaxWidth()
-        ) {
-          Text(
-            text = "RECENTLY VISITED ROOMS (${recentRooms.size})",
-            color = LivoCyanLight,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.ExtraBold,
-            letterSpacing = 1.sp,
-            modifier = Modifier.testTag("rooms_hub_recent_header")
-          )
-          if (recentRooms.isNotEmpty()) {
-            TextButton(
-              onClick = { showClearRecentConfirm = true },
-              modifier = Modifier.testTag("rooms_hub_clear_recent_button")
-            ) {
-              Icon(Icons.Default.DeleteSweep, contentDescription = "Clear Recent History", tint = LivoRose, modifier = Modifier.size(16.dp))
-              Spacer(modifier = Modifier.width(4.dp))
-              Text("Clear History", color = LivoRose, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            }
-          }
-        }
-      }
-
-      if (recentRooms.isEmpty()) {
-        item {
-          Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = Color(0xFF0E1428),
-            border = BorderStroke(0.8.dp, DarkSurfaceBorder),
-            modifier = Modifier.fillMaxWidth()
-          ) {
-            Text(
-              text = "Rooms you visit will appear here automatically (last 20).",
-              color = TextSecondary,
-              fontSize = 12.5.sp,
-              modifier = Modifier.padding(16.dp)
-            )
-          }
-        }
-      } else {
-        items(recentRooms, key = { "recent_${it.roomId}" }) { item ->
-          RoomsHubEntryRow(
-            item = item,
-            testTag = "rooms_hub_recent_item_${item.roomId}",
-            trailingAction = null,
-            onClick = {
-              scope.launch {
-                val res = repository.openFollowedOrRecentRoom(item.roomId)
-                res.onSuccess { onOpenRoom(item.roomId) }
-                  .onFailure { err -> Toast.makeText(context, err.message ?: "Room unavailable", Toast.LENGTH_SHORT).show() }
-              }
-            }
-          )
-        }
-      }
-
-      // =========================================================================
-      // SECTION 3: FOLLOWED ROOMS
-      // =========================================================================
-      item {
-        Text(
-          text = "FOLLOWED ROOMS (${followedRooms.size})",
-          color = SpeakingGreen,
-          fontSize = 12.sp,
-          fontWeight = FontWeight.ExtraBold,
-          letterSpacing = 1.sp,
-          modifier = Modifier.testTag("rooms_hub_followed_header")
-        )
-      }
-
-      if (followedRooms.isEmpty()) {
-        item {
-          Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = Color(0xFF0E1428),
-            border = BorderStroke(0.8.dp, DarkSurfaceBorder),
-            modifier = Modifier.fillMaxWidth()
-          ) {
-            Text(
-              text = "Tap Follow inside any voice room to save it here across devices.",
-              color = TextSecondary,
-              fontSize = 12.5.sp,
-              modifier = Modifier.padding(16.dp)
-            )
-          }
-        }
-      } else {
-        items(followedRooms, key = { "followed_${it.roomId}" }) { item ->
-          RoomsHubEntryRow(
-            item = item,
-            testTag = "rooms_hub_followed_item_${item.roomId}",
-            trailingAction = {
-              OutlinedButton(
-                onClick = { pendingUnfollowItem = item },
-                shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(0.8.dp, LivoRose.copy(alpha = 0.6f)),
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                modifier = Modifier
-                  .heightIn(min = 40.dp)
-                  .testTag("rooms_hub_unfollow_${item.roomId}")
-              ) {
-                Text("Unfollow", color = LivoRose, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-              }
-            },
-            onClick = {
-              scope.launch {
-                val res = repository.openFollowedOrRecentRoom(item.roomId)
-                res.onSuccess { onOpenRoom(item.roomId) }
-                  .onFailure { err -> Toast.makeText(context, err.message ?: "Room unavailable", Toast.LENGTH_SHORT).show() }
-              }
-            }
-          )
-        }
-      }
-    }
     }
   }
 
@@ -450,16 +555,20 @@ fun RoomsHubScreen(
     AlertDialog(
       onDismissRequest = { pendingUnfollowItem = null },
       containerColor = Color(0xFF12182D),
-      title = { Text("Unfollow ${target.roomName}?", color = Color.White, fontWeight = FontWeight.Bold) },
-      text = { Text("This room will be removed from your Followed Rooms list.", color = TextSecondary, fontSize = 13.sp) },
+      title = { Text("Unfollow host of ${target.roomName}?", color = Color.White, fontWeight = FontWeight.Bold) },
+      text = { Text("This will unfollow the room owner and remove their room from your Followed tab.", color = TextSecondary, fontSize = 13.sp) },
       confirmButton = {
         Button(
           onClick = {
-            val rid = target.roomId
+            val ownerId = target.ownerUid
+            val roomId = target.roomId
             pendingUnfollowItem = null
             scope.launch {
-              repository.unfollowRoom(rid)
-              Toast.makeText(context, "Unfollowed ${target.roomName}", Toast.LENGTH_SHORT).show()
+              if (repository.isFollowing(ownerId)) {
+                repository.toggleFollow(ownerId)
+              }
+              repository.unfollowRoom(roomId)
+              Toast.makeText(context, "Unfollowed host", Toast.LENGTH_SHORT).show()
             }
           },
           colors = ButtonDefaults.buttonColors(containerColor = LivoRose)
@@ -480,9 +589,9 @@ private fun RoomsHubEntryRow(
   onClick: () -> Unit
 ) {
   Card(
-    shape = RoundedCornerShape(16.dp),
+    shape = RoundedCornerShape(14.dp),
     colors = CardDefaults.cardColors(containerColor = Color(0xFF0E1428)),
-    border = BorderStroke(0.9.dp, if (item.isLive) SpeakingGreen.copy(alpha = 0.45f) else DarkSurfaceBorder),
+    border = BorderStroke(0.8.dp, if (item.isLive) SpeakingGreen.copy(alpha = 0.4f) else DarkSurfaceBorder),
     modifier = Modifier
       .fillMaxWidth()
       .clickable(onClick = onClick)
@@ -490,20 +599,20 @@ private fun RoomsHubEntryRow(
   ) {
     Row(
       verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(12.dp),
+      horizontalArrangement = Arrangement.spacedBy(10.dp),
       modifier = Modifier
         .fillMaxWidth()
-        .padding(12.dp)
+        .padding(horizontal = 10.dp, vertical = 8.dp)
     ) {
-      // 4x4 Square Room DP
+      // Compact Square Room DP
       Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-          .size(64.dp)
+          .size(52.dp)
           .aspectRatio(1f)
-          .clip(RoundedCornerShape(14.dp))
+          .clip(RoundedCornerShape(12.dp))
           .background(Color(0xFF18203D))
-          .border(0.8.dp, LivoCyan.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+          .border(0.8.dp, LivoCyan.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
       ) {
         if (item.roomDp.isNotBlank()) {
           LivoMediaImage(
@@ -513,47 +622,87 @@ private fun RoomsHubEntryRow(
             modifier = Modifier.fillMaxSize()
           )
         } else {
-          LivoBrandLogo(size = 36.dp, showGlow = false)
+          LivoBrandLogo(size = 28.dp, showGlow = false)
         }
       }
 
-      Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(
-          text = item.roomName,
-          color = Color.White,
-          fontWeight = FontWeight.Bold,
-          fontSize = 14.5.sp,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis
-        )
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+      Column(
+        modifier = Modifier.weight(1f),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+      ) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+          Text(
+            text = item.roomName,
+            color = Color.White,
+            fontWeight = FontWeight.Bold,
+            fontSize = 13.5.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false)
+          )
+          if (item.countryFlag.isNotBlank()) {
+            Text(
+              text = item.countryFlag,
+              fontSize = 12.sp
+            )
+          }
+        }
+        if (item.description.isNotBlank()) {
+          Text(
+            text = item.description,
+            color = TextSecondary,
+            fontSize = 11.5.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+          )
+        }
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
           RoomStatusPill(isLive = item.isLive)
           if (item.roomNumber > 0L) {
             Text(
               text = "ID: ${item.roomNumber}",
               color = LivoCyanLight,
-              fontSize = 11.sp
-            )
-          }
-          if (item.isLive) {
-            Text(
-              text = "• ${item.listenersCount} online",
-              color = SpeakingGreen,
-              fontSize = 11.sp,
-              fontWeight = FontWeight.SemiBold
+              fontSize = 10.5.sp
             )
           }
         }
       }
 
+      Column(
+        horizontalAlignment = Alignment.End,
+        verticalArrangement = Arrangement.Center
+      ) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(3.dp),
+          modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (item.isLive) Color(0xFF064E3B).copy(alpha = 0.7f) else Color(0xFF1E293B))
+            .padding(horizontal = 7.dp, vertical = 3.dp)
+        ) {
+          Icon(
+            imageVector = Icons.Default.GraphicEq,
+            contentDescription = "Live user count",
+            tint = if (item.isLive) SpeakingGreen else Color(0xFF94A3B8),
+            modifier = Modifier.size(11.dp)
+          )
+          Text(
+            text = "${item.listenersCount}",
+            color = if (item.isLive) SpeakingGreen else Color(0xFFCBD5E1),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold
+          )
+        }
+      }
+
       if (trailingAction != null) {
         trailingAction()
-      } else {
-        Icon(
-          imageVector = Icons.Default.ChevronRight,
-          contentDescription = "Open ${item.roomName}",
-          tint = LivoCyanLight
-        )
       }
     }
   }
@@ -565,26 +714,26 @@ private fun RoomStatusPill(
   modifier: Modifier = Modifier
 ) {
   Surface(
-    shape = RoundedCornerShape(8.dp),
+    shape = RoundedCornerShape(7.dp),
     color = if (isLive) Color(0xCC064E3B) else Color(0xCC1E293B),
     border = BorderStroke(0.6.dp, if (isLive) SpeakingGreen.copy(alpha = 0.7f) else Color(0xFF475569)),
     modifier = modifier
   ) {
     Row(
       verticalAlignment = Alignment.CenterVertically,
-      modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+      modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
     ) {
       Box(
         modifier = Modifier
-          .size(5.dp)
+          .size(4.5.dp)
           .clip(CircleShape)
           .background(if (isLive) SpeakingGreen else Color(0xFF94A3B8))
       )
-      Spacer(modifier = Modifier.width(4.dp))
+      Spacer(modifier = Modifier.width(3.dp))
       Text(
         text = if (isLive) "LIVE" else "OFFLINE",
         color = if (isLive) SpeakingGreen else Color(0xFFCBD5E1),
-        fontSize = 8.5.sp,
+        fontSize = 8.sp,
         fontWeight = FontWeight.ExtraBold
       )
     }

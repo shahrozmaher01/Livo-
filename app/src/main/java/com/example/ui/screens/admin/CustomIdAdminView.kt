@@ -45,7 +45,8 @@ import java.util.Locale
 
 @Composable
 fun CustomIdAdminView(
-  panelRoleHint: String
+  panelRoleHint: String,
+  simplifiedSearchOnly: Boolean = false
 ) {
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
@@ -56,6 +57,7 @@ fun CustomIdAdminView(
   var roleLoaded by remember { mutableStateOf(false) }
 
   var searchQuery by remember { mutableStateOf("") }
+  var hasSearched by remember { mutableStateOf(false) }
   var searchResults by remember { mutableStateOf<List<CustomIdUserProfile>>(emptyList()) }
   var searchCursor by remember { mutableStateOf<DocumentSnapshot?>(null) }
   var searchHasMore by remember { mutableStateOf(false) }
@@ -87,8 +89,15 @@ fun CustomIdAdminView(
   val isSuperAdminOrOfficial = serverRole == "SUPER_ADMIN" || serverRole == "OFFICIAL"
 
   fun runSearch(reset: Boolean) {
+    if (simplifiedSearchOnly && searchQuery.isBlank()) {
+      hasSearched = false
+      searchResults = emptyList()
+      selectedUser = null
+      return
+    }
     scope.launch {
       isSearching = true
+      hasSearched = true
       val res = customIdRepo.searchUsersPaginated(
         rawQuery = searchQuery,
         pageLimit = 15L,
@@ -143,10 +152,12 @@ fun CustomIdAdminView(
     val resolved = customIdRepo.resolveServerAdminRole()
     if (resolved != "USER") serverRole = resolved
     roleLoaded = true
-    runSearch(reset = true)
-    loadHistory(null, reset = true)
-    if (resolved == "SUPER_ADMIN" || resolved == "OFFICIAL") {
-      customIdRepo.fetchFlaggedDuplicates(20L).onSuccess { flaggedDuplicates = it }
+    if (!simplifiedSearchOnly) {
+      runSearch(reset = true)
+      loadHistory(null, reset = true)
+      if (resolved == "SUPER_ADMIN" || resolved == "OFFICIAL") {
+        customIdRepo.fetchFlaggedDuplicates(20L).onSuccess { flaggedDuplicates = it }
+      }
     }
   }
 
@@ -181,35 +192,37 @@ fun CustomIdAdminView(
       .fillMaxSize()
       .testTag("custom_id_admin_screen")
   ) {
-    // Role & Spark-safe policy banner
-    item {
-      Card(
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = EnterpriseColors.SurfaceCard),
-        border = BorderStroke(1.dp, EnterpriseColors.GoldBorder),
-        modifier = Modifier.fillMaxWidth()
-      ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-          Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(Icons.Default.Badge, contentDescription = null, tint = EnterpriseColors.GoldBright)
+    // Role & Spark-safe policy banner (Official Panel only)
+    if (!simplifiedSearchOnly) {
+      item {
+        Card(
+          shape = RoundedCornerShape(14.dp),
+          colors = CardDefaults.cardColors(containerColor = EnterpriseColors.SurfaceCard),
+          border = BorderStroke(1.dp, EnterpriseColors.GoldBorder),
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              Icon(Icons.Default.Badge, contentDescription = null, tint = EnterpriseColors.GoldBright)
+              Text(
+                text = "Custom ID Management (Spark Firestore)",
+                color = EnterpriseColors.GoldBright,
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 15.sp
+              )
+            }
             Text(
-              text = "Custom ID Management (Spark Firestore)",
-              color = EnterpriseColors.GoldBright,
-              fontWeight = FontWeight.ExtraBold,
-              fontSize = 15.sp
+              text = "Role: $serverRole • Allowed range: $allowedRangeText" + if (!roleLoaded) " (verifying…)" else "",
+              color = EnterpriseColors.TextMain,
+              fontSize = 12.5.sp,
+              fontWeight = FontWeight.SemiBold
+            )
+            Text(
+              text = "Official: 1–3 digits • Manager: 4–5 digits • Super Admin: 6–8 digits. Leading zeros preserved. Registry IDs are permanently reserved and never reassigned.",
+              color = EnterpriseColors.TextMuted,
+              fontSize = 11.sp
             )
           }
-          Text(
-            text = "Role: $serverRole • Allowed range: $allowedRangeText" + if (!roleLoaded) " (verifying…)" else "",
-            color = EnterpriseColors.TextMain,
-            fontSize = 12.5.sp,
-            fontWeight = FontWeight.SemiBold
-          )
-          Text(
-            text = "Official: 1–3 digits • Manager: 4–5 digits • Super Admin: 6–8 digits. Leading zeros preserved. Registry IDs are permanently reserved and never reassigned.",
-            color = EnterpriseColors.TextMuted,
-            fontSize = 11.sp
-          )
         }
       }
     }
@@ -252,11 +265,23 @@ fun CustomIdAdminView(
         modifier = Modifier.fillMaxWidth()
       ) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-          Text("Find User (UID, Livo ID, or Username)", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+          Text(
+            text = if (simplifiedSearchOnly) "Search by ID" else "Find User (UID, Livo ID, or Username)",
+            color = EnterpriseColors.TextMain,
+            fontWeight = FontWeight.Bold,
+            fontSize = 13.sp
+          )
           Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
               value = searchQuery,
-              onValueChange = { searchQuery = it },
+              onValueChange = {
+                searchQuery = it
+                if (simplifiedSearchOnly && it.isBlank()) {
+                  hasSearched = false
+                  searchResults = emptyList()
+                  selectedUser = null
+                }
+              },
               placeholder = { Text("Enter UID, ID (e.g. 007), or name", fontSize = 12.sp) },
               colors = enterpriseTextFieldColors(),
               singleLine = true,
@@ -354,7 +379,15 @@ fun CustomIdAdminView(
               }
             }
           } else if (!isSearching) {
-            Text("No matching users loaded yet.", color = EnterpriseColors.TextMuted, fontSize = 11.5.sp)
+            Text(
+              text = if (simplifiedSearchOnly) {
+                if (hasSearched) "No matching user found for \"$searchQuery\"." else "Enter a Livo ID and tap Search."
+              } else {
+                "No matching users loaded yet."
+              },
+              color = EnterpriseColors.TextMuted,
+              fontSize = 11.5.sp
+            )
           }
         }
       }
@@ -599,8 +632,8 @@ fun CustomIdAdminView(
       }
     }
 
-    // Super Admin tools: Migration + Flagged Duplicates
-    if (isSuperAdminOrOfficial) {
+    // Super Admin tools: Migration + Flagged Duplicates (Official Panel only)
+    if (!simplifiedSearchOnly && isSuperAdminOrOfficial) {
       item {
         Card(
           shape = RoundedCornerShape(14.dp),
@@ -695,65 +728,67 @@ fun CustomIdAdminView(
       }
     }
 
-    // Recent Audit History (paginated)
-    item {
-      Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-        modifier = Modifier.fillMaxWidth()
-      ) {
-        Text(
-          text = if (selectedUser != null) "Audit Log (${selectedUser!!.username})" else "Recent Audit Log",
-          color = EnterpriseColors.TextMain,
-          fontWeight = FontWeight.Bold,
-          fontSize = 13.5.sp
-        )
-        TextButton(
-          onClick = { loadHistory(selectedUser?.uid, reset = true) },
-          modifier = Modifier.heightIn(min = 48.dp)
-        ) {
-          Text("Refresh", color = EnterpriseColors.Sky, fontSize = 11.5.sp)
-        }
-      }
-    }
-
-    if (auditHistory.isEmpty()) {
+    // Recent Audit History (paginated — Official Panel only)
+    if (!simplifiedSearchOnly) {
       item {
-        Text("No ID audit entries found yet.", color = EnterpriseColors.TextMuted, fontSize = 12.sp)
-      }
-    } else {
-      items(auditHistory, key = { it.id }) { row ->
-        Surface(
-          shape = RoundedCornerShape(10.dp),
-          color = EnterpriseColors.SurfaceCard,
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
           modifier = Modifier.fillMaxWidth()
         ) {
-          Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-              text = "${row.action} • ID ${row.livoId}",
-              color = EnterpriseColors.GoldBright,
-              fontWeight = FontWeight.Bold,
-              fontSize = 12.sp
-            )
-            Text(
-              text = "By ${row.byRole} (${row.byUid.take(10)}) • Target ${row.targetUid.take(10)}" +
-                if (row.atMillis > 0L) " • ${dateFormat.format(Date(row.atMillis))}" else "",
-              color = EnterpriseColors.Sky,
-              fontSize = 10.5.sp
-            )
-            if (row.details.isNotBlank()) {
-              Text(row.details, color = EnterpriseColors.TextMuted, fontSize = 10.5.sp)
-            }
+          Text(
+            text = if (selectedUser != null) "Audit Log (${selectedUser!!.username})" else "Recent Audit Log",
+            color = EnterpriseColors.TextMain,
+            fontWeight = FontWeight.Bold,
+            fontSize = 13.5.sp
+          )
+          TextButton(
+            onClick = { loadHistory(selectedUser?.uid, reset = true) },
+            modifier = Modifier.heightIn(min = 48.dp)
+          ) {
+            Text("Refresh", color = EnterpriseColors.Sky, fontSize = 11.5.sp)
           }
         }
       }
-      if (auditHasMore) {
+
+      if (auditHistory.isEmpty()) {
         item {
-          TextButton(
-            onClick = { loadHistory(selectedUser?.uid, reset = false) },
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+          Text("No ID audit entries found yet.", color = EnterpriseColors.TextMuted, fontSize = 12.sp)
+        }
+      } else {
+        items(auditHistory, key = { it.id }) { row ->
+          Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = EnterpriseColors.SurfaceCard,
+            modifier = Modifier.fillMaxWidth()
           ) {
-            Text("Load older audit logs", color = EnterpriseColors.Sky, fontSize = 12.sp)
+            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+              Text(
+                text = "${row.action} • ID ${row.livoId}",
+                color = EnterpriseColors.GoldBright,
+                fontWeight = FontWeight.Bold,
+                fontSize = 12.sp
+              )
+              Text(
+                text = "By ${row.byRole} (${row.byUid.take(10)}) • Target ${row.targetUid.take(10)}" +
+                  if (row.atMillis > 0L) " • ${dateFormat.format(Date(row.atMillis))}" else "",
+                color = EnterpriseColors.Sky,
+                fontSize = 10.5.sp
+              )
+              if (row.details.isNotBlank()) {
+                Text(row.details, color = EnterpriseColors.TextMuted, fontSize = 10.5.sp)
+              }
+            }
+          }
+        }
+        if (auditHasMore) {
+          item {
+            TextButton(
+              onClick = { loadHistory(selectedUser?.uid, reset = false) },
+              modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            ) {
+              Text("Load older audit logs", color = EnterpriseColors.Sky, fontSize = 12.sp)
+            }
           }
         }
       }

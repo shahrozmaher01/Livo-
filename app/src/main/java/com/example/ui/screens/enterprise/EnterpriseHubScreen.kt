@@ -44,7 +44,114 @@ private fun navIconFor(section: EnterpriseNavSection): ImageVector = when (secti
   EnterpriseNavSection.SETTINGS -> Icons.Default.Settings
 }
 
-private fun authorizedSectionsForPanel(panel: EnterprisePanelEntity): List<EnterpriseNavSection> {
+internal data class EnterpriseHierarchyScope(
+  val subordinatePanels: List<EnterprisePanelEntity>,
+  val scopedPanelIds: Set<String>,
+  val scopedUserIds: Set<String>,
+  val scopedBds: List<BdProfileEntity>,
+  val scopedAgencies: List<AgencyEntity>,
+  val scopedHosts: List<HostProfileEntity>
+)
+
+internal fun computeHierarchyScope(
+  activePanel: EnterprisePanelEntity,
+  allPanels: List<EnterprisePanelEntity>,
+  allBds: List<BdProfileEntity>,
+  allAgencies: List<AgencyEntity>,
+  allHosts: List<HostProfileEntity>
+): EnterpriseHierarchyScope {
+  if (activePanel.panelType == PanelType.OFFICIAL.name) {
+    return EnterpriseHierarchyScope(
+      subordinatePanels = allPanels.filter { it.hierarchyLevel > activePanel.hierarchyLevel },
+      scopedPanelIds = allPanels.map { it.panelId }.toSet(),
+      scopedUserIds = allPanels.map { it.userId }.toSet() + activePanel.userId,
+      scopedBds = allBds,
+      scopedAgencies = allAgencies,
+      scopedHosts = allHosts
+    )
+  }
+
+  // Strictly traverse direct descendants via parentPanelId or parentUserId
+  val visitedPanelIds = mutableSetOf(activePanel.panelId)
+  val visitedUserIds = mutableSetOf(activePanel.userId)
+  val descendants = mutableListOf<EnterprisePanelEntity>()
+  val queue = ArrayDeque<Pair<String, String>>()
+  queue.add(activePanel.panelId to activePanel.userId)
+
+  while (queue.isNotEmpty()) {
+    val (currPanelId, currUserId) = queue.removeFirst()
+    val children = allPanels.filter { candidate ->
+      candidate.panelId !in visitedPanelIds &&
+        candidate.hierarchyLevel > activePanel.hierarchyLevel &&
+        (candidate.parentPanelId == currPanelId ||
+          (!candidate.parentUserId.isNullOrBlank() && candidate.parentUserId == currUserId))
+    }
+    children.forEach { child ->
+      if (visitedPanelIds.add(child.panelId)) {
+        descendants.add(child)
+        visitedUserIds.add(child.userId)
+        queue.add(child.panelId to child.userId)
+      }
+    }
+  }
+
+  // BDs strictly under this hierarchy (self or descendants or explicitly assigned to self/descendant)
+  val scopedBds = allBds.filter { bd ->
+    bd.userId in visitedUserIds ||
+      bd.panelId in visitedPanelIds ||
+      (!bd.leaderUserId.isNullOrBlank() && bd.leaderUserId in visitedUserIds) ||
+      (!bd.assignedAdminUserId.isNullOrBlank() && bd.assignedAdminUserId in visitedUserIds)
+  }
+  val scopedBdIds = scopedBds.map { it.bdId }.toSet()
+  val allScopedUserIds = visitedUserIds + scopedBds.map { it.userId }
+
+  // Agencies strictly owned by self/descendants or linked to scoped BDs
+  val scopedAgencies = allAgencies.filter { ag ->
+    ag.ownerId in allScopedUserIds ||
+      (!ag.bdId.isNullOrBlank() && ag.bdId in scopedBdIds)
+  }
+  val scopedAgencyIds = scopedAgencies.map { it.id }.toSet()
+
+  // Hosts strictly belonging to scoped agencies, scoped BDs, or scoped panel/user IDs
+  val scopedHosts = allHosts.filter { hp ->
+    hp.hostUserId in allScopedUserIds ||
+      (!hp.panelId.isNullOrBlank() && hp.panelId in visitedPanelIds) ||
+      (!hp.bdId.isNullOrBlank() && hp.bdId in scopedBdIds) ||
+      (!hp.agencyId.isNullOrBlank() && hp.agencyId in scopedAgencyIds)
+  }
+
+  return EnterpriseHierarchyScope(
+    subordinatePanels = descendants,
+    scopedPanelIds = visitedPanelIds,
+    scopedUserIds = allScopedUserIds,
+    scopedBds = scopedBds,
+    scopedAgencies = scopedAgencies,
+    scopedHosts = scopedHosts
+  )
+}
+
+internal fun allowedSubordinatePanelTypesFor(panel: EnterprisePanelEntity): List<PanelType> {
+  val panelType = runCatching { PanelType.valueOf(panel.panelType) }.getOrDefault(PanelType.HOSTING)
+  if (panelType == PanelType.OFFICIAL) {
+    return PanelType.values().filter { it.hierarchyLevel > panel.hierarchyLevel }
+  }
+  val excludedForNonOfficial = setOf(
+    PanelType.ADMIN,
+    PanelType.ADMIN_LEADER,
+    PanelType.AGENCY,
+    PanelType.AGENCY_LEADER,
+    PanelType.HOSTING,
+    PanelType.COIN_RESELLER,
+    PanelType.SUPER_COIN_RESELLER
+  )
+  return PanelType.values().filter {
+    it.hierarchyLevel > panel.hierarchyLevel &&
+      (panelType != PanelType.MANAGER && panelType != PanelType.SUPER_ADMIN &&
+        panelType != PanelType.BD && panelType != PanelType.BD_LEADER || it !in excludedForNonOfficial)
+  }
+}
+
+internal fun authorizedSectionsForPanel(panel: EnterprisePanelEntity): List<EnterpriseNavSection> {
   val panelType = runCatching { PanelType.valueOf(panel.panelType) }.getOrDefault(PanelType.HOSTING)
   val perms = if (panelType == PanelType.OFFICIAL) EnterprisePermission.ALL else EnterprisePermission.fromCsv(panel.permissionsCsv)
 
@@ -52,16 +159,9 @@ private fun authorizedSectionsForPanel(panel: EnterprisePanelEntity): List<Enter
   when (panelType) {
     PanelType.OFFICIAL -> return EnterpriseNavSection.values().toList()
     PanelType.MANAGER, PanelType.SUPER_ADMIN -> {
-      list += EnterpriseNavSection.MANAGEMENT
-      if (perms.contains(EnterprisePermission.USER_MANAGEMENT)) list += EnterpriseNavSection.USERS
       if (perms.contains(EnterprisePermission.AGENCY_MANAGEMENT)) list += EnterpriseNavSection.AGENCIES
       list += EnterpriseNavSection.BD
       if (perms.contains(EnterprisePermission.HOST_MANAGEMENT)) list += EnterpriseNavSection.HOSTING
-      if (perms.contains(EnterprisePermission.COIN_MANAGEMENT)) list += EnterpriseNavSection.COIN_RESELLERS
-      if (perms.contains(EnterprisePermission.FINANCIAL_ACCESS)) list += EnterpriseNavSection.FINANCE
-      list += EnterpriseNavSection.REQUESTS
-      if (perms.contains(EnterprisePermission.REPORTS_ACCESS)) list += EnterpriseNavSection.REPORTS
-      list += EnterpriseNavSection.NOTIFICATIONS
       list += EnterpriseNavSection.SETTINGS
     }
     PanelType.ADMIN, PanelType.ADMIN_LEADER -> {
@@ -74,10 +174,7 @@ private fun authorizedSectionsForPanel(panel: EnterprisePanelEntity): List<Enter
     PanelType.BD, PanelType.BD_LEADER -> {
       list += EnterpriseNavSection.BD
       list += EnterpriseNavSection.AGENCIES
-      if (perms.contains(EnterprisePermission.FINANCIAL_ACCESS)) list += EnterpriseNavSection.FINANCE
-      list += EnterpriseNavSection.REQUESTS
-      if (perms.contains(EnterprisePermission.REPORTS_ACCESS)) list += EnterpriseNavSection.REPORTS
-      list += EnterpriseNavSection.NOTIFICATIONS
+      list += EnterpriseNavSection.SETTINGS
     }
     PanelType.AGENCY, PanelType.AGENCY_LEADER -> {
       list += EnterpriseNavSection.AGENCIES
@@ -225,6 +322,9 @@ fun EnterpriseHubScreen(
     )
   }
   val activePanel = myActivePanels.firstOrNull { it.panelId == selectedPanelId } ?: myActivePanels.first()
+  val hierarchyScope = remember(activePanel, allPanels, bdProfiles, allAgencies, hostProfiles) {
+    computeHierarchyScope(activePanel, allPanels, bdProfiles, allAgencies, hostProfiles)
+  }
   val authorizedSections = remember(activePanel) { authorizedSectionsForPanel(activePanel) }
   var currentSection by remember(activePanel.panelId) { mutableStateOf(authorizedSections.first()) }
   val sectionHistory = remember(activePanel.panelId) { mutableStateListOf<EnterpriseNavSection>() }
@@ -482,19 +582,37 @@ fun EnterpriseHubScreen(
                   onRefreshMetrics = { refreshTrigger++ }
                 )
                 PanelType.ASSISTANT_OFFICIAL.name -> AssistantOfficialPanelScreen(repository)
-                PanelType.BD.name, PanelType.BD_LEADER.name -> BdOperationsView(activePanel, repository, bdProfiles, allAgencies)
-                PanelType.AGENCY.name, PanelType.AGENCY_LEADER.name -> AgencyOperationsView(activePanel, repository, allAgencies, hostProfiles)
-                PanelType.HOSTING.name -> HostingOperationsView(activePanel, repository, hostProfiles, allAgencies)
+                PanelType.BD.name, PanelType.BD_LEADER.name -> BdOperationsView(activePanel, repository, hierarchyScope.scopedBds, hierarchyScope.scopedAgencies)
+                PanelType.AGENCY.name, PanelType.AGENCY_LEADER.name -> AgencyOperationsView(activePanel, repository, hierarchyScope.scopedAgencies, hierarchyScope.scopedHosts)
+                PanelType.HOSTING.name -> HostingOperationsView(activePanel, repository, hierarchyScope.scopedHosts, hierarchyScope.scopedAgencies)
                 PanelType.COIN_RESELLER.name, PanelType.SUPER_COIN_RESELLER.name -> CoinResellerOperationsView(activePanel, repository, resellerProfiles, ledger)
-                else -> ManagementTierView(activePanel, repository, allPanels, allUsers, allRooms, allReports, departments)
+                else -> ManagementTierView(
+                  activePanel = activePanel,
+                  repository = repository,
+                  allPanels = hierarchyScope.subordinatePanels,
+                  allUsers = allUsers,
+                  allRooms = allRooms,
+                  allReports = allReports,
+                  departments = departments,
+                  isPreScoped = true
+                )
               }
             }
             EnterpriseNavSection.MANAGEMENT, EnterpriseNavSection.USERS -> {
-              ManagementTierView(activePanel, repository, allPanels, allUsers, allRooms, allReports, departments)
+              ManagementTierView(
+                activePanel = activePanel,
+                repository = repository,
+                allPanels = hierarchyScope.subordinatePanels,
+                allUsers = allUsers,
+                allRooms = allRooms,
+                allReports = allReports,
+                departments = departments,
+                isPreScoped = true
+              )
             }
-            EnterpriseNavSection.BD -> BdOperationsView(activePanel, repository, bdProfiles, allAgencies)
-            EnterpriseNavSection.AGENCIES -> AgencyOperationsView(activePanel, repository, allAgencies, hostProfiles)
-            EnterpriseNavSection.HOSTING -> HostingOperationsView(activePanel, repository, hostProfiles, allAgencies)
+            EnterpriseNavSection.BD -> BdOperationsView(activePanel, repository, hierarchyScope.scopedBds, hierarchyScope.scopedAgencies)
+            EnterpriseNavSection.AGENCIES -> AgencyOperationsView(activePanel, repository, hierarchyScope.scopedAgencies, hierarchyScope.scopedHosts)
+            EnterpriseNavSection.HOSTING -> HostingOperationsView(activePanel, repository, hierarchyScope.scopedHosts, hierarchyScope.scopedAgencies)
             EnterpriseNavSection.COIN_RESELLERS -> CoinResellerOperationsView(activePanel, repository, resellerProfiles, ledger)
             EnterpriseNavSection.FINANCE -> FinanceAndCommissionsView(activePanel, repository, ledger, commissionPlans, commissionRecords)
             EnterpriseNavSection.REQUESTS -> WorkflowRequestsView(activePanel, repository, workflowRequests)
@@ -560,20 +678,24 @@ fun EnterpriseHubScreen(
                     else -> AssistantOfficialPanelScreen(repository)
                   }
                 }
-              } else if (activePanel.panelType == PanelType.MANAGER.name || activePanel.panelType == PanelType.SUPER_ADMIN.name) {
+              } else if (
+                activePanel.panelType == PanelType.MANAGER.name ||
+                activePanel.panelType == PanelType.SUPER_ADMIN.name ||
+                activePanel.panelType == PanelType.BD.name ||
+                activePanel.panelType == PanelType.BD_LEADER.name
+              ) {
                 val isSuper = activePanel.panelType == PanelType.SUPER_ADMIN.name || currentUser?.role == UserRole.SUPER_ADMIN
-                val subtabs = remember(canManageBanners) {
+                val isBdPanel = activePanel.panelType == PanelType.BD.name || activePanel.panelType == PanelType.BD_LEADER.name
+                val roleHint = when (activePanel.panelType) {
+                  PanelType.SUPER_ADMIN.name -> "SUPER_ADMIN"
+                  PanelType.BD.name, PanelType.BD_LEADER.name -> "BD"
+                  else -> "MANAGER"
+                }
+                val subtabs = remember(canManageBanners, isBdPanel) {
                   buildList {
                     add("Decorations")
                     add("Custom IDs")
-                    add("Media/Games/Emoji")
-                    add("LIVO Moderation")
-                    add("Security & Audit")
-                    add("CP Config")
-                    add("VIP Config")
-                    add("Gifts")
-                    add("Room Games")
-                    if (canManageBanners) add("Home Banners")
+                    if (!isBdPanel && canManageBanners) add("Home Banners")
                   }
                 }
                 val safeIdx = ownerToolTab.coerceIn(0, subtabs.lastIndex)
@@ -584,22 +706,27 @@ fun EnterpriseHubScreen(
                     contentColor = EnterpriseColors.GoldBright
                   ) {
                     subtabs.forEachIndexed { idx, lbl ->
-                      Tab(selected = safeIdx == idx, onClick = { ownerToolTab = idx }, text = { Text(lbl, fontSize = 11.sp) })
+                      Tab(
+                        selected = safeIdx == idx,
+                        onClick = { ownerToolTab = idx },
+                        text = { Text(lbl, fontSize = 11.sp) },
+                        modifier = Modifier.testTag("settings_subtab_${lbl.lowercase().replace(" ", "_")}")
+                      )
                     }
                   }
                   when (subtabs[safeIdx]) {
-                    "Decorations" -> ManagerAssetStudioView(repository, isOwnerOrSuperAdmin = isSuper)
-                    "Custom IDs" -> CustomIdAdminView(panelRoleHint = if (isSuper) "SUPER_ADMIN" else "MANAGER")
-                    "Media/Games/Emoji" -> ManagerOperationsStudioView(repository, isOwnerOrSuperAdmin = isSuper)
-                    "LIVO Moderation" -> LivoModerationAdminView(repository)
-                    "CP Config" -> CpConfigAdminView(repository)
-                    "VIP Config" -> VipConfigAdminView(repository)
-                    "Gifts" -> OfficialGiftAdminView(repository)
-                    "Room Games" -> OfficialGamesAdminView(repository)
+                    "Decorations" -> ManagerAssetStudioView(
+                      repository = repository,
+                      isOwnerOrSuperAdmin = isSuper,
+                      restrictedSendOnly = true
+                    )
+                    "Custom IDs" -> CustomIdAdminView(
+                      panelRoleHint = roleHint,
+                      simplifiedSearchOnly = true
+                    )
                     "Home Banners" -> LazyColumn(contentPadding = PaddingValues(14.dp), modifier = Modifier.fillMaxSize()) {
                       item { BannerManagementSection(repository, isOfficialOwner = false) }
                     }
-                    else -> NotificationsAndSecurityView(false, activePanel, repository, notifications, announcements, loginSessions, auditLogs)
                   }
                 }
               } else {

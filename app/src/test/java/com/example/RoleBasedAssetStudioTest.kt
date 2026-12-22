@@ -1,12 +1,19 @@
 package com.example
 
 import android.content.Context
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.audio.VoiceEngine
 import com.example.data.local.LivoDatabase
 import com.example.data.model.*
 import com.example.data.repository.LivoRepository
+import com.example.ui.screens.admin.RoleBasedAssetStudioView
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -16,6 +23,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -24,6 +32,9 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], qualifiers = "w412dp-h915dp")
 class RoleBasedAssetStudioTest {
+
+  @get:Rule
+  val composeRule = createComposeRule()
 
   private lateinit var context: Context
   private lateinit var database: LivoDatabase
@@ -311,5 +322,128 @@ class RoleBasedAssetStudioTest {
     assertTrue(equipAfterRevoke.isFailure)
     assertTrue(equipAfterRevoke.exceptionOrNull() is SecurityException)
     assertEquals(0, repository.vip.getMaxVipLevelAllowedForActor(revokedAo))
+  }
+
+  @Test
+  fun multiRoleDecorationVisibilityAndSendEnforcement() = runBlocking {
+    signInAsOfficial()
+
+    val aoUser = createUserWithRole("mao@livo.test", "Multi AO", 4001L, UserRole.USER)
+    repository.roleAssets.assignAssistantOfficialByLivoId(aoUser.livoId, dailySendLimit = 20, maxVipLevel = 3)
+    val mgrUser = createUserWithRole("mmgr@livo.test", "Multi Mgr", 4002L, UserRole.MANAGER)
+    val saUser = createUserWithRole("msa@livo.test", "Multi SA", 4003L, UserRole.SUPER_ADMIN)
+    val bdUser = createUserWithRole("mbd@livo.test", "Multi BD", 4004L, UserRole.BD)
+    val normalUser = createUserWithRole("muser@livo.test", "Multi User", 4005L, UserRole.USER)
+
+    // Create a multi-role decoration ONLY for ASSISTANT_OFFICIAL and MANAGER
+    val sharedTargets = RoleAssetTarget.encodeTargetRoles(
+      listOf(RoleAssetTarget.ASSISTANT_OFFICIAL, RoleAssetTarget.MANAGER)
+    )
+    assertEquals("ASSISTANT_OFFICIAL,MANAGER", sharedTargets)
+
+    val sharedFrame = repository.roleAssets.saveRoleAsset(
+      RoleAssetEntity(
+        assetId = "multi_ao_mgr_frame",
+        assetName = "Shared Command Frame",
+        assetType = RoleAssetType.FRAME,
+        targetRole = sharedTargets,
+        coinPrice = 200L,
+        durationDays = 30
+      ),
+      publishNow = true
+    ).getOrThrow()
+
+    // Visible ONLY in ASSISTANT_OFFICIAL and MANAGER queries, NOT SUPER_ADMIN, BD, or STORE
+    assertEquals(listOf(sharedFrame.assetId), repository.roleAssets.observeRoleAssets("ASSISTANT_OFFICIAL").first().map { it.assetId })
+    assertEquals(listOf(sharedFrame.assetId), repository.roleAssets.observeRoleAssets("MANAGER").first().map { it.assetId })
+    assertTrue(repository.roleAssets.observeRoleAssets("SUPER_ADMIN").first().isEmpty())
+    assertTrue(repository.roleAssets.observeRoleAssets("BD").first().isEmpty())
+    assertTrue(repository.roleAssets.observePublishedStoreRoleAssets().first().isEmpty())
+
+    // Create a MANAGER + STORE decoration
+    val mgrStoreFrame = repository.roleAssets.saveRoleAsset(
+      RoleAssetEntity(
+        assetId = "multi_mgr_store_frame",
+        assetName = "Manager Store Frame",
+        assetType = RoleAssetType.FRAME,
+        targetRole = RoleAssetTarget.encodeTargetRoles(listOf(RoleAssetTarget.MANAGER, RoleAssetTarget.STORE)),
+        coinPrice = 150L,
+        durationDays = 30
+      ),
+      publishNow = true
+    ).getOrThrow()
+
+    assertTrue(repository.roleAssets.observePublishedStoreRoleAssets().first().any { it.assetId == mgrStoreFrame.assetId })
+    assertTrue(repository.roleAssets.observeRoleAssets("MANAGER").first().any { it.assetId == mgrStoreFrame.assetId })
+    assertFalse(repository.roleAssets.observeRoleAssets("ASSISTANT_OFFICIAL").first().any { it.assetId == mgrStoreFrame.assetId })
+    assertFalse(repository.roleAssets.observeRoleAssets("BD").first().any { it.assetId == mgrStoreFrame.assetId })
+
+    // Ensure Super Admin has canSendAssets so sender check isolates targetRoles membership
+    signInAsOfficial()
+    repository.roleAssets.updateRolePermissions(
+      RolePermissionConfigEntity(roleKey = "SUPER_ADMIN", canCreateAssets = true, canPublishAssets = true, canSendAssets = true)
+    )
+    repository.roleAssets.updateRolePermissions(
+      RolePermissionConfigEntity(roleKey = "BD", canCreateAssets = false, canPublishAssets = false, canSendAssets = true)
+    )
+
+    // 1. Assistant Official CAN send sharedFrame to Manager & AO, CANNOT send to SA/BD/User, CANNOT send mgrStoreFrame
+    repository.loginWithGoogle("mao@livo.test", "Multi AO", "")
+    assertTrue(repository.roleAssets.sendRoleAssetToUser(mgrUser.livoId, sharedFrame.assetId).isSuccess)
+    assertTrue(repository.roleAssets.sendRoleAssetToUser(aoUser.livoId, sharedFrame.assetId).isSuccess)
+    assertTrue(repository.roleAssets.sendRoleAssetToUser(saUser.livoId, sharedFrame.assetId).exceptionOrNull() is SecurityException)
+    assertTrue(repository.roleAssets.sendRoleAssetToUser(bdUser.livoId, sharedFrame.assetId).exceptionOrNull() is SecurityException)
+    assertTrue(repository.roleAssets.sendRoleAssetToUser(normalUser.livoId, sharedFrame.assetId).exceptionOrNull() is SecurityException)
+    assertTrue(repository.roleAssets.sendRoleAssetToUser(mgrUser.livoId, mgrStoreFrame.assetId).exceptionOrNull() is SecurityException)
+
+    // 2. Manager CAN send both sharedFrame and mgrStoreFrame
+    repository.loginWithGoogle("mmgr@livo.test", "Multi Mgr", "")
+    assertTrue(repository.roleAssets.sendRoleAssetToUser(aoUser.livoId, sharedFrame.assetId).isSuccess)
+    assertTrue(repository.roleAssets.sendRoleAssetToUser(normalUser.livoId, mgrStoreFrame.assetId).isSuccess)
+
+    // 3. Super Admin and BD CANNOT send sharedFrame (even with canSendAssets = true) because they were NOT selected
+    repository.loginWithGoogle("msa@livo.test", "Multi SA", "")
+    assertTrue(repository.roleAssets.sendRoleAssetToUser(aoUser.livoId, sharedFrame.assetId).exceptionOrNull() is SecurityException)
+    repository.loginWithGoogle("mbd@livo.test", "Multi BD", "")
+    assertTrue(repository.roleAssets.sendRoleAssetToUser(mgrUser.livoId, sharedFrame.assetId).exceptionOrNull() is SecurityException)
+
+    // 4. Normal user CAN buy mgrStoreFrame from Store, CANNOT buy sharedFrame
+    repository.loginWithGoogle("muser@livo.test", "Multi User", "")
+    assertTrue(repository.roleAssets.purchaseStoreRoleAsset(sharedFrame.assetId).exceptionOrNull() is SecurityException)
+    assertTrue(repository.roleAssets.purchaseStoreRoleAsset(mgrStoreFrame.assetId).isSuccess)
+  }
+
+  @Test
+  fun multiSelectRolePickerKeepsPreviousSelections() {
+    runBlocking { signInAsOfficial() }
+
+    composeRule.setContent {
+      RoleBasedAssetStudioView(repository = repository, lockedTargetRole = null)
+    }
+
+    // Default starts with 1 role selected (Assistant Official)
+    composeRule.onNodeWithText("1. Select Target Roles (1 selected)").assertIsDisplayed()
+
+    // Select Manager and BD without deselecting Assistant Official
+    composeRule.onNodeWithTag("role_tab_MANAGER").performClick()
+    composeRule.onNodeWithText("1. Select Target Roles (2 selected)").assertIsDisplayed()
+
+    composeRule.onNodeWithTag("role_tab_BD").performClick()
+    composeRule.onNodeWithText("1. Select Target Roles (3 selected)").assertIsDisplayed()
+    composeRule.onNodeWithText("Target Roles (3): Assistant Official, Manager, BD").assertIsDisplayed()
+
+    // Typing an asset name and selecting another role must NOT wipe the form
+    composeRule.onNodeWithTag("role_asset_name_input").performTextInput("Royal Multi Frame")
+    composeRule.onNodeWithTag("role_tab_STORE").performClick()
+    composeRule.onNodeWithText("1. Select Target Roles (4 selected)").assertIsDisplayed()
+    composeRule.onNodeWithText("Royal Multi Frame").assertIsDisplayed()
+
+    // Select All picks all 5 roles
+    composeRule.onNodeWithTag("role_select_all_btn").performClick()
+    composeRule.onNodeWithText("1. Select Target Roles (5 selected)").assertIsDisplayed()
+
+    // Deselecting one role reduces count cleanly while keeping the other 4
+    composeRule.onNodeWithTag("role_tab_SUPER_ADMIN").performClick()
+    composeRule.onNodeWithText("1. Select Target Roles (4 selected)").assertIsDisplayed()
   }
 }

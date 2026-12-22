@@ -80,8 +80,8 @@ fun RoomChatStream(
 
   LazyColumn(
     state = listState,
-    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-    verticalArrangement = Arrangement.spacedBy(6.dp),
+    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+    verticalArrangement = Arrangement.spacedBy(8.dp),
     modifier = modifier
       .fillMaxWidth()
       .testTag("room_chat_list")
@@ -347,9 +347,9 @@ fun RoomChatStream(
 
           val hasCustomBubble = !msg.isPinned && senderBubble != null
           val bubbleContentPadding = if (hasCustomBubble) {
-            PaddingValues(horizontal = 18.dp, vertical = 10.dp)
+            PaddingValues(horizontal = 20.dp, vertical = 12.dp)
           } else {
-            PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+            PaddingValues(horizontal = 14.dp, vertical = 10.dp)
           }
 
           Column(
@@ -436,35 +436,43 @@ fun RoomChatStream(
               }
             }
 
-            // Part 2: Bubble containing ONLY the message text, sized to content (no awkward stretch).
-            NinePatchChatBubble(
-              bubble = if (msg.isPinned) null else senderBubble,
-              fallbackBgColor = if (msg.isPinned) Color(0x99241C4A) else Color(0x990B0E1E),
-              contentPadding = bubbleContentPadding,
+            // Part 2: Dynamically auto-resizing bubble containing the FULL message text.
+            BoxWithConstraints(
               modifier = Modifier
+                .fillMaxWidth()
                 .padding(start = 30.dp)
-                .widthIn(min = 64.dp, max = 270.dp)
-            ) { resolvedTextTint ->
-              val isLightText = resolvedTextTint == Color.White ||
-                (resolvedTextTint.red * 0.299f + resolvedTextTint.green * 0.587f + resolvedTextTint.blue * 0.114f) > 0.6f
-              Text(
-                text = msg.content,
-                color = resolvedTextTint,
-                fontSize = 13.sp,
-                fontWeight = if (hasCustomBubble) FontWeight.SemiBold else FontWeight.Normal,
-                lineHeight = 18.sp,
-                style = if (hasCustomBubble && isLightText) {
-                  TextStyle(
-                    shadow = Shadow(
-                      color = Color.Black.copy(alpha = 0.55f),
-                      offset = Offset(0f, 1f),
-                      blurRadius = 3f
+            ) {
+              val responsiveMaxWidth = maxWidth.coerceAtLeast(160.dp)
+              NinePatchChatBubble(
+                bubble = if (msg.isPinned) null else senderBubble,
+                fallbackBgColor = if (msg.isPinned) Color(0x99241C4A) else Color(0x990B0E1E),
+                contentPadding = bubbleContentPadding,
+                modifier = Modifier
+                  .widthIn(min = 64.dp, max = responsiveMaxWidth)
+                  .testTag("room_chat_bubble_${msg.id}")
+              ) { resolvedTextTint ->
+                val isLightText = resolvedTextTint == Color.White ||
+                  (resolvedTextTint.red * 0.299f + resolvedTextTint.green * 0.587f + resolvedTextTint.blue * 0.114f) > 0.6f
+                Text(
+                  text = msg.content,
+                  color = resolvedTextTint,
+                  fontSize = 13.5.sp,
+                  fontWeight = if (hasCustomBubble) FontWeight.SemiBold else FontWeight.Normal,
+                  lineHeight = 19.sp,
+                  softWrap = true,
+                  style = if (hasCustomBubble && isLightText) {
+                    TextStyle(
+                      shadow = Shadow(
+                        color = Color.Black.copy(alpha = 0.55f),
+                        offset = Offset(0f, 1f),
+                        blurRadius = 3f
+                      )
                     )
-                  )
-                } else {
-                  TextStyle.Default
-                }
-              )
+                  } else {
+                    TextStyle.Default
+                  }
+                )
+              }
             }
 
             val mentions = remember(msg.content) {

@@ -102,6 +102,9 @@ interface UserDao {
   @Query("SELECT * FROM follows WHERE followerId = :userId")
   suspend fun getFollowingRows(userId: String): List<FollowEntity>
 
+  @Query("SELECT followingId FROM follows WHERE followerId = :userId")
+  fun observeFollowingIds(userId: String): Flow<List<String>>
+
   @Query("SELECT * FROM follows WHERE followingId = :userId")
   suspend fun getFollowerRows(userId: String): List<FollowEntity>
 
@@ -165,8 +168,11 @@ interface RoomDao {
   @Query("SELECT * FROM rooms WHERE ownerId = :ownerId ORDER BY isActive DESC, reopenedAt DESC, createdAt DESC LIMIT 1")
   fun observeRoomByOwnerAnyStatus(ownerId: String): Flow<RoomEntity?>
 
-  @Query("SELECT * FROM rooms WHERE (isActive = 1 AND status = 'ACTIVE') AND (roomNumber = :number OR title LIKE '%' || :query || '%')")
+  @Query("SELECT * FROM rooms WHERE (isActive = 1 AND status = 'ACTIVE') AND (roomNumber = :number OR ownerLivoId = :number OR title LIKE '%' || :query || '%')")
   suspend fun searchRooms(number: Long, query: String): List<RoomEntity>
+
+  @Query("SELECT * FROM rooms WHERE (roomNumber = :number OR ownerLivoId = :number) ORDER BY isActive DESC, reopenedAt DESC, createdAt DESC LIMIT 1")
+  suspend fun getRoomByNumberOrOwnerLivoId(number: Long): RoomEntity?
 
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun insertRoom(room: RoomEntity)

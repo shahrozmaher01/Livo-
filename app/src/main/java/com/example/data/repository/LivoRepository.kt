@@ -371,11 +371,53 @@ class LivoRepository(
   }
 
   suspend fun getRoomByNumber(roomNumber: Long): RoomEntity? = withContext(Dispatchers.IO) {
-    database.roomDao().getAllRooms().firstOrNull { it.roomNumber == roomNumber && it.isActive && it.status == "ACTIVE" }
+    database.roomDao().getAllRooms().firstOrNull {
+      (it.roomNumber == roomNumber || it.ownerLivoId == roomNumber) && it.isActive && it.status == "ACTIVE"
+    }
+  }
+
+  suspend fun getRoomForUser(user: UserEntity): RoomEntity? = withContext(Dispatchers.IO) {
+    user.ownedRoomId?.let { database.roomDao().getRoomById(it) }
+      ?: database.roomDao().getRoomByOwnerAnyStatus(user.id)
+      ?: database.roomDao().getRoomByNumberOrOwnerLivoId(user.livoId)
+  }
+
+  /**
+   * Migrates existing rooms so every room's roomNumber strictly equals its owner's livoId
+   * without deleting any rooms, seats, or messages.
+   */
+  suspend fun syncRoomNumbersWithOwnerLivoIds(): Int = withContext(Dispatchers.IO) {
+    val rooms = database.roomDao().getAllRooms()
+    var migratedCount = 0
+    for (room in rooms) {
+      val owner = database.userDao().getUserById(room.ownerId)
+      val targetLivoId = owner?.livoId?.takeIf { it > 0L } ?: room.ownerLivoId.takeIf { it > 0L } ?: continue
+      val needsRoomUpdate = room.roomNumber != targetLivoId || room.ownerLivoId != targetLivoId
+      if (needsRoomUpdate) {
+        val updated = room.copy(
+          roomNumber = targetLivoId,
+          ownerLivoId = targetLivoId,
+          ownerCountryFlag = room.ownerCountryFlag.ifBlank { owner?.countryFlag.orEmpty() }
+        )
+        database.roomDao().updateRoom(updated)
+        runCatching {
+          cloudSyncEngine.writers.updateRoomFields(
+            roomId = room.id,
+            updates = mapOf(
+              "roomNumber" to targetLivoId,
+              "ownerLivoId" to targetLivoId
+            )
+          )
+        }
+        migratedCount++
+      }
+    }
+    migratedCount
   }
 
   suspend fun refreshHomeRooms(): Boolean = withContext(Dispatchers.IO) {
     val synced = cloudSyncEngine.refreshActiveRoomsFromCloud()
+    runCatching { syncRoomNumbersWithOwnerLivoIds() }
     detectAndCleanupInactiveRooms()
     banners.pruneExpiredBanners()
     synced
@@ -1125,6 +1167,8 @@ class LivoRepository(
       val resolvedDpExisting = if (coverUrl.isNotBlank()) coverUrl else existingOwnRoom.coverUrl
       val resolvedBgExisting = if (backgroundUrl.isNotBlank()) backgroundUrl else existingOwnRoom.backgroundUrl
       val reopened = existingOwnRoom.copy(
+        roomNumber = if (user.livoId > 0L) user.livoId else existingOwnRoom.roomNumber,
+        ownerLivoId = if (user.livoId > 0L) user.livoId else existingOwnRoom.ownerLivoId,
         title = trimmedTitle,
         category = category,
         announcement = announcement.ifBlank { existingOwnRoom.announcement },
@@ -1132,6 +1176,7 @@ class LivoRepository(
         dpBase64 = if (resolvedDpExisting.startsWith("data:image/", ignoreCase = true)) resolvedDpExisting else existingOwnRoom.dpBase64,
         backgroundUrl = resolvedBgExisting,
         coverBase64 = if (resolvedBgExisting.startsWith("data:image/", ignoreCase = true)) resolvedBgExisting else existingOwnRoom.coverBase64,
+        ownerCountryFlag = existingOwnRoom.ownerCountryFlag.ifBlank { user.countryFlag },
         isActive = true,
         status = "ACTIVE",
         reopenedAt = nowReopen,
@@ -1154,7 +1199,7 @@ class LivoRepository(
       return@withContext database.roomDao().getRoomById(reopened.id) ?: reopened
     }
 
-    val roomNumber = 100000L + Random.nextInt(900000)
+    val roomNumber = if (user.livoId > 0L) user.livoId else (100000L + Random.nextInt(900000))
     val now = System.currentTimeMillis()
     val resolvedDp = coverUrl.ifBlank { user.avatarUrl.ifBlank { user.photoBase64 } }
     val resolvedDpB64 = if (resolvedDp.startsWith("data:image/", ignoreCase = true)) resolvedDp else ""
@@ -1693,7 +1738,9 @@ class LivoRepository(
     val isLive: Boolean,
     val listenersCount: Int,
     val roomNumber: Long,
-    val timestamp: Long
+    val timestamp: Long,
+    val description: String = "",
+    val countryFlag: String = ""
   )
 
   fun observeMyRoom(userId: String): Flow<RoomEntity?> =
@@ -1708,10 +1755,22 @@ class LivoRepository(
       ?: database.roomDao().getRoomByOwnerAnyStatus(user.id)
     if (existing != null) {
       val now = System.currentTimeMillis()
+      val syncedNumber = if (user.livoId > 0L) user.livoId else existing.roomNumber
       val reopened = if (!existing.isActive || existing.status != "ACTIVE") {
-        existing.copy(isActive = true, status = "ACTIVE", reopenedAt = now, lastHeartbeatAt = now)
+        existing.copy(
+          roomNumber = syncedNumber,
+          ownerLivoId = syncedNumber,
+          isActive = true,
+          status = "ACTIVE",
+          reopenedAt = now,
+          lastHeartbeatAt = now
+        )
       } else {
-        existing.copy(lastHeartbeatAt = now)
+        existing.copy(
+          roomNumber = syncedNumber,
+          ownerLivoId = syncedNumber,
+          lastHeartbeatAt = now
+        )
       }
       database.roomDao().insertRoom(reopened)
       if (user.ownedRoomId != reopened.id) {
@@ -1785,22 +1844,30 @@ class LivoRepository(
 
   fun observeFollowedRoomsWithDetails(userId: String): Flow<List<RoomSummaryCardItem>> =
     combine(
-      database.followedRecentRoomDao().observeFollowedRooms(userId),
-      database.roomDao().observeAllRooms()
-    ) { followed, rooms ->
-      val roomMap = rooms.associateBy { it.id }
-      followed.map { f ->
-        val r = roomMap[f.roomId]
-        val isLive = r != null && r.isActive && r.status == "ACTIVE" && r.listenersCount >= 1
+      database.userDao().observeFollowingIds(userId),
+      database.roomDao().observeAllRooms(),
+      database.userDao().observeAllUsers()
+    ) { followedUserIds, rooms, users ->
+      val followedSet = followedUserIds.toSet()
+      val usersById = users.associateBy { it.id }
+      rooms.filter { room ->
+        room.ownerId in followedSet && room.status != "DELETED"
+      }.map { r ->
+        val owner = usersById[r.ownerId]
+        val isLive = r.isActive && r.status == "ACTIVE" && r.listenersCount >= 1
+        val syncedNumber = owner?.livoId?.takeIf { it > 0L } ?: r.ownerLivoId.takeIf { it > 0L } ?: r.roomNumber
+        val flag = r.ownerCountryFlag.ifBlank { owner?.countryFlag.orEmpty() }
         RoomSummaryCardItem(
-          roomId = f.roomId,
-          roomName = r?.title?.ifBlank { f.roomName } ?: f.roomName,
-          roomDp = r?.let { it.dpBase64.ifBlank { it.coverUrl } }.orEmpty().ifBlank { f.roomImage },
-          ownerUid = r?.ownerId ?: f.ownerUid,
+          roomId = r.id,
+          roomName = r.title,
+          roomDp = r.dpBase64.ifBlank { r.coverUrl }.ifBlank { owner?.avatarUrl.orEmpty() },
+          ownerUid = r.ownerId,
           isLive = isLive,
-          listenersCount = if (isLive) (r?.listenersCount ?: 0) else 0,
-          roomNumber = r?.roomNumber ?: 0L,
-          timestamp = f.followedAt
+          listenersCount = if (isLive) r.listenersCount else 0,
+          roomNumber = syncedNumber,
+          timestamp = r.lastHeartbeatAt.coerceAtLeast(r.createdAt),
+          description = r.announcement,
+          countryFlag = flag
         )
       }.sortedWith(
         compareByDescending<RoomSummaryCardItem> { it.isLive }
@@ -1828,15 +1895,20 @@ class LivoRepository(
   fun observeRecentRoomsWithDetails(userId: String): Flow<List<RoomSummaryCardItem>> =
     combine(
       database.followedRecentRoomDao().observeRecentRooms(userId),
-      database.roomDao().observeAllRooms()
-    ) { recents, rooms ->
+      database.roomDao().observeAllRooms(),
+      database.userDao().observeAllUsers()
+    ) { recents, rooms, users ->
       val roomMap = rooms.associateBy { it.id }
+      val usersById = users.associateBy { it.id }
       recents.mapNotNull { rec ->
         val r = roomMap[rec.roomId]
         if (r != null && (r.status == "CLOSED" || r.status == "DELETED")) {
           null
         } else {
+          val owner = usersById[r?.ownerId ?: rec.ownerUid]
           val isLive = r != null && r.isActive && r.status == "ACTIVE" && r.listenersCount >= 1
+          val syncedNumber = owner?.livoId?.takeIf { it > 0L } ?: r?.ownerLivoId?.takeIf { it > 0L } ?: r?.roomNumber ?: 0L
+          val flag = r?.ownerCountryFlag.orEmpty().ifBlank { owner?.countryFlag.orEmpty() }
           RoomSummaryCardItem(
             roomId = rec.roomId,
             roomName = r?.title?.ifBlank { rec.roomName } ?: rec.roomName,
@@ -1844,8 +1916,10 @@ class LivoRepository(
             ownerUid = r?.ownerId ?: rec.ownerUid,
             isLive = isLive,
             listenersCount = if (isLive) (r?.listenersCount ?: 0) else 0,
-            roomNumber = r?.roomNumber ?: 0L,
-            timestamp = rec.lastVisitedAt
+            roomNumber = syncedNumber,
+            timestamp = rec.lastVisitedAt,
+            description = r?.announcement.orEmpty(),
+            countryFlag = flag
           )
         }
       }.take(20)

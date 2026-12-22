@@ -45,16 +45,16 @@ interface RoleBasedAssetDao {
   @Query("SELECT * FROM role_assets ORDER BY updatedAt DESC")
   fun observeAllRoleAssets(): Flow<List<RoleAssetEntity>>
 
-  @Query("SELECT * FROM role_assets WHERE targetRole = :targetRole ORDER BY updatedAt DESC")
+  @Query("SELECT * FROM role_assets WHERE (',' || targetRole || ',') LIKE '%,' || :targetRole || ',%' ORDER BY updatedAt DESC")
   fun observeRoleAssets(targetRole: String): Flow<List<RoleAssetEntity>>
 
-  @Query("SELECT * FROM role_assets WHERE targetRole = :targetRole AND assetType = :assetType ORDER BY updatedAt DESC")
+  @Query("SELECT * FROM role_assets WHERE (',' || targetRole || ',') LIKE '%,' || :targetRole || ',%' AND assetType = :assetType ORDER BY updatedAt DESC")
   fun observeRoleAssetsByType(targetRole: String, assetType: String): Flow<List<RoleAssetEntity>>
 
-  @Query("SELECT * FROM role_assets WHERE targetRole = 'STORE' AND status = 'PUBLISHED' AND isEnabled = 1 ORDER BY updatedAt DESC")
+  @Query("SELECT * FROM role_assets WHERE (',' || targetRole || ',') LIKE '%,STORE,%' AND status = 'PUBLISHED' AND isEnabled = 1 ORDER BY updatedAt DESC")
   fun observePublishedStoreRoleAssets(): Flow<List<RoleAssetEntity>>
 
-  @Query("SELECT * FROM role_assets WHERE targetRole = :targetRole AND status = 'PUBLISHED' AND isEnabled = 1 ORDER BY updatedAt DESC")
+  @Query("SELECT * FROM role_assets WHERE (',' || targetRole || ',') LIKE '%,' || :targetRole || ',%' AND status = 'PUBLISHED' AND isEnabled = 1 ORDER BY updatedAt DESC")
   fun observePublishedRoleAssets(targetRole: String): Flow<List<RoleAssetEntity>>
 
   @Query("SELECT * FROM role_assets WHERE assetId = :assetId LIMIT 1")
@@ -89,7 +89,7 @@ interface RoleBasedAssetDao {
   @Query("SELECT * FROM asset_inventory WHERE userId = :userId ORDER BY acquiredAt DESC")
   fun observeInventoryForUser(userId: String): Flow<List<RoleAssetInventoryEntity>>
 
-  @Query("SELECT * FROM asset_inventory WHERE targetRole = :targetRole ORDER BY acquiredAt DESC")
+  @Query("SELECT * FROM asset_inventory WHERE (',' || targetRole || ',') LIKE '%,' || :targetRole || ',%' ORDER BY acquiredAt DESC")
   fun observeInventoryForRole(targetRole: String): Flow<List<RoleAssetInventoryEntity>>
 
   @Query("SELECT * FROM asset_inventory WHERE inventoryId = :inventoryId LIMIT 1")
@@ -111,7 +111,7 @@ interface RoleBasedAssetDao {
   @Query("SELECT * FROM asset_delivery_history ORDER BY deliveredAt DESC LIMIT 200")
   fun observeAllDeliveryHistory(): Flow<List<AssetDeliveryRecordEntity>>
 
-  @Query("SELECT * FROM asset_delivery_history WHERE targetRole = :targetRole ORDER BY deliveredAt DESC LIMIT 200")
+  @Query("SELECT * FROM asset_delivery_history WHERE (',' || targetRole || ',') LIKE '%,' || :targetRole || ',%' ORDER BY deliveredAt DESC LIMIT 200")
   fun observeDeliveryHistoryForRole(targetRole: String): Flow<List<AssetDeliveryRecordEntity>>
 
   @Query("SELECT * FROM asset_delivery_history WHERE senderUserId = :senderUid ORDER BY deliveredAt DESC LIMIT 200")
@@ -130,7 +130,7 @@ interface RoleBasedAssetDao {
   @Query("SELECT * FROM asset_drafts ORDER BY updatedAt DESC")
   fun observeAllDrafts(): Flow<List<AssetDraftEntity>>
 
-  @Query("SELECT * FROM asset_drafts WHERE targetRole = :targetRole ORDER BY updatedAt DESC")
+  @Query("SELECT * FROM asset_drafts WHERE (',' || targetRole || ',') LIKE '%,' || :targetRole || ',%' ORDER BY updatedAt DESC")
   fun observeDraftsForRole(targetRole: String): Flow<List<AssetDraftEntity>>
 
   @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -153,7 +153,7 @@ interface RoleBasedAssetDao {
   @Query("SELECT * FROM role_activity_logs ORDER BY timestamp DESC LIMIT 200")
   fun observeAllRoleActivityLogs(): Flow<List<RoleActivityLogEntity>>
 
-  @Query("SELECT * FROM role_activity_logs WHERE targetRole = :targetRole OR actorRole = :targetRole ORDER BY timestamp DESC LIMIT 150")
+  @Query("SELECT * FROM role_activity_logs WHERE (',' || targetRole || ',') LIKE '%,' || :targetRole || ',%' OR actorRole = :targetRole ORDER BY timestamp DESC LIMIT 150")
   fun observeRoleActivityLogsForRole(targetRole: String): Flow<List<RoleActivityLogEntity>>
 
   @Insert(onConflict = OnConflictStrategy.REPLACE)

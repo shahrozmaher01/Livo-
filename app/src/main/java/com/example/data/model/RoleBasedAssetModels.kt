@@ -62,18 +62,73 @@ enum class RoleAssetTarget(
   );
 
   companion object {
+    val validKeys: Set<String> = entries.map { it.key }.toSet()
+
     fun fromKey(raw: String?): RoleAssetTarget =
       entries.firstOrNull { it.key.equals(raw?.trim(), ignoreCase = true) } ?: STORE
 
+    fun parseTargetRoles(raw: String?): List<RoleAssetTarget> {
+      if (raw.isNullOrBlank()) return emptyList()
+      val requested = raw.split(',')
+        .map { it.trim().uppercase() }
+        .filter { it in validKeys }
+        .toSet()
+      return entries.filter { it.key in requested }
+    }
+
+    fun parseTargetRoleKeys(raw: String?): List<String> =
+      parseTargetRoles(raw).map { it.key }
+
+    fun encodeTargetRoles(roles: Collection<RoleAssetTarget>): String {
+      if (roles.isEmpty()) return ""
+      val requested = roles.toSet()
+      return entries.filter { it in requested }.joinToString(",") { it.key }
+    }
+
+    fun encodeTargetRoleKeys(keys: Collection<String>): String {
+      val requested = keys.map { it.trim().uppercase() }.filter { it in validKeys }.toSet()
+      return entries.filter { it.key in requested }.joinToString(",") { it.key }
+    }
+
+    fun containsRole(targetRolesRaw: String?, role: RoleAssetTarget): Boolean =
+      parseTargetRoles(targetRolesRaw).contains(role)
+
+    fun containsRoleKey(targetRolesRaw: String?, roleKey: String): Boolean =
+      parseTargetRoleKeys(targetRolesRaw).contains(roleKey.trim().uppercase())
+
+    fun intersectsRoles(targetRolesRaw: String?, selectedRoles: Collection<RoleAssetTarget>): Boolean {
+      if (selectedRoles.isEmpty()) return false
+      val assetRoles = parseTargetRoles(targetRolesRaw)
+      return assetRoles.any { it in selectedRoles }
+    }
+
     fun matchesUserRole(targetRoleKey: String, userRole: UserRole): Boolean {
-      val target = fromKey(targetRoleKey)
-      return when (target) {
-        STORE -> true // Public Store items are eligible for any user
-        ASSISTANT_OFFICIAL -> userRole == UserRole.ASSISTANT_OFFICIAL
-        MANAGER -> userRole == UserRole.MANAGER
-        SUPER_ADMIN -> userRole == UserRole.SUPER_ADMIN
-        BD -> userRole == UserRole.BD || userRole == UserRole.BD_LEADER
+      val targets = parseTargetRoles(targetRoleKey)
+      if (targets.isEmpty()) return false
+      return targets.any { target ->
+        when (target) {
+          STORE -> true // Public Store items are eligible for any user
+          ASSISTANT_OFFICIAL -> userRole == UserRole.ASSISTANT_OFFICIAL
+          MANAGER -> userRole == UserRole.MANAGER
+          SUPER_ADMIN -> userRole == UserRole.SUPER_ADMIN
+          BD -> userRole == UserRole.BD || userRole == UserRole.BD_LEADER
+        }
       }
+    }
+
+    fun matchesSenderRole(targetRolesRaw: String?, senderRole: UserRole): Boolean {
+      val senderKey = roleKeyForUserRole(senderRole)
+      return containsRoleKey(targetRolesRaw, senderKey)
+    }
+
+    fun formatDisplayNames(raw: String?): String {
+      val parsed = parseTargetRoles(raw)
+      return if (parsed.isEmpty()) STORE.displayName else parsed.joinToString(", ") { it.displayName }
+    }
+
+    fun formatShortLabels(raw: String?): String {
+      val parsed = parseTargetRoles(raw)
+      return if (parsed.isEmpty()) STORE.shortLabel else parsed.joinToString(", ") { it.shortLabel }
     }
 
     fun roleKeyForUserRole(userRole: UserRole): String = when (userRole) {

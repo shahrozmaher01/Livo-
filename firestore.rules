@@ -369,10 +369,10 @@ service cloud.firestore {
     }
 
     function isValidRoom(data) {
-      return data.roomNumber is int && data.roomNumber >= 100000 && data.roomNumber <= 9999999 &&
+      return data.roomNumber is int && data.roomNumber >= 1 && data.roomNumber <= 999999999999 &&
         data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
         data.ownerId is string && isValidId(data.ownerId) &&
-        data.ownerLivoId is int && data.ownerLivoId >= 1000000 &&
+        data.ownerLivoId is int && data.ownerLivoId >= 1 &&
         data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 80 &&
         data.category is string && data.category.size() >= 2 && data.category.size() <= 40 &&
         data.seatCount is int && data.seatCount in [8, 9, 10, 12, 16, 20] &&
@@ -2377,7 +2377,7 @@ service cloud.firestore {
           hasManagerCap('canManageSoundWaves') || hasManagerCap('canManageBadges') ||
           isOwner(incoming().userId)
         );
-      allow delete: if isAdmin() && isValidId(decId);
+      allow delete: if isSignedIn() && isValidId(decId) && (isAdmin() || existing().userId == request.auth.uid);
     }
 
     match /managed_media/{mediaId} {
@@ -3113,11 +3113,35 @@ service cloud.firestore {
       return target in ['ASSISTANT_OFFICIAL', 'MANAGER', 'SUPER_ADMIN', 'BD', 'STORE'];
     }
 
+    function getAssetTargetRoles(data) {
+      return ('targetRoles' in data && data.targetRoles is list && data.targetRoles.size() >= 1)
+        ? data.targetRoles
+        : [data.targetRole];
+    }
+
+    function isValidRoleAssetTargets(data) {
+      return (
+        'targetRoles' in data &&
+        data.targetRoles is list &&
+        data.targetRoles.size() >= 1 &&
+        data.targetRoles.size() <= 5 &&
+        data.targetRoles.hasOnly(['ASSISTANT_OFFICIAL', 'MANAGER', 'SUPER_ADMIN', 'BD', 'STORE'])
+      ) || (
+        !('targetRoles' in data) &&
+        'targetRole' in data &&
+        isValidRoleAssetTarget(data.targetRole)
+      );
+    }
+
+    function roleKeyMatchesTargets(roleKey, targets) {
+      return (roleKey in targets) || (roleKey == 'BD_LEADER' && 'BD' in targets);
+    }
+
     function isValidRoleAssetPayload(data) {
       return data.assetId is string && isValidId(data.assetId) &&
         data.assetName is string && data.assetName.size() >= 1 && data.assetName.size() <= 120 &&
         data.assetType is string && data.assetType.size() >= 2 && data.assetType.size() <= 40 &&
-        isValidRoleAssetTarget(data.targetRole) &&
+        isValidRoleAssetTargets(data) &&
         data.coinPrice is int && data.coinPrice >= 0 &&
         data.durationDays is int && data.durationDays >= -1 &&
         data.status in ['DRAFT', 'PUBLISHED', 'ARCHIVED'] &&
@@ -3127,10 +3151,14 @@ service cloud.firestore {
         (!('createdBy' in data) || (data.createdBy is string && data.createdBy.size() <= 128));
     }
 
-    function recipientMatchesRoleTarget(recipientUid, targetRole) {
-      return targetRole == 'STORE' ||
-        getServerAssetRoleKey(recipientUid) == targetRole ||
-        (targetRole == 'BD' && getServerAssetRoleKey(recipientUid) == 'BD_LEADER');
+    function recipientMatchesRoleTargets(recipientUid, targets) {
+      return ('STORE' in targets) || roleKeyMatchesTargets(getServerAssetRoleKey(recipientUid), targets);
+    }
+
+    function actorCanSendAssetTargets(actorUid, targets) {
+      let actorKey = getServerAssetRoleKey(actorUid);
+      return roleKeyMatchesTargets(actorKey, targets) &&
+        hasRoleAssetCap(actorKey == 'BD_LEADER' ? 'BD' : actorKey, 'canSendAssets');
     }
 
     // 1. role_permissions — ONLY Super Official Admin can mutate
@@ -3159,66 +3187,66 @@ service cloud.firestore {
       allow create, update, delete: if isSuperOfficialRoot() && isValidId(userId);
     }
 
-    // 4. role_assets — Strictly role-isolated inventory + separate Store catalog
+    // 4. role_assets — Strictly scoped to selected targetRoles + Store when STORE is selected
     match /role_assets/{assetId} {
       allow get, list: if isSignedIn() && (
         isSuperOfficialRoot() ||
-        (resource.data.targetRole == 'STORE' && resource.data.status == 'PUBLISHED') ||
-        (resource.data.targetRole == getServerAssetRoleKey(request.auth.uid)) ||
-        (resource.data.targetRole == 'BD' && getServerAssetRoleKey(request.auth.uid) == 'BD_LEADER')
+        ('STORE' in getAssetTargetRoles(resource.data) && resource.data.status == 'PUBLISHED') ||
+        roleKeyMatchesTargets(getServerAssetRoleKey(request.auth.uid), getAssetTargetRoles(resource.data))
       );
       allow create, update: if isSignedIn() && isValidId(assetId) &&
         incoming().assetId == assetId &&
         isValidRoleAssetPayload(incoming()) && (
           isSuperOfficialRoot() || (
             isActiveAssistantOfficial() &&
-            incoming().targetRole == 'ASSISTANT_OFFICIAL' &&
+            getAssetTargetRoles(incoming()).hasOnly(['ASSISTANT_OFFICIAL']) &&
             hasRoleAssetCap('ASSISTANT_OFFICIAL', 'canCreateAssets') &&
             (incoming().status == 'DRAFT' || hasRoleAssetCap('ASSISTANT_OFFICIAL', 'canPublishAssets'))
           ) || (
-            incoming().targetRole == getServerAssetRoleKey(request.auth.uid) &&
-            hasRoleAssetCap(incoming().targetRole, 'canCreateAssets') &&
-            (incoming().status == 'DRAFT' || hasRoleAssetCap(incoming().targetRole, 'canPublishAssets'))
+            getAssetTargetRoles(incoming()).hasOnly([getServerAssetRoleKey(request.auth.uid) == 'BD_LEADER' ? 'BD' : getServerAssetRoleKey(request.auth.uid)]) &&
+            hasRoleAssetCap(getServerAssetRoleKey(request.auth.uid) == 'BD_LEADER' ? 'BD' : getServerAssetRoleKey(request.auth.uid), 'canCreateAssets') &&
+            (incoming().status == 'DRAFT' || hasRoleAssetCap(getServerAssetRoleKey(request.auth.uid) == 'BD_LEADER' ? 'BD' : getServerAssetRoleKey(request.auth.uid), 'canPublishAssets'))
           )
         );
       allow delete: if isSignedIn() && isValidId(assetId) && (
         isSuperOfficialRoot() || (
           isActiveAssistantOfficial() &&
-          existing().targetRole == 'ASSISTANT_OFFICIAL' &&
+          getAssetTargetRoles(existing()).hasOnly(['ASSISTANT_OFFICIAL']) &&
           hasRoleAssetCap('ASSISTANT_OFFICIAL', 'canCreateAssets')
         )
       );
     }
 
-    // 5. asset_drafts — Restricted to creator role or Super Official Admin
+    // 5. asset_drafts — Restricted to selected targetRoles or Super Official Admin
     match /asset_drafts/{draftId} {
       allow get, list: if isSignedIn() && (
         isSuperOfficialRoot() ||
-        resource.data.targetRole == getServerAssetRoleKey(request.auth.uid)
+        roleKeyMatchesTargets(getServerAssetRoleKey(request.auth.uid), getAssetTargetRoles(resource.data))
       );
-      allow create, update: if isSignedIn() && isValidId(draftId) && (
-        isSuperOfficialRoot() || (
-          isActiveAssistantOfficial() &&
-          incoming().targetRole == 'ASSISTANT_OFFICIAL' &&
-          hasRoleAssetCap('ASSISTANT_OFFICIAL', 'canCreateAssets')
-        ) || (
-          incoming().targetRole == getServerAssetRoleKey(request.auth.uid) &&
-          hasRoleAssetCap(incoming().targetRole, 'canCreateAssets')
-        )
-      );
+      allow create, update: if isSignedIn() && isValidId(draftId) &&
+        isValidRoleAssetTargets(incoming()) && (
+          isSuperOfficialRoot() || (
+            isActiveAssistantOfficial() &&
+            getAssetTargetRoles(incoming()).hasOnly(['ASSISTANT_OFFICIAL']) &&
+            hasRoleAssetCap('ASSISTANT_OFFICIAL', 'canCreateAssets')
+          ) || (
+            getAssetTargetRoles(incoming()).hasOnly([getServerAssetRoleKey(request.auth.uid) == 'BD_LEADER' ? 'BD' : getServerAssetRoleKey(request.auth.uid)]) &&
+            hasRoleAssetCap(getServerAssetRoleKey(request.auth.uid) == 'BD_LEADER' ? 'BD' : getServerAssetRoleKey(request.auth.uid), 'canCreateAssets')
+          )
+        );
       allow delete: if isSignedIn() && isValidId(draftId) && (
         isSuperOfficialRoot() || (
           isActiveAssistantOfficial() &&
-          existing().targetRole == 'ASSISTANT_OFFICIAL' &&
+          getAssetTargetRoles(existing()).hasOnly(['ASSISTANT_OFFICIAL']) &&
           hasRoleAssetCap('ASSISTANT_OFFICIAL', 'canCreateAssets')
         ) || (
-          existing().targetRole == getServerAssetRoleKey(request.auth.uid) &&
-          hasRoleAssetCap(existing().targetRole, 'canCreateAssets')
+          getAssetTargetRoles(existing()).hasOnly([getServerAssetRoleKey(request.auth.uid) == 'BD_LEADER' ? 'BD' : getServerAssetRoleKey(request.auth.uid)]) &&
+          hasRoleAssetCap(getServerAssetRoleKey(request.auth.uid) == 'BD_LEADER' ? 'BD' : getServerAssetRoleKey(request.auth.uid), 'canCreateAssets')
         )
       );
     }
 
-    // 6. asset_inventory — Role-verified ownership & equip guard
+    // 6. asset_inventory — Role-verified ownership, sender role check & equip guard
     match /asset_inventory/{inventoryId} {
       allow get, list: if isSignedIn() && (
         isSuperOfficialRoot() ||
@@ -3228,27 +3256,27 @@ service cloud.firestore {
       );
       allow create: if isSignedIn() && isValidId(inventoryId) &&
         incoming().inventoryId == inventoryId &&
-        isValidRoleAssetTarget(incoming().targetRole) &&
+        isValidRoleAssetTargets(incoming()) &&
         incoming().userId is string && isValidId(incoming().userId) &&
-        recipientMatchesRoleTarget(incoming().userId, incoming().targetRole) && (
+        recipientMatchesRoleTargets(incoming().userId, getAssetTargetRoles(incoming())) && (
           isSuperOfficialRoot() ||
-          (incoming().userId == request.auth.uid && incoming().targetRole == 'STORE') || (
+          (incoming().userId == request.auth.uid && ('STORE' in getAssetTargetRoles(incoming()))) || (
             isActiveAssistantOfficial() &&
-            incoming().targetRole == 'ASSISTANT_OFFICIAL' &&
+            ('ASSISTANT_OFFICIAL' in getAssetTargetRoles(incoming())) &&
             hasRoleAssetCap('ASSISTANT_OFFICIAL', 'canSendAssets')
-          ) || (
-            incoming().targetRole == getServerAssetRoleKey(request.auth.uid) &&
-            hasRoleAssetCap(incoming().targetRole, 'canSendAssets')
-          )
+          ) || actorCanSendAssetTargets(request.auth.uid, getAssetTargetRoles(incoming()))
         );
       allow update: if isSignedIn() && isValidId(inventoryId) && (
         isSuperOfficialRoot() || (
           existing().userId == request.auth.uid &&
           incoming().diff(existing()).affectedKeys().hasOnly(['isEquipped', 'updatedAt']) &&
-          recipientMatchesRoleTarget(request.auth.uid, existing().targetRole)
+          recipientMatchesRoleTargets(request.auth.uid, getAssetTargetRoles(existing()))
         )
       );
-      allow delete: if isSuperOfficialRoot() && isValidId(inventoryId);
+      allow delete: if isSignedIn() && isValidId(inventoryId) && (
+        isSuperOfficialRoot() ||
+        existing().userId == request.auth.uid
+      );
     }
 
     // 7. asset_delivery_history — Immutable audit record
@@ -3262,12 +3290,12 @@ service cloud.firestore {
       );
       allow create: if isSignedIn() && isValidId(deliveryId) &&
         incoming().deliveryId == deliveryId &&
-        isValidRoleAssetTarget(incoming().targetRole) &&
-        recipientMatchesRoleTarget(incoming().recipientUserId, incoming().targetRole) && (
+        isValidRoleAssetTargets(incoming()) &&
+        recipientMatchesRoleTargets(incoming().recipientUserId, getAssetTargetRoles(incoming())) && (
           isSuperOfficialRoot() ||
-          (incoming().recipientUserId == request.auth.uid && incoming().deliveryType == 'STORE_PURCHASE' && incoming().targetRole == 'STORE') || (
+          (incoming().recipientUserId == request.auth.uid && incoming().deliveryType == 'STORE_PURCHASE' && ('STORE' in getAssetTargetRoles(incoming()))) || (
             incoming().senderUserId == request.auth.uid &&
-            hasRoleAssetCap(getServerAssetRoleKey(request.auth.uid), 'canSendAssets')
+            actorCanSendAssetTargets(request.auth.uid, getAssetTargetRoles(incoming()))
           )
         );
       allow update, delete: if false;

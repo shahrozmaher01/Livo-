@@ -130,6 +130,9 @@ suspend fun LivoCloudWriters.syncUserDecorationOwnership(o: UserDecorationOwners
     "acquiredAt" to o.acquiredAt, "expiresAt" to o.expiresAt, "updatedAt" to FieldValue.serverTimestamp()
   ))
 
+suspend fun LivoCloudWriters.deleteUserDecorationOwnership(userId: String, assetType: String, assetId: String): Result<Unit> =
+  deleteAssetDoc("user_decorations", "${userId}_${assetType}_${assetId}")
+
 suspend fun LivoCloudWriters.syncManagedMedia(m: ManagedMediaEntity): Result<Unit> =
   writeDoc("managed_media", m.mediaId, mapOf(
     "mediaId" to m.mediaId, "title" to m.title, "description" to m.description,

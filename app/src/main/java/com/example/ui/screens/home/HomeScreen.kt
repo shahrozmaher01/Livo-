@@ -363,7 +363,7 @@ fun HomeScreen(
             .fillMaxWidth()
             .padding(start = 16.dp, end = 16.dp, top = 22.dp, bottom = 8.dp)
         ) {
-          Row(verticalAlignment = Alignment.CenterVertically) {
+          Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
             Icon(
               imageVector = Icons.Default.GraphicEq,
               contentDescription = null,
@@ -375,8 +375,40 @@ fun HomeScreen(
               text = livoStr("home_live_rooms", "Live Voice Chat Rooms"),
               color = MaterialTheme.colorScheme.onBackground,
               fontWeight = FontWeight.Bold,
-              fontSize = 16.sp
+              fontSize = 16.sp,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis
             )
+          }
+          Spacer(modifier = Modifier.width(8.dp))
+          Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = LivoViolet.copy(alpha = 0.22f),
+            border = BorderStroke(0.9.dp, LivoCyan.copy(alpha = 0.55f)),
+            modifier = Modifier
+              .minimumInteractiveComponentSize()
+              .clip(RoundedCornerShape(14.dp))
+              .clickable(onClick = onOpenRoomsHub)
+              .testTag("home_mine_rooms_button")
+          ) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(4.dp),
+              modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+            ) {
+              Icon(
+                imageVector = Icons.Default.MeetingRoom,
+                contentDescription = "Mine",
+                tint = LivoCyanLight,
+                modifier = Modifier.size(14.dp)
+              )
+              Text(
+                text = "Mine",
+                color = Color.White,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold
+              )
+            }
           }
         }
       }
@@ -476,10 +508,15 @@ fun HomeScreen(
                     val owner = ownerById[room.ownerId]
                     val flag = room.ownerCountryFlag.ifBlank { ownerFlagById[room.ownerId].orEmpty() }.ifBlank { "🌍" }
                     val ownerDp = owner?.photoBase64?.ifBlank { owner.avatarUrl }.orEmpty().ifBlank { room.ownerAvatar }
+                    val displayRoomNumber = owner?.livoId?.takeIf { it > 0L }
+                      ?: room.ownerLivoId.takeIf { it > 0L }
+                      ?: room.roomNumber
                     LiveVoiceRoomCard(
                       room = room,
+                      displayRoomNumber = displayRoomNumber,
                       ownerAvatar = ownerDp,
                       countryFlag = flag,
+                      onOwnerClick = owner?.let { o -> { onOpenUserProfile(o) } },
                       onClick = { onOpenRoom(room.id) },
                       modifier = Modifier.weight(1f)
                     )
@@ -574,8 +611,10 @@ fun HomeScreen(
 @Composable
 private fun LiveVoiceRoomCard(
   room: RoomEntity,
+  displayRoomNumber: Long = room.roomNumber,
   ownerAvatar: String,
   countryFlag: String,
+  onOwnerClick: (() -> Unit)? = null,
   onClick: () -> Unit,
   modifier: Modifier = Modifier
 ) {
@@ -736,7 +775,16 @@ private fun LiveVoiceRoomCard(
       ) {
         Row(
           verticalAlignment = Alignment.CenterVertically,
-          modifier = Modifier.weight(1f)
+          modifier = Modifier
+            .weight(1f)
+            .then(
+              if (onOwnerClick != null) {
+                Modifier
+                  .clip(RoundedCornerShape(8.dp))
+                  .clickable(onClick = onOwnerClick)
+                  .testTag("home_room_owner_dp_${room.ownerId}")
+              } else Modifier
+            )
         ) {
           LivoMediaImage(
             model = ownerAvatar,
@@ -759,7 +807,7 @@ private fun LiveVoiceRoomCard(
         }
         Spacer(modifier = Modifier.width(4.dp))
         Text(
-          text = "${room.roomNumber}",
+          text = "$displayRoomNumber",
           color = LivoCyanLight,
           fontSize = 10.sp,
           fontWeight = FontWeight.SemiBold

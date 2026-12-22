@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -381,16 +382,20 @@ fun AdminBadge(
 fun NinePatchChatBubble(
   bubble: ChatBubbleEntity?,
   fallbackBgColor: Color = Color(0xFF1F2347),
-  contentPadding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+  contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
   modifier: Modifier = Modifier,
   content: @Composable (textColor: Color) -> Unit
 ) {
   val context = LocalContext.current
   val resolvedTextColor = resolveBubbleTextColor(bubble)
   val mediaUrl = bubble?.mediaUrl?.trim().orEmpty()
+  val isAnimatedMedia = remember(mediaUrl) {
+    val lower = mediaUrl.lowercase()
+    lower.endsWith(".gif") || lower.endsWith(".webp") || lower.contains("image/gif") || lower.contains("image/webp")
+  }
 
   val bubbleBitmap by produceState<Bitmap?>(initialValue = null, key1 = mediaUrl) {
-    if (mediaUrl.isBlank()) {
+    if (mediaUrl.isBlank() || isAnimatedMedia) {
       value = null
       return@produceState
     }
@@ -422,31 +427,38 @@ fun NinePatchChatBubble(
   }
 
   val bmp = bubbleBitmap
+  val useAnimatedFallback = mediaUrl.isNotBlank() && (isAnimatedMedia || bmp == null)
   Box(
     contentAlignment = Alignment.CenterStart,
     modifier = modifier
+      .defaultMinSize(minWidth = 64.dp, minHeight = 40.dp)
       .then(
-        if (bmp == null) {
+        if (bmp == null && !useAnimatedFallback) {
           Modifier
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(16.dp))
             .background(bgBrush)
             .then(
               if (bubble != null) {
-                Modifier.border(1.dp, Color(bubble.borderColorHex).copy(alpha = 0.7f), RoundedCornerShape(14.dp))
+                Modifier.border(1.2.dp, Color(bubble.borderColorHex).copy(alpha = 0.78f), RoundedCornerShape(16.dp))
               } else Modifier
             )
+        } else if (useAnimatedFallback) {
+          Modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(bgBrush)
+            .border(1.dp, Color(bubble?.borderColorHex ?: 0xFF64748B).copy(alpha = 0.55f), RoundedCornerShape(16.dp))
         } else Modifier
       )
   ) {
     if (bmp != null) {
       val imageBmp = remember(bmp) { bmp.asImageBitmap() }
-      val sLeft = (bubble?.stretchLeft ?: 0.25f).coerceIn(0.05f, 0.45f)
-      val sTop = (bubble?.stretchTop ?: 0.25f).coerceIn(0.05f, 0.45f)
-      val sRight = (bubble?.stretchRight ?: 0.75f).coerceIn(0.55f, 0.95f)
-      val sBottom = (bubble?.stretchBottom ?: 0.75f).coerceIn(0.55f, 0.95f)
+      val sLeft = (bubble?.stretchLeft ?: 0.25f).coerceIn(0.05f, 0.42f)
+      val sTop = (bubble?.stretchTop ?: 0.25f).coerceIn(0.05f, 0.42f)
+      val sRight = (bubble?.stretchRight ?: 0.75f).coerceIn(0.58f, 0.95f)
+      val sBottom = (bubble?.stretchBottom ?: 0.75f).coerceIn(0.58f, 0.95f)
       Canvas(modifier = Modifier.matchParentSize()) {
-        val bw = imageBmp.width
-        val bh = imageBmp.height
+        val bw = imageBmp.width.coerceAtLeast(3)
+        val bh = imageBmp.height.coerceAtLeast(3)
         val sx1 = (bw * sLeft).roundToInt().coerceIn(1, bw - 2)
         val sx2 = (bw * sRight).roundToInt().coerceIn(sx1 + 1, bw - 1)
         val sy1 = (bh * sTop).roundToInt().coerceIn(1, bh - 2)
@@ -454,11 +466,11 @@ fun NinePatchChatBubble(
 
         val dw = size.width.roundToInt().coerceAtLeast(3)
         val dh = size.height.roundToInt().coerceAtLeast(3)
-        // Scale fixed corner/wing caps proportionally so high-res bubble art never stretches awkwardly.
-        val capScale = minOf(dw / bw.toFloat(), dh / bh.toFloat(), 1f)
+        // Scale decorative corner/wing caps smoothly so tall or wide messages expand the center cleanly.
+        val capScale = minOf(dw / bw.toFloat(), dh / bh.toFloat(), 1f).coerceAtLeast(0.15f)
         val rawDx1 = (sx1 * capScale).roundToInt().coerceAtLeast(1)
         val rawRightCap = ((bw - sx2) * capScale).roundToInt().coerceAtLeast(1)
-        val maxTotalHoriz = (dw * 0.72f).roundToInt().coerceAtLeast(2)
+        val maxTotalHoriz = (dw * 0.42f).roundToInt().coerceAtLeast(2)
         val horizScale = if (rawDx1 + rawRightCap > maxTotalHoriz) {
           maxTotalHoriz.toFloat() / (rawDx1 + rawRightCap)
         } else 1f
@@ -467,7 +479,7 @@ fun NinePatchChatBubble(
 
         val rawDy1 = (sy1 * capScale).roundToInt().coerceAtLeast(1)
         val rawBottomCap = ((bh - sy2) * capScale).roundToInt().coerceAtLeast(1)
-        val maxTotalVert = (dh * 0.72f).roundToInt().coerceAtLeast(2)
+        val maxTotalVert = (dh * 0.42f).roundToInt().coerceAtLeast(2)
         val vertScale = if (rawDy1 + rawBottomCap > maxTotalVert) {
           maxTotalVert.toFloat() / (rawDy1 + rawBottomCap)
         } else 1f
@@ -497,6 +509,18 @@ fun NinePatchChatBubble(
           }
         }
       }
+    } else if (useAnimatedFallback) {
+      AnimatedCosmeticImage(
+        mediaUrl = mediaUrl,
+        contentDescription = bubble?.name,
+        contentScale = ContentScale.FillBounds,
+        modifier = Modifier.matchParentSize()
+      )
+      Box(
+        modifier = Modifier
+          .matchParentSize()
+          .background(Color.Black.copy(alpha = 0.22f))
+      )
     }
     Box(modifier = Modifier.padding(contentPadding)) {
       content(resolvedTextColor)

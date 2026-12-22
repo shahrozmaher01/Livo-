@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -14,6 +15,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -31,28 +33,23 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.example.R
 import com.example.data.model.AdminBadgeConfigEntity
 import com.example.data.model.AgencyMemberEntity
 import com.example.data.model.RoomEntity
 import com.example.data.model.UserEntity
 import com.example.data.model.UserLevelProgressEntity
+import com.example.data.model.ProfileCardEntity
+import com.example.data.model.RoleAssetType
 import com.example.data.repository.LivoRepository
 import com.example.data.repository.observeAdminBadgeConfig
+import com.example.data.repository.observeAllProfileCards
 import com.example.ui.screens.reels.LivoMediaThumbnailImage
 import com.example.ui.screens.reels.StoryViewerDialog
 import com.example.ui.theme.*
 import kotlinx.coroutines.launch
-
-private const val PROFILE_CARD_FRAME_ASPECT_RATIO = 330f / 364f
-private const val PROFILE_CARD_AVATAR_CENTER_X_FRAC = 0.5015f
-private const val PROFILE_CARD_AVATAR_CENTER_Y_FRAC = 0.2005f
-// Slightly wider than the 19.4% transparent cutout so the DP tucks cleanly behind the solid gold ring.
-private const val PROFILE_CARD_AVATAR_DIAMETER_FRAC = 0.210f
-private const val PROFILE_CARD_CONTENT_START_FRAC = 0.10f
-private const val PROFILE_CARD_CONTENT_END_FRAC = 0.09f
-private const val PROFILE_CARD_CONTENT_TOP_FRAC = 0.30f
-private const val PROFILE_CARD_CONTENT_BOTTOM_FRAC = 0.04f
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -63,7 +60,8 @@ fun UserProfileSheet(
   canInviteToSeat: Boolean = false,
   onInviteToSeat: (() -> Unit)? = null,
   onDismiss: () -> Unit,
-  onOpenChat: (String) -> Unit
+  onOpenChat: (String) -> Unit,
+  onOpenRoom: ((String) -> Unit)? = null
 ) {
   val context = LocalContext.current
   val coroutineScope = rememberCoroutineScope()
@@ -107,6 +105,33 @@ fun UserProfileSheet(
   val targetDecorations by repository.managerAssets
     .observeUserDecorations(targetUser.id)
     .collectAsState(initial = emptyList())
+  val allProfileCards by repository.managerAssets
+    .observeAllProfileCards()
+    .collectAsState(initial = emptyList())
+  val allRoleAssets by repository.roleAssets
+    .observeAllRoleAssets()
+    .collectAsState(initial = emptyList())
+  val targetRoleInventory by repository.roleAssets
+    .observeInventoryForUser(targetUser.id)
+    .collectAsState(initial = emptyList())
+  val equippedProfileCard = remember(targetUser.equippedProfileCardId, allProfileCards, targetDecorations, allRoleAssets, targetRoleInventory) {
+    val cardId = targetUser.equippedProfileCardId.trim()
+    if (cardId.isBlank()) return@remember null
+    val now = System.currentTimeMillis()
+    val decorRecord = targetDecorations.firstOrNull { it.assetType == "PROFILE_CARD" && it.assetId == cardId }
+    if (decorRecord != null && decorRecord.expiresAt in 1..now) return@remember null
+    val invRecord = targetRoleInventory.firstOrNull { it.assetType == RoleAssetType.PROFILE_CARD && it.assetId == cardId }
+    if (invRecord != null && (invRecord.status != "ACTIVE" || invRecord.expiresAt in 1..now)) return@remember null
+    allProfileCards.firstOrNull { it.cardId == cardId }
+      ?: allRoleAssets.firstOrNull { it.assetId == cardId && it.assetType == RoleAssetType.PROFILE_CARD }?.let { ra ->
+        ProfileCardEntity(
+          cardId = ra.assetId,
+          name = ra.assetName,
+          description = ra.description,
+          mediaUrl = ra.imageUrl
+        )
+      }
+  }
   val allCustomBadges by repository.managerAssets.observeAllBadges().collectAsState(initial = emptyList())
   val agencies by repository.observeAgencies().collectAsState(initial = emptyList())
   var targetAgencyMembership by remember(targetUser.id) { mutableStateOf<AgencyMemberEntity?>(null) }
@@ -138,113 +163,176 @@ fun UserProfileSheet(
 
   val themeState = LocalLivoThemeState.current
   val hasStory = targetStories.isNotEmpty()
+  val hasEquippedCard = equippedProfileCard != null
   val softGold = Color(0xFFFFE082)
-  val warmWhite = Color(0xFFFFF5EA)
-  val pinkGlass = Color(0xFF2B0619).copy(alpha = 0.56f)
-  val pinkGlassSoft = Color(0xFF2B0619).copy(alpha = 0.40f)
-  val goldBorder = softGold.copy(alpha = 0.42f)
+  val warmWhite = if (hasEquippedCard) Color(0xFFFFF5EA) else MaterialTheme.colorScheme.onSurfaceVariant
+  val primaryTextColor = if (hasEquippedCard) Color.White else MaterialTheme.colorScheme.onSurface
+  val pinkGlass = if (hasEquippedCard) Color(0xFF0F172A).copy(alpha = 0.56f) else themeState.cardColor
+  val pinkGlassSoft = if (hasEquippedCard) Color(0xFF0F172A).copy(alpha = 0.40f) else themeState.cardColor.copy(alpha = 0.85f)
+  val goldBorder = if (hasEquippedCard) softGold.copy(alpha = 0.42f) else themeState.borderColor
 
-  ModalBottomSheet(
+  val targetRoom by remember(targetUser.id) {
+    repository.observeMyRoom(targetUser.id)
+  }.collectAsState(initial = null)
+  val wallpaperUrl = remember(targetRoom) {
+    targetRoom?.backgroundUrl?.takeIf { it.isNotBlank() }
+      ?: targetRoom?.coverBase64?.takeIf { it.isNotBlank() }
+      ?: targetRoom?.coverUrl?.takeIf { it.isNotBlank() }
+      ?: ""
+  }
+
+  Dialog(
     onDismissRequest = onDismiss,
-    containerColor = themeState.elevatedCardColor
+    properties = DialogProperties(
+      usePlatformDefaultWidth = false,
+      decorFitsSystemWindows = false
+    )
   ) {
+    BackHandler(onBack = onDismiss)
     Box(
-      contentAlignment = Alignment.Center,
       modifier = Modifier
-        .fillMaxWidth()
-        .navigationBarsPadding()
-        .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 18.dp)
+        .fillMaxSize()
+        .background(themeState.screenContainerColor)
+        .testTag("full_screen_user_profile")
     ) {
-      BoxWithConstraints(
+      // Top Profile Wallpaper Backdrop (never forces automatic red profile card)
+      Box(
         modifier = Modifier
           .fillMaxWidth()
-          .widthIn(max = 460.dp)
-          .aspectRatio(PROFILE_CARD_FRAME_ASPECT_RATIO)
-          .testTag("profile_card_frame_root")
+          .height(230.dp)
+          .align(Alignment.TopCenter)
       ) {
-        val frameWidth = maxWidth
-        val frameHeight = maxHeight
-        val avatarDiameter = frameWidth * PROFILE_CARD_AVATAR_DIAMETER_FRAC
-        val avatarOffsetX = frameWidth * PROFILE_CARD_AVATAR_CENTER_X_FRAC - avatarDiameter / 2f
-        val avatarOffsetY = frameHeight * PROFILE_CARD_AVATAR_CENTER_Y_FRAC - avatarDiameter / 2f
-        val contentStart = frameWidth * PROFILE_CARD_CONTENT_START_FRAC
-        val contentEnd = frameWidth * PROFILE_CARD_CONTENT_END_FRAC
-        val contentTop = frameHeight * PROFILE_CARD_CONTENT_TOP_FRAC
-        val contentBottom = frameHeight * PROFILE_CARD_CONTENT_BOTTOM_FRAC
-
-        // Layer 1: Circular user DP positioned behind the frame cutout (no old avatar/role frame).
-        Box(
-          contentAlignment = Alignment.Center,
-          modifier = Modifier
-            .offset(x = avatarOffsetX, y = avatarOffsetY)
-            .size(avatarDiameter)
-            .clip(CircleShape)
-            .background(
-              Brush.linearGradient(
-                listOf(Color(0xFF4C0D2E), Color(0xFF831843))
-              )
-            )
-            .testTag("profile_card_frame_avatar")
-        ) {
-          if (targetUser.avatarUrl.isNotBlank()) {
-            LivoMediaImage(
-              model = targetUser.avatarUrl,
-              contentDescription = "${targetUser.nickname} profile picture",
-              contentScale = ContentScale.Crop,
-              placeholderIcon = Icons.Default.Person,
-              modifier = Modifier.fillMaxSize()
-            )
-          } else {
-            Icon(
-              imageVector = Icons.Default.Person,
-              contentDescription = "Default profile picture",
-              tint = Color.White.copy(alpha = 0.92f),
-              modifier = Modifier.fillMaxSize(0.58f)
-            )
-          }
-        }
-
-        // Layer 2: Decorative frame image on top so crown, gems, and wings overlap the DP cleanly.
-        Image(
-          painter = painterResource(id = R.drawable.profile_card_frame),
-          contentDescription = null,
-          contentScale = ContentScale.FillBounds,
-          modifier = Modifier
-            .fillMaxSize()
-            .testTag("profile_card_frame_image")
-        )
-
-        // Optional story ring & tap target inside the circular cutout when user has active stories.
-        if (hasStory) {
-          val holeSize = frameWidth * 0.194f
+        if (wallpaperUrl.isNotBlank()) {
+          LivoMediaImage(
+            model = wallpaperUrl,
+            contentDescription = "${targetUser.nickname} Wallpaper",
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize()
+          )
+        } else {
           Box(
             modifier = Modifier
-              .offset(
-                x = frameWidth * PROFILE_CARD_AVATAR_CENTER_X_FRAC - holeSize / 2f,
-                y = frameHeight * PROFILE_CARD_AVATAR_CENTER_Y_FRAC - holeSize / 2f
+              .fillMaxSize()
+              .background(
+                Brush.verticalGradient(
+                  listOf(
+                    LivoViolet.copy(alpha = 0.45f),
+                    Color(0xFF141B38),
+                    themeState.screenContainerColor
+                  )
+                )
               )
-              .size(holeSize)
-              .clip(CircleShape)
-              .border(
-                width = 2.dp,
-                brush = Brush.sweepGradient(listOf(LivoGold, LivoRose, Color(0xFFFFE082), LivoGold)),
-                shape = CircleShape
-              )
-              .clickable { showTargetStoryViewer = true }
-              .testTag("user_sheet_story_ring")
           )
         }
+        Box(
+          modifier = Modifier
+            .fillMaxSize()
+            .background(
+              Brush.verticalGradient(
+                listOf(
+                  Color(0x99050712),
+                  Color(0x66050712),
+                  themeState.screenContainerColor
+                )
+              )
+            )
+        )
+      }
 
-        // Layer 3: Scrollable profile content strictly inside the pink frame area.
+      Column(
+        modifier = Modifier
+          .fillMaxSize()
+          .statusBarsPadding()
+          .navigationBarsPadding()
+      ) {
+        // Full-screen Top Bar with Back Button
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp, vertical = 6.dp)
+        ) {
+          IconButton(
+            onClick = onDismiss,
+            modifier = Modifier
+              .clip(CircleShape)
+              .background(Color(0x66000000))
+              .testTag("full_screen_profile_back_button")
+          ) {
+            Icon(
+              imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+              contentDescription = "Back",
+              tint = Color.White
+            )
+          }
+          Text(
+            text = "Profile",
+            color = Color.White,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Bold
+          )
+          Spacer(modifier = Modifier.size(48.dp))
+        }
+
         Column(
           horizontalAlignment = Alignment.CenterHorizontally,
           modifier = Modifier
             .fillMaxSize()
-            .padding(start = contentStart, end = contentEnd, top = contentTop, bottom = contentBottom)
-            .clip(RoundedCornerShape(4.dp))
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 8.dp, vertical = 6.dp)
+            .padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
+          ProfileCardDecorationOverlay(
+            card = equippedProfileCard,
+            showFrame = hasEquippedCard,
+            modifier = Modifier
+              .fillMaxWidth()
+              .widthIn(max = 520.dp)
+              .testTag(if (hasEquippedCard) "profile_card_equipped_root" else "profile_card_plain_root")
+          ) {
+            Surface(
+              shape = RoundedCornerShape(18.dp),
+              color = if (hasEquippedCard) Color.Transparent else themeState.cardColor.copy(alpha = 0.94f),
+              border = if (hasEquippedCard) null else BorderStroke(0.8.dp, themeState.borderColor),
+              modifier = Modifier.fillMaxWidth()
+            ) {
+              Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .padding(horizontal = 16.dp, vertical = 16.dp)
+              ) {
+                // Circular user DP with optional equipped avatar frame & story ring (no default red profile card).
+                Box(
+                  contentAlignment = Alignment.Center,
+                  modifier = Modifier
+                    .size(if (!targetUser.activeFrameUrl.isNullOrBlank() || (!targetUser.equippedFrameId.isNullOrBlank() && targetUser.equippedFrameId != "frame_none")) 108.dp else 92.dp)
+                    .then(
+                      if (hasStory) {
+                        Modifier
+                          .clip(CircleShape)
+                          .border(
+                            width = 2.5.dp,
+                            brush = Brush.sweepGradient(listOf(LivoGold, LivoRose, Color(0xFFFFE082), LivoGold)),
+                            shape = CircleShape
+                          )
+                          .clickable { showTargetStoryViewer = true }
+                          .testTag("user_sheet_story_ring")
+                      } else Modifier
+                    )
+                ) {
+                  UserAvatar(
+                    photoUrl = targetUser.avatarUrl,
+                    frameUrl = targetUser.activeFrameUrl,
+                    equippedFrameId = targetUser.equippedFrameId,
+                    size = 82.dp,
+                    frameScale = 1.45f,
+                    modifier = Modifier.testTag("profile_sheet_avatar")
+                  )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
           // Name + Admin badge + Level badge + CP level badge
           Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -253,7 +341,7 @@ fun UserProfileSheet(
           ) {
             Text(
               text = targetUser.nickname,
-              color = vipNameColor(targetVipLevel, Color.White),
+              color = vipNameColor(targetVipLevel, primaryTextColor),
               fontWeight = FontWeight.Bold,
               fontSize = 16.sp,
               maxLines = 1,
@@ -296,7 +384,7 @@ fun UserProfileSheet(
             ) {
               Text(
                 text = "${charmSpec.badgeIcon} Charm Lv.${targetLevelProgress.charmLevel}",
-                color = Color.White,
+                color = primaryTextColor,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
@@ -311,7 +399,7 @@ fun UserProfileSheet(
             ) {
               Text(
                 text = "${wealthSpec.badgeIcon} Wealth Lv.${targetLevelProgress.wealthLevel}",
-                color = Color.White,
+                color = primaryTextColor,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
@@ -411,9 +499,9 @@ fun UserProfileSheet(
             )
           }
 
-          // Follow & Message buttons right inside the pink frame
+          // Follow, Enter Room & Chat buttons
           if (!isMe) {
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(12.dp))
             Row(
               horizontalArrangement = Arrangement.spacedBy(8.dp),
               modifier = Modifier.fillMaxWidth()
@@ -426,23 +514,77 @@ fun UserProfileSheet(
                   }
                 },
                 shape = RoundedCornerShape(12.dp),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                 border = BorderStroke(0.9.dp, softGold.copy(alpha = if (isFollowing) 0.5f else 0.85f)),
                 colors = ButtonDefaults.buttonColors(
                   containerColor = if (isFollowing) pinkGlass else LivoViolet,
                   contentColor = Color.White
                 ),
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                modifier = Modifier
+                  .weight(1f)
+                  .heightIn(min = 48.dp)
+                  .testTag("profile_follow_button")
               ) {
                 Icon(
                   imageVector = if (isFollowing) Icons.Default.PersonRemove else Icons.Default.PersonAdd,
                   contentDescription = null,
-                  modifier = Modifier.size(15.dp)
+                  modifier = Modifier.size(14.dp)
                 )
-                Spacer(modifier = Modifier.width(4.dp))
+                Spacer(modifier = Modifier.width(3.dp))
                 Text(
                   text = if (isFollowing) "Following" else "Follow",
-                  fontSize = 12.sp,
+                  fontSize = 11.5.sp,
+                  fontWeight = FontWeight.Bold,
+                  maxLines = 1,
+                  softWrap = false,
+                  overflow = TextOverflow.Ellipsis
+                )
+              }
+
+              Button(
+                onClick = {
+                  coroutineScope.launch {
+                    val room = targetRoom ?: repository.getRoomForUser(targetUser)
+                    if (room != null && onOpenRoom != null) {
+                      onDismiss()
+                      onOpenRoom(room.id)
+                    } else if (room == null) {
+                      Toast.makeText(
+                        context,
+                        "${targetUser.nickname} hasn't opened a room yet.",
+                        Toast.LENGTH_SHORT
+                      ).show()
+                    } else {
+                      Toast.makeText(
+                        context,
+                        "Room ID: ${targetUser.livoId}",
+                        Toast.LENGTH_SHORT
+                      ).show()
+                    }
+                  }
+                },
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                border = BorderStroke(0.9.dp, SpeakingGreen.copy(alpha = 0.65f)),
+                colors = ButtonDefaults.buttonColors(
+                  containerColor = Color(0xFF065F46),
+                  contentColor = Color.White
+                ),
+                modifier = Modifier
+                  .weight(1.1f)
+                  .heightIn(min = 48.dp)
+                  .testTag("profile_enter_room_button")
+              ) {
+                Icon(
+                  imageVector = Icons.Default.MeetingRoom,
+                  contentDescription = "Enter Room",
+                  tint = SpeakingGreen,
+                  modifier = Modifier.size(14.dp)
+                )
+                Spacer(modifier = Modifier.width(3.dp))
+                Text(
+                  text = "Enter Room",
+                  fontSize = 11.sp,
                   fontWeight = FontWeight.Bold,
                   maxLines = 1,
                   softWrap = false,
@@ -464,34 +606,59 @@ fun UserProfileSheet(
                   }
                 },
                 shape = RoundedCornerShape(12.dp),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                 border = BorderStroke(0.9.dp, if (isMutualFriend) Color.White.copy(alpha = 0.7f) else softGold.copy(alpha = 0.45f)),
                 colors = ButtonDefaults.buttonColors(
                   containerColor = if (isMutualFriend) LivoCyan else pinkGlass,
                   contentColor = if (isMutualFriend) Color.Black else warmWhite
                 ),
                 modifier = Modifier
-                  .weight(1f)
+                  .weight(0.95f)
                   .heightIn(min = 48.dp)
                   .testTag("profile_message_button")
               ) {
                 Icon(
                   Icons.Default.Chat,
-                  contentDescription = "Message",
+                  contentDescription = "Chat",
                   tint = if (isMutualFriend) Color.Black else warmWhite,
-                  modifier = Modifier.size(15.dp)
+                  modifier = Modifier.size(14.dp)
                 )
-                Spacer(modifier = Modifier.width(4.dp))
+                Spacer(modifier = Modifier.width(3.dp))
                 Text(
-                  text = if (isMutualFriend) "Message" else "Friends Only",
+                  text = "Chat",
                   color = if (isMutualFriend) Color.Black else warmWhite,
                   fontWeight = FontWeight.Bold,
-                  fontSize = 11.sp,
+                  fontSize = 11.5.sp,
                   maxLines = 1,
                   softWrap = false,
                   overflow = TextOverflow.Ellipsis
                 )
               }
+            }
+          } else if (onOpenRoom != null) {
+            Spacer(modifier = Modifier.height(12.dp))
+            Button(
+              onClick = {
+                coroutineScope.launch {
+                  val res = repository.openOrCreateMyRoom()
+                  res.onSuccess { room ->
+                    onDismiss()
+                    onOpenRoom(room.id)
+                  }.onFailure { err ->
+                    Toast.makeText(context, err.message ?: "Room unavailable", Toast.LENGTH_SHORT).show()
+                  }
+                }
+              },
+              shape = RoundedCornerShape(12.dp),
+              colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF065F46)),
+              modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .testTag("profile_enter_room_button")
+            ) {
+              Icon(Icons.Default.MeetingRoom, contentDescription = null, tint = SpeakingGreen, modifier = Modifier.size(16.dp))
+              Spacer(modifier = Modifier.width(6.dp))
+              Text("Enter My Room (ID: ${targetUser.livoId})", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
             }
           }
 
@@ -616,7 +783,7 @@ fun UserProfileSheet(
                   .clickable { activeSocialListType = SocialListType.FOLLOWERS }
                   .testTag("user_sheet_followers_stat")
               ) {
-                Text(text = "${targetUser.followersCount}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Text(text = "${targetUser.followersCount}", color = primaryTextColor, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                 Text(text = "Followers", color = warmWhite.copy(alpha = 0.85f), fontSize = 10.sp)
               }
               Column(
@@ -626,7 +793,7 @@ fun UserProfileSheet(
                   .clickable { activeSocialListType = SocialListType.FOLLOWING }
                   .testTag("user_sheet_following_stat")
               ) {
-                Text(text = "${targetUser.followingCount}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Text(text = "${targetUser.followingCount}", color = primaryTextColor, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                 Text(text = "Following", color = warmWhite.copy(alpha = 0.85f), fontSize = 10.sp)
               }
               Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -796,9 +963,13 @@ fun UserProfileSheet(
               }
             }
           }
+          Spacer(modifier = Modifier.height(16.dp))
         }
       }
+      }
     }
+    }
+  }
   }
 
   if (showCpRequestDialog) {
@@ -961,6 +1132,13 @@ fun UserProfileSheet(
         selectedNestedUser = null
         onDismiss()
         onOpenChat(peerId)
+      },
+      onOpenRoom = onOpenRoom?.let { openFn ->
+        { rid ->
+          selectedNestedUser = null
+          onDismiss()
+          openFn(rid)
+        }
       }
     )
   }

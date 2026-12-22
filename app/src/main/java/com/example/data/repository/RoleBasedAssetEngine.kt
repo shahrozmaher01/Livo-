@@ -329,7 +329,11 @@ class RoleBasedAssetEngine(
     if (asset.assetName.isBlank()) {
       return@withContext Result.failure(IllegalArgumentException("Asset name is required."))
     }
-    val targetRole = RoleAssetTarget.fromKey(asset.targetRole).key
+    val parsedRoles = RoleAssetTarget.parseTargetRoles(asset.targetRole)
+    if (parsedRoles.isEmpty()) {
+      return@withContext Result.failure(IllegalArgumentException("Select at least one target role."))
+    }
+    val targetRole = RoleAssetTarget.encodeTargetRoles(parsedRoles)
     val superOfficial = isSuperOfficial(actor)
     val perms = getEffectivePermissionsForUser(actor)
 
@@ -341,7 +345,7 @@ class RoleBasedAssetEngine(
         return@withContext Result.failure(SecurityException("You do not have permission to publish assets. Save as Draft instead."))
       }
       val actorRoleKey = RoleAssetTarget.roleKeyForUserRole(actor.role)
-      if (targetRole != actorRoleKey) {
+      if (parsedRoles.any { it.key != actorRoleKey }) {
         return@withContext Result.failure(SecurityException("You can only manage assets targeting your own role ($actorRoleKey)."))
       }
       if (actor.role == UserRole.ASSISTANT_OFFICIAL && !isActiveAssistantOfficial(actor.id)) {
@@ -397,7 +401,7 @@ class RoleBasedAssetEngine(
       actor = actor,
       targetRole = finalAsset.targetRole,
       action = if (publishNow) "PUBLISH_ROLE_ASSET" else "SAVE_ROLE_ASSET_DRAFT",
-      summary = "${if (publishNow) "Published" else "Saved draft"} ${finalAsset.assetName} (${RoleAssetType.label(finalAsset.assetType)}) for ${RoleAssetTarget.fromKey(finalAsset.targetRole).displayName}",
+      summary = "${if (publishNow) "Published" else "Saved draft"} ${finalAsset.assetName} (${RoleAssetType.label(finalAsset.assetType)}) for ${RoleAssetTarget.formatDisplayNames(finalAsset.targetRole)}",
       assetId = finalAsset.assetId
     )
     Result.success(finalAsset)
@@ -411,7 +415,8 @@ class RoleBasedAssetEngine(
     if (!superOfficial) {
       val perms = getEffectivePermissionsForUser(actor)
       val actorRoleKey = RoleAssetTarget.roleKeyForUserRole(actor.role)
-      if (!perms.canCreateAssets || existing.targetRole != actorRoleKey) {
+      val existingRoleKeys = RoleAssetTarget.parseTargetRoleKeys(existing.targetRole)
+      if (!perms.canCreateAssets || existingRoleKeys != listOf(actorRoleKey)) {
         return@withContext Result.failure(SecurityException("You do not have permission to delete this role asset."))
       }
     }
@@ -451,9 +456,9 @@ class RoleBasedAssetEngine(
       if (!perms.canSendAssets) {
         return@withContext Result.failure(SecurityException("You do not have permission to send assets."))
       }
-      val senderRoleKey = RoleAssetTarget.roleKeyForUserRole(sender.role)
-      if (asset.targetRole != senderRoleKey && asset.targetRole != RoleAssetTarget.STORE.key) {
-        return@withContext Result.failure(SecurityException("You cannot send assets belonging to ${asset.targetRole}."))
+      if (!RoleAssetTarget.matchesSenderRole(asset.targetRole, sender.role)) {
+        val allowedLabel = RoleAssetTarget.formatDisplayNames(asset.targetRole)
+        return@withContext Result.failure(SecurityException("Only $allowedLabel roles can send '${asset.assetName}'."))
       }
       if (sender.role == UserRole.ASSISTANT_OFFICIAL) {
         val acc = dao.getAssistantOfficialAccount(sender.id)
@@ -470,7 +475,7 @@ class RoleBasedAssetEngine(
 
     // CRITICAL: enforce strict role eligibility for recipient!
     if (!RoleAssetTarget.matchesUserRole(asset.targetRole, recipient.role)) {
-      val requiredLabel = RoleAssetTarget.fromKey(asset.targetRole).displayName
+      val requiredLabel = RoleAssetTarget.formatDisplayNames(asset.targetRole)
       return@withContext Result.failure(
         SecurityException("Blocked: '${asset.assetName}' is restricted to $requiredLabel users. ${recipient.nickname} is ${recipient.role.displayName}.")
       )
@@ -552,21 +557,47 @@ class RoleBasedAssetEngine(
       if (item.userId != user.id) {
         return@withContext Result.failure(SecurityException("You can only equip assets from your own inventory."))
       }
-      val now = System.currentTimeMillis()
-      if (item.status != "ACTIVE" || (item.expiresAt in 1..now)) {
-        return@withContext Result.failure(IllegalStateException("This asset has expired or been revoked."))
-      }
-      if (equip && !RoleAssetTarget.matchesUserRole(item.targetRole, user.role)) {
-        return@withContext Result.failure(
-          SecurityException("You no longer hold the ${RoleAssetTarget.fromKey(item.targetRole).displayName} role required to equip ${item.assetName}.")
-        )
-      }
-
       if (equip) {
-        val prevEquipped = dao.getInventoryItemsByType(user.id, item.assetType).filter { it.isEquipped && it.inventoryId != item.inventoryId }
-        dao.unequipInventoryType(user.id, item.assetType)
-        prevEquipped.forEach { prev ->
-          cloudWriters().syncRoleAssetInventory(prev.copy(isEquipped = false))
+        val now = System.currentTimeMillis()
+        if (item.status != "ACTIVE" || (item.expiresAt in 1..now)) {
+          return@withContext Result.failure(IllegalStateException("This asset has expired or been revoked."))
+        }
+        if (!RoleAssetTarget.matchesUserRole(item.targetRole, user.role)) {
+          return@withContext Result.failure(
+            SecurityException("You no longer hold any required role (${RoleAssetTarget.formatDisplayNames(item.targetRole)}) to equip ${item.assetName}.")
+          )
+        }
+        val roleTypesToClear = when (item.assetType) {
+          RoleAssetType.FRAME, RoleAssetType.DECORATION -> listOf(RoleAssetType.FRAME, RoleAssetType.DECORATION)
+          else -> listOf(item.assetType)
+        }
+        val decorTypesToClear = when (item.assetType) {
+          RoleAssetType.FRAME, RoleAssetType.DECORATION -> listOf("FRAME", "AVATAR_DECORATION")
+          RoleAssetType.CHAT_BUBBLE -> listOf("BUBBLE")
+          else -> listOf(item.assetType)
+        }
+        val vipCategoryToClear = when (item.assetType) {
+          RoleAssetType.FRAME, RoleAssetType.DECORATION -> "VIP_FRAME"
+          RoleAssetType.ENTRY_EFFECT -> "VIP_ENTRANCE"
+          RoleAssetType.CHAT_BUBBLE -> "VIP_CHAT_BUBBLE"
+          else -> null
+        }
+        roleTypesToClear.forEach { rt ->
+          val prevEquipped = dao.getInventoryItemsByType(user.id, rt).filter { it.isEquipped && it.inventoryId != item.inventoryId }
+          dao.unequipInventoryType(user.id, rt)
+          prevEquipped.forEach { prev ->
+            cloudWriters().syncRoleAssetInventory(prev.copy(isEquipped = false))
+          }
+        }
+        val existingDecor = database.platformUpgradeDao().observeUserDecorations(user.id).firstOrNull().orEmpty()
+        decorTypesToClear.forEach { dt ->
+          existingDecor.filter { it.assetType == dt && it.isEquipped }.forEach { prev ->
+            cloudWriters().syncUserDecorationOwnership(prev.copy(isEquipped = false))
+          }
+          database.platformUpgradeDao().unequipDecorationType(user.id, dt)
+        }
+        if (vipCategoryToClear != null) {
+          database.growthAndBannerDao().unequipVipCategory(user.id, vipCategoryToClear)
         }
         val updated = item.copy(isEquipped = true)
         dao.upsertInventoryItem(updated)
@@ -578,46 +609,64 @@ class RoleBasedAssetEngine(
         dao.upsertInventoryItem(updated)
         cloudWriters().syncRoleAssetInventory(updated)
         applyEquippedRoleAssetToUserProfile(user, updated, equip = false)
-        Result.success("Removed ${item.assetName}")
+        Result.success("Unequipped ${item.assetName}")
       }
     }
+
+  suspend fun deleteRoleInventoryItem(inventoryId: String): Result<String> = withContext(Dispatchers.IO) {
+    val user = getCurrentUser() ?: return@withContext Result.failure(IllegalStateException("Not logged in"))
+    val item = dao.getInventoryItem(inventoryId)
+      ?: return@withContext Result.failure(NoSuchElementException("Asset not found in inventory."))
+    if (item.userId != user.id) {
+      return@withContext Result.failure(SecurityException("You can only delete assets from your own inventory."))
+    }
+    applyEquippedRoleAssetToUserProfile(user, item, equip = false)
+    dao.deleteInventoryItem(inventoryId)
+    cloudWriters().deleteRoleAssetInventory(inventoryId)
+    Result.success("Deleted ${item.assetName} from Backpack")
+  }
 
   private suspend fun applyEquippedRoleAssetToUserProfile(
     user: UserEntity,
     item: RoleAssetInventoryEntity,
     equip: Boolean
   ) {
+    val fresh = database.userDao().getUserById(user.id) ?: user
     val updated = when (item.assetType) {
       RoleAssetType.FRAME, RoleAssetType.DECORATION -> {
-        if (equip) user.copy(equippedFrameId = item.assetId, activeFrameUrl = item.imageUrl)
-        else if (user.equippedFrameId == item.assetId) user.copy(equippedFrameId = null, activeFrameUrl = "")
-        else user
+        if (equip) {
+          database.roomDao().updateSeatProfileForUser(fresh.id, fresh.nickname, fresh.avatarUrl, item.assetId)
+          fresh.copy(equippedFrameId = item.assetId, activeFrameUrl = item.imageUrl)
+        } else if (fresh.equippedFrameId == item.assetId) {
+          database.roomDao().updateSeatProfileForUser(fresh.id, fresh.nickname, fresh.avatarUrl, null)
+          fresh.copy(equippedFrameId = null, activeFrameUrl = "")
+        } else fresh
       }
       RoleAssetType.ENTRY_EFFECT -> {
-        if (equip) user.copy(equippedEntryEffectId = item.assetId)
-        else if (user.equippedEntryEffectId == item.assetId) user.copy(equippedEntryEffectId = null)
-        else user
+        if (equip) fresh.copy(equippedEntryEffectId = item.assetId)
+        else if (fresh.equippedEntryEffectId == item.assetId) fresh.copy(equippedEntryEffectId = null)
+        else fresh
       }
       RoleAssetType.PROFILE_CARD -> {
-        if (equip) user.copy(equippedProfileCardId = item.assetId)
-        else if (user.equippedProfileCardId == item.assetId) user.copy(equippedProfileCardId = "")
-        else user
+        if (equip) fresh.copy(equippedProfileCardId = item.assetId)
+        else if (fresh.equippedProfileCardId == item.assetId) fresh.copy(equippedProfileCardId = "")
+        else fresh
       }
       RoleAssetType.FLOATING_SCREEN -> {
-        if (equip) user.copy(equippedFloatingScreenId = item.assetId)
-        else if (user.equippedFloatingScreenId == item.assetId) user.copy(equippedFloatingScreenId = "")
-        else user
+        if (equip) fresh.copy(equippedFloatingScreenId = item.assetId)
+        else if (fresh.equippedFloatingScreenId == item.assetId) fresh.copy(equippedFloatingScreenId = "")
+        else fresh
       }
       RoleAssetType.CHAT_BUBBLE -> {
-        if (equip) user.copy(chatBubbleId = item.assetId)
-        else if (user.chatBubbleId == item.assetId) user.copy(chatBubbleId = "")
-        else user
+        if (equip) fresh.copy(chatBubbleId = item.assetId)
+        else if (fresh.chatBubbleId == item.assetId) fresh.copy(chatBubbleId = "")
+        else fresh
       }
-      else -> user
+      else -> fresh
     }
-    if (updated != user) {
+    if (updated != fresh) {
       database.userDao().updateUser(updated)
-      onUserMutated(user.id)
+      onUserMutated(fresh.id)
       cloudWriters().updateUserProfiles(updated)
     }
   }
@@ -628,7 +677,7 @@ class RoleBasedAssetEngine(
       val buyer = getCurrentUser() ?: return@withContext Result.failure(IllegalStateException("Not logged in"))
       val asset = dao.getRoleAssetById(assetId)
         ?: return@withContext Result.failure(NoSuchElementException("Store item not found."))
-      if (asset.targetRole != RoleAssetTarget.STORE.key) {
+      if (!RoleAssetTarget.containsRole(asset.targetRole, RoleAssetTarget.STORE)) {
         return@withContext Result.failure(SecurityException("Administrative-only assets cannot be purchased from the Store."))
       }
       if (asset.status != "PUBLISHED" || !asset.isEnabled) {
@@ -645,7 +694,7 @@ class RoleBasedAssetEngine(
         assetId = asset.assetId,
         assetName = asset.assetName,
         assetType = asset.assetType,
-        targetRole = RoleAssetTarget.STORE.key,
+        targetRole = asset.targetRole,
         imageUrl = asset.imageUrl,
         animationUrl = asset.animationUrl,
         isEquipped = false,
@@ -659,7 +708,7 @@ class RoleBasedAssetEngine(
         assetId = asset.assetId,
         assetName = asset.assetName,
         assetType = asset.assetType,
-        targetRole = RoleAssetTarget.STORE.key,
+        targetRole = asset.targetRole,
         recipientUserId = buyer.id,
         recipientLivoId = buyer.livoId,
         recipientName = buyer.nickname,

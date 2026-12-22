@@ -121,22 +121,37 @@ fun HostingOperationsView(
       }
     }
 
-    if (isSupervisor && hostProfiles.isNotEmpty()) {
+    if (isSupervisor) {
       item {
-        Text("All Monitored Hosts (${hostProfiles.size})", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+        Text(
+          text = if (activePanel.panelType == PanelType.OFFICIAL.name) "All Monitored Hosts (${hostProfiles.size})" else "Hosts in Your Hierarchy (${hostProfiles.size})",
+          color = EnterpriseColors.TextMain,
+          fontWeight = FontWeight.Bold,
+          fontSize = 14.sp
+        )
       }
-      items(hostProfiles, key = { it.hostUserId }) { hp ->
-        Card(colors = CardDefaults.cardColors(containerColor = EnterpriseColors.SurfaceCard), modifier = Modifier.fillMaxWidth()) {
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier.padding(12.dp).fillMaxWidth()
-          ) {
-            Column {
-              Text("${hp.hostName} (LIVO ${hp.hostLivoId})", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-              Text("Agency: ${hp.agencyId ?: "None"} • Paid: ${hp.paidOutEarnings}", color = EnterpriseColors.TextMuted, fontSize = 11.sp)
+      if (hostProfiles.isEmpty()) {
+        item {
+          Text(
+            text = if (activePanel.panelType == PanelType.OFFICIAL.name) "No hosts registered yet." else "No hosting accounts assigned under your hierarchy yet.",
+            color = EnterpriseColors.TextMuted,
+            fontSize = 12.sp
+          )
+        }
+      } else {
+        items(hostProfiles, key = { it.hostUserId }) { hp ->
+          Card(colors = CardDefaults.cardColors(containerColor = EnterpriseColors.SurfaceCard), modifier = Modifier.fillMaxWidth()) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+              modifier = Modifier.padding(12.dp).fillMaxWidth()
+            ) {
+              Column {
+                Text("${hp.hostName} (LIVO ${hp.hostLivoId})", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Text("Agency: ${hp.agencyId ?: "None"} • Paid: ${hp.paidOutEarnings}", color = EnterpriseColors.TextMuted, fontSize = 11.sp)
+              }
+              EnterpriseStatusPill(hp.status, EnterpriseColors.Emerald)
             }
-            EnterpriseStatusPill(hp.status, EnterpriseColors.Emerald)
           }
         }
       }

@@ -510,7 +510,7 @@ class SuperAdminControlEngine(
     val now = System.currentTimeMillis()
     val room = RoomEntity(
       id = UUID.randomUUID().toString(),
-      roomNumber = 100000L + Random.nextInt(900000),
+      roomNumber = owner.livoId,
       title = cleanTitle,
       ownerId = owner.id,
       ownerLivoId = owner.livoId,
