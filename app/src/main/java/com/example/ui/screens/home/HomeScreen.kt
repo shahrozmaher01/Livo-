@@ -65,6 +65,7 @@ fun HomeScreen(
   onOpenVipCenter: () -> Unit = {},
   onOpenCpDetails: () -> Unit = {},
   onOpenGreedyCat: () -> Unit = {},
+  onOpenGamesHub: () -> Unit = {},
   onOpenUserProfile: (UserEntity) -> Unit = {}
 ) {
   val context = LocalContext.current
@@ -348,6 +349,99 @@ fun HomeScreen(
                     avatarUrl = user2.avatarUrl
                   )
                 }
+              }
+            }
+          }
+        }
+      }
+
+      // 4b. LIVO Royal Gaming Hub Entry Banner (Dragon Tiger • Teen Patti • Casino Suite)
+      item {
+        Surface(
+          shape = RoundedCornerShape(18.dp),
+          color = Color.Transparent,
+          border = BorderStroke(1.3.dp, Color(0xFFF5B727)),
+          shadowElevation = 8.dp,
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .height(92.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .clickable { onOpenGamesHub() }
+            .testTag("home_royal_gaming_banner")
+        ) {
+          Box(modifier = Modifier.fillMaxSize()) {
+            Image(
+              painter = painterResource(id = R.drawable.img_game_dragon_tiger),
+              contentDescription = "LIVO Royal Gaming",
+              contentScale = ContentScale.Crop,
+              modifier = Modifier.fillMaxSize()
+            )
+            Box(
+              modifier = Modifier
+                .fillMaxSize()
+                .background(
+                  Brush.horizontalGradient(
+                    listOf(Color(0xEE130624), Color(0xCC21093A), Color(0x55000000))
+                  )
+                )
+            )
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+              modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 14.dp, vertical = 10.dp)
+            ) {
+              Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                  Icon(
+                    painter = painterResource(id = R.drawable.ic_crown),
+                    contentDescription = null,
+                    tint = Color(0xFFFFE07D),
+                    modifier = Modifier.size(16.dp)
+                  )
+                  Spacer(modifier = Modifier.width(6.dp))
+                  Text(
+                    text = "LIVO ROYAL GAMING",
+                    color = Color(0xFFFFE07D),
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 0.8.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                  )
+                }
+                Spacer(modifier = Modifier.height(3.dp))
+                Text(
+                  text = "Dragon Tiger • Teen Patti • Slots • Roulette",
+                  color = Color(0xFFF3E8FF),
+                  fontSize = 11.sp,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                  text = "VIRTUAL COINS • DEMO PLAY",
+                  color = Color(0xFFF5B727),
+                  fontSize = 9.sp,
+                  fontWeight = FontWeight.Bold,
+                  letterSpacing = 0.7.sp
+                )
+              }
+              Spacer(modifier = Modifier.width(8.dp))
+              Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = Color(0xFFF5B727),
+                border = BorderStroke(1.dp, Color(0xFFFFF3B0))
+              ) {
+                Text(
+                  text = "PLAY NOW",
+                  color = Color(0xFF2B1600),
+                  fontSize = 11.sp,
+                  fontWeight = FontWeight.ExtraBold,
+                  modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                )
               }
             }
           }

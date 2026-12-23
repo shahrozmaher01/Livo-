@@ -27,6 +27,16 @@ import com.example.ui.localization.LivoLanguageRegistry
 import com.example.ui.localization.LivoStrings
 import com.example.ui.localization.LocalLivoStrings
 import com.example.ui.navigation.LivoNavGraph
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import com.example.ui.screens.gaming.CasinoColors
+import com.example.ui.screens.gaming.CinzelDisplayFont
 import com.example.ui.theme.DarkBackground
 import com.example.ui.theme.LivoThemedBackgroundContainer
 import com.example.ui.theme.MyApplicationTheme
@@ -168,29 +178,51 @@ fun SplashScreenView() {
     contentAlignment = Alignment.Center,
     modifier = Modifier
       .fillMaxSize()
-      .background(DarkBackground)
+      .background(
+        Brush.verticalGradient(
+          listOf(Color(0xFF210A3E), Color(0xFF10051F), Color(0xFF06030C))
+        )
+      )
   ) {
     Column(
       horizontalAlignment = Alignment.CenterHorizontally,
       verticalArrangement = Arrangement.Center
     ) {
-      LivoBrandLogo(
-        size = 130.dp,
-        showGlow = true
-      )
-      Spacer(modifier = Modifier.height(24.dp))
+      Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+          .size(126.dp)
+          .clip(CircleShape)
+          .background(
+            Brush.radialGradient(
+              listOf(Color(0xFF4B167F), Color(0xFF17072B))
+            )
+          )
+          .border(2.2.dp, CasinoColors.GoldVerticalGradient, CircleShape)
+      ) {
+        Icon(
+          painter = painterResource(id = R.drawable.ic_crown),
+          contentDescription = "LIVO Royal Crown",
+          tint = CasinoColors.GoldBright,
+          modifier = Modifier.size(66.dp)
+        )
+      }
+      Spacer(modifier = Modifier.height(22.dp))
       Text(
-        text = "Livo",
-        color = TextPrimary,
-        fontSize = 32.sp,
+        text = "LIVO",
+        fontFamily = CinzelDisplayFont,
+        color = CasinoColors.GoldBright,
+        fontSize = 38.sp,
         fontWeight = FontWeight.ExtraBold,
-        letterSpacing = 1.sp
+        letterSpacing = 5.sp
       )
       Spacer(modifier = Modifier.height(6.dp))
       Text(
-        text = "Live Social Audio & Voice Communities",
-        color = TextSecondary,
-        fontSize = 12.sp
+        text = "ROYAL GAMING & LIVE VOICE",
+        color = CasinoColors.MutedText,
+        fontSize = 11.sp,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = 2.sp
       )
     }
   }

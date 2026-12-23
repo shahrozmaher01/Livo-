@@ -57,6 +57,10 @@ import com.example.ui.screens.cp.CpOverviewAndHistoryScreen
 import com.example.ui.screens.events.EventsScreen
 import com.example.ui.screens.games.GreedyCatLobbyScreen
 import com.example.ui.screens.games.GreedyCatPlayableView
+import com.example.ui.screens.gaming.CasinoGamesHubScreen
+import com.example.ui.screens.gaming.DragonTigerScreen
+import com.example.ui.screens.gaming.LivoGamingHubScreen
+import com.example.ui.screens.gaming.TeenPattiScreen
 import com.example.ui.screens.home.HomeScreen
 import com.example.ui.screens.home.RoomsHubScreen
 import com.example.ui.screens.home.SearchScreen
@@ -385,6 +389,7 @@ fun LivoNavGraph(
           onOpenLanguageSettings = { navController.navigateSingleTop(Screen.LanguageSettings.route) },
           onOpenAccountSecurity = { navController.navigateSingleTop(Screen.AccountSecurity.route) },
           onOpenGreedyCat = { navController.navigateSingleTop(Screen.GreedyCatLobby.route) },
+          onOpenGamesHub = { navController.navigateSingleTop(Screen.GamesHub.route) },
           onOpenUserProfile = { user -> inspectedUser = user },
           onOpenChat = { peerId -> navController.navigateSingleTop(Screen.ChatDetail.createRoute(peerId)) },
           onNotificationClick = { notif ->
@@ -622,6 +627,35 @@ fun LivoNavGraph(
           onOpenRankings = { navController.popBackStack() }
         )
       }
+
+      // 20. LIVO Royal Gaming Hub & Playable Casino Games
+      composable(Screen.GamesHub.route) {
+        LivoGamingHubScreen(
+          repository = repository,
+          onOpenDragonTiger = { navController.navigateSingleTop(Screen.DragonTiger.route) },
+          onOpenTeenPatti = { navController.navigateSingleTop(Screen.TeenPatti.route) },
+          onOpenCasinoHub = { navController.navigateSingleTop(Screen.CasinoHub.route) },
+          onBackToSocialHome = { navController.popBackStack() }
+        )
+      }
+      composable(Screen.DragonTiger.route) {
+        DragonTigerScreen(
+          userId = currentUser?.id,
+          onBackClick = { navController.popBackStack() }
+        )
+      }
+      composable(Screen.TeenPatti.route) {
+        TeenPattiScreen(
+          userId = currentUser?.id,
+          onBackClick = { navController.popBackStack() }
+        )
+      }
+      composable(Screen.CasinoHub.route) {
+        CasinoGamesHubScreen(
+          userId = currentUser?.id,
+          onBackClick = { navController.popBackStack() }
+        )
+      }
     }
 
     // Persistent Compact Draggable Floating Room DP Bubble when user minimizes an active voice room
@@ -818,6 +852,7 @@ fun MainTabContainer(
   onOpenLanguageSettings: () -> Unit = {},
   onOpenAccountSecurity: () -> Unit = {},
   onOpenGreedyCat: () -> Unit = {},
+  onOpenGamesHub: () -> Unit = {},
   onNotificationClick: (com.example.data.model.NotificationEntity) -> Unit = {},
   onOpenUserProfile: (UserEntity) -> Unit,
   onOpenChat: (String) -> Unit,
@@ -988,6 +1023,7 @@ fun MainTabContainer(
             onOpenVipCenter = onOpenVipCenter,
             onOpenCpDetails = onOpenCpDetails,
             onOpenGreedyCat = onOpenGreedyCat,
+            onOpenGamesHub = onOpenGamesHub,
             onOpenUserProfile = onOpenUserProfile
           )
         }

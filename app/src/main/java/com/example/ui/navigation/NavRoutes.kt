@@ -42,6 +42,10 @@ sealed class Screen(val route: String) {
   object GreedyCatLobby : Screen("greedy_cat_lobby")
   object GreedyCatPlay : Screen("greedy_cat_play")
   object RoomsHub : Screen("rooms_hub")
+  object GamesHub : Screen("games_hub")
+  object DragonTiger : Screen("game_dragon_tiger")
+  object TeenPatti : Screen("game_teen_patti")
+  object CasinoHub : Screen("game_casino_hub")
 }
 
 enum class BottomTab(val title: String) {
