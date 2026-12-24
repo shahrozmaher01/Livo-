@@ -21,10 +21,17 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.Image
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import com.example.data.arcade.ArcadeGameId
+import com.example.data.arcade.LivoArcadeGamesRepository
 import com.example.data.model.GameModuleEntity
 import com.example.data.model.RoomEntity
 import com.example.data.repository.LivoRepository
 import com.example.ui.components.LivoMediaImage
+import com.example.ui.screens.arcade.arcadeDrawableRes
 import com.example.ui.theme.*
 import kotlinx.coroutines.launch
 
@@ -35,6 +42,7 @@ fun RoomGamesSheet(
   currentUserId: String,
   repository: LivoRepository,
   onLaunchGreedyCatOverlay: (sessionId: String) -> Unit = {},
+  onLaunchArcadeGameOverlay: (ArcadeGameId) -> Unit = {},
   onDismiss: () -> Unit
 ) {
   val context = LocalContext.current
@@ -48,6 +56,8 @@ fun RoomGamesSheet(
   val settings by repository.gamesEngine.observeGameSettings().collectAsState(initial = com.example.data.model.GameSystemSettingsEntity())
   val sessions by repository.gamesEngine.observeRoomSessions(room.id).collectAsState(initial = emptyList())
   val roomHistory by repository.gamesEngine.observeRoomHistory(room.id).collectAsState(initial = emptyList())
+  val arcadeRepo = remember(context) { LivoArcadeGamesRepository.get(context) }
+  val arcadeConfigs by arcadeRepo.configs.collectAsState()
   var activeManagerModule by remember { mutableStateOf<GameModuleEntity?>(null) }
 
   val categories = remember {
@@ -204,6 +214,84 @@ fun RoomGamesSheet(
           }
           else -> {
             val filteredGames = games.filter { it.isAvailableInVoiceRoom }
+            item(key = "arcade_room_section_header") {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth().padding(top = 2.dp)
+              ) {
+                Text(
+                  text = "Free-Play Arcade (Voice Stays Live)",
+                  color = LivoGold,
+                  fontWeight = FontWeight.Bold,
+                  fontSize = 12.5.sp
+                )
+                Text(
+                  text = "7 Games",
+                  color = secondaryText,
+                  fontSize = 11.sp
+                )
+              }
+            }
+            items(ArcadeGameId.entries, key = { "room_arcade_${it.id}" }) { gameId ->
+              val cfg = arcadeConfigs[gameId.id]
+              val isEnabled = cfg?.isEnabled ?: true
+              val isRoomAllowed = cfg?.isRoomAccessEnabled ?: true
+              val isMaint = cfg?.maintenanceMode ?: false
+              val canLaunch = settings.isGamesMasterEnabled && room.areGamesEnabled && isEnabled && isRoomAllowed && !isMaint
+              val displayName = cfg?.displayName?.ifBlank { gameId.defaultTitle } ?: gameId.defaultTitle
+              Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = themeState.cardColor,
+                border = BorderStroke(0.9.dp, if (canLaunch) LivoGold.copy(alpha = 0.7f) else LivoRose.copy(alpha = 0.35f)),
+                modifier = Modifier.fillMaxWidth()
+              ) {
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  modifier = Modifier.padding(10.dp)
+                ) {
+                  Image(
+                    painter = painterResource(arcadeDrawableRes(gameId)),
+                    contentDescription = displayName,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(48.dp).clip(RoundedCornerShape(10.dp))
+                  )
+                  Spacer(modifier = Modifier.width(10.dp))
+                  Column(modifier = Modifier.weight(1f)) {
+                    Text(displayName, color = primaryText, fontWeight = FontWeight.Bold, fontSize = 13.5.sp, maxLines = 1)
+                    Text(gameId.subtitle, color = secondaryText, fontSize = 10.5.sp, maxLines = 1)
+                    Text(
+                      text = when {
+                        !settings.isGamesMasterEnabled -> "Disabled globally"
+                        !room.areGamesEnabled -> "Disabled in room"
+                        isMaint -> "Maintenance mode"
+                        !isRoomAllowed -> "Lobby only"
+                        !isEnabled -> "Disabled by Official"
+                        gameId.category == "Skill Arcade" -> "Free Skill Play • Validated Leaderboard"
+                        else -> "Free Play • Synced Room Round"
+                      },
+                      color = if (canLaunch) SpeakingGreen else LivoRose,
+                      fontSize = 9.5.sp,
+                      fontWeight = FontWeight.SemiBold
+                    )
+                  }
+                  Spacer(modifier = Modifier.width(8.dp))
+                  Button(
+                    onClick = {
+                      onDismiss()
+                      onLaunchArcadeGameOverlay(gameId)
+                    },
+                    enabled = canLaunch,
+                    colors = ButtonDefaults.buttonColors(containerColor = LivoGold),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("launch_arcade_${gameId.id}")
+                  ) {
+                    Text(if (canLaunch) "Play" else "Off", color = Color.Black, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                  }
+                }
+              }
+            }
             if (managerModules.isNotEmpty()) {
               items(managerModules, key = { "mgr_${it.gameId}" }) { mod ->
                 val canLaunch = settings.isGamesMasterEnabled && room.areGamesEnabled && mod.isEnabled

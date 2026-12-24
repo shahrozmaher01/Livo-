@@ -36,9 +36,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.data.arcade.ArcadeGameConfig
+import com.example.data.arcade.ArcadeGameId
+import com.example.data.arcade.LivoArcadeGamesRepository
 import com.example.data.gaming.*
 import com.example.data.repository.LivoRepository
 import com.example.ui.components.UserAvatar
+import com.example.ui.screens.arcade.arcadeDrawableRes
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -56,12 +60,15 @@ fun LivoGamingHubScreen(
   onOpenDragonTiger: () -> Unit,
   onOpenTeenPatti: () -> Unit,
   onOpenCasinoHub: () -> Unit,
+  onOpenArcadeGame: (ArcadeGameId) -> Unit = {},
   onBackToSocialHome: () -> Unit
 ) {
   val context = LocalContext.current
   val currentUser by repository.currentUser.collectAsState()
   val store = remember(currentUser?.id) { LivoGamingStore.get(context, currentUser?.id) }
   val state by store.state.collectAsState()
+  val arcadeRepo = remember(context) { LivoArcadeGamesRepository.get(context) }
+  val arcadeConfigs by arcadeRepo.configs.collectAsState()
 
   var selectedTab by rememberSaveable { mutableStateOf(GamingTab.HOME) }
   var showDailyBonusDialog by remember { mutableStateOf(false) }
@@ -138,6 +145,7 @@ fun LivoGamingHubScreen(
             playerName = currentUser?.nickname ?: "Royal Player",
             avatarUrl = currentUser?.avatarUrl.orEmpty(),
             state = state,
+            arcadeConfigs = arcadeConfigs,
             onAddCoins = { showAddCoinsDialog = true },
             onDailyBonus = { showDailyBonusDialog = true },
             onNotifications = {
@@ -149,6 +157,7 @@ fun LivoGamingHubScreen(
             onOpenDragonTiger = onOpenDragonTiger,
             onOpenTeenPatti = onOpenTeenPatti,
             onOpenCasinoHub = onOpenCasinoHub,
+            onOpenArcadeGame = onOpenArcadeGame,
             onBackToVoiceRooms = onBackToSocialHome
           )
           GamingTab.LEADERBOARD -> GamingLeaderboardTabContent(
@@ -404,6 +413,7 @@ private fun GamingHomeTabContent(
   playerName: String,
   avatarUrl: String,
   state: LivoGamingUiState,
+  arcadeConfigs: Map<String, ArcadeGameConfig>,
   onAddCoins: () -> Unit,
   onDailyBonus: () -> Unit,
   onNotifications: () -> Unit,
@@ -412,6 +422,7 @@ private fun GamingHomeTabContent(
   onOpenDragonTiger: () -> Unit,
   onOpenTeenPatti: () -> Unit,
   onOpenCasinoHub: () -> Unit,
+  onOpenArcadeGame: (ArcadeGameId) -> Unit,
   onBackToVoiceRooms: () -> Unit
 ) {
   LazyColumn(
@@ -613,6 +624,182 @@ private fun GamingHomeTabContent(
         testTag = "game_card_casino_games",
         onClick = onOpenCasinoHub
       )
+    }
+
+    // 4. LIVO FREE-PLAY ARCADE (7 ORIGINAL GAMES)
+    item {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier.fillMaxWidth().padding(top = 6.dp, start = 2.dp, end = 2.dp)
+      ) {
+        Text(
+          text = "FREE-PLAY ARCADE",
+          fontFamily = CinzelDisplayFont,
+          color = CasinoColors.GoldBright,
+          fontSize = 15.sp,
+          fontWeight = FontWeight.Bold,
+          letterSpacing = 1.4.sp
+        )
+        Surface(
+          shape = RoundedCornerShape(999.dp),
+          color = Color(0x3310B981),
+          border = BorderStroke(0.8.dp, CasinoColors.EmeraldWin.copy(alpha = 0.65f))
+        ) {
+          Text(
+            text = "7 GAMES • NO WAGERING",
+            color = CasinoColors.EmeraldWin,
+            fontSize = 9.5.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+          )
+        }
+      }
+    }
+
+    items(ArcadeGameId.entries, key = { "arcade_${it.id}" }) { gameId ->
+      val cfg = arcadeConfigs[gameId.id]
+      val enabled = cfg?.isEnabled ?: true
+      val maint = cfg?.maintenanceMode ?: false
+      val playable = enabled && !maint
+      val title = cfg?.displayName?.ifBlank { gameId.defaultTitle } ?: gameId.defaultTitle
+      val badgeText = when {
+        maint -> "MAINTENANCE"
+        !enabled -> "OFF"
+        else -> "LIVE • FREE"
+      }
+      val badgeColor = when {
+        maint -> CasinoColors.GoldBright
+        !enabled -> CasinoColors.RubyGlow
+        else -> CasinoColors.EmeraldWin
+      }
+      ArcadeHubGameCard(
+        gameId = gameId,
+        title = title,
+        badgeText = badgeText,
+        badgeColor = badgeColor,
+        enabled = playable,
+        onClick = { onOpenArcadeGame(gameId) }
+      )
+    }
+  }
+}
+
+@Composable
+private fun ArcadeHubGameCard(
+  gameId: ArcadeGameId,
+  title: String,
+  badgeText: String,
+  badgeColor: Color,
+  enabled: Boolean,
+  onClick: () -> Unit
+) {
+  Card(
+    shape = RoundedCornerShape(18.dp),
+    border = BorderStroke(1.2.dp, if (enabled) CasinoColors.GoldPrimary.copy(alpha = 0.7f) else Color(0x5594A3B8)),
+    colors = CardDefaults.cardColors(containerColor = Color(0xD9120822)),
+    modifier = Modifier
+      .fillMaxWidth()
+      .height(106.dp)
+      .clickable(enabled = enabled, onClick = onClick)
+      .testTag("arcade_hub_card_${gameId.id}")
+  ) {
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      modifier = Modifier.fillMaxSize()
+    ) {
+      Box(
+        modifier = Modifier
+          .width(126.dp)
+          .fillMaxHeight()
+      ) {
+        Image(
+          painter = painterResource(arcadeDrawableRes(gameId)),
+          contentDescription = title,
+          contentScale = ContentScale.Crop,
+          modifier = Modifier.fillMaxSize()
+        )
+        Box(
+          modifier = Modifier
+            .fillMaxSize()
+            .background(
+              Brush.horizontalGradient(
+                listOf(Color.Transparent, Color(0xCC120822))
+              )
+            )
+        )
+      }
+      Column(
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier
+          .weight(1f)
+          .padding(horizontal = 10.dp, vertical = 10.dp)
+      ) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+          Surface(
+            shape = RoundedCornerShape(6.dp),
+            color = badgeColor.copy(alpha = 0.18f),
+            border = BorderStroke(0.7.dp, badgeColor.copy(alpha = 0.65f))
+          ) {
+            Text(
+              text = badgeText,
+              color = badgeColor,
+              fontSize = 8.5.sp,
+              fontWeight = FontWeight.ExtraBold,
+              modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+            )
+          }
+          Text(
+            text = if (gameId.category == "Skill Arcade") "SKILL" else "SYNCED",
+            color = CasinoColors.MutedText,
+            fontSize = 8.5.sp,
+            fontWeight = FontWeight.Bold
+          )
+        }
+        Text(
+          text = title,
+          fontFamily = CinzelDisplayFont,
+          color = CasinoColors.GoldBright,
+          fontWeight = FontWeight.Bold,
+          fontSize = 14.sp,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis
+        )
+        Text(
+          text = gameId.subtitle,
+          color = CasinoColors.IvoryText.copy(alpha = 0.8f),
+          fontSize = 10.5.sp,
+          maxLines = 2,
+          lineHeight = 13.sp,
+          overflow = TextOverflow.Ellipsis
+        )
+      }
+      Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier.padding(end = 12.dp)
+      ) {
+        Button(
+          onClick = onClick,
+          enabled = enabled,
+          shape = RoundedCornerShape(12.dp),
+          colors = ButtonDefaults.buttonColors(
+            containerColor = CasinoColors.GoldPrimary,
+            contentColor = Color(0xFF1F0F00),
+            disabledContainerColor = Color(0x3364748B),
+            disabledContentColor = Color(0xFF94A3B8)
+          ),
+          contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+          modifier = Modifier
+            .height(48.dp)
+            .widthIn(min = 66.dp)
+            .testTag("arcade_hub_play_${gameId.id}")
+        ) {
+          Text(if (enabled) "PLAY" else "OFF", fontWeight = FontWeight.ExtraBold, fontSize = 11.5.sp)
+        }
+      }
     }
   }
 }

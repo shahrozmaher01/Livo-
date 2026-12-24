@@ -425,6 +425,11 @@ data class RoomEntryEvent(
   val primaryColorHex: Long = 0xFF8B5CF6,
   val secondaryColorHex: Long = 0xFF22D3EE,
   val durationSec: Int = 4,
-  val timestamp: Long = System.currentTimeMillis()
+  val timestamp: Long = System.currentTimeMillis(),
+  val soundUrl: String = "",
+  val soundVolume: Float = 0.85f,
+  val soundEnabled: Boolean = true,
+  val animationEnabled: Boolean = true,
+  val priority: Int = 5
 )
 

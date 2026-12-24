@@ -46,6 +46,9 @@ sealed class Screen(val route: String) {
   object DragonTiger : Screen("game_dragon_tiger")
   object TeenPatti : Screen("game_teen_patti")
   object CasinoHub : Screen("game_casino_hub")
+  object ArcadeGame : Screen("arcade_game/{gameId}") {
+    fun createRoute(gameId: String) = "arcade_game/${android.net.Uri.encode(gameId)}"
+  }
 }
 
 enum class BottomTab(val title: String) {

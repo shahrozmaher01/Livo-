@@ -60,6 +60,8 @@ import com.example.ui.screens.games.GreedyCatPlayableView
 import com.example.ui.screens.gaming.CasinoGamesHubScreen
 import com.example.ui.screens.gaming.DragonTigerScreen
 import com.example.ui.screens.gaming.LivoGamingHubScreen
+import com.example.data.arcade.ArcadeGameId
+import com.example.ui.screens.arcade.LivoArcadeGameOverlay
 import com.example.ui.screens.gaming.TeenPattiScreen
 import com.example.ui.screens.home.HomeScreen
 import com.example.ui.screens.home.RoomsHubScreen
@@ -635,7 +637,18 @@ fun LivoNavGraph(
           onOpenDragonTiger = { navController.navigateSingleTop(Screen.DragonTiger.route) },
           onOpenTeenPatti = { navController.navigateSingleTop(Screen.TeenPatti.route) },
           onOpenCasinoHub = { navController.navigateSingleTop(Screen.CasinoHub.route) },
+          onOpenArcadeGame = { gameId -> navController.navigateSingleTop(Screen.ArcadeGame.createRoute(gameId.id)) },
           onBackToSocialHome = { navController.popBackStack() }
+        )
+      }
+      composable(Screen.ArcadeGame.route) { backStackEntry ->
+        val rawId = backStackEntry.arguments?.getString("gameId")
+        val resolvedId = ArcadeGameId.fromId(rawId) ?: ArcadeGameId.ROULETTE
+        LivoArcadeGameOverlay(
+          gameId = resolvedId,
+          currentUser = currentUser,
+          roomId = null,
+          onBack = { navController.popBackStack() }
         )
       }
       composable(Screen.DragonTiger.route) {
@@ -803,6 +816,7 @@ fun LivoNavGraph(
         user = target,
         repository = repository,
         activeRoom = activeRoom,
+        showProfileCard = activeRoom != null,
         canInviteToSeat = canInviteInRoom,
         onInviteToSeat = if (activeRoom != null && canInviteInRoom) {
           {

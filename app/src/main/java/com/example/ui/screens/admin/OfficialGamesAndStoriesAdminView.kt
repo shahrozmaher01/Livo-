@@ -60,7 +60,8 @@ fun OfficialGamesAdminView(repository: LivoRepository) {
         "Panel Perms",
         "Match History",
         "Stats & Activity",
-        "Achievements (${greedyAchievements.size})"
+        "Achievements (${greedyAchievements.size})",
+        "7 Arcade Games"
       ).forEachIndexed { idx, lbl ->
         Tab(
           selected = subTab == idx,
@@ -240,7 +241,9 @@ fun OfficialGamesAdminView(repository: LivoRepository) {
 
       4 -> OfficialGreedyCatStatsTab(repository = repository, allStats = greedyStats, recentScores = greedyScores)
 
-      else -> OfficialGreedyCatAchievementsTab(repository = repository, achievements = greedyAchievements)
+      5 -> OfficialGreedyCatAchievementsTab(repository = repository, achievements = greedyAchievements)
+
+      else -> OfficialArcadeGamesAdminView(repository = repository)
     }
   }
 

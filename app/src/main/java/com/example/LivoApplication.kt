@@ -1,7 +1,9 @@
 package com.example
 
 import android.app.Application
+import android.content.ComponentCallbacks2
 import android.os.Build
+import coil.Coil
 import coil.ImageLoader
 import coil.ImageLoaderFactory
 import coil.decode.GifDecoder
@@ -30,6 +32,13 @@ class LivoApplication : Application(), ImageLoaderFactory {
     repository.presenceManager.register()
   }
 
+  override fun onTrimMemory(level: Int) {
+    super.onTrimMemory(level)
+    if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+      runCatching { Coil.imageLoader(this).memoryCache?.trimMemory(level) }
+    }
+  }
+
   override fun newImageLoader(): ImageLoader {
     return ImageLoader.Builder(this)
       .components {
@@ -39,6 +48,8 @@ class LivoApplication : Application(), ImageLoaderFactory {
           add(GifDecoder.Factory())
         }
       }
+      .allowRgb565(true)
+      .respectCacheHeaders(false)
       .memoryCache {
         MemoryCache.Builder(this)
           .maxSizePercent(0.20)

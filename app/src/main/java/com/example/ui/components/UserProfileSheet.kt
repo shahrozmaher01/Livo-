@@ -57,6 +57,7 @@ fun UserProfileSheet(
   user: UserEntity,
   repository: LivoRepository,
   activeRoom: RoomEntity? = null,
+  showProfileCard: Boolean = false,
   canInviteToSeat: Boolean = false,
   onInviteToSeat: (() -> Unit)? = null,
   onDismiss: () -> Unit,
@@ -163,7 +164,7 @@ fun UserProfileSheet(
 
   val themeState = LocalLivoThemeState.current
   val hasStory = targetStories.isNotEmpty()
-  val hasEquippedCard = equippedProfileCard != null
+  val hasEquippedCard = showProfileCard && equippedProfileCard != null
   val softGold = Color(0xFFFFE082)
   val warmWhite = if (hasEquippedCard) Color(0xFFFFF5EA) else MaterialTheme.colorScheme.onSurfaceVariant
   val primaryTextColor = if (hasEquippedCard) Color.White else MaterialTheme.colorScheme.onSurface
@@ -1127,6 +1128,7 @@ fun UserProfileSheet(
       user = nested,
       repository = repository,
       activeRoom = activeRoom,
+      showProfileCard = showProfileCard,
       onDismiss = { selectedNestedUser = null },
       onOpenChat = { peerId ->
         selectedNestedUser = null

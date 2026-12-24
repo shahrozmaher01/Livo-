@@ -29,12 +29,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.example.data.audio.EffectAudioPlayerManager
 import com.example.data.media.CloudinaryUploader
 import com.example.data.model.*
+import com.example.data.repository.EffectManagementRepository
 import com.example.data.repository.LivoRepository
 import com.example.data.repository.observeAdminBadgeConfig
 import com.example.data.repository.observeAllFloatingScreens
 import com.example.ui.components.CpLevelUpOverlay
+import com.example.ui.components.EffectAudioSettingsDialog
 import com.example.ui.components.EntryBannerOverlay
 import com.example.ui.components.ImageCropDialog
 import com.example.ui.components.RoomFullScreenEntryVideoOverlay
@@ -223,6 +226,7 @@ fun VoiceRoomScreen(
   var showUnfollowConfirmDialog by remember { mutableStateOf(false) }
   var showGreedyCatOverlay by remember { mutableStateOf(false) }
   var activeGreedyCatSessionId by remember { mutableStateOf<String?>(null) }
+  var activeArcadeGame by remember { mutableStateOf<com.example.data.arcade.ArcadeGameId?>(null) }
   var showClearChatConfirmDialog by remember { mutableStateOf(false) }
   var pendingRoomAvatarCropUri by remember { mutableStateOf<Uri?>(null) }
   var pendingWallpaperCropUri by remember { mutableStateOf<Uri?>(null) }
@@ -301,10 +305,33 @@ fun VoiceRoomScreen(
     }
   }
 
+  val effectRepo = remember(context) { EffectManagementRepository.get(context) }
+  val effectAudioPlayer = remember(context) { EffectAudioPlayerManager.get(context) }
+  val effectAudioSettings by effectRepo.userAudioSettings.collectAsState()
+  var showEffectAudioDialog by remember(roomId) { mutableStateOf(false) }
+
+  DisposableEffect(roomId) {
+    onDispose {
+      effectAudioPlayer.releaseRoomAudio()
+    }
+  }
+
   LaunchedEffect(roomId) {
     repository.giftEngine.roomGiftAnimations.collect { evt ->
-      if (evt.roomId == roomId && giftAnimationQueue.none { it.eventId == evt.eventId }) {
-        giftAnimationQueue.add(evt)
+      if (evt.roomId == roomId) {
+        effectAudioPlayer.playGiftEffectSound(
+          eventId = evt.eventId,
+          audioUrl = evt.soundUrl,
+          effectVolume = evt.soundVolume,
+          effectSoundEnabled = evt.soundEnabled,
+          userSettings = effectAudioSettings,
+          isRoomSpeakerMuted = isSpeakerMuted,
+          eventTimestampMs = evt.timestamp,
+          maxDurationSec = evt.durationSec
+        )
+        if (evt.animationEnabled && giftAnimationQueue.none { it.eventId == evt.eventId }) {
+          giftAnimationQueue.add(evt)
+        }
       }
     }
   }
@@ -312,19 +339,31 @@ fun VoiceRoomScreen(
   LaunchedEffect(roomId) {
     repository.roomEntryEvents.collect { evt ->
       if (evt.roomId == roomId) {
-        if (evt.videoUrl.isNotBlank()) {
-          if (entryVideoQueue.none { it.eventId == evt.eventId }) {
-            entryVideoQueue.add(evt)
-            val url = evt.videoUrl
-            if (url.startsWith("http://", true) || url.startsWith("https://", true)) {
-              launch(Dispatchers.IO) {
-                CloudinaryUploader.downloadFileToCache(context, url, "video_overlay_cache")
+        effectAudioPlayer.playEntryEffectSound(
+          eventId = evt.eventId,
+          audioUrl = evt.soundUrl,
+          effectVolume = evt.soundVolume,
+          effectSoundEnabled = evt.soundEnabled,
+          userSettings = effectAudioSettings,
+          isRoomSpeakerMuted = isSpeakerMuted,
+          eventTimestampMs = evt.timestamp,
+          maxDurationSec = evt.durationSec
+        )
+        if (evt.animationEnabled) {
+          if (evt.videoUrl.isNotBlank()) {
+            if (entryVideoQueue.none { it.eventId == evt.eventId }) {
+              entryVideoQueue.add(evt)
+              val url = evt.videoUrl
+              if (url.startsWith("http://", true) || url.startsWith("https://", true)) {
+                launch(Dispatchers.IO) {
+                  CloudinaryUploader.downloadFileToCache(context, url, "video_overlay_cache")
+                }
               }
             }
+          } else {
+            // Fallback to compact banner when no entry video is attached.
+            activeRoomEntryBanner = evt
           }
-        } else {
-          // Fallback to compact banner when no entry video is attached.
-          activeRoomEntryBanner = evt
         }
       }
     }
@@ -1148,6 +1187,10 @@ fun VoiceRoomScreen(
       outputDevices = repository.voiceEngine.getAvailableOutputDevices(),
       onUpdateConfig = { cfg -> scope.launch { repository.roomEngine.saveAudioSettings(cfg) } },
       onReconnectAudio = { repository.voiceEngine.reconnectVoice(roomId) },
+      onOpenEffectAudioSettings = {
+        activeSheet = RoomModalSheet.NONE
+        showEffectAudioDialog = true
+      },
       onDismiss = { activeSheet = RoomModalSheet.NONE }
     )
     RoomModalSheet.AUDIENCE_MEMBERS -> RoomAudienceAndMembersSheet(
@@ -1385,6 +1428,9 @@ fun VoiceRoomScreen(
         activeGreedyCatSessionId = sid
         showGreedyCatOverlay = true
       },
+      onLaunchArcadeGameOverlay = { gameId ->
+        activeArcadeGame = gameId
+      },
       onDismiss = { activeSheet = RoomModalSheet.NONE }
     )
     RoomModalSheet.MUSIC_PLAYER -> RoomMusicPlayerSheet(
@@ -1485,12 +1531,31 @@ fun VoiceRoomScreen(
     )
   }
 
+  // Live 7-Game Free-Play Arcade Overlay inside Voice Room (Mic & Voice stay connected + synced by room.id!)
+  activeArcadeGame?.let { arcadeId ->
+    BackHandler(enabled = true) {
+      activeArcadeGame = null
+    }
+    com.example.ui.screens.arcade.LivoArcadeGameOverlay(
+      gameId = arcadeId,
+      currentUser = currentUser,
+      roomId = room.id,
+      onBack = { activeArcadeGame = null }
+    )
+  }
+
   val activeGiftFloatingScreen = activeGiftAnimation?.senderId?.let { senderId ->
     usersById[senderId]?.equippedFloatingScreenId?.takeIf { it.isNotBlank() }?.let { floatingScreensById[it] }
   }
+  val muteGiftVideoTrack = isSpeakerMuted ||
+    !effectAudioSettings.masterSoundEnabled ||
+    !effectAudioSettings.giftSoundEnabled ||
+    activeGiftAnimation?.soundEnabled == false ||
+    !activeGiftAnimation?.soundUrl.isNullOrBlank()
   RoomFullScreenGiftAnimationOverlay(
     event = activeGiftAnimation,
     floatingScreen = activeGiftFloatingScreen,
+    isMutedExternally = muteGiftVideoTrack,
     onFinished = {
       val currentId = activeGiftAnimation?.eventId
       if (currentId != null) {
@@ -1501,9 +1566,14 @@ fun VoiceRoomScreen(
     }
   )
 
+  val muteEntryVideoTrack = isSpeakerMuted ||
+    !effectAudioSettings.masterSoundEnabled ||
+    !effectAudioSettings.entrySoundEnabled ||
+    activeRoomEntryVideo?.soundEnabled == false ||
+    !activeRoomEntryVideo?.soundUrl.isNullOrBlank()
   RoomFullScreenEntryVideoOverlay(
     event = activeRoomEntryVideo,
-    isSpeakerMuted = isSpeakerMuted,
+    isSpeakerMuted = muteEntryVideoTrack,
     onFinished = {
       val currentId = activeRoomEntryVideo?.eventId
       if (currentId != null) {
@@ -1513,6 +1583,13 @@ fun VoiceRoomScreen(
       }
     }
   )
+
+  if (showEffectAudioDialog) {
+    EffectAudioSettingsDialog(
+      userId = userId,
+      onDismiss = { showEffectAudioDialog = false }
+    )
+  }
 
   val activeLevelUp = cpLevelUpEvent?.takeIf { it != dismissedLevelUp }
   if (activeLevelUp != null) {

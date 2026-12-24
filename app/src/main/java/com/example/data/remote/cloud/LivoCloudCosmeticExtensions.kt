@@ -218,7 +218,12 @@ suspend fun LivoCloudWriters.sendRoomEntryEvent(ev: RoomEntryEvent): Result<Unit
         "animationStyle" to ev.animationStyle.take(40),
         "primaryColorHex" to ev.primaryColorHex,
         "secondaryColorHex" to ev.secondaryColorHex,
-        "durationSec" to ev.durationSec.coerceIn(2, 10),
+        "durationSec" to ev.durationSec.coerceIn(2, 15),
+        "soundUrl" to ev.soundUrl.take(2048),
+        "soundVolume" to ev.soundVolume.coerceIn(0f, 1f).toDouble(),
+        "soundEnabled" to ev.soundEnabled,
+        "animationEnabled" to ev.animationEnabled,
+        "priority" to ev.priority.coerceIn(1, 10),
         "timestampMillis" to ev.timestamp,
         "createdAt" to FieldValue.serverTimestamp(),
         "updatedAt" to FieldValue.serverTimestamp()

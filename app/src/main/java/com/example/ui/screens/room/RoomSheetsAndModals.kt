@@ -39,6 +39,7 @@ fun RoomAudioSettingsSheet(
   outputDevices: List<AudioDeviceOption>,
   onUpdateConfig: (VoiceAudioConfig) -> Unit,
   onReconnectAudio: () -> Unit,
+  onOpenEffectAudioSettings: (() -> Unit)? = null,
   onDismiss: () -> Unit
 ) {
   val themeState = LocalLivoThemeState.current
@@ -135,6 +136,22 @@ fun RoomAudioSettingsSheet(
           checked = config.joinSoundEnabled,
           onCheckedChange = { onUpdateConfig(config.copy(joinSoundEnabled = it)) }
         )
+      }
+      if (onOpenEffectAudioSettings != null) {
+        item {
+          OutlinedButton(
+            onClick = onOpenEffectAudioSettings,
+            border = BorderStroke(1.dp, LivoGoldLight.copy(alpha = 0.6f)),
+            modifier = Modifier
+              .fillMaxWidth()
+              .heightIn(min = 48.dp)
+              .testTag("room_open_effect_audio_settings_btn")
+          ) {
+            Icon(Icons.Default.Tune, contentDescription = null, tint = LivoGoldLight, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Gift & Entry Sound Controls", color = LivoGoldLight, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+          }
+        }
       }
 
       item {

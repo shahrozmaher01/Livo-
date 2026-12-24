@@ -40,6 +40,8 @@ fun OfficialPanelDistributionView(
 ) {
   val context = LocalContext.current
   val coroutineScope = rememberCoroutineScope()
+  val currentUser by repository.currentUser.collectAsState()
+  val isOfficialOwner = remember(currentUser) { PanelDurationPolicy.isOfficialAuthority(currentUser) }
 
   var searchQuery by remember { mutableStateOf("") }
   var selectedUser by remember { mutableStateOf<UserEntity?>(null) }
@@ -378,11 +380,21 @@ fun OfficialPanelDistributionView(
             Text("User ID: ${user.livoId} • Current Role: ${user.role.displayName}", color = Color(0xFF94A3B8), fontSize = 11.sp)
           }
 
-          // Duration selection
+          // Duration selection (strictly 1, 3, 7, 15, 30 days for non-Official)
           item {
-            Text("Access Duration", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-              listOf(1 to "1d", 7 to "7d", 15 to "15d", 30 to "30d", 90 to "90d", -1 to "Perm").forEach { (days, label) ->
+            val durationOptions = remember(isOfficialOwner) {
+              PanelDurationPolicy.allowedDurationOptions(isOfficialOwner)
+            }
+            val nowMillis = remember { System.currentTimeMillis() }
+            val effectiveDays = if (isOfficialOwner) selectedDurationDays else selectedDurationDays.coerceIn(1, PanelDurationPolicy.MAX_RESTRICTED_DAYS)
+            Text(
+              if (isOfficialOwner) "Access Duration" else "Access Duration (Max 30 Days)",
+              color = Color.White,
+              fontWeight = FontWeight.Bold,
+              fontSize = 12.sp
+            )
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+              items(durationOptions) { (days, label) ->
                 FilterChip(
                   selected = selectedDurationDays == days,
                   onClick = { selectedDurationDays = days },
@@ -390,7 +402,25 @@ fun OfficialPanelDistributionView(
                   colors = FilterChipDefaults.filterChipColors(
                     selectedContainerColor = Color(0xFF6366F1),
                     selectedLabelColor = Color.White
-                  )
+                  ),
+                  modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                )
+              }
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Surface(
+              shape = RoundedCornerShape(10.dp),
+              color = Color(0xFF0F172A),
+              border = BorderStroke(0.7.dp, Color(0xFF334155)),
+              modifier = Modifier.fillMaxWidth()
+            ) {
+              Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("User ID: ${user.livoId} • Panel: ${selectedRole.displayName}", color = Color.White, fontSize = 11.sp)
+                Text("Duration: ${PanelDurationPolicy.formatDurationLabel(effectiveDays)}", color = Color(0xFF38BDF8), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                  "Start: ${PanelDurationPolicy.formatDate(nowMillis)} • Expires: ${PanelDurationPolicy.formatDate(PanelDurationPolicy.computeExpiryMillis(nowMillis, effectiveDays))}",
+                  color = Color(0xFF34D399),
+                  fontSize = 10.5.sp
                 )
               }
             }
@@ -460,7 +490,7 @@ fun OfficialPanelDistributionView(
                 targetUserId = user.id,
                 panelType = PanelType.OFFICIAL.name,
                 roleToAssign = selectedRole,
-                durationDays = selectedDurationDays,
+                durationDays = if (isOfficialOwner) selectedDurationDays else selectedDurationDays.coerceIn(1, PanelDurationPolicy.MAX_RESTRICTED_DAYS),
                 permittedFeaturesJson = permittedFeatures.joinToString(","),
                 coinLimit = coinLimitText.toLongOrNull() ?: 0L,
                 internalNotes = internalNote
@@ -473,9 +503,10 @@ fun OfficialPanelDistributionView(
               }
             }
           },
-          colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF6366F1))
+          colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF6366F1)),
+          modifier = Modifier.defaultMinSize(minHeight = 48.dp)
         ) {
-          Text("Confirm & Send Panel", color = Color.White, fontWeight = FontWeight.Bold)
+          Text("Confirm Send", color = Color.White, fontWeight = FontWeight.Bold)
         }
       },
       dismissButton = {

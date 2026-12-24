@@ -678,6 +678,7 @@ class LivoRepository(
         _currentUser.value = user
         _accountSyncState.value = AccountSyncState.Success
         cloudSyncEngine.startCloudSync(user.id, user.email)
+        EffectManagementRepository.get(context).bindAndStartSync(user.id)
         if (user.role == UserRole.OFFICIAL) {
           repoScope.launch {
             runCatching { withTimeout(10_000L) { banners.syncAllBannersToCloud() } }
@@ -1424,6 +1425,7 @@ class LivoRepository(
     if (now - last < 30_000L) return@withContext false
 
     val vipLevel = user.vipLevelCompat()
+    val effectRepo = EffectManagementRepository.get(context)
     val enabledEffects = runCatching {
       database.platformUpgradeDao().observeEnabledEntryEffects().first()
     }.getOrDefault(emptyList())
@@ -1439,15 +1441,31 @@ class LivoRepository(
             EntryEffectTargetType.LEVEL -> 3
             else -> 4
           }
-        }.thenByDescending { it.resolvedVideoUrl().isNotBlank() }
+        }.thenByDescending { effectRepo.resolveEntryMetaFor(it.effectId)?.priority ?: 5 }
+          .thenByDescending { it.resolvedVideoUrl().isNotBlank() }
           .thenBy { it.sortOrder }
           .thenByDescending { it.updatedAt }
       )
       .firstOrNull()
 
+    // Explicit Official Panel VIP 0 (Normal) / VIP 1-7 assignment
+    val vipAssignedId = effectRepo.resolveVipAssignedEntryEffectId(vipLevel)
+    val vipAssignedEffect = vipAssignedId?.let { id ->
+      enabledEffects.firstOrNull { it.effectId == id }
+        ?: database.platformUpgradeDao().getEntryEffectById(id)?.takeIf { it.isEnabled }
+    }
+
     val effectId = user.equippedEntryEffectId.orEmpty()
     val equippedEffect = if (effectId.isNotBlank()) database.platformUpgradeDao().getEntryEffectById(effectId) else null
-    val effect = targetedEffect ?: equippedEffect
+
+    // Priority: USER_ID -> ROLE -> VIP 0-7 explicit assignment -> VIP/LEVEL target -> Equipped
+    val targetedType = targetedEffect?.let { EntryEffectTargetType.normalize(it.targetType) }
+    val effect = when {
+      targetedType == EntryEffectTargetType.USER_ID || targetedType == EntryEffectTargetType.ROLE -> targetedEffect
+      vipAssignedEffect != null -> vipAssignedEffect
+      targetedEffect != null -> targetedEffect
+      else -> equippedEffect
+    }
     if (effect == null && user.equippedFloatingScreenId.isBlank() && vipLevel <= 0) {
       return@withContext false
     }
@@ -1455,6 +1473,10 @@ class LivoRepository(
     val floatingScreen = if (user.equippedFloatingScreenId.isNotBlank()) {
       database.platformUpgradeDao().getFloatingScreenById(user.equippedFloatingScreenId)
     } else null
+
+    val entryMeta = effect?.let { effectRepo.resolveEntryMetaFor(it.effectId) }
+    val resolvedSoundUrl = entryMeta?.audioUrl?.ifBlank { effect.soundUrl }
+      ?: effect?.soundUrl.orEmpty()
 
     val ev = RoomEntryEvent(
       roomId = roomId,
@@ -1473,7 +1495,12 @@ class LivoRepository(
       primaryColorHex = effect?.primaryColorHex ?: floatingScreen?.primaryColorHex ?: 0xFF8B5CF6L,
       secondaryColorHex = effect?.secondaryColorHex ?: floatingScreen?.secondaryColorHex ?: 0xFF22D3EEL,
       durationSec = (effect?.durationSec ?: floatingScreen?.durationSec ?: 4).coerceIn(2, 15),
-      timestamp = now
+      timestamp = now,
+      soundUrl = resolvedSoundUrl,
+      soundVolume = (entryMeta?.volume ?: 0.85f).coerceIn(0f, 1f),
+      soundEnabled = entryMeta?.audioEnabled ?: resolvedSoundUrl.isNotBlank(),
+      animationEnabled = entryMeta?.animationEnabled ?: true,
+      priority = (entryMeta?.priority ?: 5).coerceIn(1, 10)
     )
     _roomEntryEvents.tryEmit(ev)
     cloudSyncEngine.writers.sendRoomEntryEvent(ev)
@@ -2913,10 +2940,28 @@ class LivoRepository(
             )
             database.roomDao().insertRoomMessage(giftMsg)
             cloudSyncEngine.writers.sendRoomMessage(giftMsg)
-            if (gift.hasSoundEffect) voiceEngine.playGiftSound()
+            val giftCfg = EffectManagementRepository.get(context).resolveGiftEffectFor(gift.id)
+            val resolvedSoundUrl = giftCfg?.audioUrl.orEmpty()
+            val resolvedSoundEnabled = giftCfg?.audioEnabled ?: gift.hasSoundEffect
+            val resolvedAnimEnabled = giftCfg?.animationEnabled ?: true
+            val resolvedAnimUrl = giftCfg?.animationUrl?.takeIf { it.isNotBlank() }
+            val resolvedMime = giftCfg?.animationMimeType?.takeIf { it.isNotBlank() } ?: gift.animationMimeType
+            val resolvedIsVideo = resolvedAnimUrl != null && (
+              resolvedMime.startsWith("video/", true) ||
+                resolvedAnimUrl.lowercase().let { it.endsWith(".mp4") || it.endsWith(".webm") }
+              )
+            val resolvedDuration = (giftCfg?.durationSec ?: gift.animationDurationSec).coerceIn(1, 20)
+
+            // Only play legacy chime if sound is enabled AND no custom audio file is assigned
+            if (resolvedSoundEnabled && resolvedSoundUrl.isBlank()) {
+              val audioPrefs = EffectManagementRepository.get(context).userAudioSettings.value
+              if (audioPrefs.masterSoundEnabled && audioPrefs.giftSoundEnabled) {
+                voiceEngine.playGiftSound()
+              }
+            }
             roomEngine.syncRoomCounts(room.id)
 
-            if (settings.isGiftAnimationsEnabled) {
+            if (settings.isGiftAnimationsEnabled || (resolvedSoundEnabled && resolvedSoundUrl.isNotBlank())) {
               val animEvent = RoomGiftAnimationEvent(
                 eventId = "anim_${idempotencyKey}",
                 roomId = room.id,
@@ -2926,16 +2971,20 @@ class LivoRepository(
                 giftId = gift.id,
                 giftName = gift.name,
                 iconEmoji = gift.iconEmoji,
-                iconUrl = gift.iconUrl,
-                videoUrl = gift.videoUrl,
-                animationBase64 = gift.animationBase64,
-                animationMimeType = gift.animationMimeType,
+                iconUrl = if (!resolvedIsVideo && resolvedAnimUrl != null) resolvedAnimUrl else gift.iconUrl,
+                videoUrl = if (resolvedIsVideo && resolvedAnimUrl != null) resolvedAnimUrl else gift.videoUrl,
+                animationBase64 = if (resolvedAnimUrl == null) gift.animationBase64 else "",
+                animationMimeType = resolvedMime,
                 count = count,
                 totalCoins = totalCost,
                 animationType = gift.animationType,
-                durationSec = gift.animationDurationSec.coerceIn(2, 8),
+                durationSec = resolvedDuration,
                 isLucky = isLucky,
-                timestamp = now
+                timestamp = now,
+                soundUrl = resolvedSoundUrl,
+                soundVolume = (giftCfg?.volume ?: 0.85f).coerceIn(0f, 1f),
+                soundEnabled = resolvedSoundEnabled,
+                animationEnabled = resolvedAnimEnabled && settings.isGiftAnimationsEnabled
               )
               giftEngine.emitRoomGiftAnimation(animEvent)
               cloudSyncEngine.writers.publishRoomGiftEvent(animEvent)
@@ -4165,11 +4214,22 @@ class LivoRepository(
       return@withContext Result.failure(IllegalStateException("Cannot modify or override Owner account permissions."))
     }
 
+    // Enforce strict 30-day maximum duration for non-Official actors
+    val validatedDays = PanelDurationPolicy.validateDuration(actor, durationDays = durationDays)
+      .getOrElse { return@withContext Result.failure(it) }
+
     val now = System.currentTimeMillis()
-    val expiresAt = if (durationDays > 0) now + (durationDays.toLong() * 86400000L) else -1L
+    val expiresAt = PanelDurationPolicy.computeExpiryMillis(now, validatedDays)
 
     // Existing assignment check
     val existing = database.panelDao().getAssignment(targetUserId, panelType)
+    if (existing != null && PanelDurationPolicy.isRestrictedSender(actor)) {
+      if (existing.status == "ACTIVE" && (existing.expiresAt <= 0L || expiresAt > existing.expiresAt)) {
+        return@withContext Result.failure(
+          SecurityException("Restricted role policy: Cannot extend an active panel assignment to a longer duration.")
+        )
+      }
+    }
     val assignmentId = existing?.id ?: UUID.randomUUID().toString()
 
     val assignment = UserPanelAssignmentEntity(

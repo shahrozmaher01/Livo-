@@ -1252,6 +1252,21 @@ service cloud.firestore {
         allow delete: if isValidId(userId) && isValidId(itemId) && (isOwner(userId) || isAdmin());
       }
 
+      match /effect_audio_settings/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && (isOwner(userId) || isAdmin());
+        allow list: if isSignedIn() && (request.auth.uid == userId || isAdmin());
+        allow create, update: if isSignedIn() && isValidId(userId) && isValidId(docId) && (isOwner(userId) || isAdmin()) &&
+          incoming().userId == userId &&
+          incoming().masterSoundEnabled is bool &&
+          incoming().giftSoundEnabled is bool &&
+          incoming().entrySoundEnabled is bool &&
+          incoming().masterVolume is number && incoming().masterVolume >= 0 && incoming().masterVolume <= 1 &&
+          incoming().giftVolume is number && incoming().giftVolume >= 0 && incoming().giftVolume <= 1 &&
+          incoming().entryVolume is number && incoming().entryVolume >= 0 && incoming().entryVolume <= 1 &&
+          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+        allow delete: if isValidId(userId) && isValidId(docId) && (isOwner(userId) || isAdmin());
+      }
+
       match /claimed_gifts/{claimId} {
         allow get: if isValidId(userId) && isValidId(claimId) && (isOwner(userId) || isAdmin());
         allow list: if isSignedIn() && (request.auth.uid == userId || isOfficialEmail());
@@ -2014,7 +2029,11 @@ service cloud.firestore {
             ) &&
             !isProtectedOfficialData(incoming()) &&
             incoming().panelType != 'OFFICIAL' &&
-            incoming().hierarchyLevel > 1
+            incoming().hierarchyLevel > 1 &&
+            ('expiresAtMillis' in incoming()) &&
+            incoming().expiresAtMillis is int &&
+            incoming().expiresAtMillis > 0 &&
+            incoming().expiresAtMillis <= request.time.toMillis() + 2592300000
           )
         );
 
@@ -2028,7 +2047,13 @@ service cloud.firestore {
             !isProtectedOfficialData(existing()) &&
             existing().panelType != 'OFFICIAL' &&
             incoming().panelType != 'OFFICIAL' &&
-            incoming().hierarchyLevel > 1
+            incoming().hierarchyLevel > 1 &&
+            ('expiresAtMillis' in incoming()) &&
+            incoming().expiresAtMillis is int &&
+            incoming().expiresAtMillis > 0 &&
+            incoming().expiresAtMillis <= request.time.toMillis() + 2592300000 &&
+            (!('expiresAtMillis' in existing()) || existing().expiresAtMillis > 0) &&
+            (!('expiresAtMillis' in existing()) || incoming().expiresAtMillis <= existing().expiresAtMillis)
           )
         );
 
@@ -2365,6 +2390,56 @@ service cloud.firestore {
         isValidEntryEffect(incoming()) &&
         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
       allow delete: if hasManagerCap('canManageFrames') && isValidId(effectId);
+    }
+
+    match /effect_audio_library/{soundId} {
+      allow get: if isSignedIn() && isValidId(soundId);
+      allow list: if isSignedIn();
+      allow create, update: if isAdmin() && isValidId(soundId) &&
+        incoming().soundId == soundId &&
+        incoming().name is string && incoming().name.size() >= 1 && incoming().name.size() <= 80 &&
+        incoming().audioUrl is string && incoming().audioUrl.size() <= 2048 &&
+        incoming().defaultVolume is number && incoming().defaultVolume >= 0 && incoming().defaultVolume <= 1 &&
+        incoming().isEnabled is bool &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow delete: if isAdmin() && isValidId(soundId);
+    }
+
+    match /gift_effect_configs/{giftId} {
+      allow get: if isSignedIn() && isValidId(giftId);
+      allow list: if isSignedIn();
+      allow create, update: if isAdmin() && isValidId(giftId) &&
+        incoming().giftId == giftId &&
+        incoming().animationEnabled is bool &&
+        incoming().audioEnabled is bool &&
+        incoming().durationSec is int && incoming().durationSec >= 1 && incoming().durationSec <= 20 &&
+        incoming().volume is number && incoming().volume >= 0 && incoming().volume <= 1 &&
+        incoming().priority is int && incoming().priority >= 1 && incoming().priority <= 10 &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow delete: if isAdmin() && isValidId(giftId);
+    }
+
+    match /entry_effect_configs/{effectId} {
+      allow get: if isSignedIn() && isValidId(effectId);
+      allow list: if isSignedIn();
+      allow create, update: if isAdmin() && isValidId(effectId) &&
+        incoming().effectId == effectId &&
+        incoming().animationEnabled is bool &&
+        incoming().audioEnabled is bool &&
+        incoming().volume is number && incoming().volume >= 0 && incoming().volume <= 1 &&
+        incoming().priority is int && incoming().priority >= 1 && incoming().priority <= 10 &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow delete: if isAdmin() && isValidId(effectId);
+    }
+
+    match /vip_entry_assignments/{vipLevel} {
+      allow get: if isSignedIn() && vipLevel.matches('^[0-7]$');
+      allow list: if isSignedIn();
+      allow create, update: if isAdmin() && vipLevel.matches('^[0-7]$') &&
+        incoming().vipLevel is int && incoming().vipLevel >= 0 && incoming().vipLevel <= 7 &&
+        incoming().isEnabled is bool &&
+        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow delete: if isAdmin() && vipLevel.matches('^[0-7]$');
     }
 
     match /user_decorations/{decId} {
@@ -2815,8 +2890,10 @@ service cloud.firestore {
         incoming().hierarchyLevel is int && incoming().hierarchyLevel > 1 && incoming().hierarchyLevel <= 12 &&
         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time && (
-          isAdmin() ||
-          exists(/databases/$(database)/documents/admin_accounts/$(request.auth.uid))
+          isSuperOfficialRoot() || (
+            (isAdmin() || exists(/databases/$(database)/documents/admin_accounts/$(request.auth.uid))) &&
+            (!('durationDays' in incoming()) || (incoming().durationDays is int && incoming().durationDays >= 1 && incoming().durationDays <= 30))
+          )
         );
       allow update: if isSignedIn() && isValidId(invitationId) &&
         incoming().invitationId == existing().invitationId &&

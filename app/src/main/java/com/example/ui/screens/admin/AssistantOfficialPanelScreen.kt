@@ -25,13 +25,33 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.*
+import com.example.data.repository.EffectManagementRepository
 import com.example.data.repository.LivoRepository
 import com.example.ui.components.LivoMediaImage
 import com.example.ui.screens.enterprise.*
 import kotlinx.coroutines.launch
 
+private enum class AssistantPanelTab(val label: String) {
+  DASHBOARD("Dashboard"),
+  USERS("Users"),
+  PANELS("Panels"),
+  COINS("Coins"),
+  VIP("VIP"),
+  GIFTS("Gifts"),
+  EFFECTS("Effects"),
+  ROOMS("Rooms"),
+  DECORATIONS("Decorations"),
+  GAMES("Games"),
+  BANNERS("Banners"),
+  REPORTS("Reports"),
+  HISTORY("History")
+}
+
 @Composable
-fun AssistantOfficialPanelScreen(repository: LivoRepository) {
+fun AssistantOfficialPanelScreen(
+  repository: LivoRepository,
+  activePanel: EnterprisePanelEntity? = null
+) {
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
   val currentUser by repository.currentUser.collectAsState()
@@ -40,9 +60,40 @@ fun AssistantOfficialPanelScreen(repository: LivoRepository) {
 
   val myAccount by repository.roleAssets.observeAssistantOfficialAccount(userId).collectAsState(initial = null)
   val permConfig by repository.roleAssets.observeRolePermission(RoleAssetTarget.ASSISTANT_OFFICIAL.key).collectAsState(initial = null)
-  val isActiveRole = isSuperOfficial || (currentUser?.role == UserRole.ASSISTANT_OFFICIAL && (myAccount == null || myAccount?.status == "ACTIVE"))
+  val allPanels by repository.enterprise.observeAllPanels().collectAsState(initial = emptyList())
+
+  val now = remember { System.currentTimeMillis() }
+  val resolvedAssistantPanel = remember(activePanel, allPanels, userId) {
+    activePanel?.takeIf { it.panelType == PanelType.ASSISTANT_OFFICIAL.name }
+      ?: allPanels.firstOrNull {
+        it.userId == userId && it.panelType == PanelType.ASSISTANT_OFFICIAL.name
+      }
+  }
+  val isPanelExpired = resolvedAssistantPanel != null &&
+    (resolvedAssistantPanel.status == "EXPIRED" ||
+      (resolvedAssistantPanel.expiresAt > 0L && resolvedAssistantPanel.expiresAt <= now))
+  val isAccountSuspended = myAccount?.status == "SUSPENDED" || resolvedAssistantPanel?.status == "SUSPENDED"
+  val hasActivePanelRecord = resolvedAssistantPanel != null &&
+    resolvedAssistantPanel.status == "ACTIVE" &&
+    (resolvedAssistantPanel.expiresAt <= 0L || resolvedAssistantPanel.expiresAt > now)
+
+  val isActiveRole = isSuperOfficial || (
+    !isAccountSuspended &&
+      !isPanelExpired &&
+      (currentUser?.role == UserRole.ASSISTANT_OFFICIAL || hasActivePanelRecord)
+    )
 
   if (!isActiveRole) {
+    val deniedTitle = when {
+      isPanelExpired -> "Assistant Official Panel Expired"
+      isAccountSuspended -> "Assistant Official Access Suspended"
+      else -> "Assistant Official Access Required"
+    }
+    val deniedMessage = when {
+      isPanelExpired -> "Your assigned panel validity period has ended. Contact the Main Official Panel to renew your access."
+      isAccountSuspended -> "Your Assistant Official privileges are currently suspended by the Main Official Panel."
+      else -> "This panel is restricted to active Assistant Official accounts assigned by Super Official Admin."
+    }
     Box(
       contentAlignment = Alignment.Center,
       modifier = Modifier
@@ -51,14 +102,20 @@ fun AssistantOfficialPanelScreen(repository: LivoRepository) {
         .padding(24.dp)
         .testTag("assistant_official_access_denied")
     ) {
-      Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Icon(Icons.Default.Lock, contentDescription = null, tint = EnterpriseColors.Crimson, modifier = Modifier.size(40.dp))
-        Text("Assistant Official Access Required", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-        Text(
-          "This panel is restricted to active Assistant Official accounts assigned by Super Official Admin.",
-          color = EnterpriseColors.TextMuted,
-          fontSize = 12.sp
-        )
+      Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = EnterpriseColors.SurfaceCard),
+        border = BorderStroke(0.9.dp, EnterpriseColors.Crimson.copy(alpha = 0.55f))
+      ) {
+        Column(
+          horizontalAlignment = Alignment.CenterHorizontally,
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+          modifier = Modifier.padding(24.dp)
+        ) {
+          Icon(Icons.Default.Lock, contentDescription = null, tint = EnterpriseColors.Crimson, modifier = Modifier.size(40.dp))
+          Text(deniedTitle, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+          Text(deniedMessage, color = EnterpriseColors.TextMuted, fontSize = 12.sp)
+        }
       }
     }
     return
@@ -89,6 +146,11 @@ fun AssistantOfficialPanelScreen(repository: LivoRepository) {
   }
 
   val allUsers by repository.observeAllUsers().collectAsState(initial = emptyList())
+  val allRooms by repository.activeRooms.collectAsState(initial = emptyList())
+  val allAgencies by repository.observeAgencies().collectAsState(initial = emptyList())
+  val allHosts by repository.enterprise.observeHostProfiles().collectAsState(initial = emptyList())
+  val allResellers by repository.enterprise.observeResellerProfiles().collectAsState(initial = emptyList())
+  val departments by repository.enterprise.observeDepartments().collectAsState(initial = emptyList())
   val assistantAssets by repository.roleAssets.observeRoleAssets(RoleAssetTarget.ASSISTANT_OFFICIAL.key).collectAsState(initial = emptyList())
   val deliveryHistory by repository.roleAssets.observeDeliveryHistoryForRole(RoleAssetTarget.ASSISTANT_OFFICIAL.key).collectAsState(initial = emptyList())
   val reports by repository.observeReports().collectAsState(initial = emptyList())
@@ -96,16 +158,46 @@ fun AssistantOfficialPanelScreen(repository: LivoRepository) {
   val activityLogs by repository.roleAssets.observeRoleActivityLogsForRole(RoleAssetTarget.ASSISTANT_OFFICIAL.key).collectAsState(initial = emptyList())
   val gifts by repository.giftEngine.observeAllGifts().collectAsState(initial = emptyList())
 
-  var selectedTab by remember { mutableStateOf(0) }
-  val tabs = listOf("Dashboard", "Decorations", "Users & Send", "Reports & Tasks", "History")
+  val availableTabs = remember(isSuperOfficial, perms, currentUser) {
+    buildList {
+      add(AssistantPanelTab.DASHBOARD)
+      add(AssistantPanelTab.USERS)
+      add(AssistantPanelTab.PANELS)
+      if (isSuperOfficial || perms.canManageUsers) add(AssistantPanelTab.COINS)
+      if (isSuperOfficial || perms.canSendVip) add(AssistantPanelTab.VIP)
+      if (isSuperOfficial || perms.canSendGifts) add(AssistantPanelTab.GIFTS)
+      if (EffectManagementRepository.isOfficialAuthorized(currentUser)) add(AssistantPanelTab.EFFECTS)
+      if (isSuperOfficial || perms.canManageUsers) add(AssistantPanelTab.ROOMS)
+      add(AssistantPanelTab.DECORATIONS)
+      if (isSuperOfficial || perms.canCreateAssets) add(AssistantPanelTab.GAMES)
+      if (isSuperOfficial || perms.canPublishAssets) add(AssistantPanelTab.BANNERS)
+      if (isSuperOfficial || perms.canViewReports) add(AssistantPanelTab.REPORTS)
+      add(AssistantPanelTab.HISTORY)
+    }
+  }
+
+  var selectedTab by remember(availableTabs) { mutableStateOf(AssistantPanelTab.DASHBOARD) }
+  if (selectedTab !in availableTabs) selectedTab = availableTabs.first()
 
   // Users & Send state
   var searchLivoId by remember { mutableStateOf("") }
   var selectedGiftId by remember { mutableStateOf("") }
   var vipLevelToSend by remember { mutableStateOf("1") }
   var vipDaysToSend by remember { mutableStateOf("30") }
+  var showCreateSubPanelDialog by remember { mutableStateOf(false) }
+  var showReportsAuditLogs by remember { mutableStateOf(false) }
 
   val maxVipAllowed = if (isSuperOfficial) 7 else (myAccount?.maxVipLevel ?: perms.maxVipGiftLevel).coerceIn(0, 7)
+
+  val managedPanels = remember(allPanels, resolvedAssistantPanel, isSuperOfficial, userId) {
+    if (isSuperOfficial) {
+      allPanels.filter { it.panelType != PanelType.OFFICIAL.name }
+    } else if (resolvedAssistantPanel != null) {
+      computeHierarchyScope(resolvedAssistantPanel, allPanels, emptyList(), emptyList(), emptyList()).subordinatePanels
+    } else {
+      allPanels.filter { it.parentUserId == userId }
+    }
+  }
 
   Column(
     modifier = Modifier
@@ -114,99 +206,128 @@ fun AssistantOfficialPanelScreen(repository: LivoRepository) {
       .testTag("assistant_official_panel")
   ) {
     ScrollableTabRow(
-      selectedTabIndex = selectedTab,
+      selectedTabIndex = availableTabs.indexOf(selectedTab).coerceAtLeast(0),
       containerColor = EnterpriseColors.SurfaceSidebar,
       contentColor = Color(0xFFA855F7),
       edgePadding = 8.dp
     ) {
-      tabs.forEachIndexed { idx, title ->
+      availableTabs.forEachIndexed { idx, tab ->
         Tab(
-          selected = selectedTab == idx,
-          onClick = { selectedTab = idx },
-          text = { Text(title, fontSize = 11.5.sp, fontWeight = FontWeight.Bold) },
-          modifier = Modifier.testTag("assistant_panel_tab_$idx")
+          selected = selectedTab == tab,
+          onClick = { selectedTab = tab },
+          text = { Text(tab.label, fontSize = 11.5.sp, fontWeight = FontWeight.Bold) },
+          modifier = Modifier.testTag("assistant_panel_tab_${tab.name.lowercase()}")
         )
       }
     }
 
     when (selectedTab) {
-      // 1. Dashboard
-      0 -> LazyColumn(
-        contentPadding = PaddingValues(12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-        modifier = Modifier.fillMaxSize()
-      ) {
-        item {
-          Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = Color.Transparent,
-            modifier = Modifier
-              .fillMaxWidth()
-              .clip(RoundedCornerShape(16.dp))
-              .background(Brush.linearGradient(listOf(Color(0xFF4C1D95), Color(0xFF1E1B4B))))
-          ) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-              Text("Assistant Official Command", color = EnterpriseColors.GoldBright, fontWeight = FontWeight.Black, fontSize = 17.sp)
-              Text(
-                "${currentUser?.nickname.orEmpty()} • Daily Limit: ${myAccount?.dailySendLimit ?: perms.maxDailyAssetSends}/day • VIP Cap: Lv.$maxVipAllowed",
-                color = Color(0xFFE2E8F0),
-                fontSize = 11.5.sp
-              )
+      AssistantPanelTab.DASHBOARD -> {
+        val kpi = remember(allUsers, allRooms, allAgencies, allHosts, allPanels, allResellers, requests, reports) {
+          AssistantDashboardKpis(
+            totalUsers = allUsers.size,
+            activeUsers = allUsers.count { !it.isBanned },
+            onlineUsers = allUsers.count { it.isOnline },
+            totalRooms = allRooms.size,
+            activeRooms = allRooms.count { it.status == "LIVE" || it.listenersCount > 0 },
+            totalAgencies = allAgencies.size,
+            totalHosts = allHosts.size,
+            totalAdmins = allPanels.count { (it.panelType == PanelType.ADMIN.name || it.panelType == PanelType.ADMIN_LEADER.name) && it.status == "ACTIVE" },
+            totalManagers = allPanels.count { it.panelType == PanelType.MANAGER.name && it.status == "ACTIVE" },
+            totalCoinResellers = allResellers.count { !it.isSuperReseller },
+            totalSuperCoinResellers = allResellers.count { it.isSuperReseller },
+            pendingRequests = requests.count { it.status == "PENDING" },
+            openReports = reports.count { it.status == "PENDING" }
+          )
+        }
+        LazyColumn(
+          contentPadding = PaddingValues(12.dp),
+          verticalArrangement = Arrangement.spacedBy(10.dp),
+          modifier = Modifier.fillMaxSize()
+        ) {
+          item {
+            Surface(
+              shape = RoundedCornerShape(16.dp),
+              color = Color.Transparent,
+              modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(Brush.linearGradient(listOf(Color(0xFF4C1D95), Color(0xFF1E1B4B))))
+            ) {
+              Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Assistant Official Command", color = EnterpriseColors.GoldBright, fontWeight = FontWeight.Black, fontSize = 17.sp)
+                Text(
+                  "${currentUser?.nickname.orEmpty()} • Daily Limit: ${myAccount?.dailySendLimit ?: perms.maxDailyAssetSends}/day • VIP Cap: Lv.$maxVipAllowed",
+                  color = Color(0xFFE2E8F0),
+                  fontSize = 11.5.sp
+                )
+                resolvedAssistantPanel?.let { pnl ->
+                  Text(
+                    "Panel Valid Until: ${formatEnterpriseDate(pnl.expiresAt)} • Status: ${pnl.status}",
+                    color = EnterpriseColors.Emerald,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.SemiBold
+                  )
+                }
+              }
             }
           }
-        }
 
-        item {
-          val pendingReqs = requests.count { it.status == "PENDING" }
-          val activeUsersCount = allUsers.count { it.isOnline }
-          Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            AssistantKpiCard("Assigned Users", "${allUsers.size}", Color(0xFFA855F7), Modifier.weight(1f))
-            AssistantKpiCard("Frames & Decors", "${assistantAssets.size}", EnterpriseColors.GoldBright, Modifier.weight(1f))
-          }
-          Spacer(modifier = Modifier.height(8.dp))
-          Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            AssistantKpiCard("Sent Assets", "${deliveryHistory.size}", EnterpriseColors.Sky, Modifier.weight(1f))
-            AssistantKpiCard("Pending Tasks", "$pendingReqs", EnterpriseColors.Crimson, Modifier.weight(1f))
-          }
-          Spacer(modifier = Modifier.height(8.dp))
-          Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            AssistantKpiCard("Active Users", "$activeUsersCount", Color(0xFF34D399), Modifier.weight(1f))
-            AssistantKpiCard("Open Reports", "${reports.count { it.status == "PENDING" }}", Color(0xFFF59E0B), Modifier.weight(1f))
-          }
-        }
-
-        item {
-          Text("Recent Activities", color = EnterpriseColors.GoldBright, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-        }
-        if (activityLogs.isEmpty()) {
           item {
-            Text("No recent Assistant Official activities yet.", color = EnterpriseColors.TextMuted, fontSize = 12.sp)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+              Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                AssistantKpiCard("Registered Users", "${kpi.totalUsers}", Color(0xFFA855F7), Modifier.weight(1f))
+                AssistantKpiCard("Active Users", "${kpi.activeUsers}", Color(0xFF34D399), Modifier.weight(1f))
+                AssistantKpiCard("Online Users", "${kpi.onlineUsers}", EnterpriseColors.Sky, Modifier.weight(1f))
+              }
+              Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                AssistantKpiCard("Total Rooms", "${kpi.totalRooms}", EnterpriseColors.GoldBright, Modifier.weight(1f))
+                AssistantKpiCard("Active Rooms", "${kpi.activeRooms}", Color(0xFF22D3EE), Modifier.weight(1f))
+                AssistantKpiCard("Agencies", "${kpi.totalAgencies}", Color(0xFFF59E0B), Modifier.weight(1f))
+              }
+              Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                AssistantKpiCard("Hosts", "${kpi.totalHosts}", Color(0xFFF472B6), Modifier.weight(1f))
+                AssistantKpiCard("Admins", "${kpi.totalAdmins}", Color(0xFF818CF8), Modifier.weight(1f))
+                AssistantKpiCard("Managers", "${kpi.totalManagers}", Color(0xFF60A5FA), Modifier.weight(1f))
+              }
+              Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                AssistantKpiCard("Coin Resellers", "${kpi.totalCoinResellers}", Color(0xFFFBBF24), Modifier.weight(1f))
+                AssistantKpiCard("Super Resellers", "${kpi.totalSuperCoinResellers}", EnterpriseColors.GoldPrimary, Modifier.weight(1f))
+                AssistantKpiCard("Pending Reqs", "${kpi.pendingRequests}", EnterpriseColors.Crimson, Modifier.weight(1f))
+              }
+              Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                AssistantKpiCard("Decorations", "${assistantAssets.size}", Color(0xFFC084FC), Modifier.weight(1f))
+                AssistantKpiCard("Sent Assets", "${deliveryHistory.size}", EnterpriseColors.Sky, Modifier.weight(1f))
+                AssistantKpiCard("Open Reports", "${kpi.openReports}", Color(0xFFFB923C), Modifier.weight(1f))
+              }
+            }
           }
-        } else {
-          items(activityLogs.take(15), key = { it.logId }) { log ->
-            Surface(
-              shape = RoundedCornerShape(10.dp),
-              color = EnterpriseColors.SurfaceCard,
-              modifier = Modifier.fillMaxWidth()
-            ) {
-              Column(modifier = Modifier.padding(10.dp)) {
-                Text(log.summary, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                Text("${log.actorName} • ${log.action}", color = EnterpriseColors.TextMuted, fontSize = 10.sp)
+
+          item {
+            Text("Recent Activities", color = EnterpriseColors.GoldBright, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+          }
+          if (activityLogs.isEmpty()) {
+            item {
+              Text("No recent Assistant Official activities yet.", color = EnterpriseColors.TextMuted, fontSize = 12.sp)
+            }
+          } else {
+            items(activityLogs.take(20), key = { it.logId }) { log ->
+              Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = EnterpriseColors.SurfaceCard,
+                modifier = Modifier.fillMaxWidth()
+              ) {
+                Column(modifier = Modifier.padding(10.dp)) {
+                  Text(log.summary, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                  Text("${log.actorName} • ${log.action}", color = EnterpriseColors.TextMuted, fontSize = 10.sp)
+                }
               }
             }
           }
         }
       }
 
-      // 2. Assistant Official Decorations (STRICTLY locked to ASSISTANT_OFFICIAL role)
-      1 -> RoleBasedAssetStudioView(
-        repository = repository,
-        lockedTargetRole = RoleAssetTarget.ASSISTANT_OFFICIAL,
-        initialSubTab = 0
-      )
-
-      // 3. Users, Gifts & VIP Send
-      2 -> {
+      AssistantPanelTab.USERS -> {
         val targetUser = remember(searchLivoId, allUsers) {
           val clean = searchLivoId.trim()
           if (clean.isBlank()) null else allUsers.firstOrNull { it.livoId.toString() == clean }
@@ -236,26 +357,55 @@ fun AssistantOfficialPanelScreen(repository: LivoRepository) {
                 border = BorderStroke(0.9.dp, Color(0xFFA855F7)),
                 modifier = Modifier.fillMaxWidth()
               ) {
-                Row(
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(10.dp),
-                  modifier = Modifier.padding(12.dp)
-                ) {
-                  LivoMediaImage(
-                    model = targetUser.avatarUrl,
-                    contentDescription = targetUser.nickname,
-                    modifier = Modifier.size(48.dp).clip(CircleShape)
-                  )
-                  Column(modifier = Modifier.weight(1f)) {
-                    Text(targetUser.nickname, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                    Text("ID ${targetUser.livoId} • Role: ${targetUser.role.displayName}", color = EnterpriseColors.TextMuted, fontSize = 11.sp)
-                    Text("Lv.${targetUser.level} • Wealth ${targetUser.wealthScore} • Charm ${targetUser.charmScore}", color = EnterpriseColors.GoldBright, fontSize = 10.5.sp)
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                  Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                  ) {
+                    LivoMediaImage(
+                      model = targetUser.avatarUrl,
+                      contentDescription = targetUser.nickname,
+                      modifier = Modifier.size(48.dp).clip(CircleShape)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                      Text(targetUser.nickname, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                      Text(
+                        "ID ${targetUser.livoId} • Role: ${targetUser.role.displayName} • ${if (targetUser.isBanned) "BANNED" else if (targetUser.isOnline) "ONLINE" else "ACTIVE"}",
+                        color = EnterpriseColors.TextMuted,
+                        fontSize = 11.sp
+                      )
+                      Text(
+                        "Lv.${targetUser.level} • Wealth ${targetUser.wealthScore} • Charm ${targetUser.charmScore}",
+                        color = EnterpriseColors.GoldBright,
+                        fontSize = 10.5.sp
+                      )
+                    }
+                  }
+                  if (perms.canManageUsers && targetUser.role != UserRole.OFFICIAL && !targetUser.isSuperOfficialAdmin()) {
+                    Button(
+                      onClick = {
+                        scope.launch {
+                          val res = repository.enterprise.setUserBanStatus(
+                            targetUser.livoId,
+                            !targetUser.isBanned,
+                            "Moderation action by Assistant Official ${currentUser?.nickname.orEmpty()}"
+                          )
+                          Toast.makeText(context, res.fold({ it }, { it.message ?: "Action blocked" }), Toast.LENGTH_SHORT).show()
+                        }
+                      },
+                      colors = ButtonDefaults.buttonColors(
+                        containerColor = if (targetUser.isBanned) EnterpriseColors.Emerald else EnterpriseColors.Crimson,
+                        contentColor = Color.White
+                      ),
+                      modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
+                    ) {
+                      Text(if (targetUser.isBanned) "Unban User" else "Ban User", fontWeight = FontWeight.Bold)
+                    }
                   }
                 }
               }
             }
 
-            // Send Authorized Gift
             item {
               Card(
                 shape = RoundedCornerShape(14.dp),
@@ -304,7 +454,6 @@ fun AssistantOfficialPanelScreen(repository: LivoRepository) {
               }
             }
 
-            // Send VIP Benefit (strictly capped by maxVipAllowed!)
             item {
               Card(
                 shape = RoundedCornerShape(14.dp),
@@ -371,64 +520,192 @@ fun AssistantOfficialPanelScreen(repository: LivoRepository) {
                 }
               }
             }
-          }
-        }
-      }
-
-      // 4. Reports & Assigned Tasks / Requests
-      3 -> LazyColumn(
-        contentPadding = PaddingValues(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.fillMaxSize()
-      ) {
-        if (!perms.canViewReports) {
-          item {
-            Text("Reports access is disabled by Super Official Admin.", color = EnterpriseColors.Crimson, fontSize = 12.sp)
-          }
-        } else {
-          item {
-            Text("User Reports (${reports.size})", color = EnterpriseColors.GoldBright, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-          }
-          items(reports.take(30), key = { it.id }) { rpt ->
-            Surface(
-              shape = RoundedCornerShape(10.dp),
-              color = EnterpriseColors.SurfaceCard,
-              modifier = Modifier.fillMaxWidth()
-            ) {
-              Column(modifier = Modifier.padding(10.dp)) {
-                Text("${rpt.reason} • ${rpt.status}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                Text(rpt.details, color = EnterpriseColors.TextMuted, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-              }
-            }
-          }
-          item {
-            Spacer(modifier = Modifier.height(6.dp))
-            Text("Assigned Tasks / Requests (${requests.size})", color = EnterpriseColors.GoldBright, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-          }
-          items(requests.take(30), key = { it.id }) { req ->
-            Surface(
-              shape = RoundedCornerShape(10.dp),
-              color = EnterpriseColors.SurfaceCard,
-              modifier = Modifier.fillMaxWidth()
-            ) {
-              Column(modifier = Modifier.padding(10.dp)) {
-                Text("${req.requestType} • ${req.status}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                Text("By ${req.requesterName} • ${req.reviewNotes.ifBlank { req.targetLabel }}", color = EnterpriseColors.TextMuted, fontSize = 11.sp)
-              }
+          } else {
+            item {
+              Text(
+                "Enter an exact Livo ID above to inspect user profile, moderate status, send gifts, or grant VIP (capped at Lv.$maxVipAllowed).",
+                color = EnterpriseColors.TextMuted,
+                fontSize = 11.5.sp
+              )
             }
           }
         }
       }
 
-      // 5. Delivery History
-      else -> RoleBasedAssetStudioView(
+      AssistantPanelTab.PANELS -> {
+        LazyColumn(
+          contentPadding = PaddingValues(12.dp),
+          verticalArrangement = Arrangement.spacedBy(10.dp),
+          modifier = Modifier.fillMaxSize()
+        ) {
+          item {
+            Surface(
+              shape = RoundedCornerShape(12.dp),
+              color = EnterpriseColors.SurfaceCard,
+              border = BorderStroke(0.8.dp, EnterpriseColors.GoldBorder),
+              modifier = Modifier.fillMaxWidth()
+            ) {
+              Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Subordinate Panel Assignment", color = EnterpriseColors.GoldBright, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Text(
+                  if (isSuperOfficial) "Main Official authority: Full duration control." else "Strict 30-day maximum duration applies. Permanent access requires Main Official Panel.",
+                  color = EnterpriseColors.TextMuted,
+                  fontSize = 11.sp
+                )
+                Button(
+                  onClick = { showCreateSubPanelDialog = true },
+                  colors = ButtonDefaults.buttonColors(containerColor = EnterpriseColors.GoldPrimary, contentColor = Color.Black),
+                  modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp).testTag("assistant_assign_panel_btn")
+                ) {
+                  Icon(Icons.Default.GroupAdd, contentDescription = null)
+                  Spacer(modifier = Modifier.width(6.dp))
+                  Text("Assign Subordinate Panel", fontWeight = FontWeight.Bold)
+                }
+              }
+            }
+          }
+
+          item {
+            Text("Panels in Scope (${managedPanels.size})", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+          }
+          if (managedPanels.isEmpty()) {
+            item {
+              Text("No subordinate panels assigned under your scope yet.", color = EnterpriseColors.TextMuted, fontSize = 12.sp)
+            }
+          } else {
+            items(managedPanels, key = { it.panelId }) { pnl ->
+              val canExtend = isSuperOfficial || (
+                pnl.expiresAt > 0L && (
+                  pnl.status == "EXPIRED" ||
+                    pnl.expiresAt + 30L * PanelDurationPolicy.DAY_MILLIS <=
+                    System.currentTimeMillis() + PanelDurationPolicy.MAX_RESTRICTED_DAYS.toLong() * PanelDurationPolicy.DAY_MILLIS
+                  )
+                )
+              PanelLifecycleCard(
+                panel = pnl,
+                canManage = isSuperOfficial || perms.canManageUsers,
+                canExtend30d = canExtend,
+                onExtend30d = {
+                  scope.launch {
+                    val res = repository.enterprise.extendPanelExpiry(pnl.panelId, 30)
+                    Toast.makeText(context, res.fold({ it }, { it.message ?: "Blocked" }), Toast.LENGTH_SHORT).show()
+                  }
+                },
+                onToggleStatus = {
+                  scope.launch {
+                    val next = if (pnl.status == "ACTIVE") "SUSPENDED" else "ACTIVE"
+                    val res = repository.enterprise.updatePanelStatus(pnl.panelId, next, "Assistant Official action")
+                    Toast.makeText(context, res.fold({ it }, { it.message ?: "Blocked" }), Toast.LENGTH_SHORT).show()
+                  }
+                },
+                onEditPerms = {},
+                onDelete = {
+                  scope.launch {
+                    val res = repository.enterprise.deletePanel(pnl.panelId, "Assistant Official removal")
+                    Toast.makeText(context, res.fold({ it }, { it.message ?: "Blocked" }), Toast.LENGTH_SHORT).show()
+                  }
+                }
+              )
+            }
+          }
+        }
+      }
+
+      AssistantPanelTab.COINS -> SuperAdminCoinManagementView(repository)
+      AssistantPanelTab.VIP -> SuperAdminVipControlView(repository)
+      AssistantPanelTab.GIFTS -> OfficialGiftAdminView(repository)
+      AssistantPanelTab.EFFECTS -> OfficialEffectManagementView(repository)
+      AssistantPanelTab.ROOMS -> SuperAdminRoomManagementView(repository)
+      AssistantPanelTab.DECORATIONS -> RoleBasedAssetStudioView(
+        repository = repository,
+        lockedTargetRole = RoleAssetTarget.ASSISTANT_OFFICIAL,
+        initialSubTab = 0
+      )
+      AssistantPanelTab.GAMES -> OfficialGamesAdminView(repository)
+      AssistantPanelTab.BANNERS -> LazyColumn(contentPadding = PaddingValues(14.dp), modifier = Modifier.fillMaxSize()) {
+        item { BannerManagementSection(repository, isOfficialOwner = isSuperOfficial) }
+      }
+      AssistantPanelTab.REPORTS -> Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)
+        ) {
+          FilterChip(
+            selected = !showReportsAuditLogs,
+            onClick = { showReportsAuditLogs = false },
+            label = { Text("Reports & Pending (${reports.count { it.status == "PENDING" }})") },
+            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+          )
+          FilterChip(
+            selected = showReportsAuditLogs,
+            onClick = { showReportsAuditLogs = true },
+            label = { Text("Audit Logs") },
+            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+          )
+        }
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+          if (showReportsAuditLogs) {
+            SuperAdminAuditLogsView(repository)
+          } else {
+            SuperAdminReportsView(repository)
+          }
+        }
+      }
+      AssistantPanelTab.HISTORY -> RoleBasedAssetStudioView(
         repository = repository,
         lockedTargetRole = RoleAssetTarget.ASSISTANT_OFFICIAL,
         initialSubTab = 2
       )
     }
   }
+
+  if (showCreateSubPanelDialog) {
+    val allowedTypes = remember(isSuperOfficial) {
+      if (isSuperOfficial) {
+        PanelType.values().filter { it != PanelType.OFFICIAL }
+      } else {
+        listOf(PanelType.MANAGER, PanelType.SUPER_ADMIN, PanelType.BD, PanelType.BD_LEADER, PanelType.AGENCY, PanelType.HOSTING)
+      }
+    }
+    CreatePanelDialog(
+      allowedTypes = allowedTypes,
+      parentPermissions = if (isSuperOfficial) EnterprisePermission.ALL else EnterprisePermission.fromCsv(resolvedAssistantPanel?.permissionsCsv.orEmpty()).ifEmpty {
+        EnterprisePermission.defaultCeilingFor(PanelType.ASSISTANT_OFFICIAL)
+      },
+      departments = departments,
+      simplifiedMode = !isSuperOfficial,
+      isOfficialOwner = isSuperOfficial,
+      onDismiss = { showCreateSubPanelDialog = false },
+      onSubmit = { livoId, pt, days, chosenPerms, deptId, maxAcct, coinLim, note ->
+        scope.launch {
+          val res = repository.enterprise.createOrAssignPanel(livoId, pt, days, chosenPerms, deptId, maxAcct, coinLim, note)
+          res.onSuccess {
+            showCreateSubPanelDialog = false
+            Toast.makeText(context, "Assigned ${it.panelType} (${PanelDurationPolicy.formatDurationLabel(days)})", Toast.LENGTH_SHORT).show()
+          }.onFailure { err ->
+            Toast.makeText(context, err.message ?: "Assignment blocked", Toast.LENGTH_LONG).show()
+          }
+        }
+      }
+    )
+  }
 }
+
+private data class AssistantDashboardKpis(
+  val totalUsers: Int,
+  val activeUsers: Int,
+  val onlineUsers: Int,
+  val totalRooms: Int,
+  val activeRooms: Int,
+  val totalAgencies: Int,
+  val totalHosts: Int,
+  val totalAdmins: Int,
+  val totalManagers: Int,
+  val totalCoinResellers: Int,
+  val totalSuperCoinResellers: Int,
+  val pendingRequests: Int,
+  val openReports: Int
+)
 
 @Composable
 private fun AssistantKpiCard(
@@ -443,9 +720,9 @@ private fun AssistantKpiCard(
     border = BorderStroke(0.8.dp, accent.copy(alpha = 0.45f)),
     modifier = modifier
   ) {
-    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-      Text(value, color = accent, fontWeight = FontWeight.Black, fontSize = 20.sp)
-      Text(label, color = EnterpriseColors.TextMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+      Text(value, color = accent, fontWeight = FontWeight.Black, fontSize = 18.sp)
+      Text(label, color = EnterpriseColors.TextMuted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
   }
 }

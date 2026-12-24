@@ -757,9 +757,10 @@ private fun SectionGiftGrid(
 fun RoomFullScreenGiftAnimationOverlay(
   event: RoomGiftAnimationEvent?,
   floatingScreen: FloatingScreenEntity? = null,
+  isMutedExternally: Boolean = false,
   onFinished: () -> Unit
 ) {
-  if (event == null) return
+  if (event == null || !event.animationEnabled) return
 
   val latestOnFinished by rememberUpdatedState(onFinished)
   var finishedDispatched by remember(event.eventId) { mutableStateOf(false) }
@@ -798,7 +799,7 @@ fun RoomFullScreenGiftAnimationOverlay(
     }
   }
 
-  val displayDurationMs = (event.durationSec.coerceIn(2, 8) * 1000L)
+  val displayDurationMs = (event.durationSec.coerceIn(1, 20) * 1000L)
   LaunchedEffect(event.eventId, isVideoAnim) {
     if (!isVideoAnim) {
       delay(displayDurationMs)
@@ -837,11 +838,12 @@ fun RoomFullScreenGiftAnimationOverlay(
         com.example.ui.components.Media3VideoOverlay(
           videoSourceUrl = resolvedAnimSource,
           cacheKey = "gift_anim_${event.eventId}",
-          mutedByDefault = false,
+          mutedByDefault = isMutedExternally,
           showMuteToggle = false,
           showOverlayControls = false,
           useCoverResize = true,
-          maxDurationMs = maxOf(event.durationSec.coerceIn(2, 15) * 1000L, 15_000L),
+          isMutedExternally = isMutedExternally,
+          maxDurationMs = maxOf(event.durationSec.coerceIn(1, 20) * 1000L, 15_000L),
           modifier = Modifier.fillMaxSize(),
           onFinished = { dispatchFinishedOnce() }
         )

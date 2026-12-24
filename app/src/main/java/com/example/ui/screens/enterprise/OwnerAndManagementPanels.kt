@@ -63,7 +63,7 @@ fun OwnerMasterDashboardView(
     // 20-Module Super Official Control Center Grid
     item {
       Text(
-        text = "Super Official Control Center (20 Modules)",
+        text = "Super Official Control Center (21 Modules)",
         color = EnterpriseColors.GoldBright,
         fontWeight = FontWeight.Bold,
         fontSize = 14.sp
@@ -498,6 +498,7 @@ fun OwnerMasterDashboardView(
       parentPermissions = EnterprisePermission.ALL,
       departments = departments,
       initialSelectedType = preselectedCreatePanelType,
+      isOfficialOwner = true,
       onDismiss = {
         showCreatePanelDialog = false
         preselectedCreatePanelType = null
@@ -532,6 +533,7 @@ fun OwnerMasterDashboardView(
       allowedTypes = PanelType.values().filter { it != PanelType.OFFICIAL },
       parentPermissions = EnterprisePermission.ALL,
       initialSelectedType = preselectedInviteType,
+      isOfficialOwner = true,
       onDismiss = { showSendInviteDialog = false },
       onSend = { targetLivo, pt, perms, days, coinLim, agencyName, regionCode, note ->
         scope.launch {
@@ -675,6 +677,7 @@ fun OwnerMasterDashboardView(
 fun PanelLifecycleCard(
   panel: EnterprisePanelEntity,
   canManage: Boolean,
+  canExtend30d: Boolean = true,
   onExtend30d: () -> Unit,
   onToggleStatus: () -> Unit,
   onEditPerms: () -> Unit,
@@ -688,7 +691,7 @@ fun PanelLifecycleCard(
   Card(
     shape = RoundedCornerShape(12.dp),
     colors = CardDefaults.cardColors(containerColor = EnterpriseColors.SurfaceCard),
-    border = BorderStroke(0.8.dp, EnterpriseColors.BorderSubtle),
+    border = BorderStroke(0.8.dp, if (panel.status == "EXPIRED") EnterpriseColors.Crimson.copy(alpha = 0.6f) else EnterpriseColors.BorderSubtle),
     modifier = Modifier.fillMaxWidth()
   ) {
     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -709,10 +712,12 @@ fun PanelLifecycleCard(
 
       if (canManage) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-          OutlinedButton(onClick = onExtend30d, modifier = Modifier.weight(1f), contentPadding = PaddingValues(4.dp)) {
-            Text("+30d", fontSize = 10.sp, color = EnterpriseColors.Sky)
+          if (canExtend30d) {
+            OutlinedButton(onClick = onExtend30d, modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp), contentPadding = PaddingValues(4.dp)) {
+              Text("+30d", fontSize = 10.sp, color = EnterpriseColors.Sky)
+            }
           }
-          OutlinedButton(onClick = onEditPerms, modifier = Modifier.weight(1f), contentPadding = PaddingValues(4.dp)) {
+          OutlinedButton(onClick = onEditPerms, modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp), contentPadding = PaddingValues(4.dp)) {
             Text("Perms", fontSize = 10.sp, color = EnterpriseColors.GoldBright)
           }
           Button(
@@ -722,7 +727,7 @@ fun PanelLifecycleCard(
               contentColor = Color.Black
             ),
             contentPadding = PaddingValues(4.dp),
-            modifier = Modifier.weight(1f)
+            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
           ) {
             Text(if (panel.status == "ACTIVE") "Suspend" else "Restore", fontSize = 10.sp, fontWeight = FontWeight.Bold)
           }
@@ -730,7 +735,7 @@ fun PanelLifecycleCard(
             onClick = onDelete,
             colors = ButtonDefaults.buttonColors(containerColor = EnterpriseColors.Crimson),
             contentPadding = PaddingValues(4.dp),
-            modifier = Modifier.weight(1f)
+            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
           ) {
             Text("Delete", fontSize = 10.sp, color = Color.White)
           }
@@ -746,6 +751,7 @@ internal fun CreatePanelFormContent(
   parentPermissions: Set<EnterprisePermission>,
   departments: List<DepartmentEntity>,
   simplifiedMode: Boolean,
+  isOfficialOwner: Boolean = !simplifiedMode,
   livoIdText: String,
   onLivoIdChange: (String) -> Unit,
   selectedType: PanelType,
@@ -765,18 +771,25 @@ internal fun CreatePanelFormContent(
   notes: String,
   onNotesChange: (String) -> Unit
 ) {
-  val durationOptions = remember(simplifiedMode) {
-    if (simplifiedMode) {
-      listOf(7 to "7d", 15 to "15d", 30 to "30d")
-    } else {
-      listOf(7 to "7d", 15 to "15d", 30 to "30d", 90 to "90d", 180 to "180d", 365 to "365d", -1 to "Perm")
-    }
+  val durationOptions = remember(isOfficialOwner) {
+    PanelDurationPolicy.allowedDurationOptions(isOfficialOwner)
   }
+  val effectiveDays = if (isOfficialOwner) {
+    customDaysText.toIntOrNull()?.takeIf { it > 0 } ?: durationDays
+  } else {
+    durationDays.coerceIn(1, PanelDurationPolicy.MAX_RESTRICTED_DAYS)
+  }
+  val nowMillis = remember { System.currentTimeMillis() }
+  val startDateText = remember(nowMillis) { PanelDurationPolicy.formatDate(nowMillis) }
+  val expiryDateText = remember(nowMillis, effectiveDays) {
+    PanelDurationPolicy.formatDate(PanelDurationPolicy.computeExpiryMillis(nowMillis, effectiveDays))
+  }
+
   Column(
     verticalArrangement = Arrangement.spacedBy(8.dp),
     modifier = Modifier
       .fillMaxWidth()
-      .heightIn(max = 420.dp)
+      .heightIn(max = 440.dp)
       .verticalScroll(rememberScrollState())
   ) {
     OutlinedTextField(
@@ -786,7 +799,7 @@ internal fun CreatePanelFormContent(
       colors = enterpriseTextFieldColors(),
       modifier = Modifier.fillMaxWidth().testTag("panel_target_livo_id_input")
     )
-    Text("Select Role Level", color = EnterpriseColors.GoldBright, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+    Text("Select Panel", color = EnterpriseColors.GoldBright, fontWeight = FontWeight.Bold, fontSize = 12.sp)
     Row(
       horizontalArrangement = Arrangement.spacedBy(6.dp),
       modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
@@ -800,14 +813,19 @@ internal fun CreatePanelFormContent(
         )
       }
     }
-    Text("Validity Duration", color = EnterpriseColors.GoldBright, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+    Text(
+      text = if (isOfficialOwner) "Validity Duration" else "Validity Duration (Max 30 Days)",
+      color = EnterpriseColors.GoldBright,
+      fontWeight = FontWeight.Bold,
+      fontSize = 12.sp
+    )
     Row(
       horizontalArrangement = Arrangement.spacedBy(6.dp),
       modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
     ) {
       durationOptions.forEach { (d, lbl) ->
         FilterChip(
-          selected = durationDays == d && (simplifiedMode || customDaysText.isBlank()),
+          selected = durationDays == d && (!isOfficialOwner || customDaysText.isBlank()),
           onClick = {
             onDurationDaysChange(d)
             onCustomDaysChange("")
@@ -817,7 +835,7 @@ internal fun CreatePanelFormContent(
         )
       }
     }
-    if (!simplifiedMode) {
+    if (isOfficialOwner && !simplifiedMode) {
       OutlinedTextField(
         value = customDaysText,
         onValueChange = { onCustomDaysChange(it.filter { ch -> ch.isDigit() }) },
@@ -825,6 +843,21 @@ internal fun CreatePanelFormContent(
         colors = enterpriseTextFieldColors(),
         modifier = Modifier.fillMaxWidth()
       )
+    }
+    Surface(
+      shape = RoundedCornerShape(10.dp),
+      color = EnterpriseColors.BgDark,
+      border = BorderStroke(0.7.dp, EnterpriseColors.GoldBorder),
+      modifier = Modifier.fillMaxWidth().testTag("panel_assignment_summary_card")
+    ) {
+      Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text("Assignment Summary", color = EnterpriseColors.GoldBright, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+        Text("User ID: ${livoIdText.ifBlank { "Enter LIVO ID" }}", color = EnterpriseColors.TextMain, fontSize = 11.sp)
+        Text("Panel: ${selectedType.displayName}", color = EnterpriseColors.TextMain, fontSize = 11.sp)
+        Text("Duration: ${PanelDurationPolicy.formatDurationLabel(effectiveDays)}", color = EnterpriseColors.Sky, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        Text("Start Date: $startDateText", color = EnterpriseColors.TextMuted, fontSize = 10.5.sp)
+        Text("Expiration Date: $expiryDateText", color = EnterpriseColors.Emerald, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+      }
     }
     OutlinedTextField(
       value = deptId,
@@ -891,6 +924,7 @@ fun CreatePanelDialog(
   departments: List<DepartmentEntity>,
   initialSelectedType: PanelType? = null,
   simplifiedMode: Boolean = false,
+  isOfficialOwner: Boolean = !simplifiedMode,
   onDismiss: () -> Unit,
   onSubmit: (Long, PanelType, Int, Set<EnterprisePermission>, String, Int, Long, String) -> Unit
 ) {
@@ -915,13 +949,14 @@ fun CreatePanelDialog(
   AlertDialog(
     onDismissRequest = onDismiss,
     containerColor = EnterpriseColors.SurfaceCard,
-    title = { Text("Create & Assign Subordinate Panel", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 15.sp) },
+    title = { Text("Assign Panel", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 15.sp) },
     text = {
       CreatePanelFormContent(
         allowedTypes = allowedTypes,
         parentPermissions = parentPermissions,
         departments = departments,
         simplifiedMode = simplifiedMode,
+        isOfficialOwner = isOfficialOwner,
         livoIdText = livoIdText,
         onLivoIdChange = { livoIdText = it },
         selectedType = selectedType,
@@ -946,7 +981,11 @@ fun CreatePanelDialog(
       Button(
         onClick = {
           val idLong = livoIdText.toLongOrNull() ?: return@Button
-          val effDays = if (simplifiedMode) durationDays else (customDaysText.toIntOrNull()?.takeIf { it > 0 } ?: durationDays)
+          val effDays = if (!isOfficialOwner) {
+            durationDays.coerceIn(1, PanelDurationPolicy.MAX_RESTRICTED_DAYS)
+          } else {
+            customDaysText.toIntOrNull()?.takeIf { it > 0 } ?: durationDays
+          }
           val effPerms = if (simplifiedMode) {
             EnterprisePermission.defaultCeilingFor(selectedType).intersect(parentPermissions)
           } else {
@@ -966,8 +1005,8 @@ fun CreatePanelDialog(
           )
         },
         colors = ButtonDefaults.buttonColors(containerColor = EnterpriseColors.GoldPrimary, contentColor = Color.Black),
-        modifier = Modifier.testTag("confirm_create_panel_button")
-      ) { Text("Create Panel", fontWeight = FontWeight.Bold) }
+        modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("confirm_create_panel_button")
+      ) { Text("Confirm Send", fontWeight = FontWeight.Bold) }
     },
     dismissButton = {
       TextButton(onClick = onDismiss) { Text("Cancel", color = EnterpriseColors.TextMuted) }
@@ -1102,9 +1141,19 @@ fun ManagementTierView(
       }
     } else {
       items(scopedPanels, key = { it.panelId }) { pnl ->
+        val canExtendThisPanel = remember(panelType, pnl.expiresAt, pnl.status) {
+          panelType == PanelType.OFFICIAL || (
+            pnl.expiresAt > 0L && (
+              pnl.status == "EXPIRED" ||
+                pnl.expiresAt + 30L * PanelDurationPolicy.DAY_MILLIS <=
+                System.currentTimeMillis() + PanelDurationPolicy.MAX_RESTRICTED_DAYS.toLong() * PanelDurationPolicy.DAY_MILLIS
+              )
+            )
+        }
         PanelLifecycleCard(
           panel = pnl,
           canManage = myPerms.contains(EnterprisePermission.SUSPEND) || myPerms.contains(EnterprisePermission.EDIT),
+          canExtend30d = canExtendThisPanel,
           onExtend30d = {
             scope.launch {
               val res = repository.enterprise.extendPanelExpiry(pnl.panelId, 30)
@@ -1247,6 +1296,7 @@ fun ManagementTierView(
       parentPermissions = myPerms,
       departments = departments,
       simplifiedMode = isRestrictedTier,
+      isOfficialOwner = panelType == PanelType.OFFICIAL,
       onDismiss = { showCreateSubPanel = false },
       onSubmit = { livoId, pt, days, perms, deptId, maxAcct, coinLim, note ->
         scope.launch {
@@ -1268,6 +1318,7 @@ fun SendPanelInvitationDialog(
   allowedTypes: List<PanelType>,
   parentPermissions: Set<EnterprisePermission>,
   initialSelectedType: PanelType = PanelType.MANAGER,
+  isOfficialOwner: Boolean = false,
   onDismiss: () -> Unit,
   onSend: (Long, PanelType, Set<EnterprisePermission>, Int, Long, String, String, String) -> Unit
 ) {
@@ -1286,6 +1337,19 @@ fun SendPanelInvitationDialog(
   var noteText by remember { mutableStateOf("") }
   var chosenPerms by remember(selectedType) {
     mutableStateOf(EnterprisePermission.defaultCeilingFor(selectedType).intersect(parentPermissions))
+  }
+  val durationOptions = remember(isOfficialOwner) {
+    PanelDurationPolicy.allowedDurationOptions(isOfficialOwner)
+  }
+  val effectiveDays = if (isOfficialOwner) {
+    durationDays
+  } else {
+    durationDays.coerceIn(1, PanelDurationPolicy.MAX_RESTRICTED_DAYS)
+  }
+  val nowMillis = remember { System.currentTimeMillis() }
+  val startDateText = remember(nowMillis) { PanelDurationPolicy.formatDate(nowMillis) }
+  val expiryDateText = remember(nowMillis, effectiveDays) {
+    PanelDurationPolicy.formatDate(PanelDurationPolicy.computeExpiryMillis(nowMillis, effectiveDays))
   }
 
   AlertDialog(
@@ -1311,7 +1375,8 @@ fun SendPanelInvitationDialog(
               FilterChip(
                 selected = selectedType == pt,
                 onClick = { selectedType = pt },
-                label = { Text("L${pt.hierarchyLevel} ${pt.displayName}", fontSize = 10.5.sp) }
+                label = { Text("L${pt.hierarchyLevel} ${pt.displayName}", fontSize = 10.5.sp) },
+                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
               )
             }
           }
@@ -1329,14 +1394,35 @@ fun SendPanelInvitationDialog(
           }
         }
         item {
-          Text("Duration", color = EnterpriseColors.GoldBright, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+          Text(
+            if (isOfficialOwner) "Duration" else "Duration (Max 30 Days)",
+            color = EnterpriseColors.GoldBright,
+            fontWeight = FontWeight.Bold,
+            fontSize = 12.sp
+          )
           LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            items(listOf(7 to "7d", 30 to "30d", 90 to "90d", 365 to "365d", -1 to "Perm")) { (d, lbl) ->
+            items(durationOptions) { (d, lbl) ->
               FilterChip(
                 selected = durationDays == d,
                 onClick = { durationDays = d },
-                label = { Text(lbl, fontSize = 10.5.sp) }
+                label = { Text(lbl, fontSize = 10.5.sp) },
+                modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("invite_duration_$d")
               )
+            }
+          }
+        }
+        item {
+          Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = EnterpriseColors.BgDark,
+            border = BorderStroke(0.7.dp, EnterpriseColors.GoldBorder),
+            modifier = Modifier.fillMaxWidth()
+          ) {
+            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+              Text("User ID: ${livoIdText.ifBlank { "Enter LIVO ID" }}", color = EnterpriseColors.TextMain, fontSize = 11.sp)
+              Text("Panel: ${selectedType.displayName}", color = EnterpriseColors.TextMain, fontSize = 11.sp)
+              Text("Duration: ${PanelDurationPolicy.formatDurationLabel(effectiveDays)}", color = EnterpriseColors.Sky, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+              Text("Start Date: $startDateText • Expires: $expiryDateText", color = EnterpriseColors.Emerald, fontSize = 10.5.sp)
             }
           }
         }
@@ -1394,7 +1480,7 @@ fun SendPanelInvitationDialog(
             idLong,
             selectedType,
             chosenPerms,
-            durationDays,
+            effectiveDays,
             coinLimitText.toLongOrNull() ?: 0L,
             agencyNameText,
             regionText,
@@ -1403,7 +1489,7 @@ fun SendPanelInvitationDialog(
         },
         colors = ButtonDefaults.buttonColors(containerColor = EnterpriseColors.GoldPrimary, contentColor = Color.Black),
         modifier = Modifier.heightIn(min = 48.dp).testTag("confirm_send_invitation_btn")
-      ) { Text("Send Invitation", fontWeight = FontWeight.Bold) }
+      ) { Text("Confirm Send", fontWeight = FontWeight.Bold) }
     },
     dismissButton = {
       TextButton(onClick = onDismiss) { Text("Cancel", color = EnterpriseColors.TextMuted) }

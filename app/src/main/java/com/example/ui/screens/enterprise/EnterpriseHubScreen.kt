@@ -239,9 +239,14 @@ fun EnterpriseHubScreen(
 
   var ownerMetrics by remember { mutableStateOf(OwnerDashboardMetrics()) }
   var refreshTrigger by remember { mutableStateOf(0) }
+  var lastExpiryCheckMs by remember { mutableStateOf(0L) }
 
   LaunchedEffect(currentUser?.id, refreshTrigger, allPanels.size, workflowRequests.size, ledger.size) {
-    repository.enterprise.evaluatePanelExpirations()
+    val nowMs = System.currentTimeMillis()
+    if (refreshTrigger > 0 || nowMs - lastExpiryCheckMs >= 60_000L) {
+      lastExpiryCheckMs = nowMs
+      repository.enterprise.evaluatePanelExpirations()
+    }
     ownerMetrics = repository.enterprise.getOwnerDashboardMetrics()
   }
 
@@ -452,11 +457,12 @@ fun EnterpriseHubScreen(
                   horizontalArrangement = Arrangement.spacedBy(6.dp),
                   contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
                 ) {
-                  items(myActivePanels) { p ->
+                  items(myActivePanels, key = { it.panelId }) { p ->
                     FilterChip(
                       selected = p.panelId == activePanel.panelId,
                       onClick = { selectedPanelId = p.panelId },
-                      label = { Text("L${p.hierarchyLevel} ${p.panelType}", fontSize = 10.sp) }
+                      label = { Text("L${p.hierarchyLevel} ${p.panelType}", fontSize = 10.sp) },
+                      modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                     )
                   }
                 }
@@ -550,6 +556,7 @@ fun EnterpriseHubScreen(
                   OfficialControlModule.AUDIT_LOGS -> SuperAdminAuditLogsView(repository)
                   OfficialControlModule.FINANCIAL_ANALYTICS -> SuperAdminFinancialAnalyticsView(repository)
                   OfficialControlModule.SYSTEM_MONITORING -> SuperAdminSystemMonitoringView(repository)
+                  OfficialControlModule.EFFECT_MANAGEMENT -> OfficialEffectManagementView(repository)
                 }
               }
             }
@@ -581,7 +588,7 @@ fun EnterpriseHubScreen(
                   },
                   onRefreshMetrics = { refreshTrigger++ }
                 )
-                PanelType.ASSISTANT_OFFICIAL.name -> AssistantOfficialPanelScreen(repository)
+                PanelType.ASSISTANT_OFFICIAL.name -> AssistantOfficialPanelScreen(repository = repository, activePanel = activePanel)
                 PanelType.BD.name, PanelType.BD_LEADER.name -> BdOperationsView(activePanel, repository, hierarchyScope.scopedBds, hierarchyScope.scopedAgencies)
                 PanelType.AGENCY.name, PanelType.AGENCY_LEADER.name -> AgencyOperationsView(activePanel, repository, hierarchyScope.scopedAgencies, hierarchyScope.scopedHosts)
                 PanelType.HOSTING.name -> HostingOperationsView(activePanel, repository, hierarchyScope.scopedHosts, hierarchyScope.scopedAgencies)
@@ -622,7 +629,7 @@ fun EnterpriseHubScreen(
               if (activePanel.panelType == PanelType.OFFICIAL.name) {
                 Column(modifier = Modifier.fillMaxSize()) {
                   ScrollableTabRow(
-                    selectedTabIndex = ownerToolTab.coerceIn(0, 20),
+                    selectedTabIndex = ownerToolTab.coerceIn(0, 21),
                     containerColor = EnterpriseColors.SurfaceSidebar,
                     contentColor = EnterpriseColors.GoldBright
                   ) {
@@ -647,7 +654,8 @@ fun EnterpriseHubScreen(
                       "LIVO Moderation",
                       "Custom IDs",
                       "Role Permissions",
-                      "Assistant Official"
+                      "Assistant Official",
+                      "Effect Management"
                     ).forEachIndexed { idx, lbl ->
                       Tab(selected = ownerToolTab == idx, onClick = { ownerToolTab = idx }, text = { Text(lbl, fontSize = 11.sp) })
                     }
@@ -675,7 +683,8 @@ fun EnterpriseHubScreen(
                     17 -> LivoModerationAdminView(repository)
                     18 -> CustomIdAdminView(panelRoleHint = "OFFICIAL")
                     19 -> RolePermissionControlView(repository)
-                    else -> AssistantOfficialPanelScreen(repository)
+                    20 -> AssistantOfficialPanelScreen(repository)
+                    else -> OfficialEffectManagementView(repository)
                   }
                 }
               } else if (

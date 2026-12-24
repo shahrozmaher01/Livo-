@@ -174,5 +174,9 @@ data class RoomGiftAnimationEvent(
   val animationType: String,
   val durationSec: Int,
   val isLucky: Boolean = false,
-  val timestamp: Long = System.currentTimeMillis()
+  val timestamp: Long = System.currentTimeMillis(),
+  val soundUrl: String = "",
+  val soundVolume: Float = 0.85f,
+  val soundEnabled: Boolean = true,
+  val animationEnabled: Boolean = true
 )

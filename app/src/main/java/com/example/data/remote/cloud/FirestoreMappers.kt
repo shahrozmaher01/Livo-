@@ -1171,7 +1171,11 @@ object FirestoreMappers {
       animationType = d["animationType"].asStr("SPARKLE"),
       durationSec = d["durationSec"].asInt(3),
       isLucky = d["isLucky"].asBool(false),
-      timestamp = doc.timestampMillis("createdAt")
+      timestamp = doc.timestampMillis("createdAt"),
+      soundUrl = d["soundUrl"].asStr(""),
+      soundVolume = ((d["soundVolume"] as? Number)?.toFloat() ?: 0.85f).coerceIn(0f, 1f),
+      soundEnabled = d["soundEnabled"].asBool(true),
+      animationEnabled = d["animationEnabled"].asBool(true)
     )
   }
 
@@ -1195,8 +1199,13 @@ object FirestoreMappers {
       animationStyle = d["animationStyle"].asStr("ROYAL_ARRIVAL"),
       primaryColorHex = d["primaryColorHex"].asLong(0xFF8B5CF6L),
       secondaryColorHex = d["secondaryColorHex"].asLong(0xFF22D3EEL),
-      durationSec = d["durationSec"].asInt(4).coerceIn(2, 10),
-      timestamp = doc.timestampMillis("createdAt", d["timestampMillis"].asLong(System.currentTimeMillis()))
+      durationSec = d["durationSec"].asInt(4).coerceIn(2, 15),
+      timestamp = doc.timestampMillis("createdAt", d["timestampMillis"].asLong(System.currentTimeMillis())),
+      soundUrl = d["soundUrl"].asStr(""),
+      soundVolume = ((d["soundVolume"] as? Number)?.toFloat() ?: 0.85f).coerceIn(0f, 1f),
+      soundEnabled = d["soundEnabled"].asBool(true),
+      animationEnabled = d["animationEnabled"].asBool(true),
+      priority = d["priority"].asInt(5).coerceIn(1, 10)
     )
   }
 

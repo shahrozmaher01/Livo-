@@ -128,14 +128,14 @@ class MainActivity : ComponentActivity() {
           var isSplashDone by remember { mutableStateOf(false) }
 
           LaunchedEffect(Unit) {
-            delay(250)
+            delay(80)
             isSplashDone = true
           }
 
           LivoThemedBackgroundContainer(modifier = Modifier.fillMaxSize()) {
             AnimatedContent(
               targetState = isSplashDone,
-              transitionSpec = { fadeIn(tween(400)) togetherWith fadeOut(tween(300)) },
+              transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(160)) },
               label = "splash_transition"
             ) { showApp ->
               if (!showApp) {

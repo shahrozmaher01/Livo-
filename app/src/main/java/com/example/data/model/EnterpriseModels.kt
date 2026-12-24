@@ -120,7 +120,8 @@ enum class OfficialControlModule(val number: Int, val title: String, val subtitl
   SECURITY_CENTER(17, "Security Center", "Active sessions, revoke, auth settings"),
   AUDIT_LOGS(18, "Audit Logs", "Immutable Super Official audit trail"),
   FINANCIAL_ANALYTICS(19, "Financial Analytics", "Real revenue, coin & diamond metrics"),
-  SYSTEM_MONITORING(20, "System Monitoring", "Live health, rooms, sync & backups")
+  SYSTEM_MONITORING(20, "System Monitoring", "Live health, rooms, sync & backups"),
+  EFFECT_MANAGEMENT(21, "Effect Management", "Gift/Entry effects, VIP 0–7 & Audio Library")
 }
 
 // ============================================================================

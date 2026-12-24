@@ -1906,6 +1906,10 @@ class LivoCloudWriters(
           "animationType" to event.animationType,
           "durationSec" to event.durationSec,
           "isLucky" to event.isLucky,
+          "soundUrl" to event.soundUrl.take(2048),
+          "soundVolume" to event.soundVolume.coerceIn(0f, 1f).toDouble(),
+          "soundEnabled" to event.soundEnabled,
+          "animationEnabled" to event.animationEnabled,
           "createdAt" to FieldValue.serverTimestamp()
         )
       ).await()

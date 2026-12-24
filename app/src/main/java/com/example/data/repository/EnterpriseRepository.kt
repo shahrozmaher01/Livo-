@@ -116,7 +116,26 @@ class EnterpriseManagementEngine(
         if (nowMillis >= panel.expiresAt) {
           val updated = panel.copy(status = "EXPIRED")
           enterpriseDao.upsertPanel(updated)
+          cloudWriters()?.syncEnterprisePanel(updated)
           expiredCount++
+
+          // Remove expired role permission while keeping user account, profile, and history intact
+          val user = userDao.getUserById(panel.userId)
+          if (user != null && user.role != UserRole.OFFICIAL && !user.isSuperOfficialAdmin()) {
+            val remainingActive = enterpriseDao.getPanelsForUser(panel.userId).filter {
+              it.panelId != panel.panelId &&
+                it.status == "ACTIVE" &&
+                (it.expiresAt <= 0L || it.expiresAt > nowMillis)
+            }
+            val highestRemainingRole = remainingActive
+              .mapNotNull { runCatching { PanelType.valueOf(it.panelType).linkedRole }.getOrNull() }
+              .maxByOrNull { it.levelPriority }
+              ?: UserRole.USER
+            if (highestRemainingRole != user.role && user.role != UserRole.USER) {
+              userDao.updateUser(user.copy(role = highestRemainingRole))
+              onUserMutated(user.id)
+            }
+          }
 
           socialDao.insertNotification(
             NotificationEntity(
@@ -137,7 +156,7 @@ class EnterpriseManagementEngine(
             previousValue = "ACTIVE",
             newValue = "EXPIRED",
             reason = "Validity duration reached",
-            details = "Auto-expired ${panel.panelType} for ${panel.userName} (LIVO ID: ${panel.userLivoId})"
+            details = "Auto-expired ${panel.panelType} for ${panel.userName} (LIVO ID: ${panel.userLivoId}). Historical record preserved."
           )
         } else if (!panel.expiryWarningSent && (panel.expiresAt - nowMillis) <= warningThresholdMs) {
           enterpriseDao.upsertPanel(panel.copy(expiryWarningSent = true))
@@ -310,9 +329,23 @@ class EnterpriseManagementEngine(
       }
     }
 
+    // Strict 30-day maximum duration enforcement for Manager, Assistant Official, Super Admin, BD
+    val validatedDays = PanelDurationPolicy.validateDuration(actor, actorPanel, durationDays)
+      .getOrElse { return@withContext Result.failure(it) }
+
     val now = System.currentTimeMillis()
-    val expiresAt = if (durationDays > 0) now + durationDays.toLong() * 86_400_000L else -1L
+    val expiresAt = PanelDurationPolicy.computeExpiryMillis(now, validatedDays)
     val existing = enterpriseDao.getPanelByUserAndType(targetUser.id, panelType.name)
+
+    // Prevent restricted roles from extending an existing active assignment to a longer duration
+    if (existing != null && PanelDurationPolicy.isRestrictedSender(actor, actorPanel)) {
+      if (existing.status == "ACTIVE" && (existing.expiresAt <= 0L || expiresAt > existing.expiresAt)) {
+        return@withContext Result.failure(
+          SecurityException("Restricted role policy: Cannot extend or replace an active panel assignment with a longer duration.")
+        )
+      }
+    }
+
     val panelId = existing?.panelId ?: "PNL-L${panelType.hierarchyLevel}-${UUID.randomUUID().toString().take(8).uppercase()}"
     val accountId = existing?.accountId ?: "ACC-${targetUser.livoId}-L${panelType.hierarchyLevel}"
 
@@ -337,7 +370,7 @@ class EnterpriseManagementEngine(
       permissionsCsv = EnterprisePermission.toCsv(validPerms),
       createdAt = existing?.createdAt ?: now,
       expiresAt = expiresAt,
-      durationDays = durationDays,
+      durationDays = validatedDays,
       status = "ACTIVE",
       maxAccountLimit = maxAccountLimit,
       coinInventoryLimit = coinInventoryLimit,
@@ -428,7 +461,7 @@ class EnterpriseManagementEngine(
     val notif = NotificationEntity(
       userId = targetUser.id,
       title = "${panelType.displayName} Activated",
-      content = "Panel ID: $panelId • Validity: ${if (durationDays > 0) "$durationDays days" else "Permanent"}.",
+      content = "Panel ID: $panelId • Validity: ${PanelDurationPolicy.formatDurationLabel(validatedDays)} • Start: ${PanelDurationPolicy.formatDate(now)} • Expiry: ${PanelDurationPolicy.formatDate(expiresAt)}.",
       type = "ADMIN"
     )
     socialDao.insertNotification(notif)
@@ -446,9 +479,9 @@ class EnterpriseManagementEngine(
       targetId = panelId,
       relatedAccountId = accountId,
       previousValue = existing?.status ?: "NONE",
-      newValue = "ACTIVE (${panelType.name}, ${validPerms.size} perms)",
+      newValue = "ACTIVE (${panelType.name}, ${PanelDurationPolicy.formatDurationLabel(validatedDays)}, ${validPerms.size} perms)",
       reason = notes.ifBlank { "Panel distribution" },
-      details = "Assigned ${panelType.displayName} to ${targetUser.nickname} (LIVO ${targetUser.livoId})"
+      details = "Sender=${actor.id} -> Receiver=${targetUser.id} (LIVO ${targetUser.livoId}) | Panel=${panelType.displayName} | Duration=${PanelDurationPolicy.formatDurationLabel(validatedDays)} | Start=${PanelDurationPolicy.formatDate(now)} | Expiry=${PanelDurationPolicy.formatDate(expiresAt)}"
     )
 
     Result.success(newPanel)
@@ -518,8 +551,14 @@ class EnterpriseManagementEngine(
     }
 
     val now = System.currentTimeMillis()
-    val base = if (panel.expiresAt > now) panel.expiresAt else now
-    val newExpiry = base + additionalDays.toLong() * 86_400_000L
+    val newExpiry = PanelDurationPolicy.validateExtension(
+      actor = actor,
+      actorPanel = actorPanel,
+      existingExpiresAt = panel.expiresAt,
+      additionalDays = additionalDays,
+      nowMillis = now
+    ).getOrElse { return@withContext Result.failure(it) }
+
     val updatedDays = if (panel.durationDays > 0) panel.durationDays + additionalDays else additionalDays
     val updatedPanel = panel.copy(
       expiresAt = newExpiry,
@@ -2730,6 +2769,9 @@ class EnterpriseManagementEngine(
     val validPerms = validateChildPermissionsAgainstParent(actorPerms, requestedPermissions)
       .getOrElse { return@withContext Result.failure(it) }
 
+    val validatedDays = PanelDurationPolicy.validateDuration(actor, actorPanel, durationDays)
+      .getOrElse { return@withContext Result.failure(it) }
+
     val now = System.currentTimeMillis()
     val invId = "INV-${UUID.randomUUID().toString().take(10).uppercase()}"
     var generatedAgencyCode = ""
@@ -2763,7 +2805,7 @@ class EnterpriseManagementEngine(
       panelType = panelType.name,
       hierarchyLevel = panelType.hierarchyLevel,
       permissionsCsv = EnterprisePermission.toCsv(validPerms),
-      durationDays = durationDays,
+      durationDays = validatedDays,
       coinAllocationLimit = coinAllocationLimit.coerceAtLeast(0L),
       vipMaxLevelAllowed = vipCap,
       agencyName = cleanAgencyName.ifBlank { if (panelType == PanelType.AGENCY) "${targetUser.nickname}'s Agency" else "" },
@@ -2853,12 +2895,21 @@ class EnterpriseManagementEngine(
 
     val panelType = runCatching { PanelType.valueOf(inv.panelType) }.getOrElse { PanelType.AGENCY }
     val validPerms = EnterprisePermission.fromCsv(inv.permissionsCsv)
+
+    // Defense-in-depth: clamp non-Official invitations to <= 30 days on acceptance
+    val senderUser = userDao.getUserById(inv.senderUserId)
+    val effectiveDuration = if (PanelDurationPolicy.isOfficialAuthority(senderUser)) {
+      inv.durationDays
+    } else {
+      inv.durationDays.coerceIn(1, PanelDurationPolicy.MAX_RESTRICTED_DAYS)
+    }
+
     val acceptedInv = inv.copy(status = "ACCEPTED", respondedAt = now)
     upgradeDao.upsertInvitation(acceptedInv)
     cloudWriters()?.syncPanelInvitation(acceptedInv)
 
     // Activate EnterprisePanelEntity using panelId == inv.invitationId (matches Firestore rule!)
-    val panelExp = if (inv.durationDays > 0) now + inv.durationDays.toLong() * 86_400_000L else -1L
+    val panelExp = PanelDurationPolicy.computeExpiryMillis(now, effectiveDuration)
     val activatedPanel = EnterprisePanelEntity(
       panelId = inv.invitationId,
       accountId = "ACC-${actor.livoId}-L${panelType.hierarchyLevel}",
