@@ -144,7 +144,7 @@ data class RoomEntity(
   val ownerAvatar: String,
   val coverUrl: String,
   val backgroundUrl: String,
-  val announcement: String = "Welcome to Livo Voice Room! Be respectful and have fun.",
+  val announcement: String = "Welcome to MILO Voice Room! Be respectful and have fun.",
   val category: RoomCategory = RoomCategory.CHAT,
   val seatCount: Int = 8, // 8, 9, 10 or 12
   val isLocked: Boolean = false,
@@ -812,12 +812,12 @@ data class PromotionalRewardPoolEntity(
 @Entity(tableName = "system_settings")
 data class SystemSettingsEntity(
   @PrimaryKey val id: String = "current",
-  val appName: String = "Livo",
+  val appName: String = "MILO",
   val maintenanceMode: Boolean = false,
-  val maintenanceMessage: String = "Livo is currently undergoing scheduled maintenance. Please check back shortly.",
+  val maintenanceMessage: String = "MILO is currently undergoing scheduled maintenance. Please check back shortly.",
   val minSupportedVersionCode: Int = 1,
   val forceUpdateEnabled: Boolean = false,
-  val forceUpdateMessage: String = "A newer version of Livo is required to continue.",
+  val forceUpdateMessage: String = "A newer version of MILO is required to continue.",
   val registrationEnabled: Boolean = true,
   val roomCreationEnabled: Boolean = true,
   val minLevelForRoomCreation: Int = 1,

@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.arcade.*
 import com.example.data.model.UserEntity
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -45,14 +46,14 @@ fun LivoArcadeGameOverlay(
   gameId: ArcadeGameId,
   currentUser: UserEntity?,
   roomId: String? = null,
+  repository: com.example.data.repository.LivoRepository? = null,
   onBack: () -> Unit
 ) {
   val scopeId = roomId?.takeIf { it.isNotBlank() } ?: LivoArcadeGamesRepository.GLOBAL_ROOM_SCOPE
   when (gameId) {
-    ArcadeGameId.ROULETTE -> LivoRouletteGameScreen(currentUser, scopeId, onBack)
-    ArcadeGameId.ROCKET_FLIGHT -> LivoRocketFlightGameScreen(currentUser, scopeId, onBack)
-    ArcadeGameId.OCEAN_HUNT -> LivoOceanHuntGameScreen(currentUser, scopeId, onBack)
-    ArcadeGameId.GLORY_CUP -> LivoGloryCupGameScreen(currentUser, scopeId, onBack)
+    ArcadeGameId.ROULETTE -> LivoRouletteGameScreen(currentUser, scopeId, repository, onBack)
+    ArcadeGameId.ROCKET_FLIGHT -> LivoRocketFlightGameScreen(currentUser, scopeId, repository, onBack)
+    ArcadeGameId.GLORY_CUP -> LivoGloryCupGameScreen(currentUser, scopeId, repository, onBack)
     ArcadeGameId.ANIMAL_WHEEL -> SharedWheelArcadeScreen(
       gameId = ArcadeGameId.ANIMAL_WHEEL,
       wheelSegments = LivoAnimalWheelCatalog.ITEMS,
@@ -64,6 +65,7 @@ fun LivoArcadeGameOverlay(
       centerSymbol = "🦊",
       currentUser = currentUser,
       roomScopeId = scopeId,
+      repository = repository,
       onBack = onBack
     )
     ArcadeGameId.FRUIT_WHEEL -> SharedWheelArcadeScreen(
@@ -77,6 +79,7 @@ fun LivoArcadeGameOverlay(
       centerSymbol = "77",
       currentUser = currentUser,
       roomScopeId = scopeId,
+      repository = repository,
       onBack = onBack
     )
     ArcadeGameId.ROYAL_SPIN -> SharedWheelArcadeScreen(
@@ -90,6 +93,7 @@ fun LivoArcadeGameOverlay(
       centerSymbol = "★",
       currentUser = currentUser,
       roomScopeId = scopeId,
+      repository = repository,
       onBack = onBack
     )
   }
@@ -107,12 +111,20 @@ fun SharedWheelArcadeScreen(
   centerSymbol: String,
   currentUser: UserEntity?,
   roomScopeId: String,
+  repository: com.example.data.repository.LivoRepository? = null,
   onBack: () -> Unit
 ) {
   val context = LocalContext.current
+  val scope = rememberCoroutineScope()
   val repo = remember(context) { LivoArcadeGamesRepository.get(context) }
   val sound = remember { ArcadeSoundManager() }
   DisposableEffect(Unit) { onDispose { sound.release() } }
+
+  val userId = currentUser?.id.orEmpty()
+  val realWallet by remember(repository, userId) {
+    repository?.gameWalletEngine?.observeRealWallet(userId) ?: kotlinx.coroutines.flow.flowOf(null)
+  }.collectAsState(initial = null)
+  val walletBalance = realWallet?.balance ?: 0L
 
   val configs by repo.configs.collectAsState()
   val config = configs[gameId.id] ?: repo.configFor(gameId)
@@ -120,7 +132,7 @@ fun SharedWheelArcadeScreen(
   val round by repo.observeRound(gameId, roomScopeId).collectAsState()
   val roundHistory by repo.observeHistory(gameId).collectAsState()
   val leaderboard by repo.observeLeaderboard(gameId).collectAsState()
-  val playerHistory by repo.observePlayerHistory(gameId, currentUser?.id.orEmpty()).collectAsState()
+  val playerHistory by repo.observePlayerHistory(gameId, userId).collectAsState()
   val sfxOn by sound.sfxEnabled.collectAsState()
   val musicOn by sound.musicEnabled.collectAsState()
 
@@ -128,18 +140,29 @@ fun SharedWheelArcadeScreen(
   var showHistory by remember { mutableStateOf(false) }
   var showLeaderboard by remember { mutableStateOf(false) }
   var showHelp by remember { mutableStateOf(false) }
-  var selectedKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
-  var lastRoundKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
+  var selectedChip by remember { mutableLongStateOf(LivoGameBettingChips.AMOUNTS.first()) }
+  var pendingBets by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
+  var confirmedBetTxId by remember { mutableStateOf<String?>(null) }
+  var confirmedRoundId by remember { mutableStateOf<String?>(null) }
+  var settledRoundId by remember { mutableStateOf<String?>(null) }
+  var isSubmittingBet by remember { mutableStateOf(false) }
+  var betError by remember { mutableStateOf<String?>(null) }
+  var lastSettlementWon by remember { mutableLongStateOf(0L) }
+  var lastSettlementStake by remember { mutableLongStateOf(0L) }
+  var lastRoundBets by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
   var autoPractice by remember { mutableStateOf(false) }
   var remainingSec by remember { mutableIntStateOf(config.countdownSeconds) }
 
   LaunchedEffect(round.roundId) {
-    if (selectedKeys.isNotEmpty()) lastRoundKeys = selectedKeys
-    if (autoPractice && lastRoundKeys.isNotEmpty()) {
-      selectedKeys = lastRoundKeys
-      currentUser?.let { u -> repo.joinAndPredict(gameId, roomScopeId, u, selectedKeys.toList()) }
-    } else {
-      selectedKeys = emptySet()
+    if (pendingBets.isNotEmpty() && confirmedRoundId != round.roundId) lastRoundBets = pendingBets
+    if (confirmedRoundId != round.roundId) {
+      pendingBets = if (autoPractice && lastRoundBets.isNotEmpty()) lastRoundBets else emptyMap()
+      confirmedBetTxId = null
+      confirmedRoundId = null
+      settledRoundId = null
+      betError = null
+      lastSettlementWon = 0L
+      lastSettlementStake = 0L
     }
     if (isLoaded) sound.playRoundStart()
   }
@@ -157,7 +180,7 @@ fun SharedWheelArcadeScreen(
         val next = repo.tickOrAdvanceRound(gameId, roomScopeId, currentUser)
         if (next.phase == ArcadeRoundPhase.SPINNING && isLoaded) sound.playWheelTick()
         if (next.phase == ArcadeRoundPhase.RESULT && isLoaded) {
-          if (selectedKeys.contains(next.resultKey)) sound.playWinFanfare() else sound.playRoundEnd()
+          if (pendingBets.containsKey(next.resultKey)) sound.playWinFanfare() else sound.playRoundEnd()
         }
         break
       }
@@ -198,11 +221,36 @@ fun SharedWheelArcadeScreen(
 
   val accent = Color(gameId.accentHex)
   val secondary = Color(gameId.secondaryHex)
+  val isBetLocked = confirmedBetTxId != null && confirmedRoundId == round.roundId
   val myStats = leaderboard.firstOrNull { it.userId == currentUser?.id }
-  val canSelect = round.phase == ArcadeRoundPhase.PREPARING
+  val canSelect = round.phase == ArcadeRoundPhase.PREPARING && !isBetLocked && !isSubmittingBet
   val winningItem = if (round.phase == ArcadeRoundPhase.RESULT) {
     wheelSegments.getOrNull(targetIdx) ?: selectionChoices.firstOrNull { it.key == round.resultKey }
   } else null
+
+  LaunchedEffect(round.phase, round.roundId, winningItem?.key, confirmedBetTxId) {
+    val txId = confirmedBetTxId
+    if (round.phase == ArcadeRoundPhase.RESULT && winningItem != null && txId != null &&
+      confirmedRoundId == round.roundId && settledRoundId != round.roundId && repository != null && userId.isNotBlank()
+    ) {
+      settledRoundId = round.roundId
+      val stake = pendingBets.values.sum()
+      val winningStake = pendingBets[winningItem.key] ?: 0L
+      val won = winningStake * winningItem.pointsMultiplier.coerceAtLeast(1)
+      lastSettlementStake = stake
+      lastSettlementWon = won
+      repository.gameWalletEngine.settleGamePayout(
+        userId = userId,
+        betTxId = txId,
+        gameId = gameId.id,
+        roundId = round.roundId,
+        stakeAmount = stake,
+        wonAmount = won,
+        isWin = won > 0L,
+        summary = "${winningItem.name} (${winningItem.multiplierLabel})"
+      )
+    }
+  }
 
   Box(modifier = Modifier.fillMaxSize().testTag("arcade_wheel_${gameId.id}")) {
     Image(
@@ -383,25 +431,23 @@ fun SharedWheelArcadeScreen(
 
         // Result Banner
         if (winningItem != null) {
-          val hit = selectedKeys.contains(winningItem.key)
+          val isWin = lastSettlementWon > 0L
           item {
-            Surface(
-              shape = RoundedCornerShape(12.dp),
-              color = Color(0xE60B1224),
-              border = BorderStroke(1.2.dp, if (hit) ArcadePalette.OnlineGreen else accent),
-              modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)
-            ) {
-              Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(10.dp)) {
-                Text("${winningItem.emoji} ${winningItem.name} (${winningItem.multiplierLabel})", color = ArcadePalette.GoldBright, fontWeight = FontWeight.Black, fontSize = 14.sp)
-                Text(
-                  if (hit) "Matched! +${config.baseFreePoints * winningItem.pointsMultiplier} free pts"
-                  else if (selectedKeys.isNotEmpty()) "Next round starting automatically..."
-                  else "Pick an item next round!",
-                  color = if (hit) ArcadePalette.OnlineGreen else ArcadePalette.TextMuted,
-                  fontSize = 11.sp
-                )
-              }
-            }
+            GameOutcomeBanner(
+              isWin = isWin,
+              title = if (isBetLocked) {
+                if (isWin) "YOU WON! ${winningItem.emoji} ${winningItem.name}" else "RESULT: ${winningItem.emoji} ${winningItem.name}"
+              } else {
+                "${winningItem.emoji} ${winningItem.name} (${winningItem.multiplierLabel})"
+              },
+              subtitle = if (isBetLocked) "Stake: ${LivoGameBettingChips.formatFull(lastSettlementStake)} • Real wallet updated" else "Place chips & tap BET next round",
+              amountText = when {
+                isBetLocked && isWin -> "+${LivoGameBettingChips.formatShort(lastSettlementWon)}"
+                isBetLocked -> "-${LivoGameBettingChips.formatShort(lastSettlementStake)}"
+                else -> winningItem.multiplierLabel
+              },
+              modifier = Modifier.padding(horizontal = 12.dp)
+            )
           }
         }
 
@@ -409,78 +455,126 @@ fun SharedWheelArcadeScreen(
           item { ArcadeParticipantsStrip(round.participants.values.toList()) }
         }
 
-        // Quick Controls (Auto-Play / Repeat Last)
-        if (showAutoPractice || showRepeatLast) {
-          item {
-            Row(
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
-              modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)
-            ) {
-              if (showAutoPractice) {
-                FilterChip(
-                  selected = autoPractice,
-                  onClick = { autoPractice = !autoPractice; sound.playClick() },
-                  label = { Text(if (autoPractice) "Auto Practice: ON" else "Auto Practice: OFF", fontSize = 11.sp) },
-                  modifier = Modifier.defaultMinSize(minHeight = 44.dp)
-                )
-              }
-              if (showRepeatLast) {
-                OutlinedButton(
-                  enabled = canSelect && lastRoundKeys.isNotEmpty(),
-                  onClick = {
-                    selectedKeys = lastRoundKeys
-                    sound.playClick()
-                    currentUser?.let { u -> repo.joinAndPredict(gameId, roomScopeId, u, selectedKeys.toList()) }
-                  },
-                  modifier = Modifier.defaultMinSize(minHeight = 44.dp)
-                ) {
-                  Text("Repeat Last Pick", fontSize = 11.sp, color = ArcadePalette.GoldBright)
+        // Real Wallet Balance + Coin Chips (10K - 1M)
+        item {
+          Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = Color(0xCC0B1020),
+            border = BorderStroke(1.dp, accent.copy(alpha = 0.55f)),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)
+          ) {
+            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+              ) {
+                RealWalletBalancePill(balance = walletBalance)
+                if (showRepeatLast) {
+                  OutlinedButton(
+                    enabled = canSelect && lastRoundBets.isNotEmpty(),
+                    onClick = {
+                      pendingBets = lastRoundBets
+                      betError = null
+                      sound.playClick()
+                    },
+                    modifier = Modifier.defaultMinSize(minHeight = 40.dp)
+                  ) {
+                    Text("Repeat", fontSize = 11.sp, color = ArcadePalette.GoldBright)
+                  }
                 }
               }
-            }
-          }
-        }
 
-        // Selection Choices Grid
-        item {
-          Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(horizontal = 12.dp)) {
-            val cols = if (selectionChoices.size <= 3) selectionChoices.size else 4
-            selectionChoices.chunked(cols).forEach { rowItems ->
-              Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                rowItems.forEach { item ->
-                  val isSel = selectedKeys.contains(item.key)
-                  val isHit = winningItem?.key == item.key
-                  Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (isHit) Color(0xDD14532D) else if (isSel) Color(item.colorHex).copy(alpha = 0.85f) else Color(0xCC0D1324),
-                    border = BorderStroke(if (isSel || isHit) 2.dp else 0.8.dp, if (isHit) ArcadePalette.OnlineGreen else if (isSel) ArcadePalette.GoldBright else accent.copy(alpha = 0.35f)),
-                    modifier = Modifier
-                      .weight(1f)
-                      .defaultMinSize(minHeight = 64.dp)
-                      .clickable(enabled = canSelect) {
-                        sound.playClick()
-                        val next = if (allowMultiSelect) {
-                          if (selectedKeys.contains(item.key)) selectedKeys - item.key else selectedKeys + item.key
-                        } else {
-                          setOf(item.key)
+              CoinChipSelectorBar(
+                selectedChip = selectedChip,
+                onSelectChip = {
+                  sound.playClick()
+                  selectedChip = it
+                  betError = null
+                }
+              )
+
+              val cols = if (selectionChoices.size <= 3) selectionChoices.size else 4
+              selectionChoices.chunked(cols).forEach { rowItems ->
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                  rowItems.forEach { item ->
+                    val stakeAmt = pendingBets[item.key] ?: 0L
+                    val isHit = winningItem?.key == item.key
+                    Surface(
+                      shape = RoundedCornerShape(12.dp),
+                      color = if (isHit) Color(0xDD14532D) else if (stakeAmt > 0L) Color(item.colorHex).copy(alpha = 0.9f) else Color(0xCC0D1324),
+                      border = BorderStroke(if (stakeAmt > 0L || isHit) 2.dp else 0.8.dp, if (isHit) ArcadePalette.OnlineGreen else if (stakeAmt > 0L) ArcadePalette.GoldBright else accent.copy(alpha = 0.35f)),
+                      modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minHeight = 72.dp)
+                        .clickable(enabled = canSelect) {
+                          betError = null
+                          val baseMap = if (allowMultiSelect) pendingBets else emptyMap()
+                          val cur = baseMap[item.key] ?: 0L
+                          val proposedTotal = baseMap.values.sum() + selectedChip
+                          if (repository != null && walletBalance < proposedTotal) {
+                            betError = "Insufficient balance (${LivoGameBettingChips.formatFull(walletBalance)} coins)."
+                            return@clickable
+                          }
+                          sound.playClick()
+                          pendingBets = baseMap + (item.key to (cur + selectedChip))
                         }
-                        selectedKeys = next
-                        currentUser?.let { u -> repo.joinAndPredict(gameId, roomScopeId, u, next.toList()) }
-                      }
-                      .testTag("wheel_pick_${gameId.id}_${item.key}")
-                  ) {
-                    Column(
-                      horizontalAlignment = Alignment.CenterHorizontally,
-                      verticalArrangement = Arrangement.Center,
-                      modifier = Modifier.padding(6.dp)
+                        .testTag("wheel_pick_${gameId.id}_${item.key}")
                     ) {
-                      Text(item.emoji, fontSize = 20.sp)
-                      Text(item.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 9.5.sp, maxLines = 1, textAlign = TextAlign.Center)
-                      Text(item.multiplierLabel, color = ArcadePalette.GoldBright, fontSize = 9.sp, fontWeight = FontWeight.Black)
+                      Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                        modifier = Modifier.padding(6.dp)
+                      ) {
+                        Text(item.emoji, fontSize = 20.sp)
+                        Text(item.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 9.5.sp, maxLines = 1, textAlign = TextAlign.Center)
+                        Text(
+                          text = if (stakeAmt > 0L) LivoGameBettingChips.formatShort(stakeAmt) else item.multiplierLabel,
+                          color = if (stakeAmt > 0L) ArcadePalette.OnlineGreen else ArcadePalette.GoldBright,
+                          fontSize = 9.5.sp,
+                          fontWeight = FontWeight.Black
+                        )
+                      }
                     }
                   }
                 }
               }
+
+              BetSlipAndConfirmBar(
+                bets = pendingBets,
+                labelResolver = { k -> selectionChoices.firstOrNull { it.key == k }?.name ?: k },
+                walletBalance = walletBalance,
+                isConfirmed = isBetLocked,
+                isSubmitting = isSubmittingBet,
+                enabled = round.phase == ArcadeRoundPhase.PREPARING,
+                errorText = betError,
+                onRemoveBet = { pendingBets = pendingBets - it },
+                onClearBets = { pendingBets = emptyMap(); betError = null },
+                onConfirmBet = {
+                  if (!canSelect || pendingBets.isEmpty() || repository == null || currentUser == null) {
+                    if (repository == null || currentUser == null) betError = "Sign in to bet with real wallet."
+                    return@BetSlipAndConfirmBar
+                  }
+                  isSubmittingBet = true
+                  betError = null
+                  val rId = round.roundId
+                  val slip = pendingBets.toMap()
+                  scope.launch {
+                    val res = repository.gameWalletEngine.placeGameBet(currentUser.id, gameId.id, rId, slip)
+                    isSubmittingBet = false
+                    res.onSuccess { receipt ->
+                      confirmedBetTxId = receipt.txId
+                      confirmedRoundId = rId
+                      lastSettlementStake = receipt.totalAmount
+                      lastRoundBets = slip
+                      repo.joinAndPredict(gameId, roomScopeId, currentUser, slip.keys.toList())
+                      sound.playMilestone()
+                    }.onFailure { err ->
+                      betError = err.message ?: "Unable to place bet."
+                    }
+                  }
+                }
+              )
             }
           }
         }

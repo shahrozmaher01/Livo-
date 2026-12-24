@@ -429,7 +429,7 @@ class LivoCloudSyncEngine(
       email = email,
       nickname = displayName,
       avatarUrl = avatar,
-      bio = legacyLocal?.bio ?: if (isOfficial) "Founder & Official Owner of Livo Enterprise Voice Platform." else "",
+      bio = legacyLocal?.bio ?: if (isOfficial) "Founder & Official Owner of MILO Enterprise Voice Platform." else "",
       gender = legacyLocal?.gender ?: "unspecified",
       countryCode = resolvedCountry?.code ?: existingCountryCode,
       countryName = legacyLocal?.countryName?.ifBlank { resolvedCountry?.name.orEmpty() }

@@ -340,7 +340,7 @@ class MultiAuthEngine(
     withContext(Dispatchers.IO) {
       val cleanId = livoIdInput.trim()
       val numericId = cleanId.toLongOrNull()
-        ?: return@withContext Result.failure(IllegalArgumentException("Enter a valid numeric Livo ID."))
+        ?: return@withContext Result.failure(IllegalArgumentException("Enter a valid numeric MILO ID."))
       if (password.isBlank()) {
         return@withContext Result.failure(IllegalArgumentException("Enter your password."))
       }
@@ -378,9 +378,9 @@ class MultiAuthEngine(
       }
 
       if (resolvedEmail.isNullOrBlank()) {
-        logAttempt("", cleanId, "LIVO_ID_PASSWORD", "FAILED", "Livo ID lookup not found")
+        logAttempt("", cleanId, "LIVO_ID_PASSWORD", "FAILED", "MILO ID lookup not found")
         return@withContext Result.failure(
-          IllegalStateException("Livo ID $numericId was not found or has no password linked.")
+          IllegalStateException("MILO ID $numericId was not found or has no password linked.")
         )
       }
 
@@ -389,7 +389,7 @@ class MultiAuthEngine(
         val res = auth.signInWithEmailAndPassword(resolvedEmail, password).await()
         val fbUser = res.user ?: throw IllegalStateException("Firebase Auth returned no user.")
         prefs.edit().remove("livo_fails_$numericId").remove("livo_lock_$numericId").apply()
-        logAttempt(fbUser.uid, cleanId, "LIVO_ID_PASSWORD", "SUCCESS", "Livo ID + Password verified")
+        logAttempt(fbUser.uid, cleanId, "LIVO_ID_PASSWORD", "SUCCESS", "MILO ID + Password verified")
         Result.success(fbUser)
       } catch (e: Exception) {
         val fails = prefs.getInt("livo_fails_$numericId", 0) + 1
@@ -401,7 +401,7 @@ class MultiAuthEngine(
         logAttempt("", cleanId, "LIVO_ID_PASSWORD", "FAILED", e.message ?: "Wrong password")
         Result.failure(
           IllegalStateException(
-            "Livo ID sign-in failed: incorrect password or password not yet set in Account Security.",
+            "MILO ID sign-in failed: incorrect password or password not yet set in Account Security.",
             e
           )
         )
@@ -467,7 +467,7 @@ class MultiAuthEngine(
       val notif = NotificationEntity(
         userId = user.id,
         title = "Password Updated",
-        content = if (hasPw) "Your Livo account password was changed successfully." else "Your Livo account password has been set.",
+        content = if (hasPw) "Your MILO account password was changed successfully." else "Your MILO account password has been set.",
         type = "SYSTEM",
         targetType = "SECURITY",
         targetId = user.id
@@ -519,11 +519,11 @@ class MultiAuthEngine(
         dao.upsertAuthMethod(method)
         cloudWriters().syncUserAuthMethod(method)
         logAttempt(updated.id, linkedEmail, "LINK_GOOGLE", "SUCCESS", "Google account linked to same UID")
-        Result.success("Google account linked safely to your Livo ID ${updated.livoId}.")
+        Result.success("Google account linked safely to your MILO ID ${updated.livoId}.")
       } catch (e: FirebaseAuthUserCollisionException) {
         logAttempt(user.id, user.email, "LINK_GOOGLE", "COLLISION", "Blocked silent merge")
         Result.failure(
-          IllegalStateException("This Google account is already linked to another Livo account. Silent merging is blocked.")
+          IllegalStateException("This Google account is already linked to another MILO account. Silent merging is blocked.")
         )
       } catch (e: Exception) {
         Result.failure(IllegalStateException(e.message ?: "Could not link Google account.", e))
@@ -570,11 +570,11 @@ class MultiAuthEngine(
       dao.upsertAuthMethod(method)
       cloudWriters().syncUserAuthMethod(method)
       logAttempt(updated.id, e164, "LINK_PHONE", "SUCCESS", "Phone linked to same UID")
-      Result.success("Phone number $e164 linked to your Livo account.")
+      Result.success("Phone number $e164 linked to your MILO account.")
     } catch (e: FirebaseAuthUserCollisionException) {
       logAttempt(user.id, e164, "LINK_PHONE", "COLLISION", "Blocked silent merge")
       Result.failure(
-        IllegalStateException("This phone number is already linked to another Livo account. Silent merging is blocked.")
+        IllegalStateException("This phone number is already linked to another MILO account. Silent merging is blocked.")
       )
     } catch (e: Exception) {
       Result.failure(IllegalStateException(e.message ?: "Could not verify/link phone number.", e))

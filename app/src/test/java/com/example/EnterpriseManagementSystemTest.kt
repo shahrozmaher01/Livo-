@@ -408,7 +408,7 @@ class EnterpriseManagementSystemTest {
     val csvFile = ReportExporter.exportToCsv(context, report)
     assertTrue("CSV file must exist", csvFile.exists())
     val csvText = csvFile.readText(Charsets.UTF_8)
-    assertTrue(csvText.contains("LIVO Enterprise Report"))
+    assertTrue(csvText.contains("MILO Enterprise Report"))
     assertTrue(csvText.contains("COIN_RESELLER"))
 
     // Sanitized JSON backup succeeds for Owner and strips Google Sub ID

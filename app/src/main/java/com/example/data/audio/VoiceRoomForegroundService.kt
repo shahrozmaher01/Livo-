@@ -68,7 +68,7 @@ class VoiceRoomForegroundService : Service() {
       return START_NOT_STICKY
     }
 
-    val title = intent?.getStringExtra(EXTRA_ROOM_TITLE)?.takeIf { it.isNotBlank() } ?: "Livo Voice Room"
+    val title = intent?.getStringExtra(EXTRA_ROOM_TITLE)?.takeIf { it.isNotBlank() } ?: "MILO Voice Room"
     val roomNum = intent?.getLongExtra(EXTRA_ROOM_NUMBER, 0L) ?: 0L
     val notification = buildNotification(title, roomNum)
 
@@ -109,7 +109,7 @@ class VoiceRoomForegroundService : Service() {
           "Live Voice Room",
           NotificationManager.IMPORTANCE_LOW
         ).apply {
-          description = "Keeps your active Livo voice room connected in the background"
+          description = "Keeps your active MILO voice room connected in the background"
           setShowBadge(false)
         }
         manager.createNotificationChannel(channel)

@@ -1,0 +1,24 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+  xmlns:aapt="http://schemas.android.com/aapt"
+  android:width="48dp"
+  android:height="48dp"
+  android:viewportWidth="64"
+  android:viewportHeight="64">
+  <!-- Tier 2 (10-19): Pink winged pentagon shield -->
+  <path android:pathData="M18,22 L4,16 L8,29 L4,34 L17,37 Z" android:fillColor="#FCE7F3" android:strokeWidth="1" android:strokeColor="#BE185D"/>
+  <path android:pathData="M46,22 L60,16 L56,29 L60,34 L47,37 Z" android:fillColor="#FCE7F3" android:strokeWidth="1" android:strokeColor="#BE185D"/>
+  <path android:pathData="M18,26 L9,22 L12,30 L18,33 Z" android:fillColor="#F472B6"/>
+  <path android:pathData="M46,26 L55,22 L52,30 L46,33 Z" android:fillColor="#F472B6"/>
+  <path android:pathData="M32,8 L50,18 L46,42 L32,56 L18,42 L14,18 Z" android:strokeWidth="1.8" android:strokeColor="#9D174D">
+    <aapt:attr name="android:fillColor">
+      <gradient android:startX="14" android:startY="8" android:endX="50" android:endY="56" android:type="linear">
+        <item android:offset="0" android:color="#FBCFE8"/>
+        <item android:offset="0.45" android:color="#EC4899"/>
+        <item android:offset="1" android:color="#9D174D"/>
+      </gradient>
+    </aapt:attr>
+  </path>
+  <path android:pathData="M32,14 L44,21 L41,38 L32,48 L23,38 L20,21 Z" android:fillColor="#DB2777" android:strokeWidth="1.2" android:strokeColor="#FDF2F8"/>
+  <path android:pathData="M32,19 L40,26 L36.5,38 L27.5,38 L24,26 Z" android:fillColor="#F9A8D4" android:fillAlpha="0.9"/>
+  <path android:pathData="M32,19 L40,26 L32,30 L24,26 Z" android:fillColor="#FFFFFF" android:fillAlpha="0.45"/>
+</vector>

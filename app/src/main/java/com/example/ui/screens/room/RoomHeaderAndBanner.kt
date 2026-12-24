@@ -39,7 +39,8 @@ fun RoomTopHeader(
   onOpenMusicPlayer: () -> Unit = {},
   onClickRoomAvatar: () -> Unit,
   onExitRoomClick: () -> Unit,
-  onOpenMoreOptions: () -> Unit
+  onOpenMoreOptions: () -> Unit,
+  onOpenTopRoom: () -> Unit = {}
 ) {
   val themeAccent = Color(RoomThemePreset.fromId(room?.themeId).accentArgb)
   val avatarSrc = room?.dpBase64?.ifBlank { room.coverUrl }?.ifBlank { room.ownerAvatar }.orEmpty()
@@ -136,8 +137,39 @@ fun RoomTopHeader(
     // Top-Right: Music Player + Three-Dot Menu + Exit
     Row(
       verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(6.dp)
+      horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
+      Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = Color(0x883A2204),
+        border = BorderStroke(1.dp, LivoGold.copy(alpha = 0.78f)),
+        modifier = Modifier
+          .heightIn(min = 48.dp)
+          .clip(RoundedCornerShape(14.dp))
+          .clickable(onClick = onOpenTopRoom)
+          .testTag("room_top_room_button")
+      ) {
+        Column(
+          horizontalAlignment = Alignment.CenterHorizontally,
+          verticalArrangement = Arrangement.Center,
+          modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+        ) {
+          Icon(
+            imageVector = Icons.Default.EmojiEvents,
+            contentDescription = "Top Room Leaderboard",
+            tint = LivoGold,
+            modifier = Modifier.size(16.dp)
+          )
+          Text(
+            text = "Top Room",
+            color = Color(0xFFFFE082),
+            fontSize = 9.sp,
+            fontWeight = FontWeight.ExtraBold,
+            maxLines = 1
+          )
+        }
+      }
+
       IconButton(
         onClick = onOpenMusicPlayer,
         modifier = Modifier
@@ -150,7 +182,7 @@ fun RoomTopHeader(
           imageVector = Icons.Default.MusicNote,
           contentDescription = "Room Music Player",
           tint = LivoCyanLight,
-          modifier = Modifier.size(21.dp)
+          modifier = Modifier.size(20.dp)
         )
       }
 
@@ -166,7 +198,7 @@ fun RoomTopHeader(
           imageVector = Icons.Default.MoreVert,
           contentDescription = "Room Menu",
           tint = Color.White,
-          modifier = Modifier.size(22.dp)
+          modifier = Modifier.size(21.dp)
         )
       }
 
@@ -182,7 +214,7 @@ fun RoomTopHeader(
           imageVector = Icons.Default.PowerSettingsNew,
           contentDescription = "Exit Room",
           tint = LivoRose,
-          modifier = Modifier.size(22.dp)
+          modifier = Modifier.size(21.dp)
         )
       }
     }

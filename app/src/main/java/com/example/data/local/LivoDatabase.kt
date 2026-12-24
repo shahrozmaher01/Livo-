@@ -2134,7 +2134,7 @@ abstract class LivoDatabase : RoomDatabase() {
         db.execSQL("ALTER TABLE vip_levels ADD COLUMN profileCardId TEXT NOT NULL DEFAULT ''")
         db.execSQL("ALTER TABLE vip_levels ADD COLUMN badgeIconUrl TEXT NOT NULL DEFAULT ''")
         db.execSQL("ALTER TABLE vip_levels ADD COLUMN nameColorEndHex INTEGER NOT NULL DEFAULT 0")
-        db.execSQL("ALTER TABLE vip_levels ADD COLUMN sampleBubbleText TEXT NOT NULL DEFAULT 'Welcome to Livo VIP!'")
+        db.execSQL("ALTER TABLE vip_levels ADD COLUMN sampleBubbleText TEXT NOT NULL DEFAULT 'Welcome to MILO VIP!'")
         db.execSQL("ALTER TABLE vip_levels ADD COLUMN minSpendCoins INTEGER NOT NULL DEFAULT 0")
         db.execSQL("ALTER TABLE vip_levels ADD COLUMN durationDaysDefault INTEGER NOT NULL DEFAULT 30")
       }

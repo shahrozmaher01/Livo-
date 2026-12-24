@@ -151,7 +151,7 @@ fun RoomMoreOptionsSheet(
                   val shareText = repository.roomEngine.buildShareRoomPayload(room)
                   val intent = Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"
-                    putExtra(Intent.EXTRA_SUBJECT, "Join ${room.title} on LIVO")
+                    putExtra(Intent.EXTRA_SUBJECT, "Join ${room.title} on MILO")
                     putExtra(Intent.EXTRA_TEXT, shareText)
                   }
                   runCatching {
@@ -212,7 +212,7 @@ fun RoomInfoDialog(
     text = {
       Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("Room ID: ${room.roomNumber} • ${room.listenersCount} Online", color = LivoCyan, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-        Text("Host: ${room.ownerName} (LIVO ID: ${room.ownerLivoId})", color = primaryText, fontSize = 12.sp)
+        Text("Host: ${room.ownerName} (MILO ID: ${room.ownerLivoId})", color = primaryText, fontSize = 12.sp)
         Text("Layout: ${room.seatCount} Seats", color = secondaryText, fontSize = 12.sp)
         Text("Popularity: ${room.popularityScore} • Room Level: ${room.roomLevel}", color = LivoGold, fontSize = 12.sp)
         Text("Access: ${room.accessType}", color = secondaryText, fontSize = 12.sp)

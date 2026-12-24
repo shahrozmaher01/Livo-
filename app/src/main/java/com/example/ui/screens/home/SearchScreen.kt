@@ -41,6 +41,7 @@ fun SearchScreen(
   var userResults by remember { mutableStateOf<List<UserEntity>>(emptyList()) }
   var isSearching by remember { mutableStateOf(false) }
   val adminBadgeCfg by repository.managerAssets.observeAdminBadgeConfig().collectAsState(initial = AdminBadgeConfigEntity())
+  val levelProgressMap by repository.charmWealthLevels.observeAllProgressMap().collectAsState(initial = emptyMap())
 
   fun performSearch() {
     if (searchQuery.isBlank()) {
@@ -73,7 +74,7 @@ fun SearchScreen(
           .statusBarsPadding()
       ) {
         LivoTopBar(
-          title = "Search Livo",
+          title = "Search MILO",
           onBackClick = onBackClick,
           actions = {
             LivoBrandLogo(size = 30.dp, showGlow = false)
@@ -84,7 +85,7 @@ fun SearchScreen(
           value = searchQuery,
           onValueChange = { searchQuery = it },
           placeholder = {
-            Text(if (selectedTab == 0) "Enter Room ID or Room Name..." else "Enter Livo ID or Nickname...")
+            Text(if (selectedTab == 0) "Enter Room ID or Room Name..." else "Enter MILO ID or Nickname...")
           },
           leadingIcon = {
             Icon(Icons.Default.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -138,7 +139,7 @@ fun SearchScreen(
         EmptyStateView(
           icon = Icons.Default.Search,
           title = "Search Voice Rooms or Users",
-          description = "Find your friends using their unique 8-digit Livo ID or join live parties by Room ID."
+          description = "Find your friends using their unique 8-digit MILO ID or join live parties by Room ID."
         )
       } else if (selectedTab == 0) {
         if (roomResults.isEmpty()) {
@@ -169,7 +170,7 @@ fun SearchScreen(
           EmptyStateView(
             icon = Icons.Default.Person,
             title = "No users found",
-            description = "No Livo users matched '$searchQuery'."
+            description = "No MILO users matched '$searchQuery'."
           )
         } else {
           LazyColumn(
@@ -231,10 +232,16 @@ fun SearchScreen(
                     }
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                      text = "Livo ID: ${user.livoId} • $countryDisplay",
+                      text = "MILO ID: ${user.livoId} • $countryDisplay",
                       color = MaterialTheme.colorScheme.onSurfaceVariant,
                       fontSize = 12.sp
                     )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    val uProg = levelProgressMap[user.id]
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                      WealthLevelBadge(level = uProg?.wealthLevel ?: 1, compact = true)
+                      CharmLevelBadge(level = uProg?.charmLevel ?: 1, compact = true)
+                    }
                   }
                   Text(
                     text = "View",

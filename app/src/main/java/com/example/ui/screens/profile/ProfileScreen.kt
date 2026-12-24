@@ -178,6 +178,7 @@ fun ProfileScreen(
   var showEditProfileDialog by remember { mutableStateOf(false) }
   var showLevelSheet by remember { mutableStateOf(false) }
   var showCreateRoomDialog by remember { mutableStateOf(false) }
+  var showLevelInitialSystem by remember { mutableStateOf(LevelBadgeSystem.WEALTH) }
   var showStoreSheet by remember { mutableStateOf(false) }
   var showFeedbackDialog by remember { mutableStateOf(false) }
   var showSettingsSheet by remember { mutableStateOf(false) }
@@ -256,7 +257,158 @@ fun ProfileScreen(
       contentPadding = PaddingValues(top = 12.dp, bottom = 68.dp),
       modifier = Modifier.fillMaxSize()
     ) {
-      // 4-Column Horizontal Statistics (Top Profile Card removed cleanly with zero blank space)
+      // Real Authenticated User Header (DP, Nickname, Livo ID, Country, Equipped Badges — NO default red Profile Card)
+      item {
+        val u = currentUser
+        val now = System.currentTimeMillis()
+        val equippedFrameUrl = remember(u?.equippedFrameId, storeCatalog, allRoleAssets, userDecorations, myRoleInventory) {
+          val fid = u?.equippedFrameId.orEmpty().trim()
+          if (fid.isBlank()) return@remember null
+          val decorRec = userDecorations.firstOrNull { it.assetType == "FRAME" && it.assetId == fid }
+          if (decorRec != null && decorRec.expiresAt in 1..now) return@remember null
+          val invRec = myRoleInventory.firstOrNull { it.assetType == com.example.data.model.RoleAssetType.FRAME && it.assetId == fid }
+          if (invRec != null && (invRec.status != "ACTIVE" || invRec.expiresAt in 1..now)) return@remember null
+          storeCatalog.firstOrNull { it.id == fid }?.mediaUrl?.takeIf { it.isNotBlank() }
+            ?: allRoleAssets.firstOrNull { it.assetId == fid }?.imageUrl?.takeIf { it.isNotBlank() }
+        }
+        val equippedBadges = remember(myBadgeAssignments, allCustomBadges, allRoleAssets, myRoleInventory) {
+          val customMap = allCustomBadges.associateBy { it.badgeId }
+          val fromCustom = myBadgeAssignments
+            .filter { it.isEquipped && (it.expiresAt <= 0L || it.expiresAt > now) }
+            .mapNotNull { assign -> customMap[assign.badgeId]?.let { it.name to it.imageUrl } }
+          val fromRole = myRoleInventory
+            .filter { it.assetType == com.example.data.model.RoleAssetType.BADGE && it.isEquipped && it.status == "ACTIVE" && (it.expiresAt <= 0L || it.expiresAt > now) }
+            .mapNotNull { inv -> allRoleAssets.firstOrNull { it.assetId == inv.assetId }?.let { it.assetName to it.imageUrl } }
+          (fromCustom + fromRole).distinctBy { it.first }.take(4)
+        }
+        val visibleLivoId = rememberLiveMiloDisplayId(
+          userId = u?.id,
+          fallbackNumericId = u?.livoId
+        )
+
+        Column(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 18.dp, vertical = 6.dp)
+            .testTag("profile_top_identity_header")
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxWidth()
+          ) {
+            Box(
+              contentAlignment = Alignment.Center,
+              modifier = Modifier
+                .size(72.dp)
+                .clickable {
+                  photoPickerLauncher.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                  )
+                }
+                .testTag("profile_top_avatar_button")
+            ) {
+              UserAvatar(
+                photoUrl = u?.avatarUrl.orEmpty(),
+                size = 64.dp,
+                frameUrl = equippedFrameUrl
+              )
+              if (isUploadingAvatar) {
+                CircularProgressIndicator(
+                  color = LivoGold,
+                  strokeWidth = 2.dp,
+                  modifier = Modifier.size(24.dp)
+                )
+              }
+            }
+
+            Column(
+              verticalArrangement = Arrangement.spacedBy(3.dp),
+              modifier = Modifier.weight(1f)
+            ) {
+              Text(
+                text = u?.nickname?.ifBlank { "MILO User" } ?: "MILO User",
+                color = textPrimaryColor,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.testTag("profile_top_nickname")
+              )
+              Column(
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+              ) {
+                AnimatedUserIdBanner(
+                  userId = u?.id,
+                  fallbackNumericId = u?.livoId,
+                  bannerWidth = 176.dp,
+                  minFontSizeSp = 6f,
+                  maxFontSizeSp = 18f,
+                  testTagValue = "profile_top_livo_id"
+                )
+                if (countryDisplay.isNotBlank()) {
+                  Text(
+                    text = countryDisplay,
+                    color = textSecondaryColor,
+                    fontSize = 11.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                  )
+                }
+              }
+              if (equippedBadges.isNotEmpty()) {
+                LazyRow(
+                  horizontalArrangement = Arrangement.spacedBy(6.dp),
+                  modifier = Modifier.padding(top = 2.dp)
+                ) {
+                  items(equippedBadges, key = { it.first }) { (bName, bUrl) ->
+                    Surface(
+                      shape = RoundedCornerShape(999.dp),
+                      color = LivoGold.copy(alpha = 0.16f),
+                      border = BorderStroke(0.7.dp, LivoGold.copy(alpha = 0.65f))
+                    ) {
+                      Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                      ) {
+                        if (bUrl.isNotBlank()) {
+                          LivoMediaImage(
+                            model = bUrl,
+                            contentDescription = bName,
+                            modifier = Modifier.size(13.dp)
+                          )
+                        }
+                        Text(
+                          text = bName,
+                          color = LivoGold,
+                          fontSize = 9.5.sp,
+                          fontWeight = FontWeight.Bold,
+                          maxLines = 1
+                        )
+                      }
+                    }
+                  }
+                }
+              }
+            }
+
+            IconButton(
+              onClick = { showEditProfileDialog = true },
+              modifier = Modifier.size(48.dp).testTag("profile_top_edit_button")
+            ) {
+              Icon(
+                imageVector = Icons.Default.Edit,
+                contentDescription = "Edit Profile",
+                tint = textSecondaryColor
+              )
+            }
+          }
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+      }
+
+      // 4-Column Horizontal Statistics
       item {
         val displayVisitorsCount = maxOf(uniqueVisitorsCount, currentUser?.visitorsCount ?: 0)
         Row(
@@ -299,6 +451,46 @@ fun ProfileScreen(
         }
 
         Spacer(modifier = Modifier.height(8.dp))
+
+        // Live Wealth Shield & Charm Heart Level Badges (tap either to open My Level tier showcase)
+        Row(
+          horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+          verticalAlignment = Alignment.CenterVertically,
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp)
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+              .minimumInteractiveComponentSize()
+              .clip(RoundedCornerShape(999.dp))
+              .clickable {
+                showLevelInitialSystem = LevelBadgeSystem.WEALTH
+                showLevelSheet = true
+              }
+              .padding(horizontal = 6.dp, vertical = 4.dp)
+              .testTag("profile_wealth_badge_button")
+          ) {
+            WealthLevelBadge(level = levelProgress.wealthLevel)
+          }
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+              .minimumInteractiveComponentSize()
+              .clip(RoundedCornerShape(999.dp))
+              .clickable {
+                showLevelInitialSystem = LevelBadgeSystem.CHARM
+                showLevelSheet = true
+              }
+              .padding(horizontal = 6.dp, vertical = 4.dp)
+              .testTag("profile_charm_badge_button")
+          ) {
+            CharmLevelBadge(level = levelProgress.charmLevel)
+          }
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
       }
 
       // Action Cards (My Level, My Wallet, My Agency, My Room) - Compact
@@ -540,17 +732,17 @@ fun ProfileScreen(
             MenuItemRow(
               icon = Icons.Default.Share,
               iconColor = Color(0xFF34D399),
-              title = "Share Livo",
+              title = "Share MILO",
               onClick = {
                 val sendIntent = Intent().apply {
                   action = Intent.ACTION_SEND
                   putExtra(
                     Intent.EXTRA_TEXT,
-                    "Join me on Livo Voice Chat! Livo ID: ${currentUser?.livoId ?: ""} https://livo.live/u/${currentUser?.livoId ?: ""}"
+                    "Join me on MILO Voice Chat! MILO ID: ${currentUser?.livoId ?: ""} https://livo.live/u/${currentUser?.livoId ?: ""}"
                   )
                   type = "text/plain"
                 }
-                context.startActivity(Intent.createChooser(sendIntent, "Share Livo"))
+                context.startActivity(Intent.createChooser(sendIntent, "Share MILO"))
               }
             )
 
@@ -593,7 +785,7 @@ fun ProfileScreen(
               modifier = Modifier.padding(14.dp)
             ) {
               Text(
-                text = "My LIVO Posts (${myLivoPosts.size})",
+                text = "My MILO Posts (${myLivoPosts.size})",
                 color = textPrimaryColor,
                 fontWeight = FontWeight.Bold,
                 fontSize = 14.sp
@@ -622,7 +814,7 @@ fun ProfileScreen(
                       Surface(shape = CircleShape, color = Color.Black.copy(alpha = 0.65f)) {
                         Icon(
                           imageVector = Icons.Default.DeleteOutline,
-                          contentDescription = "Delete LIVO",
+                          contentDescription = "Delete MILO",
                           tint = Color(0xFFF43F5E),
                           modifier = Modifier.padding(5.dp).size(16.dp)
                         )
@@ -660,10 +852,10 @@ fun ProfileScreen(
     AlertDialog(
       onDismissRequest = { myReelToDelete = null },
       containerColor = elevatedBg,
-      title = { Text("Delete LIVO Post?", color = textPrimaryColor, fontWeight = FontWeight.Bold) },
+      title = { Text("Delete MILO Post?", color = textPrimaryColor, fontWeight = FontWeight.Bold) },
       text = {
         Text(
-          "This will permanently remove \"${deletingPost.caption.ifBlank { "this post" }}\" from your profile and the LIVO feed.",
+          "This will permanently remove \"${deletingPost.caption.ifBlank { "this post" }}\" from your profile and the MILO feed.",
           color = textSecondaryColor,
           fontSize = 13.sp
         )
@@ -675,7 +867,7 @@ fun ProfileScreen(
             myReelToDelete = null
             coroutineScope.launch {
               val res = repository.deleteOwnReel(targetId)
-              Toast.makeText(context, res.fold({ "LIVO post deleted" }, { it.message ?: "Delete failed" }), Toast.LENGTH_SHORT).show()
+              Toast.makeText(context, res.fold({ "MILO post deleted" }, { it.message ?: "Delete failed" }), Toast.LENGTH_SHORT).show()
             }
           },
           colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF43F5E)),
@@ -888,96 +1080,14 @@ fun ProfileScreen(
     }
   }
 
-  // 2. My Level Sheet (Houses Wealth Level, Charm Level & User Level Privileges)
+  // 2. My Level Sheet (Reference-styled Wealth Level & Charm Level Showcase with all 11 badge tiers)
   if (showLevelSheet) {
-    val charmSpec = repository.charmWealthLevels.tierPaletteForLevel(levelProgress.charmLevel, "CHARM")
-    val wealthSpec = repository.charmWealthLevels.tierPaletteForLevel(levelProgress.wealthLevel, "WEALTH")
-    ModalBottomSheet(
-      onDismissRequest = { showLevelSheet = false },
-      containerColor = elevatedBg
-    ) {
-      Column(
-        modifier = Modifier
-          .fillMaxWidth()
-          .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-      ) {
-        Text(
-          text = "My Level (Wealth & Charm)",
-          color = textPrimaryColor,
-          fontSize = 20.sp,
-          fontWeight = FontWeight.Bold
-        )
-
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-          Card(
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = Color(charmSpec.primaryColorHex).copy(alpha = 0.16f)),
-            border = BorderStroke(1.dp, Color(charmSpec.primaryColorHex).copy(alpha = 0.55f)),
-            modifier = Modifier
-              .weight(1f)
-              .testTag("profile_charm_level_card")
-          ) {
-            Column(modifier = Modifier.padding(12.dp)) {
-              Text("${charmSpec.badgeIcon} Charm Lv.${levelProgress.charmLevel}/100", color = textPrimaryColor, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-              Text("${charmSpec.tierName} • ${levelProgress.charmPoints} pts", color = textSecondaryColor, fontSize = 11.sp)
-            }
-          }
-          Card(
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = Color(wealthSpec.primaryColorHex).copy(alpha = 0.16f)),
-            border = BorderStroke(1.dp, Color(wealthSpec.primaryColorHex).copy(alpha = 0.55f)),
-            modifier = Modifier
-              .weight(1f)
-              .testTag("profile_wealth_level_card")
-          ) {
-            Column(modifier = Modifier.padding(12.dp)) {
-              Text("${wealthSpec.badgeIcon} Wealth Lv.${levelProgress.wealthLevel}/100", color = textPrimaryColor, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-              Text("${wealthSpec.tierName} • ${levelProgress.wealthPoints} pts", color = textSecondaryColor, fontSize = 11.sp)
-            }
-          }
-        }
-
-        Card(
-          shape = RoundedCornerShape(16.dp),
-          colors = CardDefaults.cardColors(containerColor = cardBg),
-          border = BorderStroke(0.8.dp, borderColor),
-          modifier = Modifier.fillMaxWidth()
-        ) {
-          Column(modifier = Modifier.padding(16.dp)) {
-            val currentLevel = currentUser?.level ?: 1
-            val currentExp = currentUser?.experiencePoints ?: 0L
-            val nextLevelExp = (currentLevel * 1000L).coerceAtLeast(1000L)
-            val expInLevel = currentExp % nextLevelExp
-            val progress = (expInLevel.toFloat() / nextLevelExp).coerceIn(0f, 1f)
-
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.SpaceBetween,
-              modifier = Modifier.fillMaxWidth()
-            ) {
-              Text("Current Level: Lv.$currentLevel", color = LivoGold, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-              Text("Verified Standing", color = LivoViolet, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-            LinearProgressIndicator(
-              progress = { progress },
-              modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
-              color = LivoGold,
-              trackColor = borderColor
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Text("$expInLevel / $nextLevelExp EXP to Lv.${currentLevel + 1}", color = textSecondaryColor, fontSize = 12.sp)
-          }
-        }
-
-        Text("Unlocked Benefits:", color = textPrimaryColor, fontWeight = FontWeight.Bold)
-        Text("• Wealth Level progresses with coins sent in voice rooms", color = textSecondaryColor, fontSize = 13.sp)
-        Text("• Charm Level progresses with diamonds received from gifts", color = textSecondaryColor, fontSize = 13.sp)
-        Text("• Access to high-fidelity stereo room audio streaming", color = textSecondaryColor, fontSize = 13.sp)
-        Spacer(modifier = Modifier.height(16.dp))
-      }
-    }
+    MyLevelShowcaseSheet(
+      levelProgress = levelProgress,
+      repository = repository,
+      initialSystem = showLevelInitialSystem,
+      onDismiss = { showLevelSheet = false }
+    )
   }
 
   // 3. Create Voice Room Dialog (Mandatory Room Name + Cropped Room DP)
@@ -1045,7 +1155,7 @@ fun ProfileScreen(
           horizontalArrangement = Arrangement.SpaceBetween,
           modifier = Modifier.fillMaxWidth()
         ) {
-          Text("Livo Store", color = textPrimaryColor, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+          Text("MILO Store", color = textPrimaryColor, fontSize = 20.sp, fontWeight = FontWeight.Bold)
           Surface(
             shape = RoundedCornerShape(10.dp),
             color = cardBg,
@@ -1106,7 +1216,7 @@ fun ProfileScreen(
             if (storeRoleAssets.isNotEmpty()) {
               item(key = "role_store_header") {
                 Text(
-                  text = "Livo Store Exclusives",
+                  text = "MILO Store Exclusives",
                   color = LivoGold,
                   fontWeight = FontWeight.Bold,
                   fontSize = 13.sp,
@@ -1301,7 +1411,7 @@ fun ProfileScreen(
       title = { Text("Submit Feedback", color = textPrimaryColor, fontWeight = FontWeight.Bold) },
       text = {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-          Text("Help us make Livo better! Your feedback goes directly to our team.", color = textSecondaryColor, fontSize = 12.sp)
+          Text("Help us make MILO better! Your feedback goes directly to our team.", color = textSecondaryColor, fontSize = 12.sp)
           Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("Bug Report", "Audio Quality", "Feature Idea").forEach { type ->
               FilterChip(

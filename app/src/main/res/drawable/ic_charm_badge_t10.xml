@@ -1,0 +1,25 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+  xmlns:aapt="http://schemas.android.com/aapt"
+  android:width="48dp"
+  android:height="48dp"
+  android:viewportWidth="64"
+  android:viewportHeight="64">
+  <!-- Tier 10 (90-99): Orange/Gold Radiant Heart with imperial golden wings -->
+  <path android:pathData="M17,16 L22,4 L29,11 L32,2 L35,11 L42,4 L47,16 Z" android:fillColor="#FEF08A" android:strokeWidth="1.1" android:strokeColor="#9A3412"/>
+  <path android:pathData="M16,22 L0,9 L6,26 L0,36 L9,48 L22,46 Z" android:fillColor="#FEF08A" android:strokeWidth="1.1" android:strokeColor="#B45309"/>
+  <path android:pathData="M48,22 L64,9 L58,26 L64,36 L55,48 L42,46 Z" android:fillColor="#FEF08A" android:strokeWidth="1.1" android:strokeColor="#B45309"/>
+  <path android:pathData="M16,27 L6,19 L11,33 L18,41 Z" android:fillColor="#F97316"/>
+  <path android:pathData="M48,27 L58,19 L53,33 L46,41 Z" android:fillColor="#F97316"/>
+  <path android:pathData="M32,56 C13,43 10,29 14,20 C18,12 28,13 32,21 C36,13 46,12 50,20 C54,29 51,43 32,56 Z" android:strokeWidth="2" android:strokeColor="#7C2D12">
+    <aapt:attr name="android:fillColor">
+      <gradient android:startX="16" android:startY="14" android:endX="48" android:endY="54" android:type="linear">
+        <item android:offset="0" android:color="#FEF08A"/>
+        <item android:offset="0.45" android:color="#FB923C"/>
+        <item android:offset="1" android:color="#B45309"/>
+      </gradient>
+    </aapt:attr>
+  </path>
+  <path android:pathData="M32,48 C20,39 17,30 20,24 C23,19 29,20 32,26 C35,20 41,19 44,24 C47,30 44,39 32,48 Z" android:fillColor="#EF4444" android:fillAlpha="0.45"/>
+  <path android:pathData="M21,46 L32,59 L43,46 L39,43 L32,51 L25,43 Z" android:fillColor="#FDE047" android:strokeWidth="0.9" android:strokeColor="#7C2D12"/>
+  <path android:pathData="M21,22 C23,19 27,19 29,22 C26,23 23,25 21,28 Z" android:fillColor="#FFFFFF" android:fillAlpha="0.7"/>
+</vector>

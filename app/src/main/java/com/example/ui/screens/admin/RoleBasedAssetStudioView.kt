@@ -707,7 +707,7 @@ fun RoleBasedAssetStudioView(
               fontSize = 14.sp
             )
             Text(
-              text = if (sendOnlyMode) "1. Search a user by Livo ID and select them. 2. Choose a category. 3. Pick a decoration to send."
+              text = if (sendOnlyMode) "1. Search a user by MILO ID and select them. 2. Choose a category. 3. Pick a decoration to send."
               else "Only $effectiveSendRolesDisplay roles can see/send this decoration and receive it.",
               color = EnterpriseColors.TextMuted,
               fontSize = 11.sp
@@ -726,7 +726,7 @@ fun RoleBasedAssetStudioView(
                       selectedSendAssetId = ""
                     }
                   },
-                  label = { Text("Enter Livo ID") },
+                  label = { Text("Enter MILO ID") },
                   leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                   colors = enterpriseTextFieldColors(),
                   singleLine = true,
@@ -750,7 +750,7 @@ fun RoleBasedAssetStudioView(
               if (searchedRecipientId.isNotBlank()) {
                 val found = matchedRecipient
                 if (found == null) {
-                  Text("No user found with Livo ID $searchedRecipientId", color = EnterpriseColors.Crimson, fontSize = 11.5.sp)
+                  Text("No user found with MILO ID $searchedRecipientId", color = EnterpriseColors.Crimson, fontSize = 11.5.sp)
                 } else {
                   val isUserSelected = selectedRecipientUserId == found.id
                   Surface(
@@ -922,7 +922,7 @@ fun RoleBasedAssetStudioView(
               OutlinedTextField(
                 value = recipientLivoInput,
                 onValueChange = { recipientLivoInput = it.filter { ch -> ch.isDigit() } },
-                label = { Text("Recipient Livo ID") },
+                label = { Text("Recipient MILO ID") },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                 colors = enterpriseTextFieldColors(),
                 singleLine = true,
@@ -931,7 +931,7 @@ fun RoleBasedAssetStudioView(
 
               if (recipientLivoInput.isNotBlank()) {
                 if (matchedRecipient == null) {
-                  Text("No user found with Livo ID $recipientLivoInput", color = EnterpriseColors.Crimson, fontSize = 11.5.sp)
+                  Text("No user found with MILO ID $recipientLivoInput", color = EnterpriseColors.Crimson, fontSize = 11.5.sp)
                 } else {
                   Surface(
                     shape = RoundedCornerShape(12.dp),

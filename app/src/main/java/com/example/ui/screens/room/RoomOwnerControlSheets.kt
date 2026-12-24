@@ -462,7 +462,7 @@ fun RoomAdminRolesSheet(
         OutlinedTextField(
           value = livoIdInput,
           onValueChange = { livoIdInput = it },
-          label = { Text("Target User LIVO ID") },
+          label = { Text("Target User MILO ID") },
           singleLine = true,
           modifier = Modifier.fillMaxWidth()
         )
@@ -509,7 +509,7 @@ fun RoomAdminRolesSheet(
           onClick = {
             val livoId = livoIdInput.trim().toLongOrNull()
             if (livoId == null) {
-              Toast.makeText(context, "Enter a valid numeric LIVO ID", Toast.LENGTH_SHORT).show()
+              Toast.makeText(context, "Enter a valid numeric MILO ID", Toast.LENGTH_SHORT).show()
               return@Button
             }
             scope.launch {

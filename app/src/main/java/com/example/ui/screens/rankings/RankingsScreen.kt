@@ -137,7 +137,7 @@ fun RankingsScreen(
           .statusBarsPadding()
       ) {
         LivoTopBar(
-          title = "Livo Leaderboards",
+          title = "MILO Leaderboards",
           actions = {
             LivoBrandLogo(size = 30.dp, showGlow = false)
             Spacer(modifier = Modifier.width(12.dp))
@@ -341,6 +341,12 @@ fun RankingRow(
           if (rankingType == RankingType.CP) {
             Spacer(modifier = Modifier.width(6.dp))
             CpLevelBadge(cpLevel = item.level, compact = true)
+          } else if (rankingType == RankingType.WEALTH) {
+            Spacer(modifier = Modifier.width(6.dp))
+            WealthLevelBadge(level = item.level, compact = true)
+          } else if (rankingType == RankingType.CHARM) {
+            Spacer(modifier = Modifier.width(6.dp))
+            CharmLevelBadge(level = item.level, compact = true)
           } else if (rankingType != RankingType.ROOM) {
             Spacer(modifier = Modifier.width(6.dp))
             LevelBadge(level = item.level)
@@ -348,7 +354,7 @@ fun RankingRow(
         }
         Text(
           text = buildString {
-            append(if (rankingType == RankingType.ROOM) "Room ID: ${item.numericId}" else "Livo ID: ${item.numericId}")
+            append(if (rankingType == RankingType.ROOM) "Room ID: ${item.numericId}" else "MILO ID: ${item.numericId}")
             if (!item.subtitle.isNullOrBlank()) {
               append(" • ${item.subtitle}")
             }

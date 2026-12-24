@@ -57,7 +57,6 @@ import com.example.ui.screens.cp.CpOverviewAndHistoryScreen
 import com.example.ui.screens.events.EventsScreen
 import com.example.ui.screens.games.GreedyCatLobbyScreen
 import com.example.ui.screens.games.GreedyCatPlayableView
-import com.example.ui.screens.gaming.CasinoGamesHubScreen
 import com.example.ui.screens.gaming.DragonTigerScreen
 import com.example.ui.screens.gaming.LivoGamingHubScreen
 import com.example.data.arcade.ArcadeGameId
@@ -306,7 +305,7 @@ fun LivoNavGraph(
       icon = Icons.Default.Build,
       title = "${sysSettings.appName} Maintenance Mode",
       message = sysSettings.maintenanceMessage.ifBlank {
-        "Livo is currently undergoing scheduled maintenance. Please check back shortly."
+        "MILO is currently undergoing scheduled maintenance. Please check back shortly."
       },
       badge = "MAINTENANCE",
       onSignOut = {
@@ -488,7 +487,13 @@ fun LivoNavGraph(
       composable(Screen.Agency.route) {
         AgencyScreen(
           repository = repository,
-          onBackClick = { navController.popBackStack() }
+          onBackClick = { navController.popBackStack() },
+          onOpenRoom = { roomId ->
+            navController.navigateSingleTop(Screen.VoiceRoom.createRoute(roomId))
+          },
+          onOpenUserProfile = { user ->
+            inspectedUser = user
+          }
         )
       }
 
@@ -636,7 +641,6 @@ fun LivoNavGraph(
           repository = repository,
           onOpenDragonTiger = { navController.navigateSingleTop(Screen.DragonTiger.route) },
           onOpenTeenPatti = { navController.navigateSingleTop(Screen.TeenPatti.route) },
-          onOpenCasinoHub = { navController.navigateSingleTop(Screen.CasinoHub.route) },
           onOpenArcadeGame = { gameId -> navController.navigateSingleTop(Screen.ArcadeGame.createRoute(gameId.id)) },
           onBackToSocialHome = { navController.popBackStack() }
         )
@@ -648,24 +652,21 @@ fun LivoNavGraph(
           gameId = resolvedId,
           currentUser = currentUser,
           roomId = null,
+          repository = repository,
           onBack = { navController.popBackStack() }
         )
       }
       composable(Screen.DragonTiger.route) {
         DragonTigerScreen(
           userId = currentUser?.id,
+          repository = repository,
           onBackClick = { navController.popBackStack() }
         )
       }
       composable(Screen.TeenPatti.route) {
         TeenPattiScreen(
           userId = currentUser?.id,
-          onBackClick = { navController.popBackStack() }
-        )
-      }
-      composable(Screen.CasinoHub.route) {
-        CasinoGamesHubScreen(
-          userId = currentUser?.id,
+          repository = repository,
           onBackClick = { navController.popBackStack() }
         )
       }
@@ -925,7 +926,7 @@ fun MainTabContainer(
 
           // 2. LIVO Video Tab
           BottomTabItem(
-            label = "LIVO",
+            label = "MILO",
             isSelected = selectedTab == BottomTab.MOMENT,
             activeColor = Color(0xFF818CF8),
             inactiveColor = tabInactiveTint,
@@ -935,7 +936,7 @@ fun MainTabContainer(
             icon = {
               Icon(
                 imageVector = Icons.Filled.AutoAwesome,
-                contentDescription = "LIVO",
+                contentDescription = "MILO",
                 tint = if (selectedTab == BottomTab.MOMENT) tabSelectedTint else tabInactiveTint,
                 modifier = Modifier.size(20.dp)
               )

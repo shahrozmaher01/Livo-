@@ -495,7 +495,7 @@ fun BackpackScreen(
           EmptyStateView(
             icon = Icons.Default.Backpack,
             title = "No Owned ${tabs[selectedTab].second}",
-            description = "Items you purchase or unlock from the Livo Store appear here."
+            description = "Items you purchase or unlock from the MILO Store appear here."
           )
         }
       } else {
@@ -655,7 +655,7 @@ fun BackpackScreen(
         ) {
           if (bItem.bubbleEntity != null) {
             NinePatchChatBubble(bubble = bItem.bubbleEntity) { txtCol ->
-              Text("Hello Livo! Sample chat message.", color = txtCol, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+              Text("Hello MILO! Sample chat message.", color = txtCol, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             }
           } else if (bItem.mediaUrl.isNotBlank()) {
             LivoMediaImage(
@@ -955,7 +955,7 @@ private fun MyBubbleBackpackCard(
       ) {
         if (item.bubbleEntity != null) {
           NinePatchChatBubble(bubble = item.bubbleEntity) { txtCol ->
-            Text("Hello Livo!", color = txtCol, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Text("Hello MILO!", color = txtCol, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
           }
         } else if (item.mediaUrl.isNotBlank()) {
           LivoMediaImage(

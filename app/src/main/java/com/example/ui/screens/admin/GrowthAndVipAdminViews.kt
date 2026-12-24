@@ -99,7 +99,7 @@ fun OfficialVipAdminView(repository: LivoRepository) {
           OutlinedTextField(
             value = targetLivoText,
             onValueChange = { targetLivoText = it.filter(Char::isDigit) },
-            label = { Text("Target User LIVO ID") },
+            label = { Text("Target User MILO ID") },
             colors = enterpriseTextFieldColors(),
             singleLine = true,
             modifier = Modifier.fillMaxWidth().testTag("admin_vip_livo_input")
@@ -198,7 +198,7 @@ fun OfficialVipAdminView(repository: LivoRepository) {
           horizontalArrangement = Arrangement.SpaceBetween,
           modifier = Modifier.padding(10.dp).fillMaxWidth()
         ) {
-          Text("LIVO ${sub.userLivoId} • VIP ${sub.vipLevel}", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+          Text("MILO ${sub.userLivoId} • VIP ${sub.vipLevel}", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 12.sp)
           Text("${daysLeft}d remaining", color = EnterpriseColors.Emerald, fontSize = 11.sp)
         }
       }
@@ -378,7 +378,7 @@ fun CpConfigAdminView(repository: LivoRepository) {
             OutlinedTextField(
               value = livoIdText,
               onValueChange = { livoIdText = it.filter(Char::isDigit) },
-              label = { Text("User LIVO ID") },
+              label = { Text("User MILO ID") },
               colors = enterpriseTextFieldColors(),
               singleLine = true,
               modifier = Modifier.weight(1f).testTag("admin_cp_livo_input")
@@ -555,7 +555,7 @@ fun ResellerDirectoryManageDialog(
         OutlinedTextField(
           value = query,
           onValueChange = { query = it },
-          label = { Text("Search LIVO ID or Name") },
+          label = { Text("Search MILO ID or Name") },
           colors = enterpriseTextFieldColors(),
           singleLine = true,
           modifier = Modifier.fillMaxWidth()
@@ -568,7 +568,7 @@ fun ResellerDirectoryManageDialog(
             val pnl = panelById[r.panelId]
             Surface(shape = RoundedCornerShape(10.dp), color = Color(0xFF0A1022), border = BorderStroke(0.7.dp, EnterpriseColors.BorderSubtle)) {
               Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("${r.name} (LIVO ${r.userLivoId})", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                Text("${r.name} (MILO ${r.userLivoId})", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
                 Text("Stock: ${formatCompactNumber(r.availableCoinInventory)} • Sold: ${formatCompactNumber(r.totalDistributedCoins)}", color = EnterpriseColors.GoldBright, fontSize = 11.sp)
                 Text("Status: ${pnl?.status ?: r.status} • Panel: ${r.panelId}", color = EnterpriseColors.TextMuted, fontSize = 10.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

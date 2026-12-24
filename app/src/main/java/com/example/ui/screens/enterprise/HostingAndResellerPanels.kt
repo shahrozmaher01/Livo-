@@ -147,7 +147,7 @@ fun HostingOperationsView(
               modifier = Modifier.padding(12.dp).fillMaxWidth()
             ) {
               Column {
-                Text("${hp.hostName} (LIVO ${hp.hostLivoId})", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Text("${hp.hostName} (MILO ${hp.hostLivoId})", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                 Text("Agency: ${hp.agencyId ?: "None"} • Paid: ${hp.paidOutEarnings}", color = EnterpriseColors.TextMuted, fontSize = 11.sp)
               }
               EnterpriseStatusPill(hp.status, EnterpriseColors.Emerald)
@@ -345,7 +345,7 @@ fun CoinResellerOperationsView(
             OutlinedTextField(
               value = targetLivoText,
               onValueChange = { targetLivoText = it.filter { c -> c.isDigit() } },
-              label = { Text("Recipient User LIVO ID") },
+              label = { Text("Recipient User MILO ID") },
               colors = enterpriseTextFieldColors(),
               singleLine = true,
               modifier = Modifier.fillMaxWidth().testTag("reseller_target_livo_input")
@@ -443,7 +443,7 @@ fun CoinResellerOperationsView(
           ) {
             Column(modifier = Modifier.weight(1f)) {
               Text("${r.name} (${r.resellerId})", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-              Text("${if (r.isSuperReseller) "Level 12 Super Reseller" else "Level 11 Coin Reseller"} • LIVO ${r.userLivoId}", color = EnterpriseColors.TextMuted, fontSize = 11.sp)
+              Text("${if (r.isSuperReseller) "Level 12 Super Reseller" else "Level 11 Coin Reseller"} • MILO ${r.userLivoId}", color = EnterpriseColors.TextMuted, fontSize = 11.sp)
               Text("Stock: ${formatCompactNumber(r.availableCoinInventory)} • Limit: ${if (r.assignedCoinLimit == 0L) "Unlimited" else formatCompactNumber(r.assignedCoinLimit)}", color = EnterpriseColors.GoldBright, fontSize = 11.sp)
             }
             if ((isHigherAdmin || !r.isSuperReseller) && (r.userId != activePanel.userId || isHigherAdmin)) {

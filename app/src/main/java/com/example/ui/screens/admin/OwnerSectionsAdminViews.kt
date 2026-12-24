@@ -62,7 +62,7 @@ fun UsersManagementView(
       OutlinedTextField(
         value = searchQuery,
         onValueChange = { searchQuery = it },
-        placeholder = { Text("Search users by LIVO ID, nickname, email...") },
+        placeholder = { Text("Search users by MILO ID, nickname, email...") },
         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = Color(0xFF94A3B8)) },
         singleLine = true,
         modifier = Modifier.fillMaxWidth()

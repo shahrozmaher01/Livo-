@@ -43,7 +43,7 @@ data class VipLevelConfigEntity(
   val profileCardId: String = "",
   val badgeIconUrl: String = "",
   val nameColorEndHex: Long = 0L,
-  val sampleBubbleText: String = "Welcome to Livo VIP!",
+  val sampleBubbleText: String = "Welcome to MILO VIP!",
   // Rules
   val minSpendCoins: Long = 0L,
   val durationDaysDefault: Int = 30

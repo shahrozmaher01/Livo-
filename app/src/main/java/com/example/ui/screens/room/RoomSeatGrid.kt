@@ -513,7 +513,15 @@ fun SeatActionAndModerationSheet(
           fontSize = 17.sp
         )
         if (isOccupied) {
-          Text("Livo ID: ${seat.userLivoId}", color = LivoCyan, fontSize = 12.sp)
+          Spacer(modifier = Modifier.height(4.dp))
+          com.example.ui.components.AnimatedUserIdBanner(
+            userId = seat.userId,
+            fallbackNumericId = seat.userLivoId,
+            bannerWidth = 176.dp,
+            minFontSizeSp = 6f,
+            maxFontSizeSp = 18f,
+            testTagValue = "seat_action_user_id_banner"
+          )
         }
         Spacer(modifier = Modifier.height(6.dp))
       }

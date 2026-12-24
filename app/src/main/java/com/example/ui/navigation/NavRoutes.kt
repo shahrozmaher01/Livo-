@@ -45,7 +45,6 @@ sealed class Screen(val route: String) {
   object GamesHub : Screen("games_hub")
   object DragonTiger : Screen("game_dragon_tiger")
   object TeenPatti : Screen("game_teen_patti")
-  object CasinoHub : Screen("game_casino_hub")
   object ArcadeGame : Screen("arcade_game/{gameId}") {
     fun createRoute(gameId: String) = "arcade_game/${android.net.Uri.encode(gameId)}"
   }
@@ -53,7 +52,7 @@ sealed class Screen(val route: String) {
 
 enum class BottomTab(val title: String) {
   HOME("Home"),
-  MOMENT("LIVO"),
+  MOMENT("MILO"),
   CHAT("Chat"),
   ME("Me");
 

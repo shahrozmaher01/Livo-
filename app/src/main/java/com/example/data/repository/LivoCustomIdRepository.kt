@@ -319,7 +319,7 @@ class LivoCustomIdRepository(
     val actorRole = resolveServerAdminRole()
 
     if (!LivoCustomIdRules.isValidFormat(newIdRaw)) {
-      return@withContext Result.failure(IllegalArgumentException("Livo ID must be 1 to 8 digits only."))
+      return@withContext Result.failure(IllegalArgumentException("MILO ID must be 1 to 8 digits only."))
     }
     if (!LivoCustomIdRules.isAllowedForRole(newIdRaw, actorRole)) {
       return@withContext Result.failure(
@@ -484,6 +484,176 @@ class LivoCustomIdRepository(
         },
         tempId = if (isTemporary) result.newLivoId else "",
         tempExpiresAtMillis = result.expiresAtMillis
+      )
+      Result.success(result)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      Result.failure(e)
+    }
+  }
+
+  /**
+   * Resets a user's display MILO ID back to a newly generated, guaranteed-unique 8-digit system ID
+   * (atomic transaction across livoIdRegistry, users, public_profiles, and livoIdAudit).
+   * Previous ID stays permanently reserved; permanent Firebase Auth UID is never modified.
+   */
+  suspend fun resetToSystemGeneratedId(targetUid: String): Result<CustomIdActionResult> = withContext(Dispatchers.IO) {
+    val db = firestoreOrNull() ?: return@withContext Result.failure(IllegalStateException("Firebase is not initialized."))
+    val actorUid = currentUidOrNull() ?: return@withContext Result.failure(IllegalStateException("Please sign in first."))
+    val actorRole = resolveServerAdminRole()
+    if (actorRole !in setOf("OFFICIAL", "MANAGER", "SUPER_ADMIN")) {
+      return@withContext Result.failure(SecurityException("Only authorized administrators can reset user IDs."))
+    }
+
+    // Find a free 8-digit system numeric ID (10000000..99999999)
+    var candidateId = ""
+    for (attempt in 0 until 20) {
+      val rand = (10_000_000L + kotlin.random.Random.nextLong(89_999_999L)).toString()
+      val exists = runCatching {
+        db.collection(COL_REGISTRY).document(rand).get().await().exists()
+      }.getOrDefault(true)
+      if (!exists) {
+        candidateId = rand
+        break
+      }
+    }
+    if (candidateId.isBlank()) {
+      return@withContext Result.failure(IllegalStateException("Unable to allocate a unique system ID. Please retry."))
+    }
+
+    val newRegRef = db.collection(COL_REGISTRY).document(candidateId)
+    val userRef = db.collection(COL_USERS).document(targetUid)
+    val pubRef = db.collection(COL_PUBLIC).document(targetUid)
+    val auditRef = db.collection(COL_AUDIT).document()
+    val nowMillis = System.currentTimeMillis()
+
+    try {
+      val result = db.runTransaction { tx ->
+        val newRegSnap = tx.get(newRegRef)
+        if (newRegSnap.exists()) {
+          throw IllegalStateException("System ID collision detected. Please retry.")
+        }
+        val userSnap = tx.get(userRef)
+        if (!userSnap.exists()) {
+          throw IllegalStateException("Target user record users/$targetUid does not exist.")
+        }
+        val pubSnap = tx.get(pubRef)
+        val currentIdStr = rawIdToString(userSnap.get("livoId"))
+
+        val prevRegRef = if (currentIdStr.isNotBlank() && LivoCustomIdRules.isValidFormat(currentIdStr) && currentIdStr != candidateId) {
+          db.collection(COL_REGISTRY).document(currentIdStr)
+        } else null
+        val prevRegSnap = prevRegRef?.let { tx.get(it) }
+
+        val historyExisting = (userSnap.get("livoIdAssignmentHistory") as? List<*>)
+          ?.filterIsInstance<Map<String, Any>>()
+          ?.toMutableList() ?: mutableListOf()
+
+        if (prevRegRef != null && prevRegSnap != null) {
+          if (prevRegSnap.exists()) {
+            if (prevRegSnap.getString("ownerUid").orEmpty() == targetUid) {
+              tx.update(prevRegRef, mapOf("status" to "reserved"))
+            }
+          } else {
+            tx.set(
+              prevRegRef,
+              mapOf(
+                "livoId" to currentIdStr,
+                "ownerUid" to targetUid,
+                "assignedByUid" to actorUid,
+                "assignedByRole" to actorRole,
+                "assignedAt" to FieldValue.serverTimestamp(),
+                "status" to "reserved",
+                "previousId" to "",
+                "isTemporary" to false
+              )
+            )
+          }
+        }
+
+        tx.set(
+          newRegRef,
+          mapOf(
+            "livoId" to candidateId,
+            "ownerUid" to targetUid,
+            "assignedByUid" to actorUid,
+            "assignedByRole" to actorRole,
+            "assignedAt" to FieldValue.serverTimestamp(),
+            "status" to "active",
+            "previousId" to currentIdStr,
+            "isTemporary" to false
+          )
+        )
+
+        historyExisting.add(
+          0,
+          mapOf(
+            "livoId" to candidateId,
+            "previousId" to currentIdStr,
+            "byUid" to actorUid,
+            "byRole" to actorRole,
+            "atMillis" to nowMillis,
+            "isTemporary" to false,
+            "action" to "RESET_SYSTEM_ID"
+          )
+        )
+        val cappedHistory = historyExisting.take(LivoCustomIdRules.MAX_HISTORY_ENTRIES)
+
+        tx.update(
+          userRef,
+          mapOf(
+            "uid" to targetUid,
+            "livoId" to candidateId,
+            "permanentLivoId" to candidateId,
+            "tempLivoId" to "",
+            "tempExpiresAt" to FieldValue.delete(),
+            "livoIdUpdatedAt" to FieldValue.serverTimestamp(),
+            "livoIdAssignedBy" to actorUid,
+            "livoIdAssignmentHistory" to cappedHistory,
+            "updatedAt" to FieldValue.serverTimestamp()
+          )
+        )
+
+        if (pubSnap.exists()) {
+          tx.update(
+            pubRef,
+            mapOf(
+              "livoId" to candidateId,
+              "tempLivoId" to "",
+              "tempExpiresAt" to FieldValue.delete(),
+              "updatedAt" to FieldValue.serverTimestamp()
+            )
+          )
+        }
+
+        tx.set(
+          auditRef,
+          mapOf(
+            "action" to "RESET_SYSTEM_ID",
+            "livoId" to candidateId,
+            "targetUid" to targetUid,
+            "byUid" to actorUid,
+            "byRole" to actorRole,
+            "at" to FieldValue.serverTimestamp(),
+            "details" to "Reset user ID to system-generated ID $candidateId (previous: $currentIdStr)"
+          )
+        )
+
+        CustomIdActionResult(
+          newLivoId = candidateId,
+          previousId = currentIdStr,
+          isTemporary = false,
+          expiresAtMillis = null
+        )
+      }.await()
+
+      LivoCustomIdDisplayCache.put(
+        uid = targetUid,
+        currentId = result.newLivoId,
+        permanentId = result.newLivoId,
+        tempId = "",
+        tempExpiresAtMillis = null
       )
       Result.success(result)
     } catch (e: CancellationException) {

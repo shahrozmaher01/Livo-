@@ -498,7 +498,7 @@ class VipEngine(
     if (durationDays <= 0) return@withContext Result.failure(IllegalArgumentException("Duration must be positive"))
 
     val target = database.userDao().getUserByLivoId(targetLivoId)
-      ?: return@withContext Result.failure(IllegalArgumentException("No registered user found with Livo ID $targetLivoId"))
+      ?: return@withContext Result.failure(IllegalArgumentException("No registered user found with MILO ID $targetLivoId"))
 
     val now = System.currentTimeMillis()
     val existing = dao.getUserVip(target.id)
@@ -569,7 +569,7 @@ class VipEngine(
   suspend fun adminRevokeVip(targetLivoId: Long, reason: String): Result<Unit> = withContext(Dispatchers.IO) {
     val actor = requireOfficialAdmin().getOrElse { return@withContext Result.failure(it) }
     val target = database.userDao().getUserByLivoId(targetLivoId)
-      ?: return@withContext Result.failure(IllegalArgumentException("User not found for Livo ID $targetLivoId"))
+      ?: return@withContext Result.failure(IllegalArgumentException("User not found for MILO ID $targetLivoId"))
 
     val existing = dao.getUserVip(target.id)
       ?: return@withContext Result.failure(IllegalStateException("User has no VIP record"))
@@ -659,7 +659,7 @@ class VipEngine(
     val sanitized = config.copy(
       name = config.name.trim().ifBlank { existing?.name ?: VipCatalog.styleFor(config.level).name },
       tagLabel = config.tagLabel.trim().ifBlank { "VIP ${config.level}" },
-      sampleBubbleText = config.sampleBubbleText.trim().ifBlank { "Welcome to Livo VIP!" },
+      sampleBubbleText = config.sampleBubbleText.trim().ifBlank { "Welcome to MILO VIP!" },
       durationDaysDefault = config.durationDaysDefault.coerceIn(1, 3650),
       minSpendCoins = config.minSpendCoins.coerceAtLeast(0L),
       updatedAt = System.currentTimeMillis()

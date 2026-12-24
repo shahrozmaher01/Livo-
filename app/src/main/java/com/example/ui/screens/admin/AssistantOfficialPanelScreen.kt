@@ -341,7 +341,7 @@ fun AssistantOfficialPanelScreen(
             OutlinedTextField(
               value = searchLivoId,
               onValueChange = { searchLivoId = it.filter { ch -> ch.isDigit() } },
-              label = { Text("Search User by Livo ID") },
+              label = { Text("Search User by MILO ID") },
               leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
               colors = enterpriseTextFieldColors(),
               singleLine = true,
@@ -523,7 +523,7 @@ fun AssistantOfficialPanelScreen(
           } else {
             item {
               Text(
-                "Enter an exact Livo ID above to inspect user profile, moderate status, send gifts, or grant VIP (capped at Lv.$maxVipAllowed).",
+                "Enter an exact MILO ID above to inspect user profile, moderate status, send gifts, or grant VIP (capped at Lv.$maxVipAllowed).",
                 color = EnterpriseColors.TextMuted,
                 fontSize = 11.5.sp
               )

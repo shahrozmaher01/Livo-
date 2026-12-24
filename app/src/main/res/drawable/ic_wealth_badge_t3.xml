@@ -1,0 +1,24 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+  xmlns:aapt="http://schemas.android.com/aapt"
+  android:width="48dp"
+  android:height="48dp"
+  android:viewportWidth="64"
+  android:viewportHeight="64">
+  <!-- Tier 3 (20-29): Blue/Purple diamond shield with silver-blue wings -->
+  <path android:pathData="M18,21 L3,14 L8,27 L4,35 L17,39 Z" android:fillColor="#E0E7FF" android:strokeWidth="1" android:strokeColor="#3730A3"/>
+  <path android:pathData="M46,21 L61,14 L56,27 L60,35 L47,39 Z" android:fillColor="#E0E7FF" android:strokeWidth="1" android:strokeColor="#3730A3"/>
+  <path android:pathData="M18,25 L8,21 L12,30 L18,34 Z" android:fillColor="#818CF8"/>
+  <path android:pathData="M46,25 L56,21 L52,30 L46,34 Z" android:fillColor="#818CF8"/>
+  <path android:pathData="M32,7 L51,18 L47,42 L32,57 L17,42 L13,18 Z" android:strokeWidth="1.8" android:strokeColor="#312E81">
+    <aapt:attr name="android:fillColor">
+      <gradient android:startX="14" android:startY="7" android:endX="50" android:endY="56" android:type="linear">
+        <item android:offset="0" android:color="#C7D2FE"/>
+        <item android:offset="0.48" android:color="#6366F1"/>
+        <item android:offset="1" android:color="#1E3A8A"/>
+      </gradient>
+    </aapt:attr>
+  </path>
+  <path android:pathData="M32,13 L45,21 L42,39 L32,49 L22,39 L19,21 Z" android:fillColor="#3B82F6" android:strokeWidth="1.2" android:strokeColor="#EEF2FF"/>
+  <path android:pathData="M32,18 L41,30 L32,43 L23,30 Z" android:fillColor="#A5B4FC"/>
+  <path android:pathData="M32,18 L41,30 L32,30 Z" android:fillColor="#FFFFFF" android:fillAlpha="0.42"/>
+</vector>

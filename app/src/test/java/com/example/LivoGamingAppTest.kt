@@ -10,7 +10,6 @@ import com.example.data.audio.VoiceEngine
 import com.example.data.gaming.*
 import com.example.data.local.LivoDatabase
 import com.example.data.repository.LivoRepository
-import com.example.ui.screens.gaming.CasinoGamesHubScreen
 import com.example.ui.screens.gaming.DragonTigerScreen
 import com.example.ui.screens.gaming.LivoGamingHubScreen
 import com.example.ui.screens.gaming.TeenPattiScreen
@@ -230,14 +229,13 @@ class LivoGamingAppTest {
             repository = repo,
             onOpenDragonTiger = {},
             onOpenTeenPatti = {},
-            onOpenCasinoHub = {},
             onBackToSocialHome = {}
           )
         }
       }
       composeRule.onNodeWithText("DRAGON TIGER", useUnmergedTree = true).assertExists()
       composeRule.onNodeWithText("TEEN PATTI", useUnmergedTree = true).assertExists()
-      composeRule.onNodeWithText("CASINO GAMES", useUnmergedTree = true).assertExists()
+      composeRule.onNodeWithText("CASINO GAMES", useUnmergedTree = true).assertDoesNotExist()
       composeRule.onNodeWithTag("gaming_nav_home").assertExists()
       composeRule.onNodeWithTag("gaming_nav_leaderboard").assertExists()
       composeRule.onNodeWithTag("gaming_nav_wallet").assertExists()
@@ -263,39 +261,20 @@ class LivoGamingAppTest {
     composeRule.onNodeWithTag("dt_bet_dragon").assertExists()
     composeRule.onNodeWithTag("dt_bet_tie").assertExists()
     composeRule.onNodeWithTag("dt_bet_tiger").assertExists()
-    composeRule.onNodeWithTag("dt_start_button").assertExists()
+    composeRule.onNodeWithTag("chip_10K").assertExists()
+    composeRule.onNodeWithTag("game_confirm_bet_button").assertExists()
+    composeRule.onNodeWithTag("game_real_wallet_balance").assertExists()
   }
 
   @Test
-  fun testTeenPattiScreenRendersAndDeals() {
+  fun testTeenPattiScreenRendersWithRealWalletControls() {
     composeRule.setContent {
       MaterialTheme {
         TeenPattiScreen(userId = "test_gaming_user", onBackClick = {})
       }
     }
-    composeRule.onNodeWithTag("tp_deal_button").assertExists().performClick()
-    composeRule.waitForIdle()
-    composeRule.onNodeWithTag("tp_see_cards_button").assertExists()
-    composeRule.onNodeWithTag("tp_call_button").assertExists()
-    composeRule.onNodeWithTag("tp_raise_button").assertExists()
-    composeRule.onNodeWithTag("tp_fold_button").assertExists()
-    composeRule.onNodeWithTag("tp_show_button").assertExists()
-  }
-
-  @Test
-  fun testCasinoSuiteHubRendersFourMiniGames() {
-    composeRule.setContent {
-      MaterialTheme {
-        CasinoGamesHubScreen(userId = "test_gaming_user", onBackClick = {})
-      }
-    }
-    composeRule.onNodeWithTag("casino_tile_slots").assertExists()
-    composeRule.onNodeWithTag("casino_tile_wheel").assertExists()
-    composeRule.onNodeWithTag("casino_tile_roulette").assertExists()
-    composeRule.onNodeWithTag("casino_tile_blackjack").assertExists()
-
-    composeRule.onNodeWithTag("casino_tile_blackjack").performClick()
-    composeRule.waitForIdle()
-    composeRule.onNodeWithTag("blackjack_deal_button").assertExists()
+    composeRule.onNodeWithTag("game_real_wallet_balance").assertExists()
+    composeRule.onNodeWithTag("chip_10K").assertExists()
+    composeRule.onNodeWithTag("tp_deal_button").assertExists()
   }
 }

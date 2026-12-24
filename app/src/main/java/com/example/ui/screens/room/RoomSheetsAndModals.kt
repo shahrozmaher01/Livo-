@@ -27,7 +27,9 @@ import com.example.data.audio.VoiceAudioConfig
 import com.example.data.model.*
 import com.example.data.repository.LivoRepository
 import com.example.ui.components.AdminBadge
+import com.example.ui.components.CharmLevelBadge
 import com.example.ui.components.UserAvatar
+import com.example.ui.components.WealthLevelBadge
 import com.example.ui.theme.*
 import kotlinx.coroutines.launch
 
@@ -232,6 +234,7 @@ fun RoomAudienceAndMembersSheet(
   seatRequests: List<RoomSeatRequestEntity>,
   auditLogs: List<AuditLogEntity>,
   allUsersById: Map<String, UserEntity>,
+  levelProgressByUserId: Map<String, UserLevelProgressEntity> = emptyMap(),
   currentUserId: String?,
   isOwner: Boolean,
   permissions: Set<RoomPermission>,
@@ -315,7 +318,7 @@ fun RoomAudienceAndMembersSheet(
       OutlinedTextField(
         value = searchQuery,
         onValueChange = { searchQuery = it },
-        placeholder = { Text("Search by LIVO ID or name...", fontSize = 12.sp) },
+        placeholder = { Text("Search by MILO ID or name...", fontSize = 12.sp) },
         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
         singleLine = true,
         shape = RoundedCornerShape(12.dp),
@@ -386,14 +389,19 @@ fun RoomAudienceAndMembersSheet(
                           Spacer(modifier = Modifier.width(4.dp))
                           AdminBadge(role = userObj.role, size = 16.dp)
                         }
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Lv.${userObj?.level ?: 1}", color = LivoGold, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         if (isSeated) {
                           Spacer(modifier = Modifier.width(6.dp))
                           Text("🎙️ Speaker", color = SpeakingGreen, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                         }
                       }
-                      Text("LIVO ID: ${p.userLivoId} • Online", color = secondaryText, fontSize = 11.sp)
+                      Spacer(modifier = Modifier.height(3.dp))
+                      Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        val pProg = levelProgressByUserId[p.userId]
+                        WealthLevelBadge(level = pProg?.wealthLevel ?: 1, compact = true)
+                        CharmLevelBadge(level = pProg?.charmLevel ?: 1, compact = true)
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("ID: ${p.userLivoId}", color = secondaryText, fontSize = 10.sp, maxLines = 1)
+                      }
                     }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {

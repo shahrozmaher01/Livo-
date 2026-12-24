@@ -29,8 +29,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.audio.EffectAudioPlayerManager
 import com.example.data.model.*
 import com.example.data.remote.cloud.LivoCloudMediaManager
+import com.example.data.repository.EffectManagementRepository
 import com.example.data.repository.LivoRepository
 import com.example.ui.components.AnimatedCosmeticImage
 import com.example.ui.screens.enterprise.EnterpriseColors
@@ -302,12 +304,12 @@ private fun GiftFreeDistributionTab(
         modifier = Modifier.fillMaxWidth()
       ) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-          Text("Send Free / Event Gift by Livo ID", color = EnterpriseColors.GoldBright, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+          Text("Send Free / Event Gift by MILO ID", color = EnterpriseColors.GoldBright, fontWeight = FontWeight.Bold, fontSize = 14.sp)
           Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
               value = livoIdInput,
               onValueChange = { livoIdInput = it.filter(Char::isDigit) },
-              label = { Text("Target Livo ID") },
+              label = { Text("Target MILO ID") },
               colors = enterpriseTextFieldColors(),
               singleLine = true,
               modifier = Modifier.weight(1f).testTag("gift_dist_livo_input")
@@ -363,7 +365,7 @@ private fun GiftFreeDistributionTab(
               val uid = livoIdInput.toLongOrNull()
               val qty = quantityInput.toIntOrNull() ?: 1
               if (uid == null || selectedGiftId.isBlank()) {
-                Toast.makeText(context, "Enter Livo ID and select a gift", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "Enter MILO ID and select a gift", Toast.LENGTH_SHORT).show()
                 return@Button
               }
               scope.launch {
@@ -586,7 +588,69 @@ private fun GiftEditorDialog(
   var mediaError by remember { mutableStateOf<String?>(null) }
   var isSaving by remember { mutableStateOf(false) }
 
+  val context = LocalContext.current
   val scope = rememberCoroutineScope()
+  val effectRepo = remember(context) { EffectManagementRepository.get(context) }
+  val audioPlayer = remember(context) { EffectAudioPlayerManager.get(context) }
+  val currentActor by repository.currentUser.collectAsState()
+  val giftConfigsMap by effectRepo.giftConfigs.collectAsState()
+  val existingGiftEffect = remember(giftConfigsMap, initial?.id) {
+    initial?.id?.let { giftConfigsMap[it] }
+  }
+  var selectedSoundId by remember(initial?.id) { mutableStateOf("") }
+  var audioUrl by remember(initial?.id) { mutableStateOf("") }
+  var audioName by remember(initial?.id) { mutableStateOf("") }
+  var isUploadingAudio by remember { mutableStateOf(false) }
+  var isPreviewingAudio by remember { mutableStateOf(false) }
+  var audioRemoved by remember(initial?.id) { mutableStateOf(false) }
+
+  LaunchedEffect(existingGiftEffect) {
+    if (!audioRemoved && audioUrl.isBlank() && existingGiftEffect != null) {
+      selectedSoundId = existingGiftEffect.audioSoundId
+      audioUrl = existingGiftEffect.audioUrl
+      audioName = existingGiftEffect.audioName
+    }
+  }
+  DisposableEffect(Unit) {
+    onDispose {
+      if (isPreviewingAudio) audioPlayer.stopPreview()
+    }
+  }
+
+  val giftAudioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+    if (uri == null) return@rememberLauncherForActivityResult
+    val actor = currentActor
+    if (actor == null) {
+      mediaError = "Sign in as Official admin to upload gift audio."
+      return@rememberLauncherForActivityResult
+    }
+    isUploadingAudio = true
+    mediaError = null
+    scope.launch {
+      val res = effectRepo.uploadAudioToCloud(
+        context = context,
+        actor = actor,
+        uri = uri,
+        name = "${name.ifBlank { "Gift" }} Sound",
+        usageType = EffectAudioUsage.GIFT,
+        defaultVolume = 1.0f
+      )
+      isUploadingAudio = false
+      res.fold(
+        onSuccess = { snd ->
+          selectedSoundId = snd.soundId
+          audioUrl = snd.audioUrl
+          audioName = snd.name
+          audioRemoved = false
+          hasSound = true
+          Toast.makeText(context, "Audio uploaded to cloud storage!", Toast.LENGTH_SHORT).show()
+        },
+        onFailure = { err ->
+          mediaError = err.message ?: "Audio upload failed (MP3/WAV/AAC supported)."
+        }
+      )
+    }
+  }
 
   val giftIconPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
     if (uri == null) return@rememberLauncherForActivityResult
@@ -736,6 +800,79 @@ private fun GiftEditorDialog(
           }
         }
 
+        // Gift Sound Effect Audio Upload (MP3 / WAV / AAC) -> Firebase Storage
+        Text("Gift Audio Sound (MP3 / WAV / AAC)", color = EnterpriseColors.GoldBright, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+          OutlinedButton(
+            onClick = { giftAudioPicker.launch(arrayOf("audio/mpeg", "audio/mp3", "audio/wav", "audio/x-wav", "audio/aac", "audio/mp4", "audio/*")) },
+            enabled = !isSaving && !isUploadingAudio,
+            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("edit_gift_pick_audio_button")
+          ) {
+            Icon(Icons.Default.AudioFile, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(4.dp))
+            Text(
+              text = when {
+                isUploadingAudio -> "Uploading..."
+                audioUrl.isNotBlank() -> "Replace Audio"
+                else -> "Upload Audio"
+              },
+              fontSize = 10.5.sp,
+              maxLines = 1
+            )
+          }
+          if (audioUrl.isNotBlank()) {
+            OutlinedButton(
+              onClick = {
+                if (isPreviewingAudio) {
+                  audioPlayer.stopPreview()
+                  isPreviewingAudio = false
+                } else {
+                  isPreviewingAudio = true
+                  audioPlayer.playPreview(
+                    previewKey = "gift_editor_${initial?.id ?: "new"}",
+                    audioUrl = audioUrl,
+                    volume = 1.0f,
+                    onCompleted = { isPreviewingAudio = false }
+                  )
+                }
+              },
+              modifier = Modifier.heightIn(min = 48.dp).testTag("edit_gift_preview_audio_button")
+            ) {
+              Icon(
+                imageVector = if (isPreviewingAudio) Icons.Default.Stop else Icons.Default.VolumeUp,
+                contentDescription = if (isPreviewingAudio) "Stop Audio Preview" else "Preview Audio",
+                tint = EnterpriseColors.GoldBright,
+                modifier = Modifier.size(16.dp)
+              )
+              Spacer(modifier = Modifier.width(4.dp))
+              Text(if (isPreviewingAudio) "Stop" else "Preview", fontSize = 10.5.sp)
+            }
+            TextButton(
+              onClick = {
+                if (isPreviewingAudio) {
+                  audioPlayer.stopPreview()
+                  isPreviewingAudio = false
+                }
+                selectedSoundId = ""
+                audioUrl = ""
+                audioName = ""
+                audioRemoved = true
+              },
+              enabled = !isSaving,
+              modifier = Modifier.heightIn(min = 48.dp).testTag("edit_gift_remove_audio_button")
+            ) {
+              Text("Remove", color = EnterpriseColors.Crimson, fontSize = 10.5.sp)
+            }
+          }
+        }
+        if (audioUrl.isNotBlank()) {
+          Text(
+            text = "Attached: ${audioName.ifBlank { "Custom Gift Sound" }} (Cloud Storage)",
+            color = EnterpriseColors.Emerald,
+            fontSize = 10.sp
+          )
+        }
+
         mediaError?.let {
           Text(it, color = EnterpriseColors.Crimson, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
         }
@@ -876,7 +1013,26 @@ private fun GiftEditorDialog(
               requiredVipLevel = (vipGateStr.toIntOrNull() ?: 0).coerceIn(0, 7)
             )
             val saveRes = onSave(entity, priceReason)
-            if (saveRes.isFailure) {
+            if (saveRes.isSuccess) {
+              val savedGift = saveRes.getOrThrow()
+              val actor = currentActor
+              if (actor != null && (audioUrl.isNotBlank() || audioRemoved)) {
+                val cfg = GiftEffectConfig(
+                  giftId = savedGift.id,
+                  giftName = savedGift.name,
+                  iconEmoji = savedGift.iconEmoji,
+                  animationUrl = existingGiftEffect?.animationUrl ?: savedGift.videoUrl,
+                  animationMimeType = existingGiftEffect?.animationMimeType ?: if (savedGift.videoUrl.isNotBlank()) "video/mp4" else "",
+                  animationEnabled = true,
+                  durationSec = savedGift.animationDurationSec,
+                  audioSoundId = if (audioRemoved) "" else selectedSoundId,
+                  audioUrl = if (audioRemoved) "" else audioUrl,
+                  audioName = if (audioRemoved) "" else audioName,
+                  audioEnabled = hasSound && audioUrl.isNotBlank()
+                )
+                runCatching { effectRepo.saveGiftEffectConfig(actor, cfg) }
+              }
+            } else {
               mediaError = saveRes.exceptionOrNull()?.message ?: "Failed to save gift."
             }
             isSaving = false

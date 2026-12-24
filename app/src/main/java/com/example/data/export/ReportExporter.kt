@@ -32,7 +32,7 @@ object ReportExporter {
     val sb = StringBuilder()
     // UTF-8 BOM so Microsoft Excel opens UTF-8 characters cleanly
     sb.append('\uFEFF')
-    sb.append("LIVO Enterprise Report,").append(escapeCsv(report.reportType.displayName)).append("\n")
+    sb.append("MILO Enterprise Report,").append(escapeCsv(report.reportType.displayName)).append("\n")
     sb.append("Summary,").append(escapeCsv(report.summaryText)).append("\n")
     sb.append("Generated At,").append(SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date(report.generatedAt))).append("\n\n")
     sb.append(report.headers.joinToString(",") { escapeCsv(it) }).append("\n")
@@ -89,7 +89,7 @@ object ReportExporter {
         val page = pdf.startPage(pageInfo)
         val canvas = page.canvas
 
-        canvas.drawText("LIVO ENTERPRISE — ${report.reportType.displayName}", 32f, 40f, titlePaint)
+        canvas.drawText("MILO ENTERPRISE — ${report.reportType.displayName}", 32f, 40f, titlePaint)
         canvas.drawText(
           "Summary: ${report.summaryText} | Page ${pageIdx + 1} of $totalPages",
           32f,
@@ -137,7 +137,7 @@ object ReportExporter {
   private fun writeStandardPdfFallback(file: File, report: GeneratedReportResult) {
     fun escPdf(s: String): String = s.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
     val lines = buildList {
-      add("LIVO ENTERPRISE - ${report.reportType.displayName}")
+      add("MILO ENTERPRISE - ${report.reportType.displayName}")
       add("Summary: ${report.summaryText}")
       add(report.headers.joinToString(" | "))
       if (report.rows.isEmpty()) {
@@ -185,7 +185,7 @@ object ReportExporter {
       putExtra(Intent.EXTRA_STREAM, uri)
       addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
-    context.startActivity(Intent.createChooser(intent, "Export LIVO Report"))
+    context.startActivity(Intent.createChooser(intent, "Export MILO Report"))
   }
 
   private fun escapeCsv(raw: String): String {

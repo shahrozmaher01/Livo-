@@ -116,7 +116,7 @@ fun OwnerCharmWealthAdminView(repository: LivoRepository) {
             FilterChip(selected = adjustSystem == "WEALTH", onClick = { adjustSystem = "WEALTH" }, label = { Text("WEALTH") })
           }
           Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(value = targetLivoId, onValueChange = { targetLivoId = it }, label = { Text("User Livo ID") }, colors = enterpriseTextFieldColors(), modifier = Modifier.weight(1f))
+            OutlinedTextField(value = targetLivoId, onValueChange = { targetLivoId = it }, label = { Text("User MILO ID") }, colors = enterpriseTextFieldColors(), modifier = Modifier.weight(1f))
             OutlinedTextField(value = adjustDelta, onValueChange = { adjustDelta = it }, label = { Text("+/- Points") }, colors = enterpriseTextFieldColors(), modifier = Modifier.weight(1f))
           }
           OutlinedTextField(value = adjustReason, onValueChange = { adjustReason = it }, label = { Text("Reason") }, colors = enterpriseTextFieldColors(), modifier = Modifier.fillMaxWidth())
@@ -124,7 +124,7 @@ fun OwnerCharmWealthAdminView(repository: LivoRepository) {
             onClick = {
               val user = allUsers.firstOrNull { it.livoId.toString() == targetLivoId.trim() }
               if (user == null) {
-                Toast.makeText(context, "User Livo ID not found", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "User MILO ID not found", Toast.LENGTH_SHORT).show()
                 return@Button
               }
               scope.launch {
@@ -178,7 +178,7 @@ fun OwnerCharmWealthAdminView(repository: LivoRepository) {
                   val json = repository.charmWealthLevels.exportLevelReportJson()
                   val send = Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"
-                    putExtra(Intent.EXTRA_SUBJECT, "Livo Charm & Wealth Level Report")
+                    putExtra(Intent.EXTRA_SUBJECT, "MILO Charm & Wealth Level Report")
                     putExtra(Intent.EXTRA_TEXT, json)
                   }
                   context.startActivity(Intent.createChooser(send, "Export Level Report"))

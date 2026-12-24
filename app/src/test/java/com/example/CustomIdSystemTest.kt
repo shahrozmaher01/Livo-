@@ -126,4 +126,22 @@ class CustomIdSystemTest {
     assertTrue(content.contains("idStr.size() >= 4 && idStr.size() <= 5"))
     assertTrue(content.contains("idStr.size() >= 6 && idStr.size() <= 8"))
   }
+
+  @Test
+  fun animatedIdBanner_autoFontSizing_scalesSmoothlyFromShortToVeryLong() {
+    val boxW = 280f * com.example.ui.components.MiloCustomIdBannerSpec.RED_BOX_WIDTH_FRACTION
+    val boxH = (280f / com.example.ui.components.MiloCustomIdBannerSpec.ASPECT_RATIO) *
+      com.example.ui.components.MiloCustomIdBannerSpec.RED_BOX_HEIGHT_FRACTION
+
+    val shortSize = com.example.ui.components.estimateAutoIdFontSizeSp("12345", boxW, boxH, minFontSizeSp = 6f, maxFontSizeSp = 26f)
+    val mediumSize = com.example.ui.components.estimateAutoIdFontSizeSp("12345678", boxW, boxH, minFontSizeSp = 6f, maxFontSizeSp = 26f)
+    val longSize = com.example.ui.components.estimateAutoIdFontSizeSp("123456789012", boxW, boxH, minFontSizeSp = 6f, maxFontSizeSp = 26f)
+    val veryLongSize = com.example.ui.components.estimateAutoIdFontSizeSp("123456789012345678901234", boxW, boxH, minFontSizeSp = 6f, maxFontSizeSp = 26f)
+
+    assertTrue("Short ID ($shortSize) should be larger than or equal to medium ($mediumSize)", shortSize >= mediumSize)
+    assertTrue("Medium ID ($mediumSize) should be larger than long ($longSize)", mediumSize > longSize)
+    assertTrue("Long ID ($longSize) should be larger than very long ($veryLongSize)", longSize > veryLongSize)
+    assertTrue("Very long ID ($veryLongSize) must stay >= minFontSizeSp (6f)", veryLongSize >= 6f)
+    assertTrue("Short ID ($shortSize) must stay <= maxFontSizeSp (26f)", shortSize <= 26f)
+  }
 }

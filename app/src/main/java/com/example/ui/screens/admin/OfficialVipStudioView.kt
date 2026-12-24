@@ -750,7 +750,7 @@ private fun VipLivePreviewCard(
               .testTag("vip_preview_chat_bubble")
           ) { txtColor ->
             Text(
-              text = config.sampleBubbleText.ifBlank { "Welcome to Livo VIP!" },
+              text = config.sampleBubbleText.ifBlank { "Welcome to MILO VIP!" },
               color = txtColor,
               fontSize = 12.sp,
               fontWeight = FontWeight.Medium

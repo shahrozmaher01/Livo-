@@ -249,6 +249,13 @@ fun LivoMediaImage(
   }
 }
 
+enum class MiloLogoVariant {
+  FULL,
+  MASCOT,
+  COMPACT,
+  MONOCHROME
+}
+
 @Composable
 fun LivoBrandLogo(
   modifier: Modifier = Modifier,
@@ -256,8 +263,15 @@ fun LivoBrandLogo(
   showGlow: Boolean = true,
   shape: Shape = RoundedCornerShape(size * 0.22f),
   contentScale: ContentScale = ContentScale.Fit,
+  variant: MiloLogoVariant = if (size <= 36.dp) MiloLogoVariant.COMPACT else MiloLogoVariant.FULL,
   onClick: (() -> Unit)? = null
 ) {
+  val logoRes = when (variant) {
+    MiloLogoVariant.FULL -> R.drawable.ic_milo_logo_full
+    MiloLogoVariant.MASCOT -> R.drawable.ic_milo_mascot
+    MiloLogoVariant.COMPACT -> R.drawable.ic_milo_logo_compact
+    MiloLogoVariant.MONOCHROME -> R.drawable.ic_milo_logo_mono
+  }
   Box(
     contentAlignment = Alignment.Center,
     modifier = modifier
@@ -268,13 +282,14 @@ fun LivoBrandLogo(
       Box(
         modifier = Modifier
           .fillMaxSize()
-          .scale(1.10f)
+          .scale(1.16f)
           .clip(shape)
           .background(
             Brush.radialGradient(
               listOf(
-                LivoCyan.copy(alpha = 0.40f),
-                LivoViolet.copy(alpha = 0.25f),
+                Color(0xFFA855F7).copy(alpha = 0.44f),
+                Color(0xFF4C1D95).copy(alpha = 0.28f),
+                Color(0xFFF5C451).copy(alpha = 0.08f),
                 Color.Transparent
               )
             )
@@ -282,8 +297,8 @@ fun LivoBrandLogo(
       )
     }
     Image(
-      painter = painterResource(id = R.drawable.ic_livo_logo),
-      contentDescription = "Livo Brand Logo",
+      painter = painterResource(id = logoRes),
+      contentDescription = "MILO Brand Logo",
       contentScale = contentScale,
       modifier = Modifier
         .fillMaxSize()
@@ -296,7 +311,7 @@ fun LivoBrandLogo(
 fun LivoBrandHeader(
   modifier: Modifier = Modifier,
   logoSize: Dp = 38.dp,
-  title: String = "Livo",
+  title: String = "MILO",
   subtitle: String? = "Live Audio Social",
   onClick: (() -> Unit)? = null
 ) {
@@ -312,7 +327,7 @@ fun LivoBrandHeader(
         color = MaterialTheme.colorScheme.onSurface,
         fontWeight = FontWeight.ExtraBold,
         fontSize = 17.sp,
-        letterSpacing = 0.5.sp
+        letterSpacing = 0.8.sp
       )
       if (subtitle != null) {
         Text(

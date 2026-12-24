@@ -202,7 +202,7 @@ suspend fun LivoCloudWriters.syncSystemSettings(settings: SystemSettingsEntity):
     "current",
     mapOf(
       "id" to "current",
-      "appName" to settings.appName.take(64).ifBlank { "Livo" },
+      "appName" to settings.appName.take(64).ifBlank { "MILO" },
       "maintenanceMode" to settings.maintenanceMode,
       "maintenanceMessage" to settings.maintenanceMessage.take(300),
       "minSupportedVersionCode" to settings.minSupportedVersionCode.coerceAtLeast(1),
@@ -336,17 +336,17 @@ fun LivoCloudSyncEngine.attachSuperAdminListeners(uid: String, isOfficial: Boole
           upgradeDatabase.panelDao().upsertSystemSettings(
             SystemSettingsEntity(
               id = "current",
-              appName = snap.str("appName", "Livo"),
+              appName = snap.str("appName", "MILO"),
               maintenanceMode = snap.boolVal("maintenanceMode", false),
               maintenanceMessage = snap.str(
                 "maintenanceMessage",
-                "Livo is currently undergoing scheduled maintenance. Please check back shortly."
+                "MILO is currently undergoing scheduled maintenance. Please check back shortly."
               ),
               minSupportedVersionCode = snap.intVal("minSupportedVersionCode", 1).coerceAtLeast(1),
               forceUpdateEnabled = snap.boolVal("forceUpdateEnabled", false),
               forceUpdateMessage = snap.str(
                 "forceUpdateMessage",
-                "A newer version of Livo is required to continue."
+                "A newer version of MILO is required to continue."
               ),
               registrationEnabled = snap.boolVal("registrationEnabled", true),
               roomCreationEnabled = snap.boolVal("roomCreationEnabled", true),

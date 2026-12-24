@@ -174,7 +174,7 @@ class VipConfigAndStudioTest {
     assertEquals("", cursor.getString(13))
     assertEquals("", cursor.getString(14))
     assertEquals(0L, cursor.getLong(15))
-    assertEquals("Welcome to Livo VIP!", cursor.getString(16))
+    assertEquals("Welcome to MILO VIP!", cursor.getString(16))
     assertEquals(0L, cursor.getLong(17))
     assertEquals(30, cursor.getInt(18))
     cursor.close()

@@ -30,7 +30,7 @@ import kotlin.random.Random
 
 class LivoRepository(
   private val context: Context,
-  private val database: LivoDatabase,
+  internal val database: LivoDatabase,
   val voiceEngine: VoiceEngine
 ) {
   private val repoScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
@@ -124,6 +124,21 @@ class LivoRepository(
       authUidProvider = { cloudSyncEngine.authenticatedUidOrNull() ?: _currentUser.value?.id },
       getCurrentRoomInfo = { _currentRoom.value?.let { it.title to it.roomNumber } },
       getCurrentRoomId = { _currentRoom.value?.id }
+    )
+  }
+
+  val gameWalletEngine: com.example.data.arcade.LivoGameWalletEngine by lazy {
+    com.example.data.arcade.LivoGameWalletEngine(
+      context = context,
+      database = database,
+      repositoryProvider = { this }
+    )
+  }
+
+  val luckyBagEngine: LuckyBagEngine by lazy {
+    LuckyBagEngine(
+      context = context,
+      database = database
     )
   }
 
@@ -284,6 +299,18 @@ class LivoRepository(
       getCurrentUser = { _currentUser.value },
       cloudWriters = { cloudSyncEngine.writers }
     )
+  }
+
+  val agencyLevels: AgencyLevelRepository by lazy {
+    AgencyLevelRepository.get(context)
+  }
+
+  val rocketLaunch: RocketLaunchRepository by lazy {
+    RocketLaunchRepository.get(context)
+  }
+
+  val topRoomLeaderboard: TopRoomLeaderboardRepository by lazy {
+    TopRoomLeaderboardRepository.get(context)
   }
 
   val coupleAndMentions: CoupleAndMentionEngine by lazy {
@@ -639,7 +666,7 @@ class LivoRepository(
           _accountSyncState.value = AccountSyncState.Error(
             stage = "fetchOrCreateCloudUser",
             errorCode = "NULL_PROFILE",
-            message = "Livo user profile could not be initialized."
+            message = "MILO user profile could not be initialized."
           )
           return@withLock null
         }
@@ -661,7 +688,7 @@ class LivoRepository(
                   action = "OFFICIAL_PANEL_BOOTSTRAPPED",
                   targetType = "ENTERPRISE_PANEL",
                   targetId = "PNL-L1-OWNER",
-                  details = "Verified Official session activated for Livo ID ${user.livoId}"
+                  details = "Verified Official session activated for MILO ID ${user.livoId}"
                 )
               )
             }
@@ -1778,8 +1805,14 @@ class LivoRepository(
     category: RoomCategory = RoomCategory.CHAT
   ): Result<RoomEntity> = withContext(Dispatchers.IO) {
     val user = _currentUser.value ?: return@withContext Result.failure(IllegalStateException("Authentication required."))
-    val existing = user.ownedRoomId?.let { database.roomDao().getRoomById(it) }
+    var existing = user.ownedRoomId?.let { database.roomDao().getRoomById(it) }
       ?: database.roomDao().getRoomByOwnerAnyStatus(user.id)
+    if (existing == null) {
+      // Refresh from Firestore in case the user's room exists on another device or wasn't cached yet
+      runCatching { refreshHomeRooms() }
+      existing = user.ownedRoomId?.let { database.roomDao().getRoomById(it) }
+        ?: database.roomDao().getRoomByOwnerAnyStatus(user.id)
+    }
     if (existing != null) {
       val now = System.currentTimeMillis()
       val syncedNumber = if (user.livoId > 0L) user.livoId else existing.roomNumber
@@ -3019,6 +3052,33 @@ class LivoRepository(
               giftTransactionId = b.giftTx.transactionId,
               giftStatus = b.giftTx.status
             )
+            agencyLevels.recordVerifiedGiftExp(
+              repository = this@LivoRepository,
+              receiverId = b.receiver.id,
+              giftCoins = perRecipientCost,
+              giftTxId = b.giftTx.transactionId,
+              giftStatus = b.giftTx.status,
+              senderName = sender.nickname
+            )
+            if (room != null && location == GiftLocation.ROOM) {
+              rocketLaunch.recordVerifiedGift(
+                repository = this@LivoRepository,
+                room = room,
+                sender = updatedSender,
+                giftCoins = perRecipientCost,
+                giftTxId = b.giftTx.transactionId,
+                giftStatus = b.giftTx.status
+              )
+              topRoomLeaderboard.recordVerifiedGift(
+                roomId = room.id,
+                senderId = updatedSender.id,
+                senderName = updatedSender.nickname,
+                receiverId = b.receiver.id,
+                receiverName = b.receiver.nickname,
+                coins = perRecipientCost,
+                txStatus = b.giftTx.status
+              )
+            }
             coupleAndMentions.recordPartnerGiftPoints(
               senderId = sender.id,
               receiverId = b.receiver.id,
@@ -3972,7 +4032,7 @@ class LivoRepository(
         reporterName = user.nickname,
         targetType = "FEEDBACK",
         targetId = "PLATFORM",
-        targetName = "Livo Platform",
+        targetName = "MILO Platform",
         reason = category,
         details = message.trim()
       )
@@ -4274,7 +4334,7 @@ class LivoRepository(
         action = "ASSIGN_OFFICIAL_PANEL",
         targetType = "USER",
         targetId = targetUser.id,
-        details = "Assigned $panelType to ${targetUser.nickname} (LIVO ID: ${targetUser.livoId}). Duration: ${if (durationDays > 0) "$durationDays days" else "Permanent"}. Notes: $internalNotes"
+        details = "Assigned $panelType to ${targetUser.nickname} (MILO ID: ${targetUser.livoId}). Duration: ${if (durationDays > 0) "$durationDays days" else "Permanent"}. Notes: $internalNotes"
       )
     )
 
@@ -4387,7 +4447,7 @@ class LivoRepository(
         email = "shahrozmaher01@gmail.com",
         nickname = "Shahroz Maher",
         avatarUrl = "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=200",
-        bio = "Founder & Official Owner of Livo Enterprise Voice Platform.",
+        bio = "Founder & Official Owner of MILO Enterprise Voice Platform.",
         role = UserRole.OFFICIAL,
         level = 1,
         experiencePoints = 0L,
@@ -4415,7 +4475,7 @@ class LivoRepository(
       database.socialDao().insertNotification(
         NotificationEntity(
           userId = adminId,
-          title = "Welcome to Livo Enterprise",
+          title = "Welcome to MILO Enterprise",
           content = "Your 12-level management system is configured with RBAC security and real SQL ledger.",
           type = "SYSTEM"
         )
@@ -4684,7 +4744,7 @@ class LivoRepository(
     allRooms.forEach { r ->
       val isDemoRoom = r.roomNumber in listOf(889210L, 554320L) ||
                        r.title.contains("Global Acoustic Lounge", ignoreCase = true) ||
-                       r.title.contains("Livo Official Community", ignoreCase = true) ||
+                       r.title.contains("MILO Official Community", ignoreCase = true) ||
                        r.ownerName.contains("Elena", ignoreCase = true) ||
                        r.listenersCount in listOf(142, 389)
 
@@ -4816,7 +4876,7 @@ class LivoRepository(
   suspend fun deleteOwnReel(reelId: String): Result<Unit> = withContext(Dispatchers.IO) {
     val user = _currentUser.value ?: return@withContext Result.failure(IllegalStateException("Authentication required."))
     val reel = database.mediaStoriesDao().getReelById(reelId)
-      ?: return@withContext Result.failure(IllegalArgumentException("LIVO post not found."))
+      ?: return@withContext Result.failure(IllegalArgumentException("MILO post not found."))
     if (reel.creatorId != user.id) {
       return@withContext Result.failure(IllegalStateException("Only the original uploader can delete their video."))
     }
@@ -4837,7 +4897,7 @@ class LivoRepository(
       friendUserIds.distinct().forEach { peerId ->
         val res = sendPrivateMessage(
           peerUserId = peerId,
-          text = "Shared a LIVO post by ${reel.creatorName}: ${reel.caption.take(80)} #LIVO",
+          text = "Shared a MILO post by ${reel.creatorName}: ${reel.caption.take(80)} #MILO",
           mediaType = "TEXT"
         )
         if (res.isSuccess) {
@@ -4914,7 +4974,7 @@ class LivoRepository(
       mediaAssetId = uploaded.assetId,
       thumbnailUrl = uploaded.thumbnailUrl,
       mediaType = uploaded.mediaType,
-      caption = caption.trim().ifBlank { "Livo Moment" },
+      caption = caption.trim().ifBlank { "MILO Moment" },
       hashtags = hashtags.trim().ifBlank { "#livo #moments" },
       musicTitle = "Original Audio - ${user.nickname}",
       durationSec = uploaded.durationSec.coerceAtLeast(1),

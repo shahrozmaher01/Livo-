@@ -343,7 +343,7 @@ class ManagerAssetsEngine(
     }
     if (dao.observeAllBadges().firstOrNull().isNullOrEmpty()) {
       listOf(
-        CustomBadgeEntity("bdg_founder_star", "Founder's Crest", "Livo founding star medal", "", "🌟", 5, "LEGENDARY", "ROYAL", 0L, true, -1, true, 1),
+        CustomBadgeEntity("bdg_founder_star", "Founder's Crest", "MILO founding star medal", "", "🌟", 5, "LEGENDARY", "ROYAL", 0L, true, -1, true, 1),
         CustomBadgeEntity("bdg_voice_champ", "Voice Champion", "Top active room speaker", "", "🎙️", 3, "EPIC", "PREMIUM", 450L, false, 30, true, 2),
         CustomBadgeEntity("bdg_vip_diamond", "Diamond Patron", "Elite VIP collector badge", "", "💎", 4, "ROYAL", "VIP", 1000L, false, 30, true, 3)
       ).forEach { dao.upsertBadge(it) }
@@ -355,7 +355,7 @@ class ManagerAssetsEngine(
         GameModuleEntity("gm_memory", "Memory Flip", "Fast visual pair matching board", "CASUAL", "", "", "🃏", "MEMORY_MATCH", "", 0L, 200L, 1, 8, false, true, 3),
         GameModuleEntity("gm_reaction", "Neon Reflex Tap", "Timed arcade speed challenge", "ARCADE", "", "", "⚡", "REACTION_TAP", "", 0L, 200L, 1, 8, false, true, 4),
         GameModuleEntity("gm_lucky_dice", "Royal Dice Roll", "Multi-seat lucky dice duel", "MULTIPLAYER", "", "", "🎯", "LUCKY_DICE", "", 0L, 250L, 1, 8, false, true, 5),
-        GameModuleEntity("gm_trivia", "Livo Trivia Rush", "Live room quiz challenge", "ROOM", "", "", "🧠", "QUIZ_DUEL", "", 0L, 220L, 1, 8, false, true, 6)
+        GameModuleEntity("gm_trivia", "MILO Trivia Rush", "Live room quiz challenge", "ROOM", "", "", "🧠", "QUIZ_DUEL", "", 0L, 220L, 1, 8, false, true, 6)
       ).forEach { dao.upsertGameModule(it) }
     }
     // Custom emojis are strictly managed from the Official Panel (no built-in auto-seeded emojis).
@@ -1086,7 +1086,7 @@ class ManagerAssetsEngine(
       ?.replace(Regex("[_-]+"), " ")
       ?.trim()
       .orEmpty()
-    val cleanTitle = titleHint.trim().ifBlank { rawFileName }.ifBlank { "Custom Livo Asset" }
+    val cleanTitle = titleHint.trim().ifBlank { rawFileName }.ifBlank { "Custom MILO Asset" }
       .split(" ")
       .filter { it.isNotBlank() }
       .joinToString(" ") { word -> word.replaceFirstChar { it.uppercase() } }

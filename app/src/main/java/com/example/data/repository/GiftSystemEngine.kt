@@ -366,7 +366,7 @@ class GiftSystemEngine(
     if (quantity <= 0) return@withContext Result.failure(IllegalArgumentException("Quantity must be >= 1"))
 
     val target = database.userDao().getUserByLivoId(targetLivoId)
-      ?: return@withContext Result.failure(IllegalArgumentException("User not found for Livo ID $targetLivoId"))
+      ?: return@withContext Result.failure(IllegalArgumentException("User not found for MILO ID $targetLivoId"))
     val gift = dao.getGiftById(giftId)
       ?: return@withContext Result.failure(IllegalArgumentException("Gift not found"))
 

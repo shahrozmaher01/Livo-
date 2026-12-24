@@ -206,6 +206,7 @@ fun BannerManagementSection(
   if (showEditorDialog) {
     BannerEditorDialog(
       initial = editingBanner,
+      repository = repository,
       onDismiss = { showEditorDialog = false },
       onSave = { title, subtitle, badge, imageUrl, primaryHex, secondaryHex, actionType, target, priority, durationDays, enabled ->
         scope.launch {
@@ -256,13 +257,18 @@ fun BannerManagementSection(
 @Composable
 private fun BannerEditorDialog(
   initial: HomeBannerEntity?,
+  repository: LivoRepository,
   onDismiss: () -> Unit,
   onSave: (String, String, String, String, Long, Long, String, String, Int, Int, Boolean) -> Unit
 ) {
+  val context = LocalContext.current
+  val scope = rememberCoroutineScope()
   var title by remember { mutableStateOf(initial?.title ?: "") }
   var subtitle by remember { mutableStateOf(initial?.subtitle ?: "") }
   var badge by remember { mutableStateOf(initial?.badgeText ?: "OFFICIAL") }
   var imageUrl by remember { mutableStateOf(initial?.imageUrl ?: "") }
+  var isUploadingBanner by remember { mutableStateOf(false) }
+  var uploadError by remember { mutableStateOf<String?>(null) }
   var actionType by remember { mutableStateOf(initial?.actionType ?: "INTERNAL_PAGE") }
   var targetValue by remember { mutableStateOf(initial?.targetValue ?: "vip_center") }
   var priorityText by remember { mutableStateOf((initial?.priorityOrder ?: 1).toString()) }
@@ -278,11 +284,24 @@ private fun BannerEditorDialog(
   )
 
   val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-    if (uri != null) imageUrl = uri.toString()
+    if (uri == null) return@rememberLauncherForActivityResult
+    scope.launch {
+      isUploadingBanner = true
+      uploadError = null
+      val res = repository.uploadImageToCloudStorage(uri, "banners", "banner")
+      isUploadingBanner = false
+      res.onSuccess { uploadedUrl ->
+        imageUrl = uploadedUrl
+        Toast.makeText(context, "Banner image uploaded to cloud storage", Toast.LENGTH_SHORT).show()
+      }.onFailure { err ->
+        uploadError = err.message ?: "Failed to upload banner image"
+        Toast.makeText(context, uploadError, Toast.LENGTH_SHORT).show()
+      }
+    }
   }
 
   AlertDialog(
-    onDismissRequest = onDismiss,
+    onDismissRequest = { if (!isUploadingBanner) onDismiss() },
     containerColor = DarkSurfaceElevated,
     title = { Text(if (initial == null) "Create Home Banner" else "Edit Home Banner", color = TextPrimary, fontWeight = FontWeight.Bold) },
     text = {
@@ -300,12 +319,29 @@ private fun BannerEditorDialog(
           }
         }
         item {
-          Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
-              Text("Pick Image", fontSize = 11.sp)
+          Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              OutlinedButton(
+                enabled = !isUploadingBanner,
+                onClick = { imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                modifier = Modifier.heightIn(min = 48.dp)
+              ) {
+                Text(if (isUploadingBanner) "Uploading..." else "Pick & Upload Image", fontSize = 11.sp)
+              }
+              if (imageUrl.isNotBlank() && !isUploadingBanner) {
+                TextButton(onClick = { imageUrl = ""; uploadError = null }) { Text("Clear", color = LivoRose, fontSize = 11.sp) }
+              }
             }
-            if (imageUrl.isNotBlank()) {
-              TextButton(onClick = { imageUrl = "" }) { Text("Clear", color = LivoRose, fontSize = 11.sp) }
+            if (imageUrl.isNotBlank() && !imageUrl.startsWith("content://")) {
+              LivoMediaImage(
+                model = imageUrl,
+                contentDescription = "Banner Preview",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxWidth().height(72.dp).clip(RoundedCornerShape(10.dp))
+              )
+            }
+            uploadError?.let { err ->
+              Text(err, color = LivoRose, fontSize = 10.5.sp)
             }
           }
         }
@@ -321,7 +357,7 @@ private fun BannerEditorDialog(
           OutlinedTextField(
             value = targetValue,
             onValueChange = { targetValue = it },
-            label = { Text("Target (vip_center, rankings, Room ID, Livo ID, or info)") },
+            label = { Text("Target (vip_center, rankings, Room ID, MILO ID, or info)") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
           )
@@ -399,7 +435,7 @@ private fun ManagerBannerPermissionDialog(
           OutlinedTextField(
             value = livoIdInput,
             onValueChange = { livoIdInput = it.filter(Char::isDigit) },
-            label = { Text("Manager Livo ID") },
+            label = { Text("Manager MILO ID") },
             singleLine = true,
             modifier = Modifier.weight(1f)
           )
@@ -420,7 +456,7 @@ private fun ManagerBannerPermissionDialog(
             ) {
               Column {
                 Text(mgr.nickname, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                Text("Livo ID: ${mgr.livoId}", color = TextTertiary, fontSize = 10.sp)
+                Text("MILO ID: ${mgr.livoId}", color = TextTertiary, fontSize = 10.sp)
               }
               Switch(checked = allowed, onCheckedChange = { onTogglePermission(mgr.livoId, it) })
             }

@@ -4,6 +4,7 @@ import com.example.data.local.LivoDatabase
 import com.example.data.model.*
 import com.example.data.remote.cloud.LivoCloudWriters
 import com.example.data.remote.cloud.*
+import com.example.ui.components.WealthCharmBadgeCatalog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.withContext
@@ -26,6 +27,8 @@ class CharmWealthLevelEngine(
   fun observeSettings(): Flow<LevelSystemSettingsEntity> = dao.observeLevelSystemSettings().map { it ?: LevelSystemSettingsEntity() }
   fun observeUserProgress(userId: String): Flow<UserLevelProgressEntity> =
     dao.observeUserLevelProgress(userId).map { it ?: UserLevelProgressEntity(userId = userId) }
+  fun observeAllProgressMap(): Flow<Map<String, UserLevelProgressEntity>> =
+    dao.observeAllUserLevelProgress().map { list -> list.associateBy { it.userId } }
   fun observeTopCharmProgress(): Flow<List<UserLevelProgressEntity>> = dao.observeTopCharmProgress()
   fun observeTopWealthProgress(): Flow<List<UserLevelProgressEntity>> = dao.observeTopWealthProgress()
   fun observeUserLevelHistory(userId: String): Flow<List<LevelHistoryEntryEntity>> = dao.observeUserLevelHistory(userId)
@@ -74,36 +77,35 @@ class CharmWealthLevelEngine(
   }
 
   fun tierPaletteForLevel(level: Int, systemType: String): TierVisualSpec {
-    val iconPrefix = if (systemType == "CHARM") {
-      when {
-        level >= 90 -> "👑"
-        level >= 75 -> "🔱"
-        level >= 60 -> "💎"
-        level >= 45 -> "💠"
-        level >= 30 -> "🥇"
-        level >= 15 -> "🥈"
-        else -> "✨"
-      }
-    } else {
-      when {
-        level >= 90 -> "🐉"
-        level >= 75 -> "👑"
-        level >= 60 -> "💎"
-        level >= 45 -> "🛡️"
-        level >= 30 -> "🪙"
-        level >= 15 -> "🥈"
-        else -> "🥉"
+    val tier = WealthCharmBadgeCatalog.tierFor(level, systemType)
+    return TierVisualSpec(
+      tierName = tier.tierName,
+      badgeIcon = tier.legacyEmoji,
+      primaryColorHex = tier.primaryHex,
+      secondaryColorHex = tier.secondaryHex
+    )
+  }
+
+  fun calculateLevelFromExp(
+    exp: Long,
+    configs: List<LevelTierConfigEntity>,
+    maxLevel: Int = 100
+  ): Int {
+    val safeExp = exp.coerceAtLeast(0L)
+    val safeMax = maxLevel.coerceIn(1, 100)
+    if (configs.isNotEmpty()) {
+      return (configs.filter { it.level <= safeMax && it.requiredPoints <= safeExp }
+        .maxOfOrNull { it.level } ?: 1).coerceIn(1, safeMax)
+    }
+    var resolved = 1
+    for (lvl in 1..safeMax) {
+      if (WealthCharmBadgeCatalog.requiredExpForLevel(lvl) <= safeExp) {
+        resolved = lvl
+      } else {
+        break
       }
     }
-    return when {
-      level >= 90 -> TierVisualSpec("Legendary", iconPrefix, 0xFFF43F5E, 0xFFF59E0B)
-      level >= 75 -> TierVisualSpec("Royal", iconPrefix, 0xFF9333EA, 0xFFF59E0B)
-      level >= 60 -> TierVisualSpec("Diamond", iconPrefix, 0xFF06B6D4, 0xFF3B82F6)
-      level >= 45 -> TierVisualSpec("Platinum", iconPrefix, 0xFF38BDF8, 0xFF818CF8)
-      level >= 30 -> TierVisualSpec("Gold", iconPrefix, 0xFFF59E0B, 0xFFFDE047)
-      level >= 15 -> TierVisualSpec("Silver", iconPrefix, 0xFFCBD5E1, 0xFF94A3B8)
-      else -> TierVisualSpec("Bronze", iconPrefix, 0xFFB45309, 0xFFD97706)
-    }
+    return resolved
   }
 
   data class TierVisualSpec(
@@ -169,11 +171,14 @@ class CharmWealthLevelEngine(
       userAvatar = user.avatarUrl
     )
 
+    if (sourceType != "ADMIN_ADJUST" && pointsDelta < 0L) {
+      return@withContext Result.failure(SecurityException("Experience points cannot be reduced by client events."))
+    }
     val oldPoints = if (systemType == "CHARM") current.charmPoints else current.wealthPoints
     val oldLevel = if (systemType == "CHARM") current.charmLevel else current.wealthLevel
     val newPoints = (oldPoints + pointsDelta).coerceAtLeast(0L)
     val maxLevel = settings.maxLevel.coerceIn(1, 100)
-    val newLevel = (configs.filter { it.level <= maxLevel && it.requiredPoints <= newPoints }.maxOfOrNull { it.level } ?: 1).coerceIn(1, maxLevel)
+    val newLevel = calculateLevelFromExp(newPoints, configs, maxLevel)
 
     val now = System.currentTimeMillis()
     val updated = if (systemType == "CHARM") {

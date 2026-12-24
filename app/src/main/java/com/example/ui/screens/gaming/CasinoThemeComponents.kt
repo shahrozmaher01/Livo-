@@ -111,26 +111,21 @@ fun LivoCrownBrandLogo(
     Box(
       contentAlignment = Alignment.Center,
       modifier = Modifier
-        .size(40.dp)
+        .size(42.dp)
         .clip(RoundedCornerShape(12.dp))
-        .background(
-          Brush.radialGradient(
-            listOf(Color(0xFF3E136B), Color(0xFF160726))
-          )
-        )
         .border(1.4.dp, CasinoColors.GoldVerticalGradient, RoundedCornerShape(12.dp))
     ) {
-      Icon(
-        painter = painterResource(id = R.drawable.ic_crown),
-        contentDescription = "LIVO Golden Crown",
-        tint = CasinoColors.GoldBright,
-        modifier = Modifier.size(24.dp)
+      Image(
+        painter = painterResource(id = R.drawable.ic_milo_logo_compact),
+        contentDescription = "MILO Official Logo",
+        contentScale = ContentScale.Crop,
+        modifier = Modifier.fillMaxSize()
       )
     }
     Spacer(modifier = Modifier.width(8.dp))
     Column {
       Text(
-        text = "LIVO",
+        text = "MILO",
         fontFamily = CinzelDisplayFont,
         color = CasinoColors.GoldBright,
         fontSize = 20.sp,

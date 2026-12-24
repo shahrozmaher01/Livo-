@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Livo"
+rootProject.name = "MILO"
 
 include(":app")

@@ -380,7 +380,7 @@ class CpEngine(
     val actor = requireAuthorizedCpAdmin().getOrElse { return@withContext Result.failure(it) }
     if (deltaCp == 0L) return@withContext Result.failure(IllegalArgumentException("Adjustment cannot be 0"))
     val target = database.userDao().getUserByLivoId(targetLivoId)
-      ?: return@withContext Result.failure(IllegalArgumentException("User not found for Livo ID $targetLivoId"))
+      ?: return@withContext Result.failure(IllegalArgumentException("User not found for MILO ID $targetLivoId"))
 
     val configs = dao.getCpLevelConfigs()
     val existing = dao.getCpProfile(target.id) ?: CpProfileEntity(

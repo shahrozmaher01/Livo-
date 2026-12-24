@@ -63,7 +63,7 @@ fun SuperAdminUserManagementView(
     item {
       EnterpriseSectionBanner(
         title = "Module 2 — User Management",
-        subtitle = "Search by Livo ID, name, or email. Edit profiles, verify badges, assign levels/roles, ban/suspend/restore, and manage social connections.",
+        subtitle = "Search by MILO ID, name, or email. Edit profiles, verify badges, assign levels/roles, ban/suspend/restore, and manage social connections.",
         badgeText = "${allUsers.size} USERS",
         icon = Icons.Default.People
       )
@@ -73,7 +73,7 @@ fun SuperAdminUserManagementView(
       OutlinedTextField(
         value = searchQuery,
         onValueChange = { searchQuery = it },
-        label = { Text("Search LIVO ID, Name, or Email") },
+        label = { Text("Search MILO ID, Name, or Email") },
         leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search users") },
         singleLine = true,
         colors = enterpriseTextFieldColors(),
@@ -124,7 +124,7 @@ fun SuperAdminUserManagementView(
                       Icon(Icons.Default.Verified, contentDescription = "Verified", tint = EnterpriseColors.Sky, modifier = Modifier.size(15.dp))
                     }
                   }
-                  Text("LIVO ${u.livoId} • Lv.${u.level} • ${u.role.displayName}", color = EnterpriseColors.GoldBright, fontSize = 11.sp)
+                  Text("MILO ${u.livoId} • Lv.${u.level} • ${u.role.displayName}", color = EnterpriseColors.GoldBright, fontSize = 11.sp)
                   Text("${u.countryFlag} ${u.email.ifBlank { "No email" }}", color = EnterpriseColors.TextMuted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
               }
@@ -219,7 +219,7 @@ fun SuperAdminUserManagementView(
       title = { Text(if (target.isBanned) "Unban ${target.nickname}?" else "Ban ${target.nickname}?", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold) },
       text = {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-          Text("Target LIVO ID: ${target.livoId}", color = EnterpriseColors.TextMuted, fontSize = 12.sp)
+          Text("Target MILO ID: ${target.livoId}", color = EnterpriseColors.TextMuted, fontSize = 12.sp)
           OutlinedTextField(value = reason, onValueChange = { reason = it }, label = { Text("Reason (Audit Logged)") }, colors = enterpriseTextFieldColors(), modifier = Modifier.fillMaxWidth())
         }
       },
@@ -558,7 +558,7 @@ fun SuperAdminRoomManagementView(repository: LivoRepository) {
           item {
             OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Room Title") }, colors = enterpriseTextFieldColors(), modifier = Modifier.fillMaxWidth())
             Spacer(modifier = Modifier.height(6.dp))
-            OutlinedTextField(value = ownerIdText, onValueChange = { ownerIdText = it.filter(Char::isDigit) }, label = { Text("Owner LIVO ID (Optional)") }, colors = enterpriseTextFieldColors(), modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(value = ownerIdText, onValueChange = { ownerIdText = it.filter(Char::isDigit) }, label = { Text("Owner MILO ID (Optional)") }, colors = enterpriseTextFieldColors(), modifier = Modifier.fillMaxWidth())
             Spacer(modifier = Modifier.height(6.dp))
             OutlinedTextField(value = announcement, onValueChange = { announcement = it }, label = { Text("Announcement") }, colors = enterpriseTextFieldColors(), modifier = Modifier.fillMaxWidth())
           }
@@ -634,7 +634,7 @@ fun SuperAdminRoomManagementView(repository: LivoRepository) {
       title = { Text("Reassign Owner (#${room.roomNumber})", color = EnterpriseColors.GoldBright, fontWeight = FontWeight.Bold) },
       text = {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-          OutlinedTextField(value = newOwnerText, onValueChange = { newOwnerText = it.filter(Char::isDigit) }, label = { Text("New Owner LIVO ID") }, colors = enterpriseTextFieldColors())
+          OutlinedTextField(value = newOwnerText, onValueChange = { newOwnerText = it.filter(Char::isDigit) }, label = { Text("New Owner MILO ID") }, colors = enterpriseTextFieldColors())
           OutlinedTextField(value = reason, onValueChange = { reason = it }, label = { Text("Reason") }, colors = enterpriseTextFieldColors())
         }
       },
@@ -750,7 +750,7 @@ private fun RoomSeatsAndChatDialog(room: RoomEntity, repository: LivoRepository,
           }
           1 -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-              OutlinedTextField(value = modLivoInput, onValueChange = { modLivoInput = it.filter(Char::isDigit) }, label = { Text("User LIVO ID") }, colors = enterpriseTextFieldColors(), modifier = Modifier.weight(1f))
+              OutlinedTextField(value = modLivoInput, onValueChange = { modLivoInput = it.filter(Char::isDigit) }, label = { Text("User MILO ID") }, colors = enterpriseTextFieldColors(), modifier = Modifier.weight(1f))
               Button(
                 onClick = {
                   val id = modLivoInput.toLongOrNull() ?: return@Button

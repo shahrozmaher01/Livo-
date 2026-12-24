@@ -59,7 +59,6 @@ fun LivoGamingHubScreen(
   repository: LivoRepository,
   onOpenDragonTiger: () -> Unit,
   onOpenTeenPatti: () -> Unit,
-  onOpenCasinoHub: () -> Unit,
   onOpenArcadeGame: (ArcadeGameId) -> Unit = {},
   onBackToSocialHome: () -> Unit
 ) {
@@ -156,7 +155,6 @@ fun LivoGamingHubScreen(
             onProfileClick = { selectedTab = GamingTab.PROFILE },
             onOpenDragonTiger = onOpenDragonTiger,
             onOpenTeenPatti = onOpenTeenPatti,
-            onOpenCasinoHub = onOpenCasinoHub,
             onOpenArcadeGame = onOpenArcadeGame,
             onBackToVoiceRooms = onBackToSocialHome
           )
@@ -421,7 +419,6 @@ private fun GamingHomeTabContent(
   onProfileClick: () -> Unit,
   onOpenDragonTiger: () -> Unit,
   onOpenTeenPatti: () -> Unit,
-  onOpenCasinoHub: () -> Unit,
   onOpenArcadeGame: (ArcadeGameId) -> Unit,
   onBackToVoiceRooms: () -> Unit
 ) {
@@ -451,7 +448,7 @@ private fun GamingHomeTabContent(
           ) {
             Icon(
               imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-              contentDescription = "Back to LIVO Voice Rooms",
+              contentDescription = "Back to MILO Voice Rooms",
               tint = CasinoColors.GoldBright,
               modifier = Modifier.size(18.dp)
             )
@@ -579,7 +576,7 @@ private fun GamingHomeTabContent(
           letterSpacing = 1.5.sp
         )
         Text(
-          text = "6 Playable Modes",
+          text = "8 Playable Games",
           color = CasinoColors.MutedText,
           fontSize = 11.sp,
           fontWeight = FontWeight.SemiBold
@@ -613,20 +610,9 @@ private fun GamingHomeTabContent(
       )
     }
 
-    // 3. CASINO GAMES Card
-    item {
-      FeaturedGameBannerCard(
-        title = "CASINO GAMES",
-        subtitle = "Slots • Lucky Wheel • Roulette • Blackjack",
-        tag = "4 VIP GAMES",
-        accentColor = CasinoColors.NeonPurple,
-        imageRes = R.drawable.img_game_casino_suite,
-        testTag = "game_card_casino_games",
-        onClick = onOpenCasinoHub
-      )
-    }
+    // Casino Games Hub intentionally removed per product update
 
-    // 4. LIVO FREE-PLAY ARCADE (7 ORIGINAL GAMES)
+    // 3. LIVO GAMES (6 ARENA & WHEEL GAMES)
     item {
       Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -647,7 +633,7 @@ private fun GamingHomeTabContent(
           border = BorderStroke(0.8.dp, CasinoColors.EmeraldWin.copy(alpha = 0.65f))
         ) {
           Text(
-            text = "7 GAMES • NO WAGERING",
+            text = "6 GAMES • REAL WALLET",
             color = CasinoColors.EmeraldWin,
             fontSize = 9.5.sp,
             fontWeight = FontWeight.Bold,
@@ -1193,7 +1179,7 @@ private fun GamingSupportTabContent(
   var expandedFaq by remember { mutableStateOf<Int?>(0) }
 
   val faqs = listOf(
-    "Are these real-money casino games?" to "No. LIVO Gaming uses virtual demo coins strictly for entertainment. There are no real-money deposits, withdrawals, or payment processing.",
+    "Are these real-money casino games?" to "No. MILO Gaming uses virtual demo coins strictly for entertainment. There are no real-money deposits, withdrawals, or payment processing.",
     "How do Dragon Tiger rules work?" to "Two cards are dealt: Dragon (Red) and Tiger (Blue). Ace is lowest (1) and King is highest (13). Higher card wins 1:1. Tie pays 8:1 and refunds 50% of Dragon/Tiger bets.",
     "How do Teen Patti rankings work?" to "From highest to lowest: Trail (Three of a Kind), Pure Sequence (A-K-Q > A-2-3), Sequence, Color (Flush), Pair, and High Card.",
     "How do I get more demo coins?" to "Claim your Daily Bonus every 24 hours, or tap + Demo Coins on the Home screen or Wallet tab anytime for free virtual coins."

@@ -103,7 +103,7 @@ fun OfficialArcadeGamesAdminView(repository: LivoRepository) {
           FilterChip(
             selected = selectedGame == g,
             onClick = { selectedGame = g },
-            label = { Text("${g.emoji} ${g.defaultTitle.removePrefix("LIVO ")}", fontSize = 10.5.sp) },
+            label = { Text("${g.emoji} ${g.defaultTitle.removePrefix("MILO ")}", fontSize = 10.5.sp) },
             modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("arcade_admin_chip_${g.id}")
           )
         }

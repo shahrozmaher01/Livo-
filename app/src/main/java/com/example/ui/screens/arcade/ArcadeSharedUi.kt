@@ -37,7 +37,6 @@ import kotlinx.coroutines.delay
 fun arcadeDrawableRes(gameId: ArcadeGameId): Int = when (gameId) {
   ArcadeGameId.ROULETTE -> R.drawable.arcade_livo_roulette
   ArcadeGameId.ROCKET_FLIGHT -> R.drawable.arcade_livo_rocket
-  ArcadeGameId.OCEAN_HUNT -> R.drawable.arcade_livo_ocean
   ArcadeGameId.GLORY_CUP -> R.drawable.arcade_livo_glory_cup
   ArcadeGameId.ANIMAL_WHEEL -> R.drawable.arcade_livo_animal_wheel
   ArcadeGameId.FRUIT_WHEEL -> R.drawable.arcade_livo_fruit_wheel

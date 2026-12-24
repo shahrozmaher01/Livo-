@@ -25,7 +25,7 @@ sealed class UiState<out T> {
 
 sealed class AccountSyncState {
   data object Idle : AccountSyncState()
-  data class Syncing(val stage: String = "Connecting to Livo cloud...") : AccountSyncState()
+  data class Syncing(val stage: String = "Connecting to MILO cloud...") : AccountSyncState()
   data class Error(
     val stage: String,
     val errorCode: String,

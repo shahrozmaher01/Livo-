@@ -1,0 +1,26 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+  xmlns:aapt="http://schemas.android.com/aapt"
+  android:width="48dp"
+  android:height="48dp"
+  android:viewportWidth="64"
+  android:viewportHeight="64">
+  <!-- Tier 11 (100): Final Special Celestial Purple/Gold Phoenix Heart -->
+  <path android:pathData="M16,15 L21,3 L27,10 L32,1 L37,10 L43,3 L48,15 Z" android:fillColor="#FDE047" android:strokeWidth="1.1" android:strokeColor="#581C87"/>
+  <path android:pathData="M32,4 L34.5,8.5 L32,12 L29.5,8.5 Z" android:fillColor="#E879F9"/>
+  <path android:pathData="M16,21 L0,7 L6,24 L0,35 L8,47 L16,51 L22,47 Z" android:fillColor="#FDE047" android:strokeWidth="1.1" android:strokeColor="#6B21A8"/>
+  <path android:pathData="M48,21 L64,7 L58,24 L64,35 L56,47 L48,51 L42,47 Z" android:fillColor="#FDE047" android:strokeWidth="1.1" android:strokeColor="#6B21A8"/>
+  <path android:pathData="M16,26 L6,18 L10,31 L5,40 L14,45 L18,41 Z" android:fillColor="#C026D3"/>
+  <path android:pathData="M48,26 L58,18 L54,31 L59,40 L50,45 L46,41 Z" android:fillColor="#C026D3"/>
+  <path android:pathData="M32,57 C13,44 10,29 14,20 C18,12 28,13 32,21 C36,13 46,12 50,20 C54,29 51,44 32,57 Z" android:strokeWidth="2.1" android:strokeColor="#FDE047">
+    <aapt:attr name="android:fillColor">
+      <gradient android:startX="16" android:startY="14" android:endX="48" android:endY="55" android:type="linear">
+        <item android:offset="0" android:color="#FEF08A"/>
+        <item android:offset="0.4" android:color="#D946EF"/>
+        <item android:offset="1" android:color="#581C87"/>
+      </gradient>
+    </aapt:attr>
+  </path>
+  <path android:pathData="M32,49 C20,40 17,30 20,24 C23,19 29,20 32,26 C35,20 41,19 44,24 C47,30 44,40 32,49 Z" android:fillColor="#F5D0FE" android:fillAlpha="0.42"/>
+  <path android:pathData="M21,47 L32,60 L43,47 L39,44 L32,52 L25,44 Z" android:fillColor="#FDE047" android:strokeWidth="1" android:strokeColor="#581C87"/>
+  <path android:pathData="M21,22 C23,19 27,19 29,22 C26,23 23,25 21,28 Z" android:fillColor="#FFFFFF" android:fillAlpha="0.78"/>
+</vector>

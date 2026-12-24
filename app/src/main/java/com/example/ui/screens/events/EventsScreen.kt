@@ -39,7 +39,7 @@ fun EventsScreen(
           .statusBarsPadding()
       ) {
         LivoTopBar(
-          title = "Livo Events & Festivals",
+          title = "MILO Events & Festivals",
           onBackClick = onBackClick,
           actions = {
             LivoBrandLogo(size = 30.dp, showGlow = false)
@@ -92,7 +92,7 @@ fun EventsScreen(
 
             Column(modifier = Modifier.padding(16.dp)) {
               Text(
-                text = "Livo Summer Voice Carnival",
+                text = "MILO Summer Voice Carnival",
                 color = primaryText,
                 fontWeight = FontWeight.Bold,
                 fontSize = 18.sp

@@ -102,7 +102,7 @@ fun OfficialPanelDistributionView(
           OutlinedTextField(
             value = searchQuery,
             onValueChange = { searchQuery = it },
-            placeholder = { Text("Search by LIVO ID, Nickname, or Email...") },
+            placeholder = { Text("Search by MILO ID, Nickname, or Email...") },
             leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = Color(0xFF94A3B8)) },
             trailingIcon = {
               if (searchQuery.isNotEmpty()) {
@@ -223,7 +223,7 @@ fun OfficialPanelDistributionView(
                 Spacer(modifier = Modifier.width(10.dp))
                 Column {
                   Text(assignment.userName, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                  Text("LIVO ID: ${assignment.userLivoId} • ${assignment.roleName}", color = Color(0xFF94A3B8), fontSize = 11.sp)
+                  Text("MILO ID: ${assignment.userLivoId} • ${assignment.roleName}", color = Color(0xFF94A3B8), fontSize = 11.sp)
                 }
               }
 

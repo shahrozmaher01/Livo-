@@ -187,7 +187,7 @@ fun OwnerAuthSecurityAdminView(repository: LivoRepository) {
           AuthMethodToggleRow("WhatsApp OTP", settings.enableWhatsAppOtp) { v ->
             scope.launch { repository.multiAuth.saveAuthSettings(settings.copy(enableWhatsAppOtp = v)) }
           }
-          AuthMethodToggleRow("Livo ID + Password", settings.enableLivoIdPassword) { v ->
+          AuthMethodToggleRow("MILO ID + Password", settings.enableLivoIdPassword) { v ->
             scope.launch { repository.multiAuth.saveAuthSettings(settings.copy(enableLivoIdPassword = v)) }
           }
 

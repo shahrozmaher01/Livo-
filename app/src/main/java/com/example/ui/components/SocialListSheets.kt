@@ -233,12 +233,14 @@ fun SocialListSheet(
           }
         }
       } else {
+        val levelProgressMap by repository.charmWealthLevels.observeAllProgressMap().collectAsState(initial = emptyMap())
         LazyColumn(
           verticalArrangement = Arrangement.spacedBy(8.dp),
           modifier = Modifier.fillMaxWidth()
         ) {
           if (listType == SocialListType.VISITORS) {
             items(visits, key = { it.id }) { visit ->
+              val vProg = levelProgressMap[visit.visitorUserId]
               Surface(
                 shape = RoundedCornerShape(14.dp),
                 color = themeState.cardColor,
@@ -271,7 +273,7 @@ fun SocialListSheet(
                   Spacer(modifier = Modifier.width(12.dp))
                   Column(modifier = Modifier.weight(1f)) {
                     Text(
-                      text = visit.visitorName.ifBlank { "Livo User" },
+                      text = visit.visitorName.ifBlank { "MILO User" },
                       color = themeState.textPrimary,
                       fontSize = 14.sp,
                       fontWeight = FontWeight.SemiBold,
@@ -284,6 +286,11 @@ fun SocialListSheet(
                         color = themeState.textSecondary,
                         fontSize = 11.sp
                       )
+                    }
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                      WealthLevelBadge(level = vProg?.wealthLevel ?: 1, compact = true)
+                      CharmLevelBadge(level = vProg?.charmLevel ?: 1, compact = true)
                     }
                   }
                   Text(
@@ -319,7 +326,7 @@ fun SocialListSheet(
                   Spacer(modifier = Modifier.width(12.dp))
                   Column(modifier = Modifier.weight(1f)) {
                     Text(
-                      text = entry.nickname.ifBlank { "Livo User" },
+                      text = entry.nickname.ifBlank { "MILO User" },
                       color = themeState.textPrimary,
                       fontSize = 14.sp,
                       fontWeight = FontWeight.SemiBold,
@@ -332,7 +339,13 @@ fun SocialListSheet(
                       fontSize = 11.sp
                     )
                   }
-                  LevelBadge(level = entry.level)
+                  val entryProg = levelProgressMap[entry.id]
+                  Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                      WealthLevelBadge(level = entryProg?.wealthLevel ?: 1, compact = true)
+                      CharmLevelBadge(level = entryProg?.charmLevel ?: 1, compact = true)
+                    }
+                  }
                 }
               }
             }

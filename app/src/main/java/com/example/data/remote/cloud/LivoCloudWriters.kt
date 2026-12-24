@@ -484,7 +484,7 @@ class LivoCloudWriters(
       .collection("notifications").document(docId)
     val payload = mapOf(
       "userId" to targetId,
-      "title" to notif.title.take(120).ifBlank { "Livo Notice" },
+      "title" to notif.title.take(120).ifBlank { "MILO Notice" },
       "content" to notif.content.take(500).ifBlank { " " },
       "type" to notif.type.take(32).ifBlank { "SYSTEM" },
       "targetType" to notif.targetType.take(40),

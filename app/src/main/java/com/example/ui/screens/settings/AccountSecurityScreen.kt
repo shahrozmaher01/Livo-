@@ -128,7 +128,7 @@ fun AccountSecurityScreen(
               fontSize = 15.sp
             )
             Text(
-              text = "Use your password with Livo ID (${currentUser?.livoId ?: 0}), Email, or verified Phone Number. Passwords require 8+ chars with a letter and number/symbol.",
+              text = "Use your password with MILO ID (${currentUser?.livoId ?: 0}), Email, or verified Phone Number. Passwords require 8+ chars with a letter and number/symbol.",
               color = MaterialTheme.colorScheme.onSurfaceVariant,
               fontSize = 12.sp
             )

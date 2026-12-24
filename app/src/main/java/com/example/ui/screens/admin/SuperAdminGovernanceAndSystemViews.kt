@@ -139,7 +139,7 @@ fun SuperAdminNotificationsView(repository: LivoRepository) {
     item {
       EnterpriseSectionBanner(
         title = "Module 15 — Notifications",
-        subtitle = "Dispatch targeted notifications to all registered users, specific admin/host roles, or an individual Livo ID.",
+        subtitle = "Dispatch targeted notifications to all registered users, specific admin/host roles, or an individual MILO ID.",
         badgeText = "BROADCAST",
         icon = Icons.Default.NotificationsActive
       )
@@ -150,7 +150,7 @@ fun SuperAdminNotificationsView(repository: LivoRepository) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
           Text("Target Audience", color = EnterpriseColors.GoldBright, fontWeight = FontWeight.Bold, fontSize = 13.sp)
           Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("ALL" to "All Users", "ROLE" to "By Role", "USER" to "Single Livo ID").forEach { (m, lbl) ->
+            listOf("ALL" to "All Users", "ROLE" to "By Role", "USER" to "Single MILO ID").forEach { (m, lbl) ->
               FilterChip(selected = targetMode == m, onClick = { targetMode = m }, label = { Text(lbl, fontSize = 11.sp) })
             }
           }
@@ -161,7 +161,7 @@ fun SuperAdminNotificationsView(repository: LivoRepository) {
               }
             }
           } else if (targetMode == "USER") {
-            OutlinedTextField(value = targetLivoText, onValueChange = { targetLivoText = it.filter(Char::isDigit) }, label = { Text("Recipient LIVO ID") }, colors = enterpriseTextFieldColors(), modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(value = targetLivoText, onValueChange = { targetLivoText = it.filter(Char::isDigit) }, label = { Text("Recipient MILO ID") }, colors = enterpriseTextFieldColors(), modifier = Modifier.fillMaxWidth())
           }
           OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Notification Title") }, colors = enterpriseTextFieldColors(), modifier = Modifier.fillMaxWidth().testTag("sa_notif_title_input"))
           OutlinedTextField(value = content, onValueChange = { content = it }, label = { Text("Message Body") }, maxLines = 4, colors = enterpriseTextFieldColors(), modifier = Modifier.fillMaxWidth().testTag("sa_notif_body_input"))

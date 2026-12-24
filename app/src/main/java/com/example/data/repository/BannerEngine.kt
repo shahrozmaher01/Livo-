@@ -24,7 +24,7 @@ class BannerEngine(
       dao.upsertBanner(
         HomeBannerEntity(
           id = "banner_livo_vip_royalty",
-          title = "Livo VIP Royalty 1–7",
+          title = "MILO VIP Royalty 1–7",
           subtitle = "Unlock Crown Frames, Entrance Effects & Priority Perks",
           badgeText = "VIP CENTER",
           imageUrl = "",
@@ -244,7 +244,7 @@ class BannerEngine(
       return@withContext Result.failure(IllegalStateException("Only Official can assign or revoke Manager banner permissions"))
     }
     val manager = database.userDao().getUserByLivoId(managerLivoId)
-      ?: return@withContext Result.failure(IllegalArgumentException("No user found with Livo ID $managerLivoId"))
+      ?: return@withContext Result.failure(IllegalArgumentException("No user found with MILO ID $managerLivoId"))
     if (manager.role != UserRole.MANAGER && manager.role != UserRole.OFFICIAL) {
       return@withContext Result.failure(IllegalArgumentException("User ${manager.nickname} must hold Manager role first"))
     }

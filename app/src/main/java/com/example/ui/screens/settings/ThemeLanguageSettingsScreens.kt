@@ -159,7 +159,7 @@ fun ThemeCustomizationScreen(
                 scope.launch {
                   val res = repository.themeAndLanguage.resetThemeToDefault()
                   res.onSuccess {
-                    Toast.makeText(context, "Reset to default Livo theme", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "Reset to default MILO theme", Toast.LENGTH_SHORT).show()
                   }.onFailure { err ->
                     Toast.makeText(context, err.message ?: "Reset failed", Toast.LENGTH_SHORT).show()
                   }
@@ -174,7 +174,7 @@ fun ThemeCustomizationScreen(
       }
 
       item {
-        Text("Livo Theme Store", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = MaterialTheme.colorScheme.onBackground)
+        Text("MILO Theme Store", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = MaterialTheme.colorScheme.onBackground)
       }
 
       items(presets, key = { it.themeId }) { preset ->

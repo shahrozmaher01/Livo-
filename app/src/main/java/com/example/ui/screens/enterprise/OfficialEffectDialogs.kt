@@ -763,7 +763,7 @@ internal fun EntryEffectEditorDialog(
                 label = {
                   Text(
                     when (targetType) {
-                      EntryEffectTargetType.USER_ID -> "User ID or Livo ID"
+                      EntryEffectTargetType.USER_ID -> "User ID or MILO ID"
                       EntryEffectTargetType.VIP -> "Min VIP Level (1-7)"
                       EntryEffectTargetType.LEVEL -> "Min User Level"
                       else -> "Role (e.g. MANAGER, SUPER_ADMIN, BD)"

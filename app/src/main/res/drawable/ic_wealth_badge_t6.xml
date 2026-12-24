@@ -1,0 +1,25 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+  xmlns:aapt="http://schemas.android.com/aapt"
+  android:width="48dp"
+  android:height="48dp"
+  android:viewportWidth="64"
+  android:viewportHeight="64">
+  <!-- Tier 6 (50-59): Purple amethyst winged shield -->
+  <path android:pathData="M21,13 L25,5 L32,10 L39,5 L43,13 Z" android:fillColor="#E9D5FF" android:strokeWidth="1" android:strokeColor="#6B21A8"/>
+  <path android:pathData="M18,20 L2,12 L8,25 L2,35 L16,41 Z" android:fillColor="#F3E8FF" android:strokeWidth="1" android:strokeColor="#7E22CE"/>
+  <path android:pathData="M46,20 L62,12 L56,25 L62,35 L48,41 Z" android:fillColor="#F3E8FF" android:strokeWidth="1" android:strokeColor="#7E22CE"/>
+  <path android:pathData="M18,25 L8,20 L12,30 L17,36 Z" android:fillColor="#A855F7"/>
+  <path android:pathData="M46,25 L56,20 L52,30 L47,36 Z" android:fillColor="#A855F7"/>
+  <path android:pathData="M32,11 L50,20 L46,43 L32,57 L18,43 L14,20 Z" android:strokeWidth="1.8" android:strokeColor="#4C1D95">
+    <aapt:attr name="android:fillColor">
+      <gradient android:startX="14" android:startY="11" android:endX="50" android:endY="56" android:type="linear">
+        <item android:offset="0" android:color="#E9D5FF"/>
+        <item android:offset="0.48" android:color="#9333EA"/>
+        <item android:offset="1" android:color="#4C1D95"/>
+      </gradient>
+    </aapt:attr>
+  </path>
+  <path android:pathData="M32,17 L44,23 L41,39 L32,49 L23,39 L20,23 Z" android:fillColor="#7E22CE" android:strokeWidth="1.2" android:strokeColor="#FAF5FF"/>
+  <path android:pathData="M32,20 L40,30 L32,43 L24,30 Z" android:fillColor="#D8B4FE"/>
+  <path android:pathData="M32,20 L40,30 L32,30 Z" android:fillColor="#FFFFFF" android:fillAlpha="0.45"/>
+</vector>

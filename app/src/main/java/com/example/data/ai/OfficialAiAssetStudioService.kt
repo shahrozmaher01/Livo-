@@ -252,7 +252,7 @@ class OfficialAiAssetStudioService {
   ): Result<AiAssetSpec> = withContext(Dispatchers.IO) {
     try {
       val prompt = buildString {
-        appendLine("You are the creative director for Livo, a luxury dark-navy voice chat mobile app.")
+        appendLine("You are the creative director for MILO, a luxury dark-navy voice chat mobile app.")
         appendLine("Design a production-ready digital cosmetic asset specification.")
         appendLine("Target Asset Category: $assetCategory")
         appendLine("User Prompt: ${userPrompt.trim()}")
@@ -304,7 +304,7 @@ class OfficialAiAssetStudioService {
   ): Result<AiEmojiSpec> = withContext(Dispatchers.IO) {
     try {
       val prompt = buildString {
-        appendLine("You are designing a cute expressive animated-style voice room reaction emoji sticker for the Livo app.")
+        appendLine("You are designing a cute expressive animated-style voice room reaction emoji sticker for the MILO app.")
         appendLine("Requested Category: $preferredCategory, Access Tier: $preferredAccess")
         appendLine("Prompt: ${userPrompt.trim()}")
         appendLine("Provide crisp JSON matching the schema with an image prompt suitable for a centered sticker icon.")
@@ -322,7 +322,7 @@ class OfficialAiAssetStudioService {
       val json = JSONObject(rawJson)
       Result.success(
         AiEmojiSpec(
-          name = json.optString("name").trim().ifBlank { "Livo Sticker" }.take(36),
+          name = json.optString("name").trim().ifBlank { "MILO Sticker" }.take(36),
           category = json.optString("category").trim().ifBlank { preferredCategory },
           fallbackUnicode = json.optString("fallbackUnicode").trim().ifBlank { "✨" }.take(4),
           accessType = json.optString("accessType").trim().ifBlank { preferredAccess },
@@ -356,7 +356,7 @@ class OfficialAiAssetStudioService {
         }
         text(
           buildString {
-            appendLine("Analyze this Livo voice-chat cosmetic asset for dark-navy mobile UI legibility, glow harmony, and polish.")
+            appendLine("Analyze this MILO voice-chat cosmetic asset for dark-navy mobile UI legibility, glow harmony, and polish.")
             appendLine("Category: $assetCategory | Name: $name | Style: $currentStyle")
             if (description.isNotBlank()) appendLine("Description: $description")
             appendLine("Return concrete feedback, matching animation preset, harmonized colors, duration, and a visual improvement prompt.")
@@ -472,7 +472,7 @@ class OfficialAiAssetStudioService {
       val promptContent = content {
         image(bitmap)
         text(
-          "Analyze this CP Relationship Card reference image for Livo Voice Chat. " +
+          "Analyze this CP Relationship Card reference image for MILO Voice Chat. " +
             "Extract a harmonious royal color palette (primary, secondary, golden border, heart, glow, text, background, gradientStart, gradientEnd), " +
             "a matching animationStyle, and crisp styling summary."
         )
@@ -526,7 +526,7 @@ class OfficialAiAssetStudioService {
     }
     try {
       val sysPrompt = buildString {
-        appendLine("You are designing a DRAFT CP Relationship Card configuration for Livo Lv.$targetLevel.")
+        appendLine("You are designing a DRAFT CP Relationship Card configuration for MILO Lv.$targetLevel.")
         appendLine("User Instruction: ${prompt.trim()}")
         appendLine("Modify ONLY requested aspects:")
         appendLine("- updateColors=$updateColors")

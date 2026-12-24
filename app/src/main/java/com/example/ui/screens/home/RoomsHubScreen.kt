@@ -121,6 +121,17 @@ fun RoomsHubScreen(
           .fillMaxSize()
           .testTag("rooms_hub_screen")
       ) {
+        // Global Floating Lucky Bag (LP) Banner across active rooms
+        item(key = "rooms_hub_lucky_bag_global_banner") {
+          com.example.ui.screens.room.LuckyBagGlobalTopBanner(
+            luckyBagEngine = repository.luckyBagEngine,
+            onClickEvent = { ev ->
+              repository.luckyBagEngine.requestOpenPopup(ev.eventId)
+              onOpenRoom(ev.roomId)
+            }
+          )
+        }
+
         // =========================================================================
         // SECTION 1: COMPACT MY ROOM CARD (Room ID strictly == User ID)
         // =========================================================================

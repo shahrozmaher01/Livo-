@@ -1,0 +1,24 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+  xmlns:aapt="http://schemas.android.com/aapt"
+  android:width="48dp"
+  android:height="48dp"
+  android:viewportWidth="64"
+  android:viewportHeight="64">
+  <!-- Tier 4 (30-39): Purple Heart with violet wings & rose-gold ribbon -->
+  <path android:pathData="M22,16 L26,7 L32,13 L38,7 L42,16 Z" android:fillColor="#F3E8FF" android:strokeWidth="1" android:strokeColor="#6D28D9"/>
+  <path android:pathData="M16,25 L2,18 L8,31 L2,38 L12,46 L21,44 Z" android:fillColor="#F5D0FE" android:strokeWidth="0.9" android:strokeColor="#7E22CE"/>
+  <path android:pathData="M48,25 L62,18 L56,31 L62,38 L52,46 L43,44 Z" android:fillColor="#F5D0FE" android:strokeWidth="0.9" android:strokeColor="#7E22CE"/>
+  <path android:pathData="M16,29 L8,25 L12,35 L18,40 Z" android:fillColor="#A855F7"/>
+  <path android:pathData="M48,29 L56,25 L52,35 L46,40 Z" android:fillColor="#A855F7"/>
+  <path android:pathData="M32,54 C14,42 10,29 14,20 C18,12 28,13 32,21 C36,13 46,12 50,20 C54,29 50,42 32,54 Z" android:strokeWidth="1.8" android:strokeColor="#4C1D95">
+    <aapt:attr name="android:fillColor">
+      <gradient android:startX="16" android:startY="14" android:endX="48" android:endY="52" android:type="linear">
+        <item android:offset="0" android:color="#E9D5FF"/>
+        <item android:offset="0.5" android:color="#9333EA"/>
+        <item android:offset="1" android:color="#5B21B6"/>
+      </gradient>
+    </aapt:attr>
+  </path>
+  <path android:pathData="M21,45 L32,56 L43,45 L39,43 L32,50 L25,43 Z" android:fillColor="#F472B6" android:strokeWidth="0.8" android:strokeColor="#FCE7F3"/>
+  <path android:pathData="M21,22 C23,19 27,19 29,22 C26,23 23,25 21,28 Z" android:fillColor="#FFFFFF" android:fillAlpha="0.72"/>
+</vector>

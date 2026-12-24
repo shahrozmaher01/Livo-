@@ -185,7 +185,7 @@ fun EntryEffectStudioControls(
             OutlinedTextField(
               value = targetValue,
               onValueChange = onTargetValueChange,
-              label = { Text("User ID or 8-digit Livo ID") },
+              label = { Text("User ID or 8-digit MILO ID") },
               colors = enterpriseTextFieldColors(),
               singleLine = true,
               modifier = Modifier.fillMaxWidth().testTag("studio_entry_target_user_input")

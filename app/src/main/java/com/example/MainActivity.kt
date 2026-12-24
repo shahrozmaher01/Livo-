@@ -30,10 +30,12 @@ import com.example.ui.navigation.LivoNavGraph
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import com.example.ui.screens.gaming.CasinoColors
 import com.example.ui.screens.gaming.CinzelDisplayFont
@@ -128,14 +130,14 @@ class MainActivity : ComponentActivity() {
           var isSplashDone by remember { mutableStateOf(false) }
 
           LaunchedEffect(Unit) {
-            delay(80)
+            delay(750)
             isSplashDone = true
           }
 
           LivoThemedBackgroundContainer(modifier = Modifier.fillMaxSize()) {
             AnimatedContent(
               targetState = isSplashDone,
-              transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(160)) },
+              transitionSpec = { fadeIn(tween(260)) togetherWith fadeOut(tween(200)) },
               label = "splash_transition"
             ) { showApp ->
               if (!showApp) {
@@ -174,55 +176,63 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun SplashScreenView() {
+  var visible by remember { mutableStateOf(false) }
+  LaunchedEffect(Unit) { visible = true }
+
+  val scale by animateFloatAsState(
+    targetValue = if (visible) 1f else 0.84f,
+    animationSpec = spring(
+      dampingRatio = Spring.DampingRatioMediumBouncy,
+      stiffness = Spring.StiffnessLow
+    ),
+    label = "milo_splash_scale"
+  )
+  val alpha by animateFloatAsState(
+    targetValue = if (visible) 1f else 0f,
+    animationSpec = tween(durationMillis = 360),
+    label = "milo_splash_alpha"
+  )
+
   Box(
     contentAlignment = Alignment.Center,
     modifier = Modifier
       .fillMaxSize()
       .background(
         Brush.verticalGradient(
-          listOf(Color(0xFF210A3E), Color(0xFF10051F), Color(0xFF06030C))
+          listOf(Color(0xFF1A0638), Color(0xFF0A012B), Color(0xFF050114))
         )
       )
   ) {
     Column(
       horizontalAlignment = Alignment.CenterHorizontally,
-      verticalArrangement = Arrangement.Center
-    ) {
-      Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-          .size(126.dp)
-          .clip(CircleShape)
-          .background(
-            Brush.radialGradient(
-              listOf(Color(0xFF4B167F), Color(0xFF17072B))
-            )
-          )
-          .border(2.2.dp, CasinoColors.GoldVerticalGradient, CircleShape)
-      ) {
-        Icon(
-          painter = painterResource(id = R.drawable.ic_crown),
-          contentDescription = "LIVO Royal Crown",
-          tint = CasinoColors.GoldBright,
-          modifier = Modifier.size(66.dp)
+      verticalArrangement = Arrangement.Center,
+      modifier = Modifier
+        .graphicsLayer(
+          scaleX = scale,
+          scaleY = scale,
+          alpha = alpha
         )
-      }
-      Spacer(modifier = Modifier.height(22.dp))
+    ) {
+      LivoBrandLogo(
+        size = 164.dp,
+        showGlow = true,
+        shape = RoundedCornerShape(34.dp)
+      )
+      Spacer(modifier = Modifier.height(20.dp))
       Text(
-        text = "LIVO",
-        fontFamily = CinzelDisplayFont,
-        color = CasinoColors.GoldBright,
-        fontSize = 38.sp,
+        text = "MILO",
+        color = Color.White,
+        fontSize = 36.sp,
         fontWeight = FontWeight.ExtraBold,
-        letterSpacing = 5.sp
+        letterSpacing = 6.sp
       )
       Spacer(modifier = Modifier.height(6.dp))
       Text(
-        text = "ROYAL GAMING & LIVE VOICE",
-        color = CasinoColors.MutedText,
-        fontSize = 11.sp,
+        text = "LIVE VOICE • GAMES • SOCIAL",
+        color = Color(0xFFC4B5FD),
+        fontSize = 11.5.sp,
         fontWeight = FontWeight.Bold,
-        letterSpacing = 2.sp
+        letterSpacing = 2.2.sp
       )
     }
   }

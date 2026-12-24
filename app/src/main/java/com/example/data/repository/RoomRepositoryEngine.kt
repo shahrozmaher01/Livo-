@@ -1631,7 +1631,7 @@ class RoomRepositoryEngine(
   // ==========================================================================
   fun buildShareRoomPayload(room: RoomEntity): String {
     val deepLink = "livo://room/${room.roomNumber}"
-    return "Join \"${room.title}\" on LIVO Voice Chat!\nRoom ID: ${room.roomNumber}\nOpen directly: $deepLink"
+    return "Join \"${room.title}\" on MILO Voice Chat!\nRoom ID: ${room.roomNumber}\nOpen directly: $deepLink"
   }
 
   // ==========================================================================

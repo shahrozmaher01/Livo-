@@ -84,7 +84,7 @@ fun ReelsScreen(
   val mutualFriends by repository.observeMutualFriends().collectAsState(initial = emptyList())
   val allUsers by repository.observeAllUsers().collectAsState(initial = emptyList())
 
-  var selectedTab by remember { mutableStateOf("LIVO") } // "LIVO" or "Friends"
+  var selectedTab by remember { mutableStateOf("MILO") } // "MILO" or "Friends"
   val mutualFriendIds = remember(mutualFriends) { mutualFriends.map { it.id }.toSet() }
   val displayedReels = remember(reels, selectedTab, mutualFriendIds) {
     when (selectedTab) {
@@ -241,7 +241,7 @@ fun ReelsScreen(
           )
           Spacer(modifier = Modifier.width(6.dp))
           Text(
-            text = "LIVO",
+            text = "MILO",
             color = Color(0xFFF3C775),
             fontSize = 19.sp,
             fontWeight = FontWeight.Bold,
@@ -305,7 +305,7 @@ fun ReelsScreen(
             Box(contentAlignment = Alignment.Center) {
               Icon(
                 imageVector = Icons.Default.Add,
-                contentDescription = "Upload LIVO",
+                contentDescription = "Upload MILO",
                 tint = Color.White,
                 modifier = Modifier.size(20.dp)
               )
@@ -330,17 +330,17 @@ fun ReelsScreen(
           Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
-              .clickable { selectedTab = "LIVO" }
+              .clickable { selectedTab = "MILO" }
               .testTag("livo_feed_tab")
           ) {
             Text(
-              text = "LIVO",
-              color = if (selectedTab == "LIVO") Color.White else Color(0xFF7A7A85),
-              fontWeight = if (selectedTab == "LIVO") FontWeight.Bold else FontWeight.Medium,
+              text = "MILO",
+              color = if (selectedTab == "MILO") Color.White else Color(0xFF7A7A85),
+              fontWeight = if (selectedTab == "MILO") FontWeight.Bold else FontWeight.Medium,
               fontSize = 17.sp
             )
             Spacer(modifier = Modifier.height(3.dp))
-            if (selectedTab == "LIVO") {
+            if (selectedTab == "MILO") {
               Box(
                 modifier = Modifier
                   .width(28.dp)
@@ -439,7 +439,7 @@ fun ReelsScreen(
             Icon(Icons.Default.VideoLibrary, contentDescription = null, tint = GoldColor, modifier = Modifier.size(48.dp))
             Spacer(modifier = Modifier.height(10.dp))
             Text(
-              text = if (selectedTab == "Friends") "No Friends' LIVO Posts Yet" else "No LIVO Posts Published Yet",
+              text = if (selectedTab == "Friends") "No Friends' MILO Posts Yet" else "No MILO Posts Published Yet",
               color = Color.White,
               fontWeight = FontWeight.Bold,
               fontSize = 16.sp
@@ -447,9 +447,9 @@ fun ReelsScreen(
             Spacer(modifier = Modifier.height(4.dp))
             Text(
               text = if (selectedTab == "Friends") {
-                "Mutual friends who follow you back will have their LIVO posts featured here."
+                "Mutual friends who follow you back will have their MILO posts featured here."
               } else {
-                "Tap + above to share a photo or short video LIVO post."
+                "Tap + above to share a photo or short video MILO post."
               },
               color = Color.Gray,
               fontSize = 12.sp
@@ -460,7 +460,7 @@ fun ReelsScreen(
               colors = ButtonDefaults.buttonColors(containerColor = GoldColor),
               modifier = Modifier.heightIn(min = 48.dp)
             ) {
-              Text("Upload First LIVO", color = Color.Black, fontWeight = FontWeight.Bold)
+              Text("Upload First MILO", color = Color.Black, fontWeight = FontWeight.Bold)
             }
           }
         }
@@ -554,7 +554,7 @@ fun ReelsScreen(
                   )
                   Spacer(modifier = Modifier.width(3.dp))
                   Text(
-                    text = "LIVO ${pageIndex + 1}/${displayedReels.size}",
+                    text = "MILO ${pageIndex + 1}/${displayedReels.size}",
                     color = Color.White,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium
@@ -675,7 +675,7 @@ fun ReelsScreen(
                   icon = {
                     Icon(
                       imageVector = Icons.Default.DeleteOutline,
-                      contentDescription = "Delete LIVO",
+                      contentDescription = "Delete MILO",
                       tint = Color(0xFFF43F5E),
                       modifier = Modifier.size(26.dp)
                     )
@@ -842,10 +842,10 @@ fun ReelsScreen(
       AlertDialog(
         onDismissRequest = { reelToDeleteConfirm = null },
         containerColor = Color(0xFF14131A),
-        title = { Text("Delete LIVO Post?", color = Color.White, fontWeight = FontWeight.Bold) },
+        title = { Text("Delete MILO Post?", color = Color.White, fontWeight = FontWeight.Bold) },
         text = {
           Text(
-            "This will permanently remove \"${deleting.caption.ifBlank { "this post" }}\" from your profile and the LIVO feed.",
+            "This will permanently remove \"${deleting.caption.ifBlank { "this post" }}\" from your profile and the MILO feed.",
             color = Color.LightGray,
             fontSize = 13.sp
           )
@@ -859,7 +859,7 @@ fun ReelsScreen(
                 val res = repository.deleteOwnReel(targetId)
                 Toast.makeText(
                   context,
-                  res.fold({ "LIVO post deleted" }, { it.message ?: "Delete failed" }),
+                  res.fold({ "MILO post deleted" }, { it.message ?: "Delete failed" }),
                   Toast.LENGTH_SHORT
                 ).show()
               }
@@ -931,7 +931,7 @@ fun ReelsScreen(
             .padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
           Text(
-            text = if (pickingForStory) "Share to Your Story" else "Upload a Moment / LIVO",
+            text = if (pickingForStory) "Share to Your Story" else "Upload a Moment / MILO",
             color = Color.White,
             fontWeight = FontWeight.Bold,
             fontSize = 17.sp
@@ -1439,7 +1439,7 @@ private fun ReelShareBottomSheet(
         .navigationBarsPadding()
         .padding(16.dp)
     ) {
-      Text("Share LIVO", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White)
+      Text("Share MILO", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White)
       Spacer(modifier = Modifier.height(14.dp))
 
       if (mutualFriends.isNotEmpty()) {
@@ -1494,7 +1494,7 @@ private fun ReelShareBottomSheet(
                 val res = repository.shareReelToMutualFriends(reel, selectedFriendIds.toList())
                 isSendingToFriends = false
                 res.onSuccess { count ->
-                  Toast.makeText(context, "Sent LIVO to $count mutual friend(s)", Toast.LENGTH_SHORT).show()
+                  Toast.makeText(context, "Sent MILO to $count mutual friend(s)", Toast.LENGTH_SHORT).show()
                   onDismiss()
                 }.onFailure { err ->
                   Toast.makeText(context, err.message ?: "Failed to send", Toast.LENGTH_SHORT).show()
@@ -1530,10 +1530,10 @@ private fun ReelShareBottomSheet(
             coroutineScope.launch { repository.incrementShareCount(reel.id) }
             val shareIntent = Intent(Intent.ACTION_SEND).apply {
               type = "text/plain"
-              putExtra(Intent.EXTRA_SUBJECT, "Watch ${reel.creatorName}'s LIVO on L Voice")
-              putExtra(Intent.EXTRA_TEXT, "Check out this LIVO by ${reel.creatorName} on L Voice: ${reel.caption}\nhttps://lvoice.app/livo/${reel.id}")
+              putExtra(Intent.EXTRA_SUBJECT, "Watch ${reel.creatorName}'s post on MILO")
+              putExtra(Intent.EXTRA_TEXT, "Check out this post by ${reel.creatorName} on MILO: ${reel.caption}\nhttps://lvoice.app/livo/${reel.id}")
             }
-            context.startActivity(Intent.createChooser(shareIntent, "Share LIVO"))
+            context.startActivity(Intent.createChooser(shareIntent, "Share on MILO"))
             onDismiss()
           }
         )
@@ -1614,14 +1614,14 @@ private fun ReelMoreOptionsBottomSheet(
         .navigationBarsPadding()
         .padding(16.dp)
     ) {
-      Text("LIVO Options", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Color.White)
+      Text("MILO Options", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Color.White)
       Spacer(modifier = Modifier.height(14.dp))
 
       if (canDelete) {
         MoreOptionRow(
           icon = Icons.Default.Delete,
-          title = "Delete LIVO Post",
-          subtitle = "Permanently remove your uploaded LIVO video/photo",
+          title = "Delete MILO Post",
+          subtitle = "Permanently remove your uploaded MILO video/photo",
           tint = Color(0xFFF43F5E),
           onClick = onRequestDelete
         )
@@ -1630,20 +1630,20 @@ private fun ReelMoreOptionsBottomSheet(
       MoreOptionRow(
         icon = Icons.Default.VisibilityOff,
         title = "Not Interested",
-        subtitle = "See fewer LIVO posts like this in your feed",
+        subtitle = "See fewer MILO posts like this in your feed",
         onClick = {
-          Toast.makeText(context, "We will show fewer LIVO posts like this.", Toast.LENGTH_SHORT).show()
+          Toast.makeText(context, "We will show fewer MILO posts like this.", Toast.LENGTH_SHORT).show()
           onDismiss()
         }
       )
 
       MoreOptionRow(
         icon = Icons.Default.ReportProblem,
-        title = "Report LIVO",
+        title = "Report MILO",
         subtitle = "Report inappropriate or harmful content",
         tint = Color(0xFFF43F5E),
         onClick = {
-          Toast.makeText(context, "LIVO post reported to moderators.", Toast.LENGTH_SHORT).show()
+          Toast.makeText(context, "MILO post reported to moderators.", Toast.LENGTH_SHORT).show()
           onDismiss()
         }
       )
@@ -1698,7 +1698,7 @@ private fun ReelUploadDialog(
 ) {
   val coroutineScope = rememberCoroutineScope()
   var caption by remember { mutableStateOf("") }
-  var hashtags by remember { mutableStateOf("#livo #moments") }
+  var hashtags by remember { mutableStateOf("#milo #moments") }
   var selectedPrivacy by remember { mutableStateOf("PUBLIC") }
   val uploadId = remember(mediaUri) { "reel_upload_${System.currentTimeMillis()}" }
   val progressMap by repository.mediaManager.uploadProgress.collectAsState()
@@ -2046,7 +2046,7 @@ private fun ReelsFilterDialog(
     },
     text = {
       Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf("LIVO", "Friends", "Trending Hot", "Music Vibes", "Visual Poetry").forEach { opt ->
+        listOf("MILO", "Friends", "Trending Hot", "Music Vibes", "Visual Poetry").forEach { opt ->
           Surface(
             shape = RoundedCornerShape(12.dp),
             color = if (currentFilter == opt) Color(0xFF2E2414) else Color(0xFF1E1E28),

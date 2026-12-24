@@ -26,18 +26,28 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.arcade.*
 import com.example.data.model.UserEntity
+import com.example.data.repository.LivoRepository
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
 fun LivoGloryCupGameScreen(
   currentUser: UserEntity?,
   roomScopeId: String,
+  repository: LivoRepository? = null,
   onBack: () -> Unit
 ) {
   val context = LocalContext.current
+  val scope = rememberCoroutineScope()
   val repo = remember(context) { LivoArcadeGamesRepository.get(context) }
   val sound = remember { ArcadeSoundManager() }
   DisposableEffect(Unit) { onDispose { sound.release() } }
+
+  val userId = currentUser?.id.orEmpty()
+  val realWallet by remember(repository, userId) {
+    repository?.gameWalletEngine?.observeRealWallet(userId) ?: kotlinx.coroutines.flow.flowOf(null)
+  }.collectAsState(initial = null)
+  val walletBalance = realWallet?.balance ?: 0L
 
   val configs by repo.configs.collectAsState()
   val config = configs[ArcadeGameId.GLORY_CUP.id] ?: repo.configFor(ArcadeGameId.GLORY_CUP)
@@ -46,7 +56,7 @@ fun LivoGloryCupGameScreen(
   val round by repo.observeRound(ArcadeGameId.GLORY_CUP, roomScopeId).collectAsState()
   val roundHistory by repo.observeHistory(ArcadeGameId.GLORY_CUP).collectAsState()
   val leaderboard by repo.observeLeaderboard(ArcadeGameId.GLORY_CUP).collectAsState()
-  val playerHistory by repo.observePlayerHistory(ArcadeGameId.GLORY_CUP, currentUser?.id.orEmpty()).collectAsState()
+  val playerHistory by repo.observePlayerHistory(ArcadeGameId.GLORY_CUP, userId).collectAsState()
   val sfxOn by sound.sfxEnabled.collectAsState()
   val musicOn by sound.musicEnabled.collectAsState()
 
@@ -54,11 +64,27 @@ fun LivoGloryCupGameScreen(
   var showHistory by remember { mutableStateOf(false) }
   var showLeaderboard by remember { mutableStateOf(false) }
   var showHelp by remember { mutableStateOf(false) }
-  var selectedTeamCode by remember { mutableStateOf<String?>(null) }
+  var selectedChip by remember { mutableLongStateOf(LivoGameBettingChips.AMOUNTS.first()) }
+  var pendingBets by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
+  var confirmedBetTxId by remember { mutableStateOf<String?>(null) }
+  var confirmedRoundId by remember { mutableStateOf<String?>(null) }
+  var settledRoundId by remember { mutableStateOf<String?>(null) }
+  var isSubmittingBet by remember { mutableStateOf(false) }
+  var betError by remember { mutableStateOf<String?>(null) }
+  var lastSettlementWon by remember { mutableLongStateOf(0L) }
+  var lastSettlementStake by remember { mutableLongStateOf(0L) }
   var remainingSec by remember { mutableIntStateOf(config.countdownSeconds) }
 
   LaunchedEffect(round.roundId) {
-    selectedTeamCode = null
+    if (confirmedRoundId != round.roundId) {
+      pendingBets = emptyMap()
+      confirmedBetTxId = null
+      confirmedRoundId = null
+      settledRoundId = null
+      betError = null
+      lastSettlementWon = 0L
+      lastSettlementStake = 0L
+    }
     if (isLoaded) sound.playRoundStart()
   }
 
@@ -75,7 +101,7 @@ fun LivoGloryCupGameScreen(
       if (remMs <= 0L) {
         val next = repo.tickOrAdvanceRound(ArcadeGameId.GLORY_CUP, roomScopeId, currentUser, options)
         if (next.phase == ArcadeRoundPhase.RESULT && isLoaded) {
-          if (selectedTeamCode == next.resultKey) sound.playWinFanfare() else sound.playRoundEnd()
+          if (pendingBets.containsKey(next.resultKey)) sound.playWinFanfare() else sound.playRoundEnd()
         }
         break
       }
@@ -104,9 +130,33 @@ fun LivoGloryCupGameScreen(
     animationSpec = infiniteRepeatable(tween(1100, easing = FastOutSlowInEasing), RepeatMode.Reverse),
     label = "trophy_scale"
   )
+  val isBetLocked = confirmedBetTxId != null && confirmedRoundId == round.roundId
   val myStats = leaderboard.firstOrNull { it.userId == currentUser?.id }
-  val canSelect = round.phase == ArcadeRoundPhase.PREPARING
+  val canSelect = round.phase == ArcadeRoundPhase.PREPARING && !isBetLocked && !isSubmittingBet
   val winningTeam = if (round.phase == ArcadeRoundPhase.RESULT) teams.firstOrNull { it.code == round.resultKey } else null
+
+  LaunchedEffect(round.phase, round.roundId, winningTeam?.code, confirmedBetTxId) {
+    val txId = confirmedBetTxId
+    if (round.phase == ArcadeRoundPhase.RESULT && winningTeam != null && txId != null &&
+      confirmedRoundId == round.roundId && settledRoundId != round.roundId && repository != null && userId.isNotBlank()
+    ) {
+      settledRoundId = round.roundId
+      val stake = pendingBets.values.sum()
+      val won = (pendingBets[winningTeam.code] ?: 0L) * 3L
+      lastSettlementStake = stake
+      lastSettlementWon = won
+      repository.gameWalletEngine.settleGamePayout(
+        userId = userId,
+        betTxId = txId,
+        gameId = ArcadeGameId.GLORY_CUP.id,
+        roundId = round.roundId,
+        stakeAmount = stake,
+        wonAmount = won,
+        isWin = won > 0L,
+        summary = "Champion: ${winningTeam.name}"
+      )
+    }
+  }
 
   Box(modifier = Modifier.fillMaxSize().testTag("livo_glory_cup_screen")) {
     Image(
@@ -176,17 +226,20 @@ fun LivoGloryCupGameScreen(
                 fontSize = 14.sp,
                 textAlign = TextAlign.Center
               )
-              Text(
-                text = "Your Points: ${myStats?.totalPoints ?: 0L} • Correct: ${myStats?.correctPredictions ?: 0} • ${round.participants.size} Playing",
-                color = Color(0xFFD1FAE5),
-                fontSize = 11.sp
-              )
-              if (winningTeam != null && selectedTeamCode != null) {
-                Text(
-                  text = if (selectedTeamCode == winningTeam.code) "Champion Hit! +${config.baseFreePoints * 3} free pts" else "Missed this round — try again!",
-                  color = if (selectedTeamCode == winningTeam.code) ArcadePalette.OnlineGreen else ArcadePalette.TextMuted,
-                  fontWeight = FontWeight.Bold,
-                  fontSize = 11.5.sp
+              RealWalletBalancePill(balance = walletBalance)
+              if (winningTeam != null) {
+                val isWin = lastSettlementWon > 0L
+                GameOutcomeBanner(
+                  isWin = isWin,
+                  title = if (isBetLocked) {
+                    if (isWin) "CHAMPION HIT! ${winningTeam.flagEmoji} ${winningTeam.name}" else "RESULT: ${winningTeam.flagEmoji} ${winningTeam.name}"
+                  } else "WINNER: ${winningTeam.flagEmoji} ${winningTeam.name}",
+                  subtitle = if (isBetLocked) "Stake: ${LivoGameBettingChips.formatFull(lastSettlementStake)} • Wallet updated" else "Tap teams with chips & press BET",
+                  amountText = when {
+                    isBetLocked && isWin -> "+${LivoGameBettingChips.formatShort(lastSettlementWon)}"
+                    isBetLocked -> "-${LivoGameBettingChips.formatShort(lastSettlementStake)}"
+                    else -> "3×"
+                  }
                 )
               }
             }
@@ -219,24 +272,29 @@ fun LivoGloryCupGameScreen(
           item { ArcadeParticipantsStrip(round.participants.values.toList()) }
         }
 
-        // International Team Selection Grid (2 columns)
+        // Coin Chips & Team Multi-Bet Grid
         item {
-          Text("INTERNATIONAL TEAMS (FREE PICK)", color = ArcadePalette.GoldBright, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+          CoinChipSelectorBar(
+            selectedChip = selectedChip,
+            onSelectChip = { sound.playClick(); selectedChip = it; betError = null }
+          )
+        }
+        item {
+          Text("INTERNATIONAL TEAMS (3× PAYOUT)", color = ArcadePalette.GoldBright, fontWeight = FontWeight.Bold, fontSize = 12.sp)
         }
         items(teams.chunked(2)) { pair ->
           Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             pair.forEach { team ->
-              val isSelected = selectedTeamCode == team.code
+              val stakeAmt = pendingBets[team.code] ?: 0L
               val isWinner = winningTeam?.code == team.code
-              val countPicking = round.participants.values.count { it.predictions.contains(team.code) }
               Surface(
                 shape = RoundedCornerShape(14.dp),
-                color = if (isWinner) Color(0xDD14532D) else if (isSelected) Color(0xE61F2937) else Color(0xB80A1914),
+                color = if (isWinner) Color(0xDD14532D) else if (stakeAmt > 0L) Color(0xE61F2937) else Color(0xB80A1914),
                 border = BorderStroke(
-                  width = if (isSelected || isWinner) 2.dp else 0.9.dp,
+                  width = if (stakeAmt > 0L || isWinner) 2.dp else 0.9.dp,
                   color = when {
                     isWinner -> ArcadePalette.OnlineGreen
-                    isSelected -> ArcadePalette.GoldBright
+                    stakeAmt > 0L -> ArcadePalette.GoldBright
                     else -> Color(team.primaryHex).copy(alpha = 0.65f)
                   }
                 ),
@@ -244,11 +302,14 @@ fun LivoGloryCupGameScreen(
                   .weight(1f)
                   .defaultMinSize(minHeight = 76.dp)
                   .clickable(enabled = canSelect) {
-                    sound.playClick()
-                    selectedTeamCode = team.code
-                    currentUser?.let { u ->
-                      repo.joinAndPredict(ArcadeGameId.GLORY_CUP, roomScopeId, u, listOf(team.code))
+                    betError = null
+                    val proposedTotal = pendingBets.values.sum() + selectedChip
+                    if (repository != null && walletBalance < proposedTotal) {
+                      betError = "Insufficient balance (${LivoGameBettingChips.formatFull(walletBalance)} coins)."
+                      return@clickable
                     }
+                    sound.playClick()
+                    pendingBets = pendingBets + (team.code to (stakeAmt + selectedChip))
                   }
                   .testTag("glory_team_${team.code}")
               ) {
@@ -261,9 +322,10 @@ fun LivoGloryCupGameScreen(
                   Column(modifier = Modifier.weight(1f)) {
                     Text(team.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1)
                     Text(
-                      text = if (countPicking > 0) "$countPicking picking • 3×" else "Free Pick • 3× pts",
-                      color = if (isSelected) ArcadePalette.GoldBright else Color(0xFF94A3B8),
-                      fontSize = 10.sp
+                      text = if (stakeAmt > 0L) "Bet: ${LivoGameBettingChips.formatShort(stakeAmt)} • 3×" else "Win 3× Coins",
+                      color = if (stakeAmt > 0L) ArcadePalette.OnlineGreen else Color(0xFF94A3B8),
+                      fontSize = 10.sp,
+                      fontWeight = if (stakeAmt > 0L) FontWeight.Bold else FontWeight.Normal
                     )
                   }
                 }
@@ -271,6 +333,42 @@ fun LivoGloryCupGameScreen(
             }
             if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
           }
+        }
+        item {
+          BetSlipAndConfirmBar(
+            bets = pendingBets,
+            labelResolver = { code -> teams.firstOrNull { it.code == code }?.name ?: code },
+            walletBalance = walletBalance,
+            isConfirmed = isBetLocked,
+            isSubmitting = isSubmittingBet,
+            enabled = round.phase == ArcadeRoundPhase.PREPARING,
+            errorText = betError,
+            onRemoveBet = { pendingBets = pendingBets - it },
+            onClearBets = { pendingBets = emptyMap(); betError = null },
+            onConfirmBet = {
+              if (!canSelect || pendingBets.isEmpty() || repository == null || currentUser == null) {
+                if (repository == null || currentUser == null) betError = "Sign in to bet with real wallet."
+                return@BetSlipAndConfirmBar
+              }
+              isSubmittingBet = true
+              betError = null
+              val rId = round.roundId
+              val slip = pendingBets.toMap()
+              scope.launch {
+                val res = repository.gameWalletEngine.placeGameBet(currentUser.id, ArcadeGameId.GLORY_CUP.id, rId, slip)
+                isSubmittingBet = false
+                res.onSuccess { receipt ->
+                  confirmedBetTxId = receipt.txId
+                  confirmedRoundId = rId
+                  lastSettlementStake = receipt.totalAmount
+                  repo.joinAndPredict(ArcadeGameId.GLORY_CUP, roomScopeId, currentUser, slip.keys.toList())
+                  sound.playMilestone()
+                }.onFailure { err ->
+                  betError = err.message ?: "Unable to place bet."
+                }
+              }
+            }
+          )
         }
       }
     }

@@ -28,7 +28,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.arcade.*
 import com.example.data.model.UserEntity
+import com.example.data.repository.LivoRepository
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -37,12 +39,20 @@ import kotlin.math.sin
 fun LivoRouletteGameScreen(
   currentUser: UserEntity?,
   roomScopeId: String,
+  repository: LivoRepository? = null,
   onBack: () -> Unit
 ) {
   val context = LocalContext.current
+  val scope = rememberCoroutineScope()
   val repo = remember(context) { LivoArcadeGamesRepository.get(context) }
   val sound = remember { ArcadeSoundManager() }
   DisposableEffect(Unit) { onDispose { sound.release() } }
+
+  val userId = currentUser?.id.orEmpty()
+  val realWallet by remember(repository, userId) {
+    repository?.gameWalletEngine?.observeRealWallet(userId) ?: kotlinx.coroutines.flow.flowOf(null)
+  }.collectAsState(initial = null)
+  val walletBalance = realWallet?.balance ?: 0L
 
   val configs by repo.configs.collectAsState()
   val config = configs[ArcadeGameId.ROULETTE.id] ?: repo.configFor(ArcadeGameId.ROULETTE)
@@ -50,7 +60,7 @@ fun LivoRouletteGameScreen(
   val round by repo.observeRound(ArcadeGameId.ROULETTE, roomScopeId).collectAsState()
   val roundHistory by repo.observeHistory(ArcadeGameId.ROULETTE).collectAsState()
   val leaderboard by repo.observeLeaderboard(ArcadeGameId.ROULETTE).collectAsState()
-  val playerHistory by repo.observePlayerHistory(ArcadeGameId.ROULETTE, currentUser?.id.orEmpty()).collectAsState()
+  val playerHistory by repo.observePlayerHistory(ArcadeGameId.ROULETTE, userId).collectAsState()
   val sfxOn by sound.sfxEnabled.collectAsState()
   val musicOn by sound.musicEnabled.collectAsState()
 
@@ -58,13 +68,36 @@ fun LivoRouletteGameScreen(
   var showHistory by remember { mutableStateOf(false) }
   var showLeaderboard by remember { mutableStateOf(false) }
   var showHelp by remember { mutableStateOf(false) }
-  var selectedPicks by remember { mutableStateOf<Set<String>>(emptySet()) }
+  var selectedChip by remember { mutableLongStateOf(LivoGameBettingChips.AMOUNTS.first()) }
+  var pendingBets by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
+  var confirmedBetTxId by remember { mutableStateOf<String?>(null) }
+  var confirmedRoundId by remember { mutableStateOf<String?>(null) }
+  var settledRoundId by remember { mutableStateOf<String?>(null) }
+  var isSubmittingBet by remember { mutableStateOf(false) }
+  var betError by remember { mutableStateOf<String?>(null) }
+  var lastSettlementWon by remember { mutableLongStateOf(0L) }
+  var lastSettlementStake by remember { mutableLongStateOf(0L) }
   var showNumberGrid by remember { mutableStateOf(false) }
   var remainingSec by remember { mutableIntStateOf(config.countdownSeconds) }
 
+  // Safe disconnect reconciliation on enter
+  LaunchedEffect(repository, userId) {
+    if (repository != null && userId.isNotBlank()) {
+      repository.gameWalletEngine.reconcilePendingGameBets(userId)
+    }
+  }
+
   // Reset picks on each new round
   LaunchedEffect(round.roundId) {
-    selectedPicks = emptySet()
+    if (confirmedRoundId != round.roundId) {
+      pendingBets = emptyMap()
+      confirmedBetTxId = null
+      confirmedRoundId = null
+      settledRoundId = null
+      betError = null
+      lastSettlementWon = 0L
+      lastSettlementStake = 0L
+    }
     if (isLoaded) sound.playRoundStart()
   }
 
@@ -84,8 +117,8 @@ fun LivoRouletteGameScreen(
         if (next.phase == ArcadeRoundPhase.RESULT && isLoaded) {
           sound.playBallStop()
           val winNum = next.resultKey.removePrefix("NUM_").toIntOrNull() ?: -1
-          val (earned, _) = LivoRouletteRules.evaluatePredictions(selectedPicks.toList(), winNum, config.baseFreePoints)
-          if (earned > 0) sound.playWinFanfare() else sound.playRoundEnd()
+          val matched = pendingBets.keys.any { LivoRouletteRules.matchesSelection(it, winNum) }
+          if (matched) sound.playWinFanfare() else sound.playRoundEnd()
         }
         break
       }
@@ -96,7 +129,7 @@ fun LivoRouletteGameScreen(
   if (!config.isEnabled || config.maintenanceMode) {
     ArcadeMaintenanceView(
       displayName = config.displayName,
-      message = if (config.maintenanceMode) "LIVO Roulette is temporarily under maintenance." else "This game is currently disabled by Official Panel.",
+      message = if (config.maintenanceMode) "MILO Roulette is temporarily under maintenance." else "This game is currently disabled by Official Panel.",
       onBack = onBack
     )
     return
@@ -144,21 +177,97 @@ fun LivoRouletteGameScreen(
   val winningNumber = if (round.phase == ArcadeRoundPhase.RESULT) {
     round.resultKey.removePrefix("NUM_").toIntOrNull()
   } else null
-  val evalResult = remember(winningNumber, selectedPicks) {
-    if (winningNumber != null) {
-      LivoRouletteRules.evaluatePredictions(selectedPicks.toList(), winningNumber, config.baseFreePoints)
-    } else 0 to emptyList()
+
+  val totalPendingStake = pendingBets.values.sum()
+  val isBetLocked = confirmedBetTxId != null && confirmedRoundId == round.roundId
+  val canSelect = round.phase == ArcadeRoundPhase.PREPARING && !isBetLocked && !isSubmittingBet
+
+  // Calculate exact coin payout from winning positions
+  fun calculateCoinPayout(bets: Map<String, Long>, winNum: Int): Long {
+    var total = 0L
+    bets.forEach { (pos, stake) ->
+      if (LivoRouletteRules.matchesSelection(pos, winNum)) {
+        val multiplier = when {
+          pos.startsWith("NUM_") -> 36L
+          pos.startsWith("DOZEN_") -> 3L
+          else -> 2L
+        }
+        total += stake * multiplier
+      }
+    }
+    return total
   }
 
-  val myScore = leaderboard.firstOrNull { it.userId == currentUser?.id }?.totalPoints ?: 0L
-  val canSelect = round.phase == ArcadeRoundPhase.PREPARING
+  // Atomic settlement once per confirmed round
+  LaunchedEffect(round.phase, round.roundId, winningNumber, confirmedBetTxId) {
+    val txId = confirmedBetTxId
+    if (round.phase == ArcadeRoundPhase.RESULT && winningNumber != null && txId != null &&
+      confirmedRoundId == round.roundId && settledRoundId != round.roundId && repository != null && userId.isNotBlank()
+    ) {
+      settledRoundId = round.roundId
+      val stake = pendingBets.values.sum()
+      val won = calculateCoinPayout(pendingBets, winningNumber)
+      lastSettlementStake = stake
+      lastSettlementWon = won
+      repository.gameWalletEngine.settleGamePayout(
+        userId = userId,
+        betTxId = txId,
+        gameId = ArcadeGameId.ROULETTE.id,
+        roundId = round.roundId,
+        stakeAmount = stake,
+        wonAmount = won,
+        isWin = won > 0L,
+        summary = "Winning #$winningNumber • ${if (won > 0L) "WIN" else "LOSE"}"
+      )
+    }
+  }
 
-  fun togglePick(key: String) {
+  fun addChipToPosition(key: String) {
     if (!canSelect) return
+    betError = null
+    val currentAmt = pendingBets[key] ?: 0L
+    val proposedTotal = totalPendingStake + selectedChip
+    if (repository != null && walletBalance < proposedTotal) {
+      betError = "Insufficient balance (${LivoGameBettingChips.formatFull(walletBalance)} coins available)."
+      return
+    }
     sound.playClick()
-    val next = if (selectedPicks.contains(key)) selectedPicks - key else selectedPicks + key
-    selectedPicks = next
-    currentUser?.let { u -> repo.joinAndPredict(ArcadeGameId.ROULETTE, roomScopeId, u, next.toList()) }
+    pendingBets = pendingBets + (key to (currentAmt + selectedChip))
+  }
+
+  fun removePosition(key: String) {
+    if (!canSelect) return
+    betError = null
+    pendingBets = pendingBets - key
+  }
+
+  fun confirmMultiBet() {
+    if (!canSelect || pendingBets.isEmpty() || repository == null || currentUser == null) {
+      if (repository == null || currentUser == null) betError = "Please sign in with a real MILO wallet to bet."
+      return
+    }
+    isSubmittingBet = true
+    betError = null
+    val roundIdSnapshot = round.roundId
+    val slipSnapshot = pendingBets.toMap()
+    scope.launch {
+      val res = repository.gameWalletEngine.placeGameBet(
+        userId = currentUser.id,
+        gameId = ArcadeGameId.ROULETTE.id,
+        roundId = roundIdSnapshot,
+        selections = slipSnapshot
+      )
+      isSubmittingBet = false
+      res.onSuccess { receipt ->
+        confirmedBetTxId = receipt.txId
+        confirmedRoundId = roundIdSnapshot
+        lastSettlementStake = receipt.totalAmount
+        repo.joinAndPredict(ArcadeGameId.ROULETTE, roomScopeId, currentUser, slipSnapshot.keys.toList())
+        sound.playMilestone()
+      }.onFailure { err ->
+        betError = err.message ?: "Unable to place bet."
+      }
+    }
   }
 
   Box(
@@ -217,12 +326,7 @@ fun LivoRouletteGameScreen(
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
               )
             }
-            Text(
-              text = "Score: $myScore pts",
-              color = ArcadePalette.GoldBright,
-              fontWeight = FontWeight.Bold,
-              fontSize = 12.sp
-            )
+            RealWalletBalancePill(balance = walletBalance)
           }
         }
 
@@ -397,36 +501,31 @@ fun LivoRouletteGameScreen(
           }
         }
 
-        // Round Result Banner
+        // Round Result Banner (WIN / LOSE real wallet outcome)
         if (round.phase == ArcadeRoundPhase.RESULT && winningNumber != null) {
           item {
             val cName = LivoRouletteRules.colorOf(winningNumber)
             val pName = LivoRouletteRules.parityOf(winningNumber)
-            Surface(
-              shape = RoundedCornerShape(14.dp),
-              color = Color(0xE60B2920),
-              border = BorderStroke(1.2.dp, ArcadePalette.GoldBright),
-              modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)
-            ) {
-              Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.padding(10.dp)
-              ) {
-                Text(
-                  "Winning Number: $winningNumber ($cName • $pName)",
-                  color = ArcadePalette.GoldBright,
-                  fontWeight = FontWeight.Black,
-                  fontSize = 14.sp
-                )
-                Text(
-                  if (evalResult.first > 0) "Matched ${evalResult.second.size} pick(s)! +${evalResult.first} free pts"
-                  else if (selectedPicks.isNotEmpty()) "No match this round — next round starts shortly!"
-                  else "Round complete — make free predictions next round!",
-                  color = if (evalResult.first > 0) ArcadePalette.OnlineGreen else ArcadePalette.TextMuted,
-                  fontSize = 11.5.sp
-                )
-              }
-            }
+            val isWin = lastSettlementWon > 0L
+            GameOutcomeBanner(
+              isWin = isWin,
+              title = if (isBetLocked) {
+                if (isWin) "YOU WON! • #$winningNumber ($cName)" else "ROUND LOST • #$winningNumber ($cName)"
+              } else {
+                "WINNING NUMBER: $winningNumber ($cName • $pName)"
+              },
+              subtitle = if (isBetLocked) {
+                "Stake: ${LivoGameBettingChips.formatFull(lastSettlementStake)} • Wallet updated"
+              } else {
+                "Place chips & tap BET before countdown ends"
+              },
+              amountText = when {
+                isBetLocked && isWin -> "+${LivoGameBettingChips.formatShort(lastSettlementWon)}"
+                isBetLocked -> "-${LivoGameBettingChips.formatShort(lastSettlementStake)}"
+                else -> "#$winningNumber"
+              },
+              modifier = Modifier.padding(horizontal = 12.dp)
+            )
           }
         }
 
@@ -437,7 +536,7 @@ fun LivoRouletteGameScreen(
           }
         }
 
-        // Interactive Free-Play Prediction Table
+        // Interactive Real-Coin Multi-Bet Table
         item {
           Surface(
             shape = RoundedCornerShape(16.dp),
@@ -446,71 +545,90 @@ fun LivoRouletteGameScreen(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)
           ) {
             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+              CoinChipSelectorBar(
+                selectedChip = selectedChip,
+                onSelectChip = {
+                  sound.playClick()
+                  selectedChip = it
+                  betError = null
+                }
+              )
+
               Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier.fillMaxWidth()
               ) {
-                Text("FREE PREDICTIONS", color = ArcadePalette.GoldBright, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                ArcadeFreePlayPill("${selectedPicks.size} Selected")
+                Text("TAP POSITIONS TO ADD CHIPS", color = ArcadePalette.GoldBright, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                Text(
+                  text = "Active: ${LivoGameBettingChips.formatShort(totalPendingStake)}",
+                  color = ArcadePalette.OnlineGreen,
+                  fontWeight = FontWeight.ExtraBold,
+                  fontSize = 11.sp
+                )
               }
 
-              // Outside Bets Row 1: Red / Black / Even / Odd
+              // Outside Bets Row 1: Red / Black / Even / Odd (2×)
               Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                 listOf("RED" to Color(0xFFB91C1C), "BLACK" to Color(0xFF111827), "EVEN" to Color(0xFF0E4434), "ODD" to Color(0xFF0E4434))
                   .forEach { (key, bg) ->
-                    val isSel = selectedPicks.contains(key)
+                    val stakeAmt = pendingBets[key] ?: 0L
                     val isHit = winningNumber != null && LivoRouletteRules.matchesSelection(key, winningNumber)
+                    val baseLabel = LivoRouletteRules.labelForSelection(key)
                     RoulettePickTile(
-                      label = LivoRouletteRules.labelForSelection(key),
+                      label = if (stakeAmt > 0L) "$baseLabel\n${LivoGameBettingChips.formatShort(stakeAmt)}" else "$baseLabel (2×)",
                       bg = bg,
-                      isSelected = isSel,
+                      isSelected = stakeAmt > 0L,
                       isHit = isHit,
                       enabled = canSelect,
                       modifier = Modifier.weight(1f).testTag("roulette_pick_$key"),
-                      onClick = { togglePick(key) }
+                      onClick = { addChipToPosition(key) }
                     )
                   }
               }
 
-              // Outside Bets Row 2: 1–18 / 19–36
+              // Outside Bets Row 2: 1–18 / 19–36 (2×)
               Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                 listOf("LOW_1_18", "HIGH_19_36").forEach { key ->
+                  val stakeAmt = pendingBets[key] ?: 0L
+                  val baseLabel = LivoRouletteRules.labelForSelection(key)
                   RoulettePickTile(
-                    label = LivoRouletteRules.labelForSelection(key),
+                    label = if (stakeAmt > 0L) "$baseLabel • ${LivoGameBettingChips.formatShort(stakeAmt)}" else "$baseLabel (2×)",
                     bg = Color(0xFF0E4434),
-                    isSelected = selectedPicks.contains(key),
+                    isSelected = stakeAmt > 0L,
                     isHit = winningNumber != null && LivoRouletteRules.matchesSelection(key, winningNumber),
                     enabled = canSelect,
                     modifier = Modifier.weight(1f).testTag("roulette_pick_$key"),
-                    onClick = { togglePick(key) }
+                    onClick = { addChipToPosition(key) }
                   )
                 }
               }
 
-              // Dozens Row
+              // Dozens Row (3×)
               Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                 listOf("DOZEN_1", "DOZEN_2", "DOZEN_3").forEach { key ->
+                  val stakeAmt = pendingBets[key] ?: 0L
+                  val baseLabel = LivoRouletteRules.labelForSelection(key)
                   RoulettePickTile(
-                    label = LivoRouletteRules.labelForSelection(key),
+                    label = if (stakeAmt > 0L) "$baseLabel\n${LivoGameBettingChips.formatShort(stakeAmt)}" else "$baseLabel (3×)",
                     bg = Color(0xFF0B3629),
-                    isSelected = selectedPicks.contains(key),
+                    isSelected = stakeAmt > 0L,
                     isHit = winningNumber != null && LivoRouletteRules.matchesSelection(key, winningNumber),
                     enabled = canSelect,
                     modifier = Modifier.weight(1f).testTag("roulette_pick_$key"),
-                    onClick = { togglePick(key) }
+                    onClick = { addChipToPosition(key) }
                   )
                 }
               }
 
-              // Toggleable Individual Number Grid (0–36)
+              // Toggleable Individual Number Grid (0–36, 36×)
               OutlinedButton(
                 onClick = { showNumberGrid = !showNumberGrid },
                 border = BorderStroke(0.8.dp, ArcadePalette.Gold.copy(alpha = 0.6f)),
-                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp)
+                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
               ) {
                 Text(
-                  if (showNumberGrid) "Hide Numbers (0–36)" else "Pick Exact Numbers (0–36)",
+                  if (showNumberGrid) "Hide Exact Numbers (0–36)" else "Pick Exact Numbers 0–36 (36×)",
                   color = ArcadePalette.GoldBright,
                   fontSize = 11.5.sp,
                   fontWeight = FontWeight.Bold
@@ -519,35 +637,53 @@ fun LivoRouletteGameScreen(
 
               if (showNumberGrid) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                  // Zero pocket
+                  val zeroStake = pendingBets["NUM_0"] ?: 0L
                   RoulettePickTile(
-                    label = "0 (Green)",
+                    label = if (zeroStake > 0L) "0 Green • ${LivoGameBettingChips.formatShort(zeroStake)}" else "0 (Green • 36×)",
                     bg = Color(0xFF047857),
-                    isSelected = selectedPicks.contains("NUM_0"),
+                    isSelected = zeroStake > 0L,
                     isHit = winningNumber == 0,
                     enabled = canSelect,
                     modifier = Modifier.fillMaxWidth(),
-                    onClick = { togglePick("NUM_0") }
+                    onClick = { addChipToPosition("NUM_0") }
                   )
                   for (rowStart in 1..36 step 6) {
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
                       for (n in rowStart until (rowStart + 6).coerceAtMost(37)) {
                         val key = "NUM_$n"
+                        val nStake = pendingBets[key] ?: 0L
                         val bg = if (LivoRouletteRules.colorOf(n) == "RED") Color(0xFFB91C1C) else Color(0xFF111827)
                         RoulettePickTile(
-                          label = "$n",
+                          label = if (nStake > 0L) "$n\n${LivoGameBettingChips.formatShort(nStake)}" else "$n",
                           bg = bg,
-                          isSelected = selectedPicks.contains(key),
+                          isSelected = nStake > 0L,
                           isHit = winningNumber == n,
                           enabled = canSelect,
                           modifier = Modifier.weight(1f),
-                          onClick = { togglePick(key) }
+                          onClick = { addChipToPosition(key) }
                         )
                       }
                     }
                   }
                 }
               }
+
+              Spacer(modifier = Modifier.height(4.dp))
+              BetSlipAndConfirmBar(
+                bets = pendingBets,
+                labelResolver = { LivoRouletteRules.labelForSelection(it) },
+                walletBalance = walletBalance,
+                isConfirmed = isBetLocked,
+                isSubmitting = isSubmittingBet,
+                enabled = round.phase == ArcadeRoundPhase.PREPARING,
+                errorText = betError,
+                onRemoveBet = { removePosition(it) },
+                onClearBets = {
+                  pendingBets = emptyMap()
+                  betError = null
+                },
+                onConfirmBet = { confirmMultiBet() }
+              )
             }
           }
         }

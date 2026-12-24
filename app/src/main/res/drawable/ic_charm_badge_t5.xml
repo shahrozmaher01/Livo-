@@ -1,0 +1,24 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+  xmlns:aapt="http://schemas.android.com/aapt"
+  android:width="48dp"
+  android:height="48dp"
+  android:viewportWidth="64"
+  android:viewportHeight="64">
+  <!-- Tier 5 (40-49): Pink Heart with golden-pink wings & crown -->
+  <path android:pathData="M21,16 L25,6 L32,12 L39,6 L43,16 Z" android:fillColor="#FEF08A" android:strokeWidth="1" android:strokeColor="#BE185D"/>
+  <path android:pathData="M16,25 L2,17 L8,31 L2,39 L12,47 L22,45 Z" android:fillColor="#FCE7F3" android:strokeWidth="0.9" android:strokeColor="#DB2777"/>
+  <path android:pathData="M48,25 L62,17 L56,31 L62,39 L52,47 L42,45 Z" android:fillColor="#FCE7F3" android:strokeWidth="0.9" android:strokeColor="#DB2777"/>
+  <path android:pathData="M16,29 L8,24 L12,35 L18,41 Z" android:fillColor="#F472B6"/>
+  <path android:pathData="M48,29 L56,24 L52,35 L46,41 Z" android:fillColor="#F472B6"/>
+  <path android:pathData="M32,55 C14,43 10,29 14,20 C18,12 28,13 32,21 C36,13 46,12 50,20 C54,29 50,43 32,55 Z" android:strokeWidth="1.9" android:strokeColor="#9D174D">
+    <aapt:attr name="android:fillColor">
+      <gradient android:startX="16" android:startY="14" android:endX="48" android:endY="53" android:type="linear">
+        <item android:offset="0" android:color="#FBCFE8"/>
+        <item android:offset="0.5" android:color="#EC4899"/>
+        <item android:offset="1" android:color="#9D174D"/>
+      </gradient>
+    </aapt:attr>
+  </path>
+  <path android:pathData="M21,46 L32,57 L43,46 L39,43 L32,50 L25,43 Z" android:fillColor="#FDE047" android:strokeWidth="0.9" android:strokeColor="#BE185D"/>
+  <path android:pathData="M21,22 C23,19 27,19 29,22 C26,23 23,25 21,28 Z" android:fillColor="#FFFFFF" android:fillAlpha="0.72"/>
+</vector>

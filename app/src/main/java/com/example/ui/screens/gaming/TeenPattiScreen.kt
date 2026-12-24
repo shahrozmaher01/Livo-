@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -16,15 +17,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.arcade.LivoCentralGameId
+import com.example.data.arcade.LivoGameBettingChips
 import com.example.data.gaming.*
+import com.example.data.repository.LivoRepository
+import com.example.ui.screens.arcade.CoinChipSelectorBar
+import com.example.ui.screens.arcade.GameOutcomeBanner
+import com.example.ui.screens.arcade.RealWalletBalancePill
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
 private enum class TeenPattiPhase {
@@ -49,12 +57,31 @@ private data class AiSeat(
 @Composable
 fun TeenPattiScreen(
   userId: String?,
+  repository: LivoRepository? = null,
   onBackClick: () -> Unit
 ) {
-  val context = LocalContext.current
-  val store = remember(userId) { LivoGamingStore.get(context, userId) }
-  val uiState by store.state.collectAsStateWithLifecycle()
   val scope = rememberCoroutineScope()
+  val gameId = LivoCentralGameId.TEEN_PATTI.key
+  val engine = repository?.gameWalletEngine
+  val effectiveUserId = userId.orEmpty()
+
+  val wallet by remember(engine, effectiveUserId) {
+    if (engine != null && effectiveUserId.isNotBlank()) engine.observeRealWallet(effectiveUserId) else flowOf(null)
+  }.collectAsStateWithLifecycle(initialValue = null)
+  val walletBalance = wallet?.balance ?: 0L
+
+  val historyMap by remember(engine) {
+    engine?.betHistoryByGame ?: kotlinx.coroutines.flow.MutableStateFlow(emptyMap())
+  }.collectAsStateWithLifecycle()
+  val tpHistory = remember(historyMap, effectiveUserId, engine) {
+    engine?.getHistory(gameId, effectiveUserId)?.take(6).orEmpty()
+  }
+
+  LaunchedEffect(engine, effectiveUserId) {
+    if (engine != null && effectiveUserId.isNotBlank()) {
+      engine.reconcilePendingGameBets(effectiveUserId)
+    }
+  }
 
   BackHandler { onBackClick() }
 
@@ -66,19 +93,25 @@ fun TeenPattiScreen(
     )
   }
 
-  var bootAmount by remember { mutableLongStateOf(500L) }
-  var currentStake by remember { mutableLongStateOf(500L) }
+  var bootAmount by remember { mutableLongStateOf(LivoGameBettingChips.AMOUNTS.first()) }
+  var currentStake by remember { mutableLongStateOf(LivoGameBettingChips.AMOUNTS.first()) }
   var potAmount by remember { mutableLongStateOf(0L) }
   var playerTotalBet by remember { mutableLongStateOf(0L) }
+  var activeHandBetTxIds by remember { mutableStateOf<List<Pair<String, Long>>>(emptyList()) }
+  var activeRoundId by remember { mutableStateOf("") }
+  var roundNumber by remember { mutableIntStateOf(1) }
   var phase by remember { mutableStateOf(TeenPattiPhase.WAITING_DEAL) }
+  var isSubmitting by remember { mutableStateOf(false) }
   var playerCards by remember { mutableStateOf<List<PlayingCard>>(emptyList()) }
   var isPlayerSeen by remember { mutableStateOf(false) }
   var isPlayerFolded by remember { mutableStateOf(false) }
   var aiSeats by remember { mutableStateOf(initialSeats) }
   var playerEval by remember { mutableStateOf<TeenPattiEvaluation?>(null) }
-  var statusText by remember { mutableStateOf("Choose Boot Amount and tap DEAL CARDS") }
+  var statusText by remember { mutableStateOf("Choose Boot Chip (10K–1M) and tap BET & DEAL") }
   var winnerBanner by remember { mutableStateOf<String?>(null) }
+  var lastWonAmount by remember { mutableLongStateOf(0L) }
   var roundWon by remember { mutableStateOf(false) }
+  var errorText by remember { mutableStateOf<String?>(null) }
 
   fun activeAiCount(): Int = aiSeats.count { !it.isFolded }
 
@@ -100,61 +133,102 @@ fun TeenPattiScreen(
       }
     }
 
-    if (contenders.isEmpty()) {
-      winnerBanner = "Round ended • No active contenders."
-      roundWon = false
-      return
-    }
+    val winner = contenders.maxByOrNull { it.second }
+    val playerWins = winner?.third == true
+    val wonTotal = if (playerWins) potAmount else 0L
+    lastWonAmount = wonTotal
+    roundWon = playerWins
 
-    val winner = contenders.maxByOrNull { it.second }!!
-    if (winner.third) {
-      store.creditWin("Teen Patti", potAmount, "$reason • ${winner.second.label}")
-      roundWon = true
-      winnerBanner = "YOU WIN ${formatDemoCoins(potAmount)}!\n${winner.second.label}"
+    if (winner == null) {
+      winnerBanner = "Round ended • No active contenders."
+    } else if (playerWins) {
+      winnerBanner = "${winner.second.label} wins the pot!"
       statusText = if (autoWinIfLast) "All opponents folded!" else "Showdown winner: You!"
     } else {
-      roundWon = false
-      winnerBanner = "${winner.first} WINS ${formatDemoCoins(potAmount)}\n${winner.second.label}"
+      winnerBanner = "${winner.first} won • ${winner.second.label}"
       statusText = "Better luck next hand!"
     }
-    store.recordGameResult(
-      gameName = "Teen Patti",
-      betAmount = playerTotalBet,
-      winAmount = if (winner.third) potAmount else 0L,
-      summary = "${winner.first} won • ${winner.second.label}"
-    )
+
+    val txSnapshot = activeHandBetTxIds
+    val roundIdSnapshot = activeRoundId
+    activeHandBetTxIds = emptyList()
+    roundNumber++
+
+    if (engine != null && effectiveUserId.isNotBlank() && txSnapshot.isNotEmpty()) {
+      scope.launch {
+        txSnapshot.forEachIndexed { idx, (txId, stake) ->
+          val creditHere = if (idx == 0) wonTotal else 0L
+          engine.settleGamePayout(
+            userId = effectiveUserId,
+            betTxId = txId,
+            gameId = gameId,
+            roundId = roundIdSnapshot,
+            stakeAmount = stake,
+            wonAmount = creditHere,
+            isWin = playerWins,
+            summary = winnerBanner.orEmpty()
+          )
+        }
+      }
+    }
   }
 
   fun dealNewHand() {
-    if (!store.placeBet("Teen Patti", bootAmount, "Boot ante")) {
-      statusText = "Not enough virtual coins. Tap + to refill demo coins."
+    if (isSubmitting) return
+    if (engine == null || effectiveUserId.isBlank()) {
+      errorText = "Sign in to play with your real coin wallet."
       return
     }
-    val deck = createShuffledDeck()
-    val pCards = deck.subList(0, 3)
-    playerCards = pCards
-    playerEval = evaluateTeenPattiHand(pCards)
-    isPlayerSeen = false
-    isPlayerFolded = false
-    winnerBanner = null
-    roundWon = false
-    currentStake = bootAmount
-    playerTotalBet = bootAmount
-    potAmount = bootAmount * 4L // Player + 3 AI seats
+    if (walletBalance < bootAmount) {
+      errorText = "Insufficient balance. Need ${LivoGameBettingChips.formatFull(bootAmount)} Coins."
+      return
+    }
+    val newRoundId = "TP-R$roundNumber-${System.currentTimeMillis().toString().takeLast(6)}"
+    isSubmitting = true
+    errorText = null
 
-    aiSeats = listOf(
-      AiSeat(0, "Vikram", "👑", Color(0xFFDC143C), deck.subList(3, 6), lastAction = "Boot paid"),
-      AiSeat(1, "Maya", "💎", Color(0xFFA855F7), deck.subList(6, 9), lastAction = "Boot paid"),
-      AiSeat(2, "Tariq", "🔥", Color(0xFFF59E0B), deck.subList(9, 12), lastAction = "Boot paid")
-    )
-    phase = TeenPattiPhase.PLAYER_TURN
-    statusText = "Cards dealt! Play BLIND (1×) or tap SEE CARDS (2× stake)"
+    scope.launch {
+      val debitRes = engine.placeGameBet(
+        userId = effectiveUserId,
+        gameId = gameId,
+        roundId = newRoundId,
+        selections = mapOf("BOOT" to bootAmount)
+      )
+      isSubmitting = false
+      val receipt = debitRes.getOrElse { err ->
+        errorText = err.message ?: "Unable to place Boot bet."
+        return@launch
+      }
+
+      val deck = createShuffledDeck()
+      val pCards = deck.subList(0, 3)
+      playerCards = pCards
+      playerEval = evaluateTeenPattiHand(pCards)
+      isPlayerSeen = false
+      isPlayerFolded = false
+      winnerBanner = null
+      lastWonAmount = 0L
+      roundWon = false
+      currentStake = bootAmount
+      playerTotalBet = receipt.totalAmount
+      potAmount = bootAmount * 4L
+      activeRoundId = newRoundId
+      activeHandBetTxIds = listOf(receipt.txId to receipt.totalAmount)
+
+      aiSeats = listOf(
+        AiSeat(0, "Vikram", "👑", Color(0xFFDC143C), deck.subList(3, 6), lastAction = "Boot paid"),
+        AiSeat(1, "Maya", "💎", Color(0xFFA855F7), deck.subList(6, 9), lastAction = "Boot paid"),
+        AiSeat(2, "Tariq", "🔥", Color(0xFFF59E0B), deck.subList(9, 12), lastAction = "Boot paid")
+      )
+      phase = TeenPattiPhase.PLAYER_TURN
+      statusText = "Cards dealt! Play BLIND (1×) or tap SEE CARDS (2× stake)"
+    }
   }
 
   fun runAiTurns() {
     phase = TeenPattiPhase.AI_TURN
     scope.launch {
-      delay(if (uiState.animationsEnabled) 600L else 120L)
+      delay(480L)
       val updated = aiSeats.toMutableList()
       var potDelta = 0L
 
@@ -178,7 +252,7 @@ fun TeenPattiScreen(
           )
         }
         aiSeats = updated.toList()
-        delay(if (uiState.animationsEnabled) 320L else 60L)
+        delay(260L)
       }
 
       potAmount += potDelta
@@ -187,33 +261,67 @@ fun TeenPattiScreen(
         settleShowdown("Opponents folded", autoWinIfLast = true)
       } else {
         phase = TeenPattiPhase.PLAYER_TURN
-        statusText = "Your turn • Pot is ${formatDemoCoins(potAmount)}"
+        statusText = "Your turn • Pot is ${LivoGameBettingChips.formatShort(potAmount)} Coins"
       }
     }
   }
 
   fun playerCallOrRaise(multiplier: Int) {
+    if (isSubmitting || engine == null || effectiveUserId.isBlank()) return
     val stake = (if (isPlayerSeen) currentStake * 2L else currentStake) * multiplier
-    if (!store.placeBet("Teen Patti", stake, if (multiplier > 1) "Raise" else "Call")) {
-      statusText = "Not enough virtual coins for ${formatDemoCoins(stake)}."
+    if (walletBalance < stake) {
+      errorText = "Insufficient balance for ${LivoGameBettingChips.formatFull(stake)} Coins."
       return
     }
-    if (multiplier > 1) currentStake *= 2L
-    potAmount += stake
-    playerTotalBet += stake
-    statusText = if (multiplier > 1) "You RAISED to ${formatDemoCoins(stake)}!" else "You CALLED ${formatDemoCoins(stake)}."
-    runAiTurns()
+    isSubmitting = true
+    errorText = null
+    scope.launch {
+      val debitRes = engine.placeGameBet(
+        userId = effectiveUserId,
+        gameId = gameId,
+        roundId = activeRoundId,
+        selections = mapOf((if (multiplier > 1) "RAISE" else "CALL") to stake)
+      )
+      isSubmitting = false
+      val receipt = debitRes.getOrElse { err ->
+        errorText = err.message ?: "Action failed."
+        return@launch
+      }
+      activeHandBetTxIds = activeHandBetTxIds + (receipt.txId to receipt.totalAmount)
+      if (multiplier > 1) currentStake *= 2L
+      potAmount += stake
+      playerTotalBet += stake
+      statusText = if (multiplier > 1) "You RAISED ${LivoGameBettingChips.formatShort(stake)}!" else "You CALLED ${LivoGameBettingChips.formatShort(stake)}."
+      runAiTurns()
+    }
   }
 
   fun playerShow() {
+    if (isSubmitting || engine == null || effectiveUserId.isBlank()) return
     val showCost = if (isPlayerSeen) currentStake * 2L else currentStake
-    if (!store.placeBet("Teen Patti", showCost, "Show")) {
-      statusText = "Not enough virtual coins to Show."
+    if (walletBalance < showCost) {
+      errorText = "Insufficient balance to Show (${LivoGameBettingChips.formatFull(showCost)} Coins)."
       return
     }
-    potAmount += showCost
-    playerTotalBet += showCost
-    settleShowdown("Showdown")
+    isSubmitting = true
+    errorText = null
+    scope.launch {
+      val debitRes = engine.placeGameBet(
+        userId = effectiveUserId,
+        gameId = gameId,
+        roundId = activeRoundId,
+        selections = mapOf("SHOW" to showCost)
+      )
+      isSubmitting = false
+      val receipt = debitRes.getOrElse { err ->
+        errorText = err.message ?: "Show failed."
+        return@launch
+      }
+      activeHandBetTxIds = activeHandBetTxIds + (receipt.txId to receipt.totalAmount)
+      potAmount += showCost
+      playerTotalBet += showCost
+      settleShowdown("Showdown")
+    }
   }
 
   fun playerFold() {
@@ -231,23 +339,49 @@ fun TeenPattiScreen(
         .verticalScroll(rememberScrollState()),
       horizontalAlignment = Alignment.CenterHorizontally
     ) {
-      CasinoGameTopBar(
-        title = "TEEN PATTI",
-        balance = uiState.balance,
-        onBackClick = onBackClick,
-        onAddCoins = { store.addDemoCoins(10_000L, "Teen Patti Refill") }
-      )
+      // Top Bar with real CoinWalletEntity balance
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier
+          .fillMaxWidth()
+          .statusBarsPadding()
+          .padding(horizontal = 10.dp, vertical = 8.dp)
+      ) {
+        IconButton(
+          onClick = onBackClick,
+          modifier = Modifier
+            .clip(CircleShape)
+            .background(Color(0xAA1A0B31))
+            .border(1.dp, CasinoColors.GoldPrimary.copy(alpha = 0.55f), CircleShape)
+            .testTag("casino_game_back_button")
+        ) {
+          Icon(
+            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+            contentDescription = "Back",
+            tint = CasinoColors.GoldBright
+          )
+        }
+        Text(
+          text = "TEEN PATTI",
+          fontFamily = CinzelDisplayFont,
+          color = CasinoColors.GoldBright,
+          fontSize = 15.sp,
+          fontWeight = FontWeight.Bold,
+          letterSpacing = 1.1.sp,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+          modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
+        )
+        RealWalletBalancePill(balance = walletBalance)
+      }
 
-      DemoCoinsBadge(modifier = Modifier.padding(top = 2.dp))
-
-      Spacer(modifier = Modifier.height(10.dp))
+      Spacer(modifier = Modifier.height(6.dp))
 
       // AI Opponents Row
       Row(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier
-          .fillMaxWidth()
-          .padding(horizontal = 12.dp)
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)
       ) {
         aiSeats.forEach { seat ->
           AiOpponentCard(
@@ -265,26 +399,24 @@ fun TeenPattiScreen(
         shape = RoundedCornerShape(24.dp),
         color = Color(0xBB1B0933),
         border = BorderStroke(1.6.dp, CasinoColors.GoldVerticalGradient),
-        modifier = Modifier
-          .fillMaxWidth()
-          .padding(horizontal = 14.dp)
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp)
       ) {
         Column(
           horizontalAlignment = Alignment.CenterHorizontally,
           modifier = Modifier.padding(vertical = 14.dp, horizontal = 14.dp)
         ) {
           Text(
-            text = "TOTAL POT",
+            text = "TOTAL POT • ROUND $roundNumber",
             color = CasinoColors.MutedText,
             fontSize = 10.sp,
             fontWeight = FontWeight.Bold,
-            letterSpacing = 1.6.sp
+            letterSpacing = 1.3.sp
           )
           Text(
-            text = "₵ ${formatDemoCoins(potAmount)}",
+            text = "${LivoGameBettingChips.formatFull(potAmount)} Coins",
             fontFamily = CinzelDisplayFont,
             color = CasinoColors.GoldBright,
-            fontSize = 26.sp,
+            fontSize = 22.sp,
             fontWeight = FontWeight.ExtraBold,
             modifier = Modifier.testTag("tp_pot_amount")
           )
@@ -296,39 +428,25 @@ fun TeenPattiScreen(
             textAlign = TextAlign.Center
           )
           AnimatedVisibility(visible = winnerBanner != null, enter = fadeIn()) {
-            Surface(
-              shape = RoundedCornerShape(12.dp),
-              color = if (roundWon) Color(0xCC065F46) else Color(0xCC6B142C),
-              border = BorderStroke(1.2.dp, if (roundWon) CasinoColors.EmeraldWin else CasinoColors.GoldPrimary),
-              modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 10.dp)
-                .testTag("tp_winner_banner")
-            ) {
-              Text(
-                text = winnerBanner.orEmpty(),
-                fontFamily = CinzelDisplayFont,
-                color = CasinoColors.GoldBright,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(10.dp)
-              )
-            }
+            GameOutcomeBanner(
+              isWin = roundWon,
+              title = if (roundWon) "YOU WIN!" else "HAND LOST",
+              subtitle = winnerBanner.orEmpty(),
+              amountText = if (roundWon) "+${LivoGameBettingChips.formatShort(lastWonAmount)}" else "-${LivoGameBettingChips.formatShort(playerTotalBet)}",
+              modifier = Modifier.padding(top = 10.dp).testTag("tp_winner_banner")
+            )
           }
         }
       }
 
-      Spacer(modifier = Modifier.height(14.dp))
+      Spacer(modifier = Modifier.height(12.dp))
 
       // Player Hand Area
       Surface(
         shape = RoundedCornerShape(22.dp),
         color = Color(0xCC160827),
         border = BorderStroke(1.4.dp, if (isPlayerSeen) CasinoColors.GoldBright else CasinoColors.NeonPurple.copy(alpha = 0.7f)),
-        modifier = Modifier
-          .fillMaxWidth()
-          .padding(horizontal = 14.dp)
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp)
       ) {
         Column(
           horizontalAlignment = Alignment.CenterHorizontally,
@@ -397,9 +515,7 @@ fun TeenPattiScreen(
               onClick = { isPlayerSeen = true },
               border = BorderStroke(1.dp, CasinoColors.GoldBright),
               colors = ButtonDefaults.outlinedButtonColors(contentColor = CasinoColors.GoldBright),
-              modifier = Modifier
-                .heightIn(min = 48.dp)
-                .testTag("tp_see_cards_button")
+              modifier = Modifier.heightIn(min = 48.dp).testTag("tp_see_cards_button")
             ) {
               Icon(Icons.Default.Visibility, contentDescription = null, modifier = Modifier.size(18.dp))
               Spacer(modifier = Modifier.width(6.dp))
@@ -409,91 +525,134 @@ fun TeenPattiScreen(
         }
       }
 
-      Spacer(modifier = Modifier.height(14.dp))
-
-      // Controls based on Phase
-      if (phase == TeenPattiPhase.WAITING_DEAL || phase == TeenPattiPhase.SHOWDOWN) {
+      if (!errorText.isNullOrBlank()) {
         Text(
-          text = "SELECT BOOT AMOUNT",
-          color = CasinoColors.MutedText,
-          fontSize = 11.sp,
-          fontWeight = FontWeight.Bold,
-          letterSpacing = 1.2.sp
+          text = errorText.orEmpty(),
+          color = Color(0xFFFF8080),
+          fontSize = 11.5.sp,
+          fontWeight = FontWeight.SemiBold,
+          textAlign = TextAlign.Center,
+          modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
         )
-        Spacer(modifier = Modifier.height(8.dp))
-        Box(modifier = Modifier.padding(horizontal = 14.dp)) {
-          CasinoChipSelector(
-            amounts = listOf(100L, 500L, 1_000L, 2_500L, 5_000L),
-            selectedAmount = bootAmount,
-            onSelect = { bootAmount = it }
-          )
+      }
+
+      Spacer(modifier = Modifier.height(12.dp))
+
+      if (phase == TeenPattiPhase.WAITING_DEAL || phase == TeenPattiPhase.SHOWDOWN) {
+        Surface(
+          shape = RoundedCornerShape(18.dp),
+          color = Color(0xCC170929),
+          border = BorderStroke(1.dp, CasinoColors.GoldPrimary.copy(alpha = 0.45f)),
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp)
+        ) {
+          Column(
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.padding(12.dp)
+          ) {
+            CoinChipSelectorBar(
+              selectedChip = bootAmount,
+              onSelectChip = { bootAmount = it; errorText = null }
+            )
+            GlossyGoldButton(
+              text = when {
+                isSubmitting -> "PLACING BET..."
+                walletBalance < bootAmount -> "INSUFFICIENT BALANCE"
+                phase == TeenPattiPhase.SHOWDOWN -> "BET ${LivoGameBettingChips.formatShort(bootAmount)} & DEAL"
+                else -> "BET ${LivoGameBettingChips.formatShort(bootAmount)} • DEAL"
+              },
+              enabled = !isSubmitting && walletBalance >= bootAmount,
+              onClick = { dealNewHand() },
+              modifier = Modifier.fillMaxWidth().testTag("tp_deal_button")
+            )
+          }
         }
-        Spacer(modifier = Modifier.height(14.dp))
-        GlossyGoldButton(
-          text = if (phase == TeenPattiPhase.SHOWDOWN) "NEW HAND • DEAL" else "DEAL CARDS",
-          onClick = { dealNewHand() },
-          modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 14.dp)
-            .testTag("tp_deal_button")
-        )
       } else {
         Column(
           verticalArrangement = Arrangement.spacedBy(8.dp),
-          modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 14.dp)
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp)
         ) {
           Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             GlossyGoldButton(
-              text = "CALL ${formatDemoCoins(callCost)}",
-              enabled = phase == TeenPattiPhase.PLAYER_TURN,
+              text = "CALL ${LivoGameBettingChips.formatShort(callCost)}",
+              enabled = phase == TeenPattiPhase.PLAYER_TURN && !isSubmitting && walletBalance >= callCost,
               onClick = { playerCallOrRaise(1) },
-              modifier = Modifier
-                .weight(1f)
-                .testTag("tp_call_button")
+              modifier = Modifier.weight(1f).testTag("tp_call_button")
             )
             GlossyGoldButton(
-              text = "RAISE 2×",
-              enabled = phase == TeenPattiPhase.PLAYER_TURN,
+              text = "RAISE ${LivoGameBettingChips.formatShort(callCost * 2L)}",
+              enabled = phase == TeenPattiPhase.PLAYER_TURN && !isSubmitting && walletBalance >= callCost * 2L,
               onClick = { playerCallOrRaise(2) },
-              modifier = Modifier
-                .weight(1f)
-                .testTag("tp_raise_button")
+              modifier = Modifier.weight(1f).testTag("tp_raise_button")
             )
           }
           Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             GlossyGoldButton(
               text = "FOLD",
               isCrimson = true,
-              enabled = phase == TeenPattiPhase.PLAYER_TURN,
+              enabled = phase == TeenPattiPhase.PLAYER_TURN && !isSubmitting,
               onClick = { playerFold() },
-              modifier = Modifier
-                .weight(1f)
-                .testTag("tp_fold_button")
+              modifier = Modifier.weight(1f).testTag("tp_fold_button")
             )
             GlossyGoldButton(
               text = "SHOW (${activeAiCount()} AI)",
-              enabled = phase == TeenPattiPhase.PLAYER_TURN,
+              enabled = phase == TeenPattiPhase.PLAYER_TURN && !isSubmitting && walletBalance >= callCost,
               onClick = { playerShow() },
-              modifier = Modifier
-                .weight(1f)
-                .testTag("tp_show_button")
+              modifier = Modifier.weight(1f).testTag("tp_show_button")
             )
           }
         }
       }
 
-      Spacer(modifier = Modifier.height(14.dp))
+      Spacer(modifier = Modifier.height(12.dp))
 
-      // Hand Ranking Cheat Sheet
+      if (tpHistory.isNotEmpty()) {
+        Surface(
+          shape = RoundedCornerShape(14.dp),
+          color = Color(0xAA140724),
+          border = BorderStroke(1.dp, Color(0x44F5B727)),
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp)
+        ) {
+          Column(modifier = Modifier.padding(12.dp)) {
+            Text(
+              text = "RECENT HANDS",
+              color = CasinoColors.GoldBright,
+              fontSize = 11.sp,
+              fontWeight = FontWeight.Bold,
+              letterSpacing = 1.2.sp
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            tpHistory.forEach { h ->
+              Row(
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)
+              ) {
+                Text(
+                  text = "${h.selectionsSummary} • ${h.status}",
+                  color = CasinoColors.IvoryText,
+                  fontSize = 11.sp,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                  modifier = Modifier.weight(1f).padding(end = 8.dp)
+                )
+                Text(
+                  text = if (h.wonAmount > 0) "+${LivoGameBettingChips.formatShort(h.wonAmount)}" else "-${LivoGameBettingChips.formatShort(h.stakeAmount)}",
+                  color = if (h.status == "WIN") CasinoColors.EmeraldWin else CasinoColors.RubyGlow,
+                  fontSize = 11.sp,
+                  fontWeight = FontWeight.Bold
+                )
+              }
+            }
+          }
+        }
+      }
+
+      Spacer(modifier = Modifier.height(10.dp))
+
       Surface(
         shape = RoundedCornerShape(14.dp),
         color = Color(0x99140724),
         border = BorderStroke(1.dp, Color(0x33F5B727)),
-        modifier = Modifier
-          .fillMaxWidth()
-          .padding(horizontal = 14.dp)
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp)
       ) {
         Text(
           text = "Rankings: Trail > Pure Seq > Seq (A-K-Q > A-2-3) > Color > Pair > High Card",
@@ -552,12 +711,7 @@ private fun AiOpponentCard(
       if (revealCards && seat.cards.size == 3) {
         Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
           seat.cards.forEach { card ->
-            CasinoPlayingCard(
-              card = card,
-              isFaceUp = true,
-              width = 28.dp,
-              height = 42.dp
-            )
+            CasinoPlayingCard(card = card, isFaceUp = true, width = 28.dp, height = 42.dp)
           }
         }
         Spacer(modifier = Modifier.height(3.dp))
@@ -571,12 +725,7 @@ private fun AiOpponentCard(
       } else {
         Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
           repeat(3) {
-            CasinoPlayingCard(
-              card = null,
-              isFaceUp = false,
-              width = 26.dp,
-              height = 38.dp
-            )
+            CasinoPlayingCard(card = null, isFaceUp = false, width = 26.dp, height = 38.dp)
           }
         }
       }

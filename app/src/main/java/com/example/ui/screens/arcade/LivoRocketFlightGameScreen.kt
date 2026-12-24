@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.arcade.*
 import com.example.data.model.UserEntity
+import com.example.data.repository.LivoRepository
 import com.example.ui.components.UserAvatar
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -43,6 +44,7 @@ private data class RocketObstacle(
 fun LivoRocketFlightGameScreen(
   currentUser: UserEntity?,
   roomScopeId: String,
+  repository: LivoRepository? = null,
   onBack: () -> Unit
 ) {
   val context = LocalContext.current
@@ -51,12 +53,18 @@ fun LivoRocketFlightGameScreen(
   val sound = remember { ArcadeSoundManager() }
   DisposableEffect(Unit) { onDispose { sound.release() } }
 
+  val userId = currentUser?.id.orEmpty()
+  val realWallet by remember(repository, userId) {
+    repository?.gameWalletEngine?.observeRealWallet(userId) ?: kotlinx.coroutines.flow.flowOf(null)
+  }.collectAsState(initial = null)
+  val walletBalance = realWallet?.balance ?: 0L
+
   val configs by repo.configs.collectAsState()
   val config = configs[ArcadeGameId.ROCKET_FLIGHT.id] ?: repo.configFor(ArcadeGameId.ROCKET_FLIGHT)
   val isConnected by repo.isConnected.collectAsState()
   val roundHistory by repo.observeHistory(ArcadeGameId.ROCKET_FLIGHT).collectAsState()
   val leaderboard by repo.observeLeaderboard(ArcadeGameId.ROCKET_FLIGHT).collectAsState()
-  val playerHistory by repo.observePlayerHistory(ArcadeGameId.ROCKET_FLIGHT, currentUser?.id.orEmpty()).collectAsState()
+  val playerHistory by repo.observePlayerHistory(ArcadeGameId.ROCKET_FLIGHT, userId).collectAsState()
   val sfxOn by sound.sfxEnabled.collectAsState()
   val musicOn by sound.musicEnabled.collectAsState()
 
@@ -64,6 +72,12 @@ fun LivoRocketFlightGameScreen(
   var showHistory by remember { mutableStateOf(false) }
   var showLeaderboard by remember { mutableStateOf(false) }
   var showHelp by remember { mutableStateOf(false) }
+
+  // Real-coin betting state
+  var selectedStake by remember { mutableLongStateOf(LivoGameBettingChips.AMOUNTS.first()) }
+  var activeBetTxId by remember { mutableStateOf<String?>(null) }
+  var activeRoundId by remember { mutableStateOf<String?>(null) }
+  var betError by remember { mutableStateOf<String?>(null) }
 
   // Playable Rocket Flight state
   var isPlaying by remember { mutableStateOf(false) }
@@ -82,7 +96,9 @@ fun LivoRocketFlightGameScreen(
   val stars = remember { List(48) { Triple(Random.nextFloat(), Random.nextFloat(), 1f + Random.nextFloat() * 2.5f) } }
   val personalBest = leaderboard.firstOrNull { it.userId == currentUser?.id }?.bestScore ?: 0L
 
-  fun startGame() {
+  fun beginFlightAfterDebit(roundId: String, txId: String?) {
+    activeRoundId = roundId
+    activeBetTxId = txId
     sound.playRocketLaunch()
     rocketX = 0.5f
     boostActive = false
@@ -97,13 +113,58 @@ fun LivoRocketFlightGameScreen(
     statusText = "IN FLIGHT"
   }
 
+  fun startGame() {
+    betError = null
+    val rId = "RKT-${System.currentTimeMillis()}"
+    if (repository != null && currentUser != null) {
+      if (walletBalance < selectedStake) {
+        betError = "Insufficient balance (${LivoGameBettingChips.formatFull(walletBalance)} coins)."
+        return
+      }
+      scope.launch {
+        val res = repository.gameWalletEngine.placeGameBet(
+          userId = currentUser.id,
+          gameId = ArcadeGameId.ROCKET_FLIGHT.id,
+          roundId = rId,
+          selections = mapOf("LAUNCH" to selectedStake)
+        )
+        res.onSuccess { receipt ->
+          beginFlightAfterDebit(rId, receipt.txId)
+        }.onFailure { err ->
+          betError = err.message ?: "Unable to start flight."
+        }
+      }
+    } else {
+      betError = "Sign in to play Rocket with your real MILO wallet."
+    }
+  }
+
   fun finishGame(status: String) {
     isPlaying = false
     isGameOver = true
-    statusText = if (status == "COMPLETED") "ORBIT REACHED!" else "OBSTACLE HIT"
-    if (status == "COMPLETED") sound.playWinFanfare() else sound.playWarning()
+    val cashedOut = status == "CASHED_OUT" || status == "COMPLETED"
+    val winAmount = if (cashedOut) (selectedStake * multiplier).toLong() else 0L
+    statusText = if (cashedOut) {
+      "CASHED OUT +${LivoGameBettingChips.formatShort(winAmount)}!"
+    } else "CRASHED • LOST ${LivoGameBettingChips.formatShort(selectedStake)}"
+    if (cashedOut) sound.playWinFanfare() else sound.playWarning()
     val me = currentUser ?: return
+    val txId = activeBetTxId
+    val rId = activeRoundId ?: "RKT-${System.currentTimeMillis()}"
+    activeBetTxId = null
     scope.launch {
+      if (repository != null && txId != null) {
+        repository.gameWalletEngine.settleGamePayout(
+          userId = me.id,
+          betTxId = txId,
+          gameId = ArcadeGameId.ROCKET_FLIGHT.id,
+          roundId = rId,
+          stakeAmount = selectedStake,
+          wonAmount = winAmount,
+          isWin = cashedOut && winAmount > 0L,
+          summary = "${distanceMeters}m • ${String.format(java.util.Locale.US, "%.2f", multiplier)}x ($status)"
+        )
+      }
       repo.submitSkillGameResult(
         gameId = ArcadeGameId.ROCKET_FLIGHT,
         user = me,
@@ -375,23 +436,41 @@ fun LivoRocketFlightGameScreen(
       }
 
       if (!isPlaying) {
-        Button(
-          onClick = { startGame() },
-          colors = ButtonDefaults.buttonColors(containerColor = ArcadePalette.NeonCyan, contentColor = Color.Black),
-          shape = RoundedCornerShape(16.dp),
-          modifier = Modifier
-            .align(Alignment.Center)
-            .defaultMinSize(minWidth = 180.dp, minHeight = 52.dp)
-            .testTag("rocket_start_button")
+        Column(
+          horizontalAlignment = Alignment.CenterHorizontally,
+          verticalArrangement = Arrangement.spacedBy(10.dp),
+          modifier = Modifier.align(Alignment.Center).padding(horizontal = 16.dp)
         ) {
-          Icon(Icons.Default.RocketLaunch, contentDescription = null)
-          Spacer(modifier = Modifier.width(8.dp))
-          Text(if (isGameOver) "Play Again" else "Launch Rocket", fontWeight = FontWeight.Black, fontSize = 15.sp)
+          RealWalletBalancePill(balance = walletBalance)
+          CoinChipSelectorBar(
+            selectedChip = selectedStake,
+            onSelectChip = { selectedStake = it; betError = null }
+          )
+          betError?.let {
+            Text(it, color = Color(0xFFFF8080), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+          }
+          Button(
+            onClick = { startGame() },
+            enabled = walletBalance >= selectedStake,
+            colors = ButtonDefaults.buttonColors(containerColor = ArcadePalette.GoldBright, contentColor = Color.Black),
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier
+              .defaultMinSize(minWidth = 210.dp, minHeight = 52.dp)
+              .testTag("rocket_start_button")
+          ) {
+            Icon(Icons.Default.RocketLaunch, contentDescription = null)
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+              text = if (isGameOver) "BET & FLY ${LivoGameBettingChips.formatShort(selectedStake)}" else "BET ${LivoGameBettingChips.formatShort(selectedStake)} & LAUNCH",
+              fontWeight = FontWeight.Black,
+              fontSize = 13.sp
+            )
+          }
         }
       }
     }
 
-    // Bottom Touch Controls
+    // Bottom Touch Controls + Live Cash-Out Button
     Row(
       horizontalArrangement = Arrangement.spacedBy(8.dp),
       verticalAlignment = Alignment.CenterVertically,
@@ -401,29 +480,28 @@ fun LivoRocketFlightGameScreen(
         onClick = { rocketX = (rocketX - 0.11f).coerceIn(0.08f, 0.92f) },
         enabled = isPlaying,
         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1E293B)),
-        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 52.dp).testTag("rocket_left_btn")
+        modifier = Modifier.weight(0.9f).defaultMinSize(minHeight = 52.dp).testTag("rocket_left_btn")
       ) {
         Icon(Icons.Default.ChevronLeft, contentDescription = "Move Left", tint = Color.White)
-        Text("Left", color = Color.White)
       }
       Button(
-        onClick = { boostActive = !boostActive; sound.playClick() },
+        onClick = { finishGame("CASHED_OUT") },
         enabled = isPlaying,
-        colors = ButtonDefaults.buttonColors(
-          containerColor = if (boostActive) ArcadePalette.NeonCyan else ArcadePalette.RoyalPurple,
-          contentColor = if (boostActive) Color.Black else Color.White
-        ),
-        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 52.dp).testTag("rocket_boost_btn")
+        colors = ButtonDefaults.buttonColors(containerColor = ArcadePalette.OnlineGreen, contentColor = Color.Black),
+        modifier = Modifier.weight(1.4f).defaultMinSize(minHeight = 52.dp).testTag("rocket_cashout_btn")
       ) {
-        Text(if (boostActive) "BOOST ON" else "BOOST", fontWeight = FontWeight.Black, fontSize = 12.sp)
+        Text(
+          text = if (isPlaying) "CASH OUT ${LivoGameBettingChips.formatShort((selectedStake * multiplier).toLong())}" else "CASH OUT",
+          fontWeight = FontWeight.Black,
+          fontSize = 11.5.sp
+        )
       }
       Button(
         onClick = { rocketX = (rocketX + 0.11f).coerceIn(0.08f, 0.92f) },
         enabled = isPlaying,
         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1E293B)),
-        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 52.dp).testTag("rocket_right_btn")
+        modifier = Modifier.weight(0.9f).defaultMinSize(minHeight = 52.dp).testTag("rocket_right_btn")
       ) {
-        Text("Right", color = Color.White)
         Icon(Icons.Default.ChevronRight, contentDescription = "Move Right", tint = Color.White)
       }
     }

@@ -1107,7 +1107,7 @@ fun ManagerAssetStudioView(
               IconButton(
                 onClick = {
                   val u = allUsers.firstOrNull { it.livoId.toString() == assignTargetLivoId.trim() }
-                  if (u == null) Toast.makeText(context, "Enter a valid user Livo ID above", Toast.LENGTH_SHORT).show()
+                  if (u == null) Toast.makeText(context, "Enter a valid user MILO ID above", Toast.LENGTH_SHORT).show()
                   else scope.launch {
                     val res = repository.managerAssets.assignDecorationToUser(u.id, row.assignType, row.id, row.title, row.durationDays)
                     Toast.makeText(context, res.getOrDefault("Assigned"), Toast.LENGTH_SHORT).show()

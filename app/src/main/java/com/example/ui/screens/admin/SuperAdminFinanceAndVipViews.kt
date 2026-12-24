@@ -65,7 +65,7 @@ fun SuperAdminWalletManagementView(
       OutlinedTextField(
         value = searchQuery,
         onValueChange = { searchQuery = it },
-        label = { Text("Search User by LIVO ID or Name") },
+        label = { Text("Search User by MILO ID or Name") },
         leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search wallets") },
         singleLine = true,
         colors = enterpriseTextFieldColors(),
@@ -87,7 +87,7 @@ fun SuperAdminWalletManagementView(
           modifier = Modifier.padding(12.dp).fillMaxWidth()
         ) {
           Column(modifier = Modifier.weight(1f)) {
-            Text("${u.nickname} (LIVO ${u.livoId})", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            Text("${u.nickname} (MILO ${u.livoId})", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 13.sp)
             Text("Coins: ${formatCompactNumber(w?.balance ?: 0L)} • Diamonds: ${formatCompactNumber(w?.diamondBalance ?: 0L)}", color = EnterpriseColors.GoldBright, fontSize = 11.5.sp)
             Text("Recharged: ${formatCompactNumber(w?.totalRecharged ?: 0L)} • Spent: ${formatCompactNumber(w?.totalSpent ?: 0L)}", color = EnterpriseColors.TextMuted, fontSize = 10.sp)
           }
@@ -407,7 +407,7 @@ fun SuperAdminVipControlView(repository: LivoRepository) {
               OutlinedTextField(
                 value = ceilingLivoId,
                 onValueChange = { ceilingLivoId = it.filter(Char::isDigit) },
-                label = { Text("Admin / BD LIVO ID") },
+                label = { Text("Admin / BD MILO ID") },
                 colors = enterpriseTextFieldColors(),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth().testTag("sa_vip_ceiling_livo_input")
@@ -452,7 +452,7 @@ fun SuperAdminVipControlView(repository: LivoRepository) {
           Card(shape = RoundedCornerShape(12.dp), colors = CardDefaults.cardColors(containerColor = EnterpriseColors.SurfaceCard), modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
               Text("Direct VIP Level Override (0 = Revoke, 1–7 = Set)", color = EnterpriseColors.GoldBright, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-              OutlinedTextField(value = overrideLivoId, onValueChange = { overrideLivoId = it.filter(Char::isDigit) }, label = { Text("Target User LIVO ID") }, colors = enterpriseTextFieldColors(), modifier = Modifier.fillMaxWidth())
+              OutlinedTextField(value = overrideLivoId, onValueChange = { overrideLivoId = it.filter(Char::isDigit) }, label = { Text("Target User MILO ID") }, colors = enterpriseTextFieldColors(), modifier = Modifier.fillMaxWidth())
               LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 items((0..7).toList()) { lv ->
                   FilterChip(selected = overrideLevel == lv, onClick = { overrideLevel = lv }, label = { Text(if (lv == 0) "VIP 0" else "VIP $lv", fontSize = 10.sp) })
@@ -610,7 +610,7 @@ fun SuperAdminFinancialAnalyticsView(repository: LivoRepository) {
           OutlinedTextField(
             value = targetAssigneeLivo,
             onValueChange = { targetAssigneeLivo = it.filter(Char::isDigit) },
-            label = { Text("Assignee LIVO ID") },
+            label = { Text("Assignee MILO ID") },
             colors = enterpriseTextFieldColors(),
             singleLine = true,
             modifier = Modifier.fillMaxWidth().testTag("sa_target_livo_input")
@@ -691,7 +691,7 @@ fun SuperAdminFinancialAnalyticsView(repository: LivoRepository) {
         ) {
           Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-              Text("${tgt.assigneeName} (LIVO ${tgt.assigneeLivoId}) • ${tgt.panelType}", color = EnterpriseColors.GoldBright, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+              Text("${tgt.assigneeName} (MILO ${tgt.assigneeLivoId}) • ${tgt.panelType}", color = EnterpriseColors.GoldBright, fontWeight = FontWeight.Bold, fontSize = 12.sp)
               EnterpriseStatusPill(tgt.status, if (tgt.status == "COMPLETED") EnterpriseColors.Emerald else EnterpriseColors.Sky)
             }
             Text(

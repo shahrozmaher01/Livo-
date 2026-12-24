@@ -279,7 +279,7 @@ fun FinanceAndCommissionsView(
       title = { Text("Authorized Ledger Adjustment", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold) },
       text = {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-          OutlinedTextField(value = livoText, onValueChange = { livoText = it.filter { c -> c.isDigit() } }, label = { Text("User LIVO ID") }, colors = enterpriseTextFieldColors())
+          OutlinedTextField(value = livoText, onValueChange = { livoText = it.filter { c -> c.isDigit() } }, label = { Text("User MILO ID") }, colors = enterpriseTextFieldColors())
           LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             items(listOf(FinancialBucket.USER_COINS, FinancialBucket.USER_DIAMONDS, FinancialBucket.RESELLER_INVENTORY)) { b ->
               FilterChip(selected = bucket == b, onClick = { bucket = b }, label = { Text(b.label, fontSize = 10.sp) })
@@ -372,7 +372,7 @@ fun WorkflowRequestsView(
           Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.weight(1f)) {
               Text("${req.requestCode} • ${req.requestType}", color = EnterpriseColors.GoldBright, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
-              Text("By: ${req.requesterName} (LIVO ${req.requesterLivoId}, ${req.requesterRole})", color = EnterpriseColors.TextMain, fontSize = 12.sp)
+              Text("By: ${req.requesterName} (MILO ${req.requesterLivoId}, ${req.requesterRole})", color = EnterpriseColors.TextMain, fontSize = 12.sp)
               Text("Target: ${req.targetLabel} • Amount: ${req.amount}", color = EnterpriseColors.TextMuted, fontSize = 11.sp)
             }
             EnterpriseStatusPill(
@@ -552,7 +552,7 @@ fun EnterpriseReportsView(repository: LivoRepository) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
           Text("Query Filters", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 13.sp)
           Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(value = userIdFilter, onValueChange = { userIdFilter = it }, label = { Text("User/LIVO ID") }, colors = enterpriseTextFieldColors(), modifier = Modifier.weight(1f))
+            OutlinedTextField(value = userIdFilter, onValueChange = { userIdFilter = it }, label = { Text("User/MILO ID") }, colors = enterpriseTextFieldColors(), modifier = Modifier.weight(1f))
             OutlinedTextField(value = agencyIdFilter, onValueChange = { agencyIdFilter = it }, label = { Text("Agency ID") }, colors = enterpriseTextFieldColors(), modifier = Modifier.weight(1f))
           }
           Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -758,7 +758,7 @@ fun NotificationsAndSecurityView(
         Card(colors = CardDefaults.cardColors(containerColor = EnterpriseColors.SurfaceCard), modifier = Modifier.fillMaxWidth()) {
           Row(horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(10.dp).fillMaxWidth()) {
             Column {
-              Text("${s.email} (LIVO ${s.userLivoId})", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+              Text("${s.email} (MILO ${s.userLivoId})", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 12.sp)
               Text("${s.deviceModel} • ${formatEnterpriseDate(s.loginAt)}", color = EnterpriseColors.TextMuted, fontSize = 10.5.sp)
             }
             EnterpriseStatusPill(if (s.isSuccess) "SUCCESS" else "FAILED", if (s.isSuccess) EnterpriseColors.Emerald else EnterpriseColors.Crimson)

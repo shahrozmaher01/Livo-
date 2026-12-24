@@ -3,6 +3,8 @@ package com.example
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.room.Room
@@ -91,7 +93,7 @@ class BottomNavigationTest {
 
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithText("Home").assertIsDisplayed()
-    composeTestRule.onNodeWithText("LIVO").assertIsDisplayed()
+    composeTestRule.onAllNodesWithText("MILO").onFirst().assertIsDisplayed()
     composeTestRule.onNodeWithText("Chat").assertIsDisplayed()
     composeTestRule.onNodeWithText("Me").assertIsDisplayed()
     composeTestRule.onNodeWithText("Explore").assertDoesNotExist()

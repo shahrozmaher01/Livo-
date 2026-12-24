@@ -166,7 +166,7 @@ fun WalletScreen(
           .statusBarsPadding()
       ) {
         LivoTopBar(
-          title = "Livo Wallet",
+          title = "MILO Wallet",
           onBackClick = onBackClick,
           actions = {
             LivoBrandLogo(size = 30.dp, showGlow = false)
@@ -215,7 +215,7 @@ fun WalletScreen(
                 modifier = Modifier.fillMaxWidth()
               ) {
                 Text(
-                  text = "Livo Account Balance",
+                  text = "MILO Account Balance",
                   color = LivoGoldLight,
                   fontSize = 13.sp,
                   fontWeight = FontWeight.Bold
@@ -612,7 +612,7 @@ fun WalletScreen(
                   fontSize = 15.sp
                 )
                 Text(
-                  text = "Official packages for Livo ID (${currentUser?.livoId ?: ""}). Online checkout is currently disabled; contact an authorized Livo Coin Reseller to top up your balance.",
+                  text = "Official packages for MILO ID (${currentUser?.livoId ?: ""}). Online checkout is currently disabled; contact an authorized MILO Coin Reseller to top up your balance.",
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
                   fontSize = 12.sp,
                   lineHeight = 16.sp
@@ -725,7 +725,7 @@ fun WalletScreen(
                     )
                   }
                   Text(
-                    text = "Select an active verified Coin Reseller below to withdraw Diamonds. Livo holds your diamonds until the reseller completes offline cash settlement.",
+                    text = "Select an active verified Coin Reseller below to withdraw Diamonds. MILO holds your diamonds until the reseller completes offline cash settlement.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 12.sp,
                     lineHeight = 16.sp
@@ -818,7 +818,7 @@ fun WalletScreen(
               OutlinedTextField(
                 value = resellerSearchQuery,
                 onValueChange = { resellerSearchQuery = it },
-                placeholder = { Text("Search resellers by name, LIVO ID, or RSL ID", fontSize = 13.sp) },
+                placeholder = { Text("Search resellers by name, MILO ID, or RSL ID", fontSize = 13.sp) },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = LivoCyan) },
                 trailingIcon = {
                   if (resellerSearchQuery.isNotEmpty()) {
@@ -1157,7 +1157,7 @@ private fun ResellerWithdrawalSheetDialog(
           }
           Column(modifier = Modifier.weight(1f)) {
             Text(reseller.name, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
-            Text("Livo ID: ${reseller.userLivoId} • ${reseller.resellerId}", color = LivoCyan, fontSize = 11.5.sp)
+            Text("MILO ID: ${reseller.userLivoId} • ${reseller.resellerId}", color = LivoCyan, fontSize = 11.5.sp)
           }
           IconButton(onClick = { if (!isSubmitting) onDismiss() }, modifier = Modifier.size(48.dp)) {
             Icon(Icons.Default.Close, contentDescription = "Close dialog")

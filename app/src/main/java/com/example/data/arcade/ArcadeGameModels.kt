@@ -20,7 +20,7 @@ enum class ArcadeGameId(
 ) {
   ROULETTE(
     id = "livo_roulette",
-    defaultTitle = "LIVO ROULETTE",
+    defaultTitle = "MILO ROULETTE",
     subtitle = "3D European Wheel (0–36)",
     category = "Table Prediction",
     emoji = "🎡",
@@ -33,7 +33,7 @@ enum class ArcadeGameId(
   ),
   ROCKET_FLIGHT(
     id = "livo_rocket_flight",
-    defaultTitle = "LIVO ROCKET FLIGHT",
+    defaultTitle = "MILO ROCKET FLIGHT",
     subtitle = "Deep-Space Dodge Arcade",
     category = "Skill Arcade",
     emoji = "🚀",
@@ -44,22 +44,9 @@ enum class ArcadeGameId(
     accentHex = 0xFF00E5FF,
     secondaryHex = 0xFF7C3AED
   ),
-  OCEAN_HUNT(
-    id = "livo_ocean_hunt",
-    defaultTitle = "LIVO OCEAN HUNT",
-    subtitle = "Underwater Net Capture",
-    category = "Skill Arcade",
-    emoji = "🐠",
-    defaultCountdownSec = 3,
-    defaultRoundSec = 45,
-    defaultBasePoints = 80,
-    isWheelGame = false,
-    accentHex = 0xFF38BDF8,
-    secondaryHex = 0xFF0C4A6E
-  ),
   GLORY_CUP(
     id = "livo_glory_cup",
-    defaultTitle = "LIVO GLORY CUP",
+    defaultTitle = "MILO GLORY CUP",
     subtitle = "International Football Pick",
     category = "Sports Prediction",
     emoji = "🏆",
@@ -72,7 +59,7 @@ enum class ArcadeGameId(
   ),
   ANIMAL_WHEEL(
     id = "livo_animal_wheel",
-    defaultTitle = "LIVO ANIMAL WHEEL",
+    defaultTitle = "MILO ANIMAL WHEEL",
     subtitle = "8-Animal Wooden Wheel",
     category = "Wheel Prediction",
     emoji = "🦊",
@@ -85,7 +72,7 @@ enum class ArcadeGameId(
   ),
   FRUIT_WHEEL(
     id = "livo_fruit_wheel",
-    defaultTitle = "LIVO FRUIT WHEEL",
+    defaultTitle = "MILO FRUIT WHEEL",
     subtitle = "Watermelon • Plum • 77",
     category = "Wheel Prediction",
     emoji = "🍉",
@@ -98,7 +85,7 @@ enum class ArcadeGameId(
   ),
   ROYAL_SPIN(
     id = "livo_royal_spin",
-    defaultTitle = "LIVO ROYAL SPIN",
+    defaultTitle = "MILO ROYAL SPIN",
     subtitle = "8-Icon Star Wheel",
     category = "Wheel Prediction",
     emoji = "✨",

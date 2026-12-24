@@ -180,7 +180,7 @@ fun CpOverviewAndHistoryScreen(
                     Column {
                       Text("💞 ${rel.relationshipTitle} Partner", color = LivoGoldLight, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                       Text(partnerName, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
-                      Text("Livo ID: $partnerLivoId • Day $daysTogether Together", color = Color(0xFFFDA4AF), fontSize = 12.sp)
+                      Text("MILO ID: $partnerLivoId • Day $daysTogether Together", color = Color(0xFFFDA4AF), fontSize = 12.sp)
                     }
                   }
                   Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -210,7 +210,7 @@ fun CpOverviewAndHistoryScreen(
                   modifier = Modifier.padding(16.dp)
                 ) {
                   Text(
-                    text = "Search Partner by Livo ID",
+                    text = "Search Partner by MILO ID",
                     color = MaterialTheme.colorScheme.onSurface,
                     fontWeight = FontWeight.Bold,
                     fontSize = 15.sp
@@ -232,8 +232,8 @@ fun CpOverviewAndHistoryScreen(
                         searchLivoIdInput = it.filter { c -> c.isDigit() }
                         hasSearched = false
                       },
-                      label = { Text("Search Livo ID") },
-                      placeholder = { Text("Enter Livo ID") },
+                      label = { Text("Search MILO ID") },
+                      placeholder = { Text("Enter MILO ID") },
                       singleLine = true,
                       modifier = Modifier
                         .weight(1f)
@@ -303,7 +303,7 @@ fun CpOverviewAndHistoryScreen(
                               fontSize = 14.sp
                             )
                             Text(
-                              text = "Livo ID: ${target.livoId}" + if (countryDisplay.isNotBlank()) " • $countryDisplay" else "",
+                              text = "MILO ID: ${target.livoId}" + if (countryDisplay.isNotBlank()) " • $countryDisplay" else "",
                               color = MaterialTheme.colorScheme.onSurfaceVariant,
                               fontSize = 11.5.sp
                             )
@@ -402,7 +402,7 @@ fun CpOverviewAndHistoryScreen(
                           fontSize = 13.5.sp
                         )
                         Text(
-                          text = "Livo ID: $peerId • ${req.relationshipTitle} • ${String.format("%,d", req.bindCostCoins)} Coins",
+                          text = "MILO ID: $peerId • ${req.relationshipTitle} • ${String.format("%,d", req.bindCostCoins)} Coins",
                           color = MaterialTheme.colorScheme.onSurfaceVariant,
                           fontSize = 11.sp
                         )

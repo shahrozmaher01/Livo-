@@ -76,7 +76,7 @@ fun BubbleNinePatchStudioControls(
     Slider(value = stretchTop.coerceIn(0.05f, 0.45f), onValueChange = { onStretchChange(stretchLeft, it, stretchRight, stretchBottom) }, valueRange = 0.05f..0.45f)
     Slider(value = stretchBottom.coerceIn(0.55f, 0.95f), onValueChange = { onStretchChange(stretchLeft, stretchTop, stretchRight, it) }, valueRange = 0.55f..0.95f)
     NinePatchChatBubble(bubble = previewBubble) { textColor ->
-      Text("Hello Livo! Sample 9-patch chat message preview.", color = textColor, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+      Text("Hello MILO! Sample 9-patch chat message preview.", color = textColor, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
     }
   }
 }
@@ -219,7 +219,7 @@ fun UserCosmeticAssignByLivoSection(
     modifier = Modifier.fillMaxWidth()
   ) {
     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-      Text("Assign / Remove Cosmetic by User Livo ID", color = EnterpriseColors.Sky, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+      Text("Assign / Remove Cosmetic by User MILO ID", color = EnterpriseColors.Sky, fontWeight = FontWeight.Bold, fontSize = 13.sp)
       LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         items(supportedTypes) { t ->
           FilterChip(selected = assignType == t, onClick = { assignType = t }, label = { Text(t, fontSize = 9.5.sp) })
@@ -229,7 +229,7 @@ fun UserCosmeticAssignByLivoSection(
         OutlinedTextField(
           value = livoIdInput,
           onValueChange = { onLivoIdChange(it.filter(Char::isDigit)) },
-          label = { Text("Livo ID") },
+          label = { Text("MILO ID") },
           colors = enterpriseTextFieldColors(),
           singleLine = true,
           modifier = Modifier.weight(0.75f)

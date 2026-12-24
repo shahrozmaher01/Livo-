@@ -42,9 +42,11 @@ import com.example.data.model.*
 import com.example.ui.components.AdminBadge
 import com.example.ui.components.CpLevelBadge
 import com.example.ui.components.LivoMediaImage
+import com.example.ui.components.CharmLevelBadge
 import com.example.ui.components.NinePatchChatBubble
 import com.example.ui.components.UserAvatar
 import com.example.ui.components.VipBadgePill
+import com.example.ui.components.WealthLevelBadge
 import com.example.ui.components.vipNameColor
 import com.example.ui.theme.*
 import java.text.SimpleDateFormat
@@ -58,6 +60,7 @@ fun RoomChatStream(
   vipLevelsById: Map<String, Int> = emptyMap(),
   activeCpLevelsByUserId: Map<String, Int> = emptyMap(),
   usersById: Map<String, UserEntity> = emptyMap(),
+  levelProgressByUserId: Map<String, UserLevelProgressEntity> = emptyMap(),
   bubblesByUser: Map<String, ChatBubbleEntity> = emptyMap(),
   badgesByUser: Map<String, List<CustomBadgeEntity>> = emptyMap(),
   customEmojisById: Map<String, CustomEmojiEntity> = emptyMap(),
@@ -169,7 +172,7 @@ fun RoomChatStream(
         "JOIN", "LEAVE", "SYSTEM" -> {
           val sysSenderUser = msg.senderId?.let { usersById[it] }
           val sysAvatar = msg.senderAvatar.orEmpty().ifBlank { sysSenderUser?.avatarUrl.orEmpty() }
-          val isActivityWithUser = msg.messageType == "SYSTEM" && (!msg.senderId.isNullOrBlank() || sysAvatar.isNotBlank()) && msg.senderName != "Livo Games"
+          val isActivityWithUser = msg.messageType == "SYSTEM" && (!msg.senderId.isNullOrBlank() || sysAvatar.isNotBlank()) && msg.senderName != "MILO Games"
           Surface(
             shape = RoundedCornerShape(10.dp),
             color = if (isActivityWithUser && msg.content.contains("Greedy Cat", ignoreCase = true)) Color(0x99281D4D) else Color(0x6612152A),
@@ -272,7 +275,14 @@ fun RoomChatStream(
                   verticalAlignment = Alignment.CenterVertically,
                   horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
+                  val senderProg = msg.senderId?.let { levelProgressByUserId[it] }
                   if (senderVipLevel > 0) VipBadgePill(vipLevel = senderVipLevel, compact = true)
+                  if (senderProg != null && (senderProg.wealthLevel > 1 || senderProg.wealthPoints > 0L)) {
+                    WealthLevelBadge(level = senderProg.wealthLevel, compact = true)
+                  }
+                  if (senderProg != null && (senderProg.charmLevel > 1 || senderProg.charmPoints > 0L)) {
+                    CharmLevelBadge(level = senderProg.charmLevel, compact = true)
+                  }
                   if (senderCpLevel != null && senderCpLevel >= 1) CpLevelBadge(cpLevel = senderCpLevel, compact = true)
                   senderBadges.take(2).forEach { b -> Text(b.iconEmoji, fontSize = 10.sp) }
                   if (adminBadgeConfig?.showInChat != false && senderUser != null) {
@@ -375,8 +385,15 @@ fun RoomChatStream(
               if (msg.isPinned) {
                 Icon(Icons.Default.PushPin, contentDescription = null, tint = LivoGold, modifier = Modifier.size(11.dp))
               }
+              val senderProg = msg.senderId?.let { levelProgressByUserId[it] }
               if (senderVipLevel > 0) {
                 VipBadgePill(vipLevel = senderVipLevel, compact = true)
+              }
+              if (senderProg != null && (senderProg.wealthLevel > 1 || senderProg.wealthPoints > 0L)) {
+                WealthLevelBadge(level = senderProg.wealthLevel, compact = true)
+              }
+              if (senderProg != null && (senderProg.charmLevel > 1 || senderProg.charmPoints > 0L)) {
+                CharmLevelBadge(level = senderProg.charmLevel, compact = true)
               }
               if (senderCpLevel != null && senderCpLevel >= 1) {
                 CpLevelBadge(cpLevel = senderCpLevel, compact = true)
@@ -532,7 +549,11 @@ fun RoomBottomControlBar(
   onSelectBuiltInEmoji: (LivoBuiltInEmojiItem) -> Unit = {},
   onSelectCustomEmoji: (CustomEmojiEntity) -> Unit = {},
   onOpenGiftSheet: () -> Unit,
-  onOpenGamesSheet: () -> Unit = {}
+  onOpenGamesSheet: () -> Unit = {},
+  showRocketButton: Boolean = true,
+  rocketLevel: Int = 1,
+  rocketProgress: Float = 0f,
+  onOpenRocket: () -> Unit = {}
 ) {
   var showEmojiTray by remember { mutableStateOf(false) }
   var openCuteShowcaseOnOpen by remember { mutableStateOf(false) }
@@ -546,14 +567,52 @@ fun RoomBottomControlBar(
       // union() takes max(ime, navigationBars) so there is zero empty gap above the keyboard.
       .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
   ) {
-    // Dedicated Quick Animated Emoji Button anchored above bottom bar (hidden while keyboard is open so chat gets max space)
+    // Dedicated Rocket Launch + Quick Animated Emoji Buttons anchored above bottom bar
     if (!showEmojiTray && !isImeVisible) {
-      Row(
-        horizontalArrangement = Arrangement.End,
+      Column(
+        horizontalAlignment = Alignment.End,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier
           .fillMaxWidth()
           .padding(horizontal = 10.dp, vertical = 4.dp)
       ) {
+        if (showRocketButton) {
+          val clampedProgress = rocketProgress.coerceIn(0f, 1f)
+          Surface(
+            shape = CircleShape,
+            color = Color(0xE628123F),
+            border = BorderStroke(
+              1.4.dp,
+              if (clampedProgress >= 1f) Color(0xFFFFD54F) else Color(0xFFF59E0B).copy(alpha = 0.85f)
+            ),
+            modifier = Modifier
+              .size(48.dp)
+              .clip(CircleShape)
+              .clickable(onClick = onOpenRocket)
+              .testTag("room_rocket_button")
+          ) {
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+              CircularProgressIndicator(
+                progress = { clampedProgress },
+                color = Color(0xFFFFD54F),
+                trackColor = Color(0x44FFFFFF),
+                strokeWidth = 2.5.dp,
+                modifier = Modifier.fillMaxSize().padding(3.dp)
+              )
+              Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("🚀", fontSize = 16.sp)
+                Text(
+                  text = "Lv.$rocketLevel",
+                  color = Color(0xFFFFE082),
+                  fontSize = 7.5.sp,
+                  fontWeight = FontWeight.ExtraBold,
+                  lineHeight = 8.sp
+                )
+              }
+            }
+          }
+        }
+
         Surface(
           shape = CircleShape,
           color = Color(0xE6191E36),

@@ -268,10 +268,11 @@ suspend fun LivoCloudWriters.syncManagerPermission(p: ManagerRolePermissionEntit
 suspend fun LivoCloudWriters.syncUserLevelProgress(p: UserLevelProgressEntity): Result<Unit> =
   writeDoc("level_progress", p.userId, mapOf(
     "userId" to p.userId, "userLivoId" to p.userLivoId, "userName" to p.userName,
-    "userAvatar" to p.userAvatar, "charmPoints" to p.charmPoints, "charmLevel" to p.charmLevel,
+    "userAvatar" to p.userAvatar,
+    "charmPoints" to p.charmPoints, "charmExp" to p.charmPoints, "charmLevel" to p.charmLevel,
     "charmDailyPoints" to p.charmDailyPoints, "charmWeeklyPoints" to p.charmWeeklyPoints,
     "charmMonthlyPoints" to p.charmMonthlyPoints, "charmYearlyPoints" to p.charmYearlyPoints,
-    "wealthPoints" to p.wealthPoints, "wealthLevel" to p.wealthLevel,
+    "wealthPoints" to p.wealthPoints, "wealthExp" to p.wealthPoints, "wealthLevel" to p.wealthLevel,
     "wealthDailyPoints" to p.wealthDailyPoints, "wealthWeeklyPoints" to p.wealthWeeklyPoints,
     "wealthMonthlyPoints" to p.wealthMonthlyPoints, "wealthYearlyPoints" to p.wealthYearlyPoints,
     "lastUpdatedMillis" to p.lastUpdatedMillis, "updatedAt" to FieldValue.serverTimestamp()
@@ -616,7 +617,7 @@ fun LivoCloudSyncEngine.attachPlatformUpgradeListeners(uid: String) {
             profileCardId = d.str("profileCardId"),
             badgeIconUrl = d.str("badgeIconUrl"),
             nameColorEndHex = d.lng("nameColorEndHex", 0L),
-            sampleBubbleText = d.str("sampleBubbleText", "Welcome to Livo VIP!"),
+            sampleBubbleText = d.str("sampleBubbleText", "Welcome to MILO VIP!"),
             minSpendCoins = d.lng("minSpendCoins", 0L),
             durationDaysDefault = d.intVal("durationDaysDefault", 30)
           ))
@@ -674,13 +675,15 @@ fun LivoCloudSyncEngine.attachPlatformUpgradeListeners(uid: String) {
       snaps.documents.forEach { d ->
         val pUid = d.str("userId", d.id)
         if (pUid.isNotBlank()) {
+          val resolvedCharmExp = d.lng("charmExp").takeIf { it > 0L } ?: d.lng("charmPoints")
+          val resolvedWealthExp = d.lng("wealthExp").takeIf { it > 0L } ?: d.lng("wealthPoints")
           dao.upsertUserLevelProgress(UserLevelProgressEntity(
             userId = pUid, userLivoId = d.lng("userLivoId"), userName = d.str("userName"),
-            userAvatar = d.str("userAvatar"), charmPoints = d.lng("charmPoints"),
-            charmLevel = d.intVal("charmLevel", 1), charmDailyPoints = d.lng("charmDailyPoints"),
+            userAvatar = d.str("userAvatar"), charmPoints = resolvedCharmExp,
+            charmLevel = d.intVal("charmLevel", 1).coerceIn(1, 100), charmDailyPoints = d.lng("charmDailyPoints"),
             charmWeeklyPoints = d.lng("charmWeeklyPoints"), charmMonthlyPoints = d.lng("charmMonthlyPoints"),
-            charmYearlyPoints = d.lng("charmYearlyPoints"), wealthPoints = d.lng("wealthPoints"),
-            wealthLevel = d.intVal("wealthLevel", 1), wealthDailyPoints = d.lng("wealthDailyPoints"),
+            charmYearlyPoints = d.lng("charmYearlyPoints"), wealthPoints = resolvedWealthExp,
+            wealthLevel = d.intVal("wealthLevel", 1).coerceIn(1, 100), wealthDailyPoints = d.lng("wealthDailyPoints"),
             wealthWeeklyPoints = d.lng("wealthWeeklyPoints"), wealthMonthlyPoints = d.lng("wealthMonthlyPoints"),
             wealthYearlyPoints = d.lng("wealthYearlyPoints"), lastUpdatedMillis = d.lng("lastUpdatedMillis")
           ))

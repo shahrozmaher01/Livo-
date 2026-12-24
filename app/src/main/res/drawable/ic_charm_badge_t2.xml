@@ -1,0 +1,24 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+  xmlns:aapt="http://schemas.android.com/aapt"
+  android:width="48dp"
+  android:height="48dp"
+  android:viewportWidth="64"
+  android:viewportHeight="64">
+  <!-- Tier 2 (10-19): Green Heart with emerald wings & crown -->
+  <path android:pathData="M23,16 L26,8 L32,14 L38,8 L41,16 Z" android:fillColor="#DCFCE7" android:strokeWidth="1" android:strokeColor="#047857"/>
+  <path android:pathData="M16,27 L4,21 L9,32 L4,38 L18,42 Z" android:fillColor="#DCFCE7" android:strokeWidth="0.9" android:strokeColor="#059669"/>
+  <path android:pathData="M48,27 L60,21 L55,32 L60,38 L46,42 Z" android:fillColor="#DCFCE7" android:strokeWidth="0.9" android:strokeColor="#059669"/>
+  <path android:pathData="M16,31 L9,27 L12,35 L18,38 Z" android:fillColor="#34D399"/>
+  <path android:pathData="M48,31 L55,27 L52,35 L46,38 Z" android:fillColor="#34D399"/>
+  <path android:pathData="M32,54 C14,42 10,29 14,20 C18,12 28,13 32,21 C36,13 46,12 50,20 C54,29 50,42 32,54 Z" android:strokeWidth="1.8" android:strokeColor="#065F46">
+    <aapt:attr name="android:fillColor">
+      <gradient android:startX="16" android:startY="14" android:endX="48" android:endY="52" android:type="linear">
+        <item android:offset="0" android:color="#BBF7D0"/>
+        <item android:offset="0.5" android:color="#22C55E"/>
+        <item android:offset="1" android:color="#047857"/>
+      </gradient>
+    </aapt:attr>
+  </path>
+  <path android:pathData="M32,47 C19,38 16,29 19,23 C22,18 29,19 32,25 C35,19 42,18 45,23 C48,29 45,38 32,47 Z" android:fillColor="#86EFAC" android:fillAlpha="0.5"/>
+  <path android:pathData="M21,22 C23,19 27,19 29,22 C26,23 23,25 21,28 Z" android:fillColor="#FFFFFF" android:fillAlpha="0.72"/>
+</vector>

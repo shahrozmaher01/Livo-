@@ -27,10 +27,10 @@ class RoomGamesEngine(
   private val dao = database.roomGamesDao()
 
   val quizQuestions: List<QuizQuestion> = listOf(
-    QuizQuestion("How many VIP membership tiers exist on Livo?", listOf("5 Levels", "7 Levels", "10 Levels", "12 Levels"), 1),
-    QuizQuestion("What is the maximum Charm Power (CP) level in Livo?", listOf("Level 7", "Level 8", "Level 10", "Level 20"), 2),
+    QuizQuestion("How many VIP membership tiers exist on MILO?", listOf("5 Levels", "7 Levels", "10 Levels", "12 Levels"), 1),
+    QuizQuestion("What is the maximum Charm Power (CP) level in MILO?", listOf("Level 7", "Level 8", "Level 10", "Level 20"), 2),
     QuizQuestion("Which game mode supports 20 voice seats at once?", listOf("Solo Mode", "Mega Party Layout", "Private Audio", "Compact 4"), 1),
-    QuizQuestion("How many Coins equal $1 USD on Livo?", listOf("40,000", "100,000", "400,000", "1,000,000"), 2),
+    QuizQuestion("How many Coins equal $1 USD on MILO?", listOf("40,000", "100,000", "400,000", "1,000,000"), 2),
     QuizQuestion("Which CP rank earns the Monarch Crown Crest?", listOf("CP Level 5", "CP Level 7", "CP Level 9", "CP Level 10"), 3),
     QuizQuestion("What instrument is famously tuned EADGBE?", listOf("Violin", "Guitar", "Harp", "Piano"), 1),
     QuizQuestion("Which planet has the most prominent ring system?", listOf("Mars", "Jupiter", "Saturn", "Neptune"), 2)
@@ -527,7 +527,7 @@ class RoomGamesEngine(
     val resultMsg = RoomMessageEntity(
       roomId = finalized.roomId,
       senderId = finalized.hostUserId,
-      senderName = "Livo Games",
+      senderName = "MILO Games",
       messageType = "SYSTEM",
       content = "🏆 ${finalized.gameName}: $summary" +
         if (distributedCoinsTotal > 0L) " (+$distributedCoinsTotal Coins awarded)" else ""
@@ -612,7 +612,7 @@ class RoomGamesEngine(
       }
       val clean = game.copy(
         gameId = cleanId,
-        name = game.name.trim().ifBlank { "Livo Mini Game" },
+        name = game.name.trim().ifBlank { "MILO Mini Game" },
         isFreePlay = true,
         entryCostCoins = 0L,
         rewardCoinsPerWin = 0L,

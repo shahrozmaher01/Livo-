@@ -136,7 +136,7 @@ fun LoginScreen(
           val msg = if (syncErr != null) {
             "Code: ${syncErr.errorCode}\n${syncErr.message}"
           } else {
-            "Unable to sync your Livo account. Please try again."
+            "Unable to sync your MILO account. Please try again."
           }
           android.util.Log.e("Auth", msg)
           errorMessage = msg
@@ -242,14 +242,19 @@ fun LoginScreen(
         .widthIn(max = 480.dp)
     ) {
       Spacer(modifier = Modifier.height(12.dp))
-      LivoBrandLogo(size = 88.dp, showGlow = true)
+      LivoBrandLogo(
+        size = 112.dp,
+        showGlow = true,
+        shape = RoundedCornerShape(24.dp),
+        variant = com.example.ui.components.MiloLogoVariant.FULL
+      )
       Spacer(modifier = Modifier.height(12.dp))
       Text(
-        text = "Livo",
+        text = "MILO",
         fontSize = 32.sp,
         fontWeight = FontWeight.ExtraBold,
         color = onSurface,
-        letterSpacing = 1.sp
+        letterSpacing = 3.sp
       )
 
       Spacer(modifier = Modifier.height(22.dp))
@@ -328,7 +333,7 @@ fun LoginScreen(
           modifier = Modifier.weight(1f).testTag("login_method_email_pw")
         )
         MethodPillButton(
-          label = "Livo ID",
+          label = "MILO ID",
           selected = selectedMethod == 3,
           onClick = { selectedMethod = 3; errorMessage = null; infoMessage = null },
           modifier = Modifier.weight(1f).testTag("login_method_livo_id")
@@ -749,7 +754,7 @@ fun LoginScreen(
               else -> {
                 // Livo ID and Password Login
                 Text(
-                  text = "Login with Livo ID & Password",
+                  text = "Login with MILO ID & Password",
                   color = onSurface,
                   fontWeight = FontWeight.Bold,
                   fontSize = 15.sp
@@ -757,7 +762,7 @@ fun LoginScreen(
                 OutlinedTextField(
                   value = livoIdInput,
                   onValueChange = { ch -> livoIdInput = ch.filter { it.isDigit() } },
-                  label = { Text("Livo ID") },
+                  label = { Text("MILO ID") },
                   leadingIcon = { Icon(Icons.Default.Badge, contentDescription = null) },
                   keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                   singleLine = true,
@@ -794,7 +799,7 @@ fun LoginScreen(
                         handleAuthenticatedFirebaseUser(fbUser)
                       }.onFailure { err ->
                         isLoading = false
-                        errorMessage = err.message ?: "Invalid Livo ID or password."
+                        errorMessage = err.message ?: "Invalid MILO ID or password."
                       }
                     }
                   },

@@ -105,7 +105,7 @@ fun BdOperationsView(
             ) {
               Column {
                 Text("${bd.name} (${bd.bdId})", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                Text("LIVO ${bd.userLivoId} • Dept: ${bd.departmentId} • Paid: ${bd.totalPaidOut}", color = EnterpriseColors.TextMuted, fontSize = 11.sp)
+                Text("MILO ${bd.userLivoId} • Dept: ${bd.departmentId} • Paid: ${bd.totalPaidOut}", color = EnterpriseColors.TextMuted, fontSize = 11.sp)
               }
               EnterpriseStatusPill(bd.status, if (bd.status == "ACTIVE") EnterpriseColors.Emerald else EnterpriseColors.GoldPrimary)
             }
@@ -297,7 +297,7 @@ fun AgencyOperationsView(
               modifier = Modifier.padding(12.dp).fillMaxWidth()
             ) {
               Column {
-                Text("${mem.userName} (LIVO ${mem.userLivoId})", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Text("${mem.userName} (MILO ${mem.userLivoId})", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                 Text("Role: ${mem.roleInAgency} • Status: ${mem.status}", color = EnterpriseColors.TextMuted, fontSize = 11.sp)
               }
               TextButton(
@@ -344,7 +344,7 @@ fun AgencyOperationsView(
         OutlinedTextField(
           value = hostLivoText,
           onValueChange = { hostLivoText = it.filter { c -> c.isDigit() } },
-          label = { Text("Host Registered LIVO ID") },
+          label = { Text("Host Registered MILO ID") },
           colors = enterpriseTextFieldColors(),
           modifier = Modifier.fillMaxWidth()
         )
@@ -382,7 +382,7 @@ fun AgencyOperationsView(
       title = { Text("Transfer Host Between Agencies", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold) },
       text = {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-          OutlinedTextField(value = hostLivoText, onValueChange = { hostLivoText = it.filter { c -> c.isDigit() } }, label = { Text("Host LIVO ID") }, colors = enterpriseTextFieldColors())
+          OutlinedTextField(value = hostLivoText, onValueChange = { hostLivoText = it.filter { c -> c.isDigit() } }, label = { Text("Host MILO ID") }, colors = enterpriseTextFieldColors())
           Text("Target Agency:", color = EnterpriseColors.GoldBright, fontSize = 12.sp, fontWeight = FontWeight.Bold)
           agencies.forEach { ag ->
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -476,7 +476,7 @@ fun AgencyOperationsView(
             OutlinedTextField(
               value = memberSearch,
               onValueChange = { memberSearch = it },
-              label = { Text("Search host by name or Livo ID") },
+              label = { Text("Search host by name or MILO ID") },
               leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search hosts") },
               colors = enterpriseTextFieldColors(),
               singleLine = true,
@@ -580,7 +580,7 @@ private fun CreateAgencyDialog(
       Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Agency Name") }, colors = enterpriseTextFieldColors())
         OutlinedTextField(value = code, onValueChange = { code = it.filter(Char::isDigit).take(5) }, label = { Text("5-Digit Agency Code (e.g. 48291)") }, colors = enterpriseTextFieldColors())
-        OutlinedTextField(value = ownerLivo, onValueChange = { ownerLivo = it.filter { c -> c.isDigit() } }, label = { Text("Agency Owner LIVO ID") }, colors = enterpriseTextFieldColors())
+        OutlinedTextField(value = ownerLivo, onValueChange = { ownerLivo = it.filter { c -> c.isDigit() } }, label = { Text("Agency Owner MILO ID") }, colors = enterpriseTextFieldColors())
         OutlinedTextField(value = desc, onValueChange = { desc = it }, label = { Text("Description") }, colors = enterpriseTextFieldColors())
         OutlinedTextField(value = validity, onValueChange = { validity = it }, label = { Text("Validity Days (-1 for Permanent)") }, colors = enterpriseTextFieldColors())
         if (!defaultBdId.isNullOrBlank()) {

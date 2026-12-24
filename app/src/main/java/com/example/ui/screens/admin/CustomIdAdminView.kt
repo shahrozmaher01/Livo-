@@ -33,6 +33,8 @@ import com.example.data.model.FlaggedDuplicateRecord
 import com.example.data.model.LivoCustomIdRules
 import com.example.data.model.LivoIdAuditRecord
 import com.example.data.repository.LivoCustomIdRepository
+import com.example.ui.components.AnimatedCustomIdBanner
+import com.example.ui.components.AnimatedUserIdBanner
 import com.example.ui.components.LivoMediaImage
 import com.example.ui.screens.enterprise.EnterpriseColors
 import com.example.ui.screens.enterprise.enterpriseTextFieldColors
@@ -77,6 +79,8 @@ fun CustomIdAdminView(
   var customDaysText by remember { mutableStateOf("7") }
 
   var showConfirmDialog by remember { mutableStateOf(false) }
+  var showResetConfirmDialog by remember { mutableStateOf(false) }
+  var previewFontSizeSp by remember { mutableStateOf(16f) }
   var isSubmitting by remember { mutableStateOf(false) }
   var statusMessage by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
 
@@ -266,7 +270,7 @@ fun CustomIdAdminView(
       ) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
           Text(
-            text = if (simplifiedSearchOnly) "Search by ID" else "Find User (UID, Livo ID, or Username)",
+            text = if (simplifiedSearchOnly) "Search by ID" else "Find User (UID, MILO ID, or Username)",
             color = EnterpriseColors.TextMain,
             fontWeight = FontWeight.Bold,
             fontSize = 13.sp
@@ -381,7 +385,7 @@ fun CustomIdAdminView(
           } else if (!isSearching) {
             Text(
               text = if (simplifiedSearchOnly) {
-                if (hasSearched) "No matching user found for \"$searchQuery\"." else "Enter a Livo ID and tap Search."
+                if (hasSearched) "No matching user found for \"$searchQuery\"." else "Enter a MILO ID and tap Search."
               } else {
                 "No matching users loaded yet."
               },
@@ -427,6 +431,52 @@ fun CustomIdAdminView(
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold
                   )
+                }
+              }
+            }
+
+            // Live Current Animated Custom User ID Banner
+            Column(
+              horizontalAlignment = Alignment.CenterHorizontally,
+              verticalArrangement = Arrangement.spacedBy(4.dp),
+              modifier = Modifier.fillMaxWidth()
+            ) {
+              Text(
+                text = "Current Live Animated ID Banner",
+                color = EnterpriseColors.TextMuted,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold
+              )
+              AnimatedUserIdBanner(
+                userId = target.uid,
+                fallbackNumericId = target.livoId.toLongOrNull(),
+                bannerWidth = 260.dp,
+                testTagValue = "admin_current_user_id_banner"
+              )
+              Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+              ) {
+                OutlinedButton(
+                  onClick = {
+                    customIdInput = target.livoId.filter { it.isDigit() }.take(8)
+                  },
+                  enabled = !isSubmitting && target.livoId.isNotBlank(),
+                  modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("custom_id_edit_current_button")
+                ) {
+                  Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                  Spacer(modifier = Modifier.width(6.dp))
+                  Text("Edit Current ID", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                }
+                OutlinedButton(
+                  onClick = { showResetConfirmDialog = true },
+                  enabled = !isSubmitting,
+                  border = BorderStroke(1.dp, EnterpriseColors.Crimson.copy(alpha = 0.7f)),
+                  modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("custom_id_reset_system_button")
+                ) {
+                  Icon(Icons.Default.Refresh, contentDescription = null, tint = EnterpriseColors.Crimson, modifier = Modifier.size(16.dp))
+                  Spacer(modifier = Modifier.width(6.dp))
+                  Text("Reset System ID", color = EnterpriseColors.Crimson, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                 }
               }
             }
@@ -510,7 +560,7 @@ fun CustomIdAdminView(
               onValueChange = { raw ->
                 customIdInput = raw.filter { it.isDigit() }.take(8)
               },
-              label = { Text("New Custom Livo ID (1–8 digits, leading zeros kept)") },
+              label = { Text("New Custom MILO ID (1–8 digits, leading zeros kept)") },
               supportingText = {
                 Text(
                   text = "Length: ${customIdInput.length} digit(s) • Your allowed range: $allowedRangeText",
@@ -524,6 +574,38 @@ fun CustomIdAdminView(
                 .fillMaxWidth()
                 .testTag("custom_id_input_field")
             )
+
+            // Real-time Animated ID Banner Preview before saving
+            Surface(
+              shape = RoundedCornerShape(12.dp),
+              color = Color(0xFF100720),
+              border = BorderStroke(1.dp, EnterpriseColors.GoldBorder.copy(alpha = 0.55f)),
+              modifier = Modifier.fillMaxWidth()
+            ) {
+              Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp, horizontal = 8.dp)
+              ) {
+                val previewId = customIdInput.ifBlank { target.livoId.ifBlank { "12345" } }
+                Text(
+                  text = if (customIdInput.isNotBlank()) {
+                    "Live Banner Preview • Auto size: ${String.format(Locale.US, "%.1f", previewFontSizeSp)}sp (${previewId.length} digits)"
+                  } else {
+                    "Live Banner Preview (type digits above to preview)"
+                  },
+                  color = EnterpriseColors.GoldBright,
+                  fontSize = 10.5.sp,
+                  fontWeight = FontWeight.Bold
+                )
+                AnimatedCustomIdBanner(
+                  displayId = previewId,
+                  bannerWidth = 280.dp,
+                  onComputedFontSize = { previewFontSizeSp = it },
+                  testTagValue = "admin_preview_id_banner"
+                )
+              }
+            }
 
             // Live status indicator
             val (badgeColor, badgeText) = when (val st = availability) {
@@ -805,7 +887,15 @@ fun CustomIdAdminView(
         Text("Confirm Custom ID Assignment", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold)
       },
       text = {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(
+          horizontalAlignment = Alignment.CenterHorizontally,
+          verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+          AnimatedCustomIdBanner(
+            displayId = customIdInput,
+            bannerWidth = 250.dp,
+            testTagValue = "confirm_preview_id_banner"
+          )
           Text("User: ${target.username} (${target.uid})", color = EnterpriseColors.TextMain, fontSize = 13.sp)
           Text("Previous ID: ${target.livoId.ifBlank { "—" }} (will stay permanently reserved)", color = EnterpriseColors.TextMuted, fontSize = 12.sp)
           Text("New ID: $customIdInput (${customIdInput.length} digits)", color = EnterpriseColors.GoldBright, fontWeight = FontWeight.Bold, fontSize = 14.sp)
@@ -859,6 +949,60 @@ fun CustomIdAdminView(
       },
       dismissButton = {
         TextButton(onClick = { showConfirmDialog = false }, enabled = !isSubmitting) {
+          Text("Cancel", color = EnterpriseColors.TextMuted)
+        }
+      }
+    )
+  }
+
+  // Confirmation Dialog for resetting a user back to a unique system-generated 8-digit ID
+  if (showResetConfirmDialog && target != null) {
+    AlertDialog(
+      onDismissRequest = { if (!isSubmitting) showResetConfirmDialog = false },
+      containerColor = EnterpriseColors.SurfaceCard,
+      title = {
+        Text("Reset to System-Generated ID?", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold)
+      },
+      text = {
+        Text(
+          "This will assign ${target.username} a brand-new unique 8-digit system MILO ID. Their previous ID (${target.livoId.ifBlank { "—" }}) stays permanently reserved, and their permanent Firebase Auth UID is untouched.",
+          color = EnterpriseColors.TextMuted,
+          fontSize = 12.5.sp
+        )
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            scope.launch {
+              isSubmitting = true
+              val res = customIdRepo.resetToSystemGeneratedId(target.uid)
+              res.fold(
+                onSuccess = { out ->
+                  val okMsg = "Reset ${target.username} to system ID ${out.newLivoId}!"
+                  statusMessage = true to okMsg
+                  Toast.makeText(context, okMsg, Toast.LENGTH_SHORT).show()
+                  customIdInput = ""
+                  availability = CustomIdAvailability.Empty
+                  showResetConfirmDialog = false
+                  refreshSelectedUser(target.uid)
+                },
+                onFailure = { err ->
+                  statusMessage = false to (err.message ?: "Reset failed")
+                  showResetConfirmDialog = false
+                }
+              )
+              isSubmitting = false
+            }
+          },
+          enabled = !isSubmitting,
+          colors = ButtonDefaults.buttonColors(containerColor = EnterpriseColors.Crimson),
+          modifier = Modifier.heightIn(min = 48.dp).testTag("custom_id_confirm_reset_button")
+        ) {
+          Text(if (isSubmitting) "Resetting…" else "Reset ID", color = Color.White, fontWeight = FontWeight.Bold)
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { showResetConfirmDialog = false }, enabled = !isSubmitting) {
           Text("Cancel", color = EnterpriseColors.TextMuted)
         }
       }

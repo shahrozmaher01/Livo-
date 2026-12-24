@@ -1,0 +1,26 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+  xmlns:aapt="http://schemas.android.com/aapt"
+  android:width="48dp"
+  android:height="48dp"
+  android:viewportWidth="64"
+  android:viewportHeight="64">
+  <!-- Tier 10 (90-99): Orange/Gold sovereign winged crest shield -->
+  <path android:pathData="M18,13 L23,3 L29,9 L32,2 L35,9 L41,3 L46,13 Z" android:fillColor="#FEF08A" android:strokeWidth="1" android:strokeColor="#9A3412"/>
+  <path android:pathData="M18,19 L1,8 L6,23 L1,33 L8,44 L19,44 Z" android:fillColor="#FDE68A" android:strokeWidth="1.1" android:strokeColor="#B45309"/>
+  <path android:pathData="M46,19 L63,8 L58,23 L63,33 L56,44 L45,44 Z" android:fillColor="#FDE68A" android:strokeWidth="1.1" android:strokeColor="#B45309"/>
+  <path android:pathData="M18,24 L7,17 L11,30 L17,39 Z" android:fillColor="#EA580C"/>
+  <path android:pathData="M46,24 L57,17 L53,30 L47,39 Z" android:fillColor="#EA580C"/>
+  <path android:pathData="M32,10 L52,20 L47,45 L32,59 L17,45 L12,20 Z" android:strokeWidth="2" android:strokeColor="#7C2D12">
+    <aapt:attr name="android:fillColor">
+      <gradient android:startX="12" android:startY="10" android:endX="52" android:endY="59" android:type="linear">
+        <item android:offset="0" android:color="#FEF08A"/>
+        <item android:offset="0.45" android:color="#F97316"/>
+        <item android:offset="1" android:color="#9A3412"/>
+      </gradient>
+    </aapt:attr>
+  </path>
+  <path android:pathData="M32,16 L46,23 L42,41 L32,51 L22,41 L18,23 Z" android:fillColor="#D97706" android:strokeWidth="1.4" android:strokeColor="#FFFBEB"/>
+  <path android:pathData="M32,20 L42,31 L32,45 L22,31 Z" android:fillColor="#FDE047"/>
+  <path android:pathData="M32,25 L36.5,31 L32,37 L27.5,31 Z" android:fillColor="#DC2626"/>
+  <path android:pathData="M32,20 L42,31 L32,31 Z" android:fillColor="#FFFFFF" android:fillAlpha="0.32"/>
+</vector>

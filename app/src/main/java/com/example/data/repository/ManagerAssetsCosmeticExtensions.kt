@@ -120,7 +120,7 @@ suspend fun ManagerAssetsEngine.assignCosmeticToUserByLivoId(
   durationDays: Int = -1
 ): Result<String> = withContext(Dispatchers.IO) {
   val target = engineDb.userDao().getUserByLivoId(livoId)
-    ?: return@withContext Result.failure(IllegalArgumentException("No user found with Livo ID $livoId"))
+    ?: return@withContext Result.failure(IllegalArgumentException("No user found with MILO ID $livoId"))
   val resolvedName = when (assetType) {
     "FRAME", "AVATAR_DECORATION" -> upgradeDao.getFrameById(assetId)?.name ?: assetId
     "BUBBLE" -> upgradeDao.getBubbleById(assetId)?.name ?: assetId
@@ -140,7 +140,7 @@ suspend fun ManagerAssetsEngine.removeCosmeticFromUserByLivoId(
   assetId: String
 ): Result<String> = withContext(Dispatchers.IO) {
   val target = engineDb.userDao().getUserByLivoId(livoId)
-    ?: return@withContext Result.failure(IllegalArgumentException("No user found with Livo ID $livoId"))
+    ?: return@withContext Result.failure(IllegalArgumentException("No user found with MILO ID $livoId"))
   val owned = upgradeDao.observeUserDecorations(target.id).firstOrNull().orEmpty()
     .firstOrNull { it.assetType == assetType && it.assetId == assetId }
   if (owned != null) {

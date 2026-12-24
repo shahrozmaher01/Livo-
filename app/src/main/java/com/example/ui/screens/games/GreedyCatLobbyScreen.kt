@@ -117,7 +117,7 @@ fun GreedyCatLobbyScreen(
             Spacer(modifier = Modifier.width(4.dp))
             Column {
               Text(gameTitle, color = Color(0xFFFDE047), fontWeight = FontWeight.ExtraBold, fontSize = 20.sp)
-              Text("Livo Arcade • Casual Mini-Game", color = Color(0xFFC4B5FD), fontSize = 11.5.sp)
+              Text("MILO Arcade • Casual Mini-Game", color = Color(0xFFC4B5FD), fontSize = 11.5.sp)
             }
           }
           Surface(

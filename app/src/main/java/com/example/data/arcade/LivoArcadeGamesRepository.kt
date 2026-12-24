@@ -541,7 +541,6 @@ class LivoArcadeGamesRepository private constructor(
   ): Result<Int> {
     val validated = when (gameId) {
       ArcadeGameId.ROCKET_FLIGHT -> ArcadeValidation.validateRocketScore(rawScore, durationSec, maxMultiplier)
-      ArcadeGameId.OCEAN_HUNT -> ArcadeValidation.validateOceanScore(rawScore, durationSec)
       else -> Result.success(rawScore.coerceAtLeast(0))
     }.getOrElse { return Result.failure(it) }
 

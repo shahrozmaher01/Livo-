@@ -220,7 +220,7 @@ fun LuckyWheelGame(
           drawPath(pointerPath, color = Color(0xFFFFE07D))
         }
         Text(
-          text = "LIVO",
+          text = "MILO",
           fontFamily = CinzelDisplayFont,
           color = CasinoColors.GoldBright,
           fontSize = 11.sp,

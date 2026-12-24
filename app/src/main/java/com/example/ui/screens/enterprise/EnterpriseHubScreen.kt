@@ -629,7 +629,7 @@ fun EnterpriseHubScreen(
               if (activePanel.panelType == PanelType.OFFICIAL.name) {
                 Column(modifier = Modifier.fillMaxSize()) {
                   ScrollableTabRow(
-                    selectedTabIndex = ownerToolTab.coerceIn(0, 21),
+                    selectedTabIndex = ownerToolTab.coerceIn(0, 23),
                     containerColor = EnterpriseColors.SurfaceSidebar,
                     contentColor = EnterpriseColors.GoldBright
                   ) {
@@ -651,11 +651,13 @@ fun EnterpriseHubScreen(
                       "Theme Store",
                       "18 Languages",
                       "Auth & Security",
-                      "LIVO Moderation",
+                      "MILO Moderation",
                       "Custom IDs",
                       "Role Permissions",
                       "Assistant Official",
-                      "Effect Management"
+                      "Effect Management",
+                      "Agency Management",
+                      "Rocket Launch"
                     ).forEachIndexed { idx, lbl ->
                       Tab(selected = ownerToolTab == idx, onClick = { ownerToolTab = idx }, text = { Text(lbl, fontSize = 11.sp) })
                     }
@@ -684,7 +686,9 @@ fun EnterpriseHubScreen(
                     18 -> CustomIdAdminView(panelRoleHint = "OFFICIAL")
                     19 -> RolePermissionControlView(repository)
                     20 -> AssistantOfficialPanelScreen(repository)
-                    else -> OfficialEffectManagementView(repository)
+                    21 -> OfficialEffectManagementView(repository)
+                    22 -> com.example.ui.screens.admin.OfficialAgencyAdminView(repository)
+                    else -> com.example.ui.screens.admin.OfficialRocketAdminView(repository)
                   }
                 }
               } else if (
@@ -703,7 +707,7 @@ fun EnterpriseHubScreen(
                 val subtabs = remember(canManageBanners, isBdPanel) {
                   buildList {
                     add("Decorations")
-                    add("Custom IDs")
+                    if (!isBdPanel) add("Custom IDs")
                     if (!isBdPanel && canManageBanners) add("Home Banners")
                   }
                 }

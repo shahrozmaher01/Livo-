@@ -138,6 +138,7 @@ fun VoiceRoomScreen(
   val adminBadgeCfg by repository.managerAssets.observeAdminBadgeConfig().collectAsState(initial = AdminBadgeConfigEntity())
   val allFloatingScreens by repository.managerAssets.observeAllFloatingScreens().collectAsState(initial = emptyList())
   val allRoleAssets by repository.roleAssets.observeAllRoleAssets().collectAsState(initial = emptyList())
+  val levelProgressByUserId by repository.charmWealthLevels.observeAllProgressMap().collectAsState(initial = emptyMap())
   val floatingScreensById = remember(allFloatingScreens) { allFloatingScreens.associateBy { it.screenId } }
   val customEmojisById = remember(allCustomEmojis) { allCustomEmojis.associateBy { it.emojiId } }
   val recentEmojiStats by remember(userId) {
@@ -227,6 +228,65 @@ fun VoiceRoomScreen(
   var showGreedyCatOverlay by remember { mutableStateOf(false) }
   var activeGreedyCatSessionId by remember { mutableStateOf<String?>(null) }
   var activeArcadeGame by remember { mutableStateOf<com.example.data.arcade.ArcadeGameId?>(null) }
+  var activeCentralGame by remember { mutableStateOf<com.example.data.arcade.LivoCentralGameId?>(null) }
+  var showRocketDialog by remember { mutableStateOf(false) }
+  var showTopRoomDialog by remember { mutableStateOf(false) }
+  var pendingGameCloseConfirm by remember { mutableStateOf<(() -> Unit)?>(null) }
+  val rocketSettings by repository.rocketLaunch.settings.collectAsState()
+  val rocketLevels by repository.rocketLaunch.levels.collectAsState()
+  val rocketProgressMap by repository.rocketLaunch.roomProgressMap.collectAsState()
+  val latestRocketLaunchEvent by repository.rocketLaunch.latestLaunchEvent.collectAsState()
+  LaunchedEffect(userId) {
+    if (userId.isNotBlank()) {
+      repository.rocketLaunch.bindAndStartSync(userId)
+    }
+  }
+  val roomRocketProgress = rocketProgressMap[roomId] ?: repository.rocketLaunch.progressForRoom(roomId)
+  val currentRocketLvlCfg = remember(rocketLevels, roomRocketProgress.currentLevel) {
+    rocketLevels.filter { it.enabled }.firstOrNull { it.level == roomRocketProgress.currentLevel }
+      ?: rocketLevels.filter { it.enabled }.minByOrNull { it.level }
+      ?: repository.rocketLaunch.levelConfig(roomRocketProgress.currentLevel)
+  }
+  val roomRocketRatio = if (currentRocketLvlCfg.requiredCoins > 0L) {
+    (roomRocketProgress.currentCoins.toFloat() / currentRocketLvlCfg.requiredCoins.toFloat()).coerceIn(0f, 1f)
+  } else 0f
+  var showLuckyBagCreateSheet by remember { mutableStateOf(false) }
+  var isCreatingLuckyBag by remember { mutableStateOf(false) }
+  var luckyBagCreateError by remember { mutableStateOf<String?>(null) }
+  var activeLuckyBagPopup by remember { mutableStateOf<com.example.data.repository.LuckyBagEvent?>(null) }
+  var isJoiningLuckyBag by remember { mutableStateOf(false) }
+  var luckyBagStatusMsg by remember { mutableStateOf<String?>(null) }
+  val allActiveLuckyBags by repository.luckyBagEngine.activeEvents.collectAsState()
+  val pendingLuckyBagPopupId by repository.luckyBagEngine.pendingPopupEventId.collectAsState()
+  val roomActiveLuckyBag = remember(allActiveLuckyBags, roomId) {
+    allActiveLuckyBags.firstOrNull { it.roomId == roomId && it.isCurrentlyActive() }
+  }
+  LaunchedEffect(pendingLuckyBagPopupId, allActiveLuckyBags, roomId) {
+    val requested = repository.luckyBagEngine.consumePendingPopup(roomId)
+    if (requested != null) {
+      activeLuckyBagPopup = requested
+      luckyBagStatusMsg = null
+    }
+  }
+  LaunchedEffect(allActiveLuckyBags, activeLuckyBagPopup?.eventId) {
+    val openId = activeLuckyBagPopup?.eventId ?: return@LaunchedEffect
+    val latest = repository.luckyBagEngine.latestEventForId(openId)
+    if (latest != null) activeLuckyBagPopup = latest
+  }
+  LaunchedEffect(roomActiveLuckyBag?.eventId, roomActiveLuckyBag?.endTimeMs, userId) {
+    val lp = roomActiveLuckyBag ?: return@LaunchedEffect
+    val waitMs = (lp.endTimeMs - System.currentTimeMillis()).coerceAtLeast(0L) + 250L
+    delay(waitMs)
+    val res = repository.luckyBagEngine.finalizeAndDistributeRewards(lp.eventId, userId)
+    res.onSuccess { share ->
+      if (share > 0L) {
+        Toast.makeText(context, "Lucky Bag ended! You received +${com.example.data.arcade.LivoGameBettingChips.formatFull(share)} ${lp.currencyType.lowercase()}", Toast.LENGTH_LONG).show()
+      }
+      repository.luckyBagEngine.latestEventForId(lp.eventId)?.let { updated ->
+        if (activeLuckyBagPopup?.eventId == lp.eventId) activeLuckyBagPopup = updated
+      }
+    }
+  }
   var showClearChatConfirmDialog by remember { mutableStateOf(false) }
   var pendingRoomAvatarCropUri by remember { mutableStateOf<Uri?>(null) }
   var pendingWallpaperCropUri by remember { mutableStateOf<Uri?>(null) }
@@ -741,7 +801,8 @@ fun VoiceRoomScreen(
           onOpenMusicPlayer = { activeSheet = RoomModalSheet.MUSIC_PLAYER },
           onClickRoomAvatar = { activeSheet = RoomModalSheet.ROOM_INFO },
           onExitRoomClick = { showExitConfirmDialog = true },
-          onOpenMoreOptions = { activeSheet = RoomModalSheet.MORE_OPTIONS }
+          onOpenMoreOptions = { activeSheet = RoomModalSheet.MORE_OPTIONS },
+          onOpenTopRoom = { showTopRoomDialog = true }
         )
 
         RoomSeatsSection(
@@ -807,6 +868,7 @@ fun VoiceRoomScreen(
           vipLevelsById = vipLevelsById,
           activeCpLevelsByUserId = activeCpLevelsByUserId,
           usersById = usersById,
+          levelProgressByUserId = levelProgressByUserId,
           bubblesByUser = bubblesByUser,
           badgesByUser = badgesByUser,
           customEmojisById = customEmojisById,
@@ -913,7 +975,11 @@ fun VoiceRoomScreen(
             giftRecipientId = currentRoom?.ownerId
             activeSheet = RoomModalSheet.GIFT_BACKPACK
           },
-          onOpenGamesSheet = { activeSheet = RoomModalSheet.GAMES_CENTER }
+          onOpenGamesSheet = { activeSheet = RoomModalSheet.GAMES_CENTER },
+          showRocketButton = rocketSettings.systemEnabled && rocketSettings.roomButtonEnabled,
+          rocketLevel = currentRocketLvlCfg.level,
+          rocketProgress = roomRocketRatio,
+          onOpenRocket = { showRocketDialog = true }
         )
       }
 
@@ -965,6 +1031,63 @@ fun VoiceRoomScreen(
           }
         }
 
+        // Room Lucky Bag (LP) Pill — tap to open popup or send a new Lucky Bag
+        Row(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          modifier = Modifier.padding(top = 6.dp)
+        ) {
+          roomActiveLuckyBag?.let { lp ->
+            Surface(
+              shape = RoundedCornerShape(999.dp),
+              color = Color(0xE6B31243),
+              border = BorderStroke(1.3.dp, Color(0xFFFFD666)),
+              modifier = Modifier
+                .defaultMinSize(minHeight = 48.dp)
+                .clickable {
+                  activeLuckyBagPopup = lp
+                  luckyBagStatusMsg = null
+                }
+                .testTag("room_active_lucky_bag_pill")
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+              ) {
+                Text("🧧", fontSize = 15.sp)
+                Text(
+                  text = "LP ${com.example.data.arcade.LivoGameBettingChips.formatShort(lp.totalAmount)} • ${lp.participantCount}/${lp.participantLimit}",
+                  color = Color(0xFFFFF3B0),
+                  fontSize = 11.sp,
+                  fontWeight = FontWeight.Black
+                )
+              }
+            }
+          }
+          Surface(
+            shape = RoundedCornerShape(999.dp),
+            color = Color(0xCC2A0B2E),
+            border = BorderStroke(1.dp, Color(0xFFFFD666).copy(alpha = 0.8f)),
+            modifier = Modifier
+              .defaultMinSize(minHeight = 48.dp)
+              .clickable {
+                luckyBagCreateError = null
+                showLuckyBagCreateSheet = true
+              }
+              .testTag("room_open_lucky_bag_create_button")
+          ) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(5.dp),
+              modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+            ) {
+              Text("LP", color = Color(0xFFFFD666), fontSize = 11.sp, fontWeight = FontWeight.Black)
+              Text("Bag", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+          }
+        }
+
         if (activeMyVipLevel > 0) {
           VipEntryBannerOverlay(
             nickname = currentUser?.nickname ?: "VIP Guest",
@@ -989,7 +1112,7 @@ fun VoiceRoomScreen(
   if (showExitConfirmDialog) {
     val r = currentRoom
     RoomExitConfirmDialog(
-      roomTitle = r?.title ?: "Livo Room",
+      roomTitle = r?.title ?: "MILO Room",
       isOwner = isOwner,
       onMinimizeRoom = {
         showExitConfirmDialog = false
@@ -1202,6 +1325,7 @@ fun VoiceRoomScreen(
       seatRequests = seatRequests,
       auditLogs = auditLogs,
       allUsersById = usersById,
+      levelProgressByUserId = levelProgressByUserId,
       currentUserId = userId,
       isOwner = isOwner || isPlatformAdmin,
       permissions = myPermissions,
@@ -1431,6 +1555,9 @@ fun VoiceRoomScreen(
       onLaunchArcadeGameOverlay = { gameId ->
         activeArcadeGame = gameId
       },
+      onLaunchCentralGameOverlay = { centralId ->
+        activeCentralGame = centralId
+      },
       onDismiss = { activeSheet = RoomModalSheet.NONE }
     )
     RoomModalSheet.MUSIC_PLAYER -> RoomMusicPlayerSheet(
@@ -1518,29 +1645,242 @@ fun VoiceRoomScreen(
     )
   }
 
-  // Live Greedy Cat Overlay inside Voice Room (Voice & Mic remain connected continuously!)
+  // Live Greedy Cat Full-Screen Dialog inside Voice Room (Voice & Mic remain connected continuously!)
   if (showGreedyCatOverlay) {
-    BackHandler(enabled = true) {
-      showGreedyCatOverlay = false
+    androidx.compose.ui.window.Dialog(
+      onDismissRequest = {
+        pendingGameCloseConfirm = { showGreedyCatOverlay = false }
+      },
+      properties = androidx.compose.ui.window.DialogProperties(
+        usePlatformDefaultWidth = false,
+        decorFitsSystemWindows = false,
+        dismissOnBackPress = false,
+        dismissOnClickOutside = false
+      )
+    ) {
+      BackHandler(enabled = true) {
+        pendingGameCloseConfirm = { showGreedyCatOverlay = false }
+      }
+      Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+        com.example.ui.screens.games.GreedyCatPlayableView(
+          repository = repository,
+          room = room,
+          roomSessionId = activeGreedyCatSessionId ?: liveGreedyCatSession?.sessionId,
+          onClose = { pendingGameCloseConfirm = { showGreedyCatOverlay = false } }
+        )
+      }
     }
-    com.example.ui.screens.games.GreedyCatPlayableView(
-      repository = repository,
-      room = room,
-      roomSessionId = activeGreedyCatSessionId ?: liveGreedyCatSession?.sessionId,
-      onClose = { showGreedyCatOverlay = false }
+  }
+
+  // Live 8-Game Full-Screen Edge-to-Edge Dialogs inside Voice Room (Mic & Voice stay connected + return cleanly to same room!)
+  activeArcadeGame?.let { arcadeId ->
+    androidx.compose.ui.window.Dialog(
+      onDismissRequest = {
+        pendingGameCloseConfirm = { activeArcadeGame = null }
+      },
+      properties = androidx.compose.ui.window.DialogProperties(
+        usePlatformDefaultWidth = false,
+        decorFitsSystemWindows = false,
+        dismissOnBackPress = false,
+        dismissOnClickOutside = false
+      )
+    ) {
+      BackHandler(enabled = true) {
+        pendingGameCloseConfirm = { activeArcadeGame = null }
+      }
+      Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+        com.example.ui.screens.arcade.LivoArcadeGameOverlay(
+          gameId = arcadeId,
+          currentUser = currentUser,
+          repository = repository,
+          roomId = room.id,
+          onBack = { pendingGameCloseConfirm = { activeArcadeGame = null } }
+        )
+      }
+    }
+  }
+
+  activeCentralGame?.let { centralId ->
+    androidx.compose.ui.window.Dialog(
+      onDismissRequest = {
+        pendingGameCloseConfirm = { activeCentralGame = null }
+      },
+      properties = androidx.compose.ui.window.DialogProperties(
+        usePlatformDefaultWidth = false,
+        decorFitsSystemWindows = false,
+        dismissOnBackPress = false,
+        dismissOnClickOutside = false
+      )
+    ) {
+      BackHandler(enabled = true) {
+        pendingGameCloseConfirm = { activeCentralGame = null }
+      }
+      Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+        when (centralId) {
+          com.example.data.arcade.LivoCentralGameId.TIGER_DRAGON -> {
+            com.example.ui.screens.gaming.DragonTigerScreen(
+              userId = userId,
+              repository = repository,
+              onBackClick = { pendingGameCloseConfirm = { activeCentralGame = null } }
+            )
+          }
+          com.example.data.arcade.LivoCentralGameId.TEEN_PATTI -> {
+            com.example.ui.screens.gaming.TeenPattiScreen(
+              userId = userId,
+              repository = repository,
+              onBackClick = { pendingGameCloseConfirm = { activeCentralGame = null } }
+            )
+          }
+          else -> {
+            val mapped = centralId.arcadeGameId ?: com.example.data.arcade.ArcadeGameId.ROULETTE
+            com.example.ui.screens.arcade.LivoArcadeGameOverlay(
+              gameId = mapped,
+              currentUser = currentUser,
+              repository = repository,
+              roomId = room.id,
+              onBack = { pendingGameCloseConfirm = { activeCentralGame = null } }
+            )
+          }
+        }
+      }
+    }
+  }
+
+  // Accidental-exit guard for full-screen in-room games (keeps voice room connected)
+  pendingGameCloseConfirm?.let { confirmClose ->
+    AlertDialog(
+      onDismissRequest = { pendingGameCloseConfirm = null },
+      containerColor = Color(0xFF1A0E33),
+      title = { Text("Return to Voice Room?", color = Color.White, fontWeight = FontWeight.Bold) },
+      text = {
+        Text(
+          "Your voice chat and seat in ${room.title} are still live. Leave this game screen and return to the room?",
+          color = Color(0xFFD6C7F7),
+          fontSize = 13.sp
+        )
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            pendingGameCloseConfirm = null
+            confirmClose()
+          },
+          colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFD54F)),
+          modifier = Modifier.heightIn(min = 48.dp).testTag("confirm_close_in_room_game_button")
+        ) {
+          Text("Return to Room", color = Color.Black, fontWeight = FontWeight.Bold)
+        }
+      },
+      dismissButton = {
+        TextButton(
+          onClick = { pendingGameCloseConfirm = null },
+          modifier = Modifier.heightIn(min = 48.dp)
+        ) {
+          Text("Keep Playing", color = Color(0xFFC4B5FD))
+        }
+      }
     )
   }
 
-  // Live 7-Game Free-Play Arcade Overlay inside Voice Room (Mic & Voice stay connected + synced by room.id!)
-  activeArcadeGame?.let { arcadeId ->
-    BackHandler(enabled = true) {
-      activeArcadeGame = null
-    }
-    com.example.ui.screens.arcade.LivoArcadeGameOverlay(
-      gameId = arcadeId,
-      currentUser = currentUser,
-      roomId = room.id,
-      onBack = { activeArcadeGame = null }
+  // In-Room Rocket Launch Dialog (keeps voice room connected)
+  if (showRocketDialog) {
+    RocketLaunchDialog(
+      room = room,
+      repository = repository,
+      onOpenUserProfile = { user ->
+        showRocketDialog = false
+        onOpenUserProfile(user)
+      },
+      onDismiss = { showRocketDialog = false }
+    )
+  }
+
+  // In-Room Top Room Leaderboard Dialog (keeps voice room connected)
+  if (showTopRoomDialog) {
+    TopRoomLeaderboardDialog(
+      room = room,
+      repository = repository,
+      usersById = usersById,
+      levelProgressByUserId = levelProgressByUserId,
+      onOpenUserProfile = { user ->
+        showTopRoomDialog = false
+        onOpenUserProfile(user)
+      },
+      onDismiss = { showTopRoomDialog = false }
+    )
+  }
+
+  // Full-Screen Rocket Launch Celebration Overlay
+  latestRocketLaunchEvent?.takeIf { it.roomId == room.id && rocketSettings.animationEnabled }?.let { evt ->
+    FullScreenRocketLaunchOverlay(
+      event = evt,
+      onFinished = {
+        repository.rocketLaunch.dismissLaunchEvent(evt.launchId)
+      }
+    )
+  }
+
+  // Room Lucky Bag (LP) Creation Sheet
+  if (showLuckyBagCreateSheet) {
+    val walletState by repository.observeWallet(userId).collectAsState(initial = null)
+    LuckyBagCreateSheet(
+      roomName = room.title,
+      coinBalance = walletState?.balance ?: 0L,
+      diamondBalance = walletState?.diamondBalance ?: 0L,
+      isSubmitting = isCreatingLuckyBag,
+      errorText = luckyBagCreateError,
+      onSubmit = { title, amount, currency, participantLimit, durationSec ->
+        val sender = currentUser ?: return@LuckyBagCreateSheet
+        isCreatingLuckyBag = true
+        luckyBagCreateError = null
+        scope.launch {
+          val res = repository.luckyBagEngine.createLuckyBag(
+            sender = sender,
+            roomId = room.id,
+            roomName = room.title,
+            eventTitle = title,
+            totalAmount = amount,
+            participantLimit = participantLimit,
+            durationSec = durationSec,
+            currencyType = currency
+          )
+          isCreatingLuckyBag = false
+          res.onSuccess { created ->
+            showLuckyBagCreateSheet = false
+            activeLuckyBagPopup = created
+            luckyBagStatusMsg = "Lucky Bag launched!"
+          }.onFailure { err ->
+            luckyBagCreateError = err.message ?: "Failed to send Lucky Bag."
+          }
+        }
+      },
+      onDismiss = { showLuckyBagCreateSheet = false }
+    )
+  }
+
+  // Full-Screen Lucky Bag (LP) Event Popup
+  activeLuckyBagPopup?.let { lpEvent ->
+    LuckyBagRoomPopup(
+      event = lpEvent,
+      currentUserId = userId,
+      isJoining = isJoiningLuckyBag,
+      statusMessage = luckyBagStatusMsg,
+      onParticipate = {
+        val u = currentUser ?: return@LuckyBagRoomPopup
+        isJoiningLuckyBag = true
+        luckyBagStatusMsg = null
+        scope.launch {
+          val res = repository.luckyBagEngine.participateInLuckyBag(lpEvent.eventId, u)
+          isJoiningLuckyBag = false
+          res.onSuccess { updated ->
+            activeLuckyBagPopup = updated
+            luckyBagStatusMsg = "Joined! Rewards split when countdown ends."
+          }.onFailure { err ->
+            luckyBagStatusMsg = err.message ?: "Could not join Lucky Bag."
+          }
+        }
+      },
+      onDismiss = { activeLuckyBagPopup = null }
     )
   }
 

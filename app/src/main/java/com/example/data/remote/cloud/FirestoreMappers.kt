@@ -674,7 +674,7 @@ object FirestoreMappers {
     "thumbnailUrl" to reel.thumbnailUrl.take(280000),
     "mediaType" to reel.mediaType.take(32),
     "aspectRatio" to reel.aspectRatio.toDouble(),
-    "caption" to reel.caption.take(500).ifBlank { "Livo Moment" },
+    "caption" to reel.caption.take(500).ifBlank { "MILO Moment" },
     "hashtags" to reel.hashtags.take(200),
     "musicTitle" to reel.musicTitle.take(120),
     "durationSec" to reel.durationSec.coerceAtLeast(1),

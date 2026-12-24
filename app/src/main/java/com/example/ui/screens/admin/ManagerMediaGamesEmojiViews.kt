@@ -601,7 +601,7 @@ fun ManagerOperationsStudioView(
           Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = EnterpriseColors.SurfaceCard)) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(14.dp)) {
               Text("Grant Sub-Manager Permissions", color = EnterpriseColors.GoldBright, fontWeight = FontWeight.Bold)
-              OutlinedTextField(value = roleUserLivoId, onValueChange = { roleUserLivoId = it }, label = { Text("Target User Livo ID") }, colors = enterpriseTextFieldColors(), modifier = Modifier.fillMaxWidth())
+              OutlinedTextField(value = roleUserLivoId, onValueChange = { roleUserLivoId = it }, label = { Text("Target User MILO ID") }, colors = enterpriseTextFieldColors(), modifier = Modifier.fillMaxWidth())
               LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(listOf("MANAGER", "DECORATION_MANAGER", "GAME_MANAGER", "MEDIA_MANAGER", "EMOJI_MANAGER")) { r ->
                   FilterChip(selected = roleName == r, onClick = { roleName = r }, label = { Text(r, fontSize = 10.sp) })

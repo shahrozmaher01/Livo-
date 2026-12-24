@@ -281,7 +281,7 @@ fun OfficialEffectManagementView(
             ) {
               Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Normal & VIP 1–7 Entry Assignments", color = EnterpriseColors.GoldBright, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
-                Text("Uses the existing LIVO VIP tier system. Select an entry effect per tier.", color = EnterpriseColors.TextMuted, fontSize = 10.5.sp)
+                Text("Uses the existing MILO VIP tier system. Select an entry effect per tier.", color = EnterpriseColors.TextMuted, fontSize = 10.5.sp)
                 Spacer(modifier = Modifier.height(2.dp))
                 (0..7).forEach { tier ->
                   VipEntryTierRow(

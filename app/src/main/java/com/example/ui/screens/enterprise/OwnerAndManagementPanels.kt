@@ -211,9 +211,9 @@ fun OwnerMasterDashboardView(
         border = BorderStroke(0.9.dp, EnterpriseColors.Crimson.copy(alpha = 0.7f)),
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("official_quick_livo_mod_btn")
       ) {
-        Icon(Icons.Default.Gavel, contentDescription = "LIVO Moderation", tint = EnterpriseColors.Crimson, modifier = Modifier.size(16.dp))
+        Icon(Icons.Default.Gavel, contentDescription = "MILO Moderation", tint = EnterpriseColors.Crimson, modifier = Modifier.size(16.dp))
         Spacer(modifier = Modifier.width(6.dp))
-        Text("LIVO Reels Moderation & Audit Logs", color = EnterpriseColors.TextMain, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+        Text("MILO Reels Moderation & Audit Logs", color = EnterpriseColors.TextMain, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
       }
     }
 
@@ -272,7 +272,7 @@ fun OwnerMasterDashboardView(
                   modifier = Modifier.padding(10.dp)
                 ) {
                   Column(modifier = Modifier.weight(1f)) {
-                    Text("${inv.targetName} (LIVO ${inv.targetLivoId}) • ${inv.panelType}", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Text("${inv.targetName} (MILO ${inv.targetLivoId}) • ${inv.panelType}", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                     val extra = if (inv.agencyCode.isNotBlank()) " • Code ${inv.agencyCode}" else ""
                     Text("${inv.invitationId} • ${inv.status}$extra", color = EnterpriseColors.TextMuted, fontSize = 10.5.sp)
                   }
@@ -592,7 +592,7 @@ fun OwnerMasterDashboardView(
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
           OutlinedTextField(value = dName, onValueChange = { dName = it }, label = { Text("Department Name") }, colors = enterpriseTextFieldColors())
           OutlinedTextField(value = dCode, onValueChange = { dCode = it }, label = { Text("Department Code (e.g. MENA)") }, colors = enterpriseTextFieldColors())
-          OutlinedTextField(value = dMgrId, onValueChange = { dMgrId = it }, label = { Text("Manager LIVO ID (Optional)") }, colors = enterpriseTextFieldColors())
+          OutlinedTextField(value = dMgrId, onValueChange = { dMgrId = it }, label = { Text("Manager MILO ID (Optional)") }, colors = enterpriseTextFieldColors())
         }
       },
       confirmButton = {
@@ -702,7 +702,7 @@ fun PanelLifecycleCard(
       ) {
         Column(modifier = Modifier.weight(1f)) {
           Text("L${panel.hierarchyLevel} • ${panel.panelType}", color = EnterpriseColors.GoldBright, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-          Text("${panel.userName} (LIVO ${panel.userLivoId})", color = EnterpriseColors.TextMain, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+          Text("${panel.userName} (MILO ${panel.userLivoId})", color = EnterpriseColors.TextMain, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
         }
         EnterpriseStatusPill(panel.status, statusColor)
       }
@@ -795,7 +795,7 @@ internal fun CreatePanelFormContent(
     OutlinedTextField(
       value = livoIdText,
       onValueChange = { onLivoIdChange(it.filter { ch -> ch.isDigit() }) },
-      label = { Text("Target Registered User LIVO ID") },
+      label = { Text("Target Registered User MILO ID") },
       colors = enterpriseTextFieldColors(),
       modifier = Modifier.fillMaxWidth().testTag("panel_target_livo_id_input")
     )
@@ -1191,7 +1191,7 @@ fun ManagementTierView(
         OutlinedTextField(
           value = searchQuery,
           onValueChange = { searchQuery = it },
-          label = { Text("Search User by LIVO ID or Nickname") },
+          label = { Text("Search User by MILO ID or Nickname") },
           leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search") },
           colors = enterpriseTextFieldColors(),
           modifier = Modifier.fillMaxWidth().testTag("management_user_search_input")
@@ -1209,7 +1209,7 @@ fun ManagementTierView(
       if (isRestrictedTier && searchQuery.isBlank()) {
         item {
           Text(
-            "Enter a LIVO ID or nickname to search for a user.",
+            "Enter a MILO ID or nickname to search for a user.",
             color = EnterpriseColors.TextMuted,
             fontSize = 11.5.sp
           )
@@ -1279,7 +1279,7 @@ fun ManagementTierView(
       item {
         HorizontalDivider(color = EnterpriseColors.BorderSubtle)
         Spacer(modifier = Modifier.height(6.dp))
-        Text("LIVO Posts Moderation", color = EnterpriseColors.GoldBright, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+        Text("MILO Posts Moderation", color = EnterpriseColors.GoldBright, fontWeight = FontWeight.Bold, fontSize = 14.sp)
       }
       item {
         Box(modifier = Modifier.height(420.dp).fillMaxWidth()) {
@@ -1362,7 +1362,7 @@ fun SendPanelInvitationDialog(
           OutlinedTextField(
             value = livoIdText,
             onValueChange = { livoIdText = it.filter(Char::isDigit) },
-            label = { Text("Target User LIVO ID") },
+            label = { Text("Target User MILO ID") },
             colors = enterpriseTextFieldColors(),
             singleLine = true,
             modifier = Modifier.fillMaxWidth().testTag("invite_target_livo_input")
@@ -1521,8 +1521,8 @@ fun LivoModerationAdminView(repository: LivoRepository) {
   ) {
     item {
       EnterpriseSectionBanner(
-        title = "LIVO Content Moderation",
-        subtitle = "Inspect uploaded LIVO Moments, remove policy violations with mandatory logged reasons, and audit all moderation actions.",
+        title = "MILO Content Moderation",
+        subtitle = "Inspect uploaded MILO Moments, remove policy violations with mandatory logged reasons, and audit all moderation actions.",
         badgeText = "${allReels.size} POSTS",
         icon = Icons.Default.Gavel
       )
@@ -1532,8 +1532,8 @@ fun LivoModerationAdminView(repository: LivoRepository) {
       OutlinedTextField(
         value = searchQuery,
         onValueChange = { searchQuery = it },
-        label = { Text("Search LIVO posts by creator, caption, or ID") },
-        leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search LIVO posts") },
+        label = { Text("Search MILO posts by creator, caption, or ID") },
+        leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search MILO posts") },
         colors = enterpriseTextFieldColors(),
         singleLine = true,
         modifier = Modifier.fillMaxWidth().testTag("livo_mod_search_input")
@@ -1542,7 +1542,7 @@ fun LivoModerationAdminView(repository: LivoRepository) {
 
     if (filteredReels.isEmpty()) {
       item {
-        Text("No matching LIVO posts found.", color = EnterpriseColors.TextMuted, fontSize = 12.sp)
+        Text("No matching MILO posts found.", color = EnterpriseColors.TextMuted, fontSize = 12.sp)
       }
     } else {
       items(filteredReels, key = { it.id }) { reel ->
@@ -1584,7 +1584,7 @@ fun LivoModerationAdminView(repository: LivoRepository) {
     }
     if (modLogs.isEmpty()) {
       item {
-        Text("No LIVO moderation removals logged yet.", color = EnterpriseColors.TextMuted, fontSize = 11.5.sp)
+        Text("No MILO moderation removals logged yet.", color = EnterpriseColors.TextMuted, fontSize = 11.5.sp)
       }
     } else {
       items(modLogs, key = { it.logId }) { log ->
@@ -1596,7 +1596,7 @@ fun LivoModerationAdminView(repository: LivoRepository) {
         ) {
           Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-              Text("${log.action} • ${log.creatorName} (LIVO ${log.creatorLivoId})", color = EnterpriseColors.Crimson, fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
+              Text("${log.action} • ${log.creatorName} (MILO ${log.creatorLivoId})", color = EnterpriseColors.Crimson, fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
               Text(formatEnterpriseDate(log.timestamp), color = EnterpriseColors.TextMuted, fontSize = 10.sp)
             }
             Text("By: ${log.actorRole} • Reason: ${log.reason}", color = EnterpriseColors.TextMuted, fontSize = 11.sp)
@@ -1610,7 +1610,7 @@ fun LivoModerationAdminView(repository: LivoRepository) {
     AlertDialog(
       onDismissRequest = { deleteTarget = null },
       containerColor = EnterpriseColors.SurfaceCard,
-      title = { Text("Delete LIVO Post?", color = EnterpriseColors.Crimson, fontWeight = FontWeight.Bold) },
+      title = { Text("Delete MILO Post?", color = EnterpriseColors.Crimson, fontWeight = FontWeight.Bold) },
       text = {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
           Text("Creator: ${target.creatorName}\nCaption: ${target.caption.ifBlank { "(No caption)" }}", color = EnterpriseColors.TextMuted, fontSize = 12.sp)
@@ -1632,7 +1632,7 @@ fun LivoModerationAdminView(repository: LivoRepository) {
             }
             scope.launch {
               val res = repository.enterprise.moderateDeleteReel(target.id, deleteReason.trim())
-              Toast.makeText(context, res.fold({ "LIVO post removed & logged" }, { it.message ?: "Error" }), Toast.LENGTH_SHORT).show()
+              Toast.makeText(context, res.fold({ "MILO post removed & logged" }, { it.message ?: "Error" }), Toast.LENGTH_SHORT).show()
               if (res.isSuccess) deleteTarget = null
             }
           },

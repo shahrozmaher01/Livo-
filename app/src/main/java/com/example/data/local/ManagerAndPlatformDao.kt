@@ -269,6 +269,9 @@ interface ManagerAndPlatformDao {
   @Query("SELECT * FROM user_level_progress")
   suspend fun getAllUserLevelProgress(): List<UserLevelProgressEntity>
 
+  @Query("SELECT * FROM user_level_progress")
+  fun observeAllUserLevelProgress(): Flow<List<UserLevelProgressEntity>>
+
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun upsertUserLevelProgress(progress: UserLevelProgressEntity)
 

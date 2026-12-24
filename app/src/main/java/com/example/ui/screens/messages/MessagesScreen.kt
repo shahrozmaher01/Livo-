@@ -255,7 +255,7 @@ fun MessagesScreen(
             onValueChange = { searchQuery = it },
             placeholder = {
               Text(
-                text = "Search mutual friends by name or LIVO ID",
+                text = "Search mutual friends by name or MILO ID",
                 color = secondaryText,
                 fontSize = 13.sp,
                 maxLines = 1,
@@ -395,7 +395,7 @@ fun MessagesScreen(
               Text(
                 text = when {
                   searchQuery.isNotBlank() -> "You can only search and chat with users who follow you back."
-                  mutualFriends.isEmpty() -> "Follow users back (mutual follow) in Livo rooms or profiles to unlock private text, image, and voice chats."
+                  mutualFriends.isEmpty() -> "Follow users back (mutual follow) in MILO rooms or profiles to unlock private text, image, and voice chats."
                   else -> "Pick one of your mutual friends to send a text, photo, or voice note."
                 },
                 color = secondaryText,
@@ -482,7 +482,7 @@ fun MessagesScreen(
           OutlinedTextField(
             value = userSearchText,
             onValueChange = { userSearchText = it },
-            placeholder = { Text("Search friends by name or LIVO ID...", fontSize = 13.sp, color = secondaryText) },
+            placeholder = { Text("Search friends by name or MILO ID...", fontSize = 13.sp, color = secondaryText) },
             leadingIcon = {
               Icon(Icons.Default.Search, contentDescription = null, tint = AccentPurple)
             },
@@ -938,7 +938,7 @@ private fun FriendSearchResultRow(
         fontWeight = FontWeight.Bold
       )
       Text(
-        text = "LIVO ID: ${user.livoId} • Lv.${user.level}",
+        text = "MILO ID: ${user.livoId} • Lv.${user.level}",
         color = secondaryText,
         fontSize = 12.sp
       )

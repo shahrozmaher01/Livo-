@@ -22,11 +22,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import com.example.R
 import com.example.data.arcade.ArcadeGameId
 import com.example.data.arcade.LivoArcadeGamesRepository
+import com.example.data.arcade.LivoCentralGameId
 import com.example.data.model.GameModuleEntity
 import com.example.data.model.RoomEntity
 import com.example.data.repository.LivoRepository
@@ -43,6 +49,7 @@ fun RoomGamesSheet(
   repository: LivoRepository,
   onLaunchGreedyCatOverlay: (sessionId: String) -> Unit = {},
   onLaunchArcadeGameOverlay: (ArcadeGameId) -> Unit = {},
+  onLaunchCentralGameOverlay: (LivoCentralGameId) -> Unit = {},
   onDismiss: () -> Unit
 ) {
   val context = LocalContext.current
@@ -94,7 +101,7 @@ fun RoomGamesSheet(
           Icon(Icons.Default.SportsEsports, contentDescription = null, tint = LivoGold, modifier = Modifier.size(22.dp))
           Spacer(modifier = Modifier.width(8.dp))
           Column {
-            Text("Livo Room Games", color = primaryText, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            Text("MILO Room Games", color = primaryText, fontWeight = FontWeight.Bold, fontSize = 17.sp)
             Text(
               text = if (!settings.isGamesMasterEnabled) "Disabled by Official" else if (!room.areGamesEnabled) "Disabled by Room Owner" else "${games.count { it.isEnabledByOfficial }} interactive games live",
               color = if (settings.isGamesMasterEnabled && room.areGamesEnabled) SpeakingGreen else LivoRose,
@@ -214,81 +221,114 @@ fun RoomGamesSheet(
           }
           else -> {
             val filteredGames = games.filter { it.isAvailableInVoiceRoom }
-            item(key = "arcade_room_section_header") {
+            item(key = "central_room_games_header") {
               Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth().padding(top = 2.dp)
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 2.dp)
               ) {
                 Text(
-                  text = "Free-Play Arcade (Voice Stays Live)",
+                  text = "MILO Games (Voice Stays Live)",
                   color = LivoGold,
                   fontWeight = FontWeight.Bold,
-                  fontSize = 12.5.sp
+                  fontSize = 13.5.sp
                 )
-                Text(
-                  text = "7 Games",
-                  color = secondaryText,
-                  fontSize = 11.sp
-                )
+                Surface(
+                  shape = RoundedCornerShape(999.dp),
+                  color = SpeakingGreen.copy(alpha = 0.16f),
+                  border = BorderStroke(0.8.dp, SpeakingGreen.copy(alpha = 0.6f))
+                ) {
+                  Text(
+                    text = "8 Games • Real Wallet",
+                    color = SpeakingGreen,
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                  )
+                }
               }
             }
-            items(ArcadeGameId.entries, key = { "room_arcade_${it.id}" }) { gameId ->
-              val cfg = arcadeConfigs[gameId.id]
-              val isEnabled = cfg?.isEnabled ?: true
-              val isRoomAllowed = cfg?.isRoomAccessEnabled ?: true
-              val isMaint = cfg?.maintenanceMode ?: false
-              val canLaunch = settings.isGamesMasterEnabled && room.areGamesEnabled && isEnabled && isRoomAllowed && !isMaint
-              val displayName = cfg?.displayName?.ifBlank { gameId.defaultTitle } ?: gameId.defaultTitle
-              Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = themeState.cardColor,
-                border = BorderStroke(0.9.dp, if (canLaunch) LivoGold.copy(alpha = 0.7f) else LivoRose.copy(alpha = 0.35f)),
+            val centralRows = LivoCentralGameId.ORDERED.chunked(3)
+            items(centralRows.size, key = { "central_grid_row_$it" }) { rowIndex ->
+              val rowGames = centralRows[rowIndex]
+              Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxWidth()
               ) {
-                Row(
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.SpaceBetween,
-                  modifier = Modifier.padding(10.dp)
-                ) {
-                  Image(
-                    painter = painterResource(arcadeDrawableRes(gameId)),
-                    contentDescription = displayName,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.size(48.dp).clip(RoundedCornerShape(10.dp))
-                  )
-                  Spacer(modifier = Modifier.width(10.dp))
-                  Column(modifier = Modifier.weight(1f)) {
-                    Text(displayName, color = primaryText, fontWeight = FontWeight.Bold, fontSize = 13.5.sp, maxLines = 1)
-                    Text(gameId.subtitle, color = secondaryText, fontSize = 10.5.sp, maxLines = 1)
-                    Text(
-                      text = when {
-                        !settings.isGamesMasterEnabled -> "Disabled globally"
-                        !room.areGamesEnabled -> "Disabled in room"
-                        isMaint -> "Maintenance mode"
-                        !isRoomAllowed -> "Lobby only"
-                        !isEnabled -> "Disabled by Official"
-                        gameId.category == "Skill Arcade" -> "Free Skill Play • Validated Leaderboard"
-                        else -> "Free Play • Synced Room Round"
-                      },
-                      color = if (canLaunch) SpeakingGreen else LivoRose,
-                      fontSize = 9.5.sp,
-                      fontWeight = FontWeight.SemiBold
-                    )
+                rowGames.forEach { centralGame ->
+                  val cfg = centralGame.arcadeGameId?.let { arcadeConfigs[it.id] }
+                  val isEnabled = cfg?.isEnabled ?: true
+                  val isRoomAllowed = cfg?.isRoomAccessEnabled ?: true
+                  val isMaint = cfg?.maintenanceMode ?: false
+                  val canLaunch = settings.isGamesMasterEnabled && room.areGamesEnabled && isEnabled && isRoomAllowed && !isMaint
+                  val iconRes = when (centralGame) {
+                    LivoCentralGameId.TIGER_DRAGON -> R.drawable.img_game_dragon_tiger
+                    LivoCentralGameId.TEEN_PATTI -> R.drawable.img_game_teen_patti
+                    else -> arcadeDrawableRes(centralGame.arcadeGameId ?: ArcadeGameId.ROULETTE)
                   }
-                  Spacer(modifier = Modifier.width(8.dp))
-                  Button(
-                    onClick = {
-                      onDismiss()
-                      onLaunchArcadeGameOverlay(gameId)
-                    },
-                    enabled = canLaunch,
-                    colors = ButtonDefaults.buttonColors(containerColor = LivoGold),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    modifier = Modifier.heightIn(min = 48.dp).testTag("launch_arcade_${gameId.id}")
+                  Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = themeState.cardColor,
+                    border = BorderStroke(
+                      1.1.dp,
+                      if (canLaunch) LivoGold.copy(alpha = 0.7f) else LivoRose.copy(alpha = 0.35f)
+                    ),
+                    modifier = Modifier
+                      .weight(1f)
+                      .clip(RoundedCornerShape(16.dp))
+                      .clickable(enabled = canLaunch) {
+                        onDismiss()
+                        onLaunchCentralGameOverlay(centralGame)
+                      }
+                      .testTag("room_game_grid_${centralGame.key}")
                   ) {
-                    Text(if (canLaunch) "Play" else "Off", color = Color.Black, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Column(
+                      horizontalAlignment = Alignment.CenterHorizontally,
+                      modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp)
+                    ) {
+                      Box(
+                        modifier = Modifier
+                          .size(64.dp)
+                          .clip(RoundedCornerShape(14.dp))
+                          .background(Color(0xFF140A24))
+                      ) {
+                        Image(
+                          painter = painterResource(iconRes),
+                          contentDescription = centralGame.displayName,
+                          contentScale = ContentScale.Crop,
+                          modifier = Modifier.fillMaxSize()
+                        )
+                        if (!canLaunch) {
+                          Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                              .fillMaxSize()
+                              .background(Color(0xAA000000))
+                          ) {
+                            Text(
+                              text = if (isMaint) "MAINT" else "OFF",
+                              color = LivoRose,
+                              fontSize = 9.sp,
+                              fontWeight = FontWeight.ExtraBold
+                            )
+                          }
+                        }
+                      }
+                      Spacer(modifier = Modifier.height(6.dp))
+                      Text(
+                        text = centralGame.displayName,
+                        color = if (canLaunch) primaryText else secondaryText,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center
+                      )
+                    }
                   }
+                }
+                repeat(3 - rowGames.size) {
+                  Spacer(modifier = Modifier.weight(1f))
                 }
               }
             }

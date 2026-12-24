@@ -202,7 +202,7 @@ class RoleBasedAssetEngine(
       return@withContext Result.failure(SecurityException("Only Super Official Admin can appoint Assistant Officials."))
     }
     val target = database.userDao().getUserByLivoId(livoId)
-      ?: return@withContext Result.failure(NoSuchElementException("No user found with Livo ID $livoId"))
+      ?: return@withContext Result.failure(NoSuchElementException("No user found with MILO ID $livoId"))
     if (target.isPrimarySuperOfficialId()) {
       return@withContext Result.failure(IllegalArgumentException("Cannot reassign the Super Official Admin account."))
     }
@@ -448,7 +448,7 @@ class RoleBasedAssetEngine(
       return@withContext Result.failure(IllegalStateException("Only published assets can be sent to users."))
     }
     val recipient = database.userDao().getUserByLivoId(recipientLivoId)
-      ?: return@withContext Result.failure(NoSuchElementException("No user found with Livo ID $recipientLivoId."))
+      ?: return@withContext Result.failure(NoSuchElementException("No user found with MILO ID $recipientLivoId."))
 
     val superOfficial = isSuperOfficial(sender)
     val perms = getEffectivePermissionsForUser(sender)
@@ -713,13 +713,13 @@ class RoleBasedAssetEngine(
         recipientLivoId = buyer.livoId,
         recipientName = buyer.nickname,
         senderUserId = "STORE",
-        senderName = "Livo Store",
+        senderName = "MILO Store",
         senderRole = RoleAssetTarget.STORE.key,
         durationDays = asset.durationDays,
         coinPrice = asset.coinPrice,
         expiresAt = expiresAt,
         deliveryType = "STORE_PURCHASE",
-        notes = "Purchased from Livo Store",
+        notes = "Purchased from MILO Store",
         status = "DELIVERED",
         deliveredAt = now
       )

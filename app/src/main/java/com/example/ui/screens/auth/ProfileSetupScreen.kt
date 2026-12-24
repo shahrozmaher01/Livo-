@@ -151,7 +151,7 @@ fun ProfileSetupScreen(
     )
     Spacer(modifier = Modifier.height(6.dp))
     Text(
-      text = "Required before entering Livo",
+      text = "Required before entering MILO",
       color = onSurfaceVariant,
       fontSize = 13.sp
     )

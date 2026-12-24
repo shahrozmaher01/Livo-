@@ -1,0 +1,24 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+  xmlns:aapt="http://schemas.android.com/aapt"
+  android:width="48dp"
+  android:height="48dp"
+  android:viewportWidth="64"
+  android:viewportHeight="64">
+  <!-- Tier 9 (80-89): Crimson Red Heart with golden-flame double wings -->
+  <path android:pathData="M18,16 L23,4 L29,11 L32,3 L35,11 L41,4 L46,16 Z" android:fillColor="#FDE047" android:strokeWidth="1" android:strokeColor="#991B1B"/>
+  <path android:pathData="M16,22 L1,11 L6,27 L1,37 L10,48 L22,46 Z" android:fillColor="#FDE68A" android:strokeWidth="1" android:strokeColor="#B91C1C"/>
+  <path android:pathData="M48,22 L63,11 L58,27 L63,37 L54,48 L42,46 Z" android:fillColor="#FDE68A" android:strokeWidth="1" android:strokeColor="#B91C1C"/>
+  <path android:pathData="M16,27 L7,20 L11,34 L18,41 Z" android:fillColor="#EF4444"/>
+  <path android:pathData="M48,27 L57,20 L53,34 L46,41 Z" android:fillColor="#EF4444"/>
+  <path android:pathData="M32,56 C13,43 10,29 14,20 C18,12 28,13 32,21 C36,13 46,12 50,20 C54,29 51,43 32,56 Z" android:strokeWidth="2" android:strokeColor="#7F1D1D">
+    <aapt:attr name="android:fillColor">
+      <gradient android:startX="16" android:startY="14" android:endX="48" android:endY="54" android:type="linear">
+        <item android:offset="0" android:color="#FECACA"/>
+        <item android:offset="0.45" android:color="#EF4444"/>
+        <item android:offset="1" android:color="#7F1D1D"/>
+      </gradient>
+    </aapt:attr>
+  </path>
+  <path android:pathData="M21,46 L32,59 L43,46 L39,43 L32,51 L25,43 Z" android:fillColor="#FDE047" android:strokeWidth="0.9" android:strokeColor="#7F1D1D"/>
+  <path android:pathData="M21,22 C23,19 27,19 29,22 C26,23 23,25 21,28 Z" android:fillColor="#FFFFFF" android:fillAlpha="0.66"/>
+</vector>

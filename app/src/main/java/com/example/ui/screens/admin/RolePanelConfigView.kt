@@ -213,7 +213,7 @@ fun RolePanelConfigView(
               Spacer(modifier = Modifier.width(10.dp))
               Column {
                 Text(a.userName, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                Text("LIVO ID: ${a.userLivoId} • Status: ${a.status}", color = Color(0xFF94A3B8), fontSize = 10.5.sp)
+                Text("MILO ID: ${a.userLivoId} • Status: ${a.status}", color = Color(0xFF94A3B8), fontSize = 10.5.sp)
               }
             }
 

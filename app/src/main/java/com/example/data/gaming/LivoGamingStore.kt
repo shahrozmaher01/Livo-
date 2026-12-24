@@ -118,7 +118,7 @@ class LivoGamingStore private constructor(
         notifications = listOf(
           GamingNotification(
             id = "n_welcome",
-            title = "Welcome to LIVO Royal Gaming",
+            title = "Welcome to MILO Royal Gaming",
             message = "Enjoy 50,000 free virtual demo coins! Play Dragon Tiger, Teen Patti, Slots, Roulette, Lucky Wheel & Blackjack.",
             isRead = false,
             timestampMillis = now

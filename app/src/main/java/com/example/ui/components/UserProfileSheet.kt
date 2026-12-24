@@ -370,44 +370,14 @@ fun UserProfileSheet(
             VipBadgePill(vipLevel = targetVipLevel, compact = true)
           }
 
-          // Charm & Wealth pills
-          Spacer(modifier = Modifier.height(5.dp))
-          val charmSpec = repository.charmWealthLevels.tierPaletteForLevel(targetLevelProgress.charmLevel, "CHARM")
-          val wealthSpec = repository.charmWealthLevels.tierPaletteForLevel(targetLevelProgress.wealthLevel, "WEALTH")
+          // Wealth Shield & Charm Heart Level Badges (live central progress)
+          Spacer(modifier = Modifier.height(6.dp))
           Row(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
           ) {
-            Surface(
-              shape = RoundedCornerShape(10.dp),
-              color = pinkGlass,
-              border = BorderStroke(0.8.dp, Color(charmSpec.secondaryColorHex).copy(alpha = 0.9f))
-            ) {
-              Text(
-                text = "${charmSpec.badgeIcon} Charm Lv.${targetLevelProgress.charmLevel}",
-                color = primaryTextColor,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                softWrap = false,
-                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.5.dp)
-              )
-            }
-            Surface(
-              shape = RoundedCornerShape(10.dp),
-              color = pinkGlass,
-              border = BorderStroke(0.8.dp, Color(wealthSpec.secondaryColorHex).copy(alpha = 0.9f))
-            ) {
-              Text(
-                text = "${wealthSpec.badgeIcon} Wealth Lv.${targetLevelProgress.wealthLevel}",
-                color = primaryTextColor,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                softWrap = false,
-                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.5.dp)
-              )
-            }
+            WealthLevelBadge(level = targetLevelProgress.wealthLevel)
+            CharmLevelBadge(level = targetLevelProgress.charmLevel)
           }
 
           // Custom Assigned Badges (sharp icons ONLY)
@@ -477,16 +447,27 @@ fun UserProfileSheet(
           val cFlag = targetUser.countryFlag.ifBlank { resolvedCountry?.flag.orEmpty() }
           val cName = targetUser.countryName.ifBlank { resolvedCountry?.name ?: targetUser.countryCode }
           val countryLabel = listOf(cFlag, cName).filter { it.isNotBlank() }.joinToString(" ")
-          Spacer(modifier = Modifier.height(5.dp))
-          Text(
-            text = if (countryLabel.isNotBlank()) "ID: ${targetUser.livoId} • $countryLabel" else "ID: ${targetUser.livoId}",
-            color = softGold,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+          Spacer(modifier = Modifier.height(4.dp))
+          AnimatedUserIdBanner(
+            userId = targetUser.id,
+            fallbackNumericId = targetUser.livoId,
+            bannerWidth = 196.dp,
+            minFontSizeSp = 6.5f,
+            maxFontSizeSp = 20f,
+            testTagValue = "user_profile_sheet_id_banner"
           )
+          if (countryLabel.isNotBlank()) {
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+              text = countryLabel,
+              color = softGold,
+              fontSize = 11.sp,
+              fontWeight = FontWeight.Bold,
+              textAlign = TextAlign.Center,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis
+            )
+          }
 
           // Bio
           if (targetUser.bio.isNotBlank()) {
@@ -812,7 +793,7 @@ fun UserProfileSheet(
           if (targetLivoPosts.isNotEmpty()) {
             Spacer(modifier = Modifier.height(10.dp))
             Text(
-              text = "LIVO Posts (${targetLivoPosts.size})",
+              text = "MILO Posts (${targetLivoPosts.size})",
               color = softGold,
               fontSize = 11.5.sp,
               fontWeight = FontWeight.Bold,

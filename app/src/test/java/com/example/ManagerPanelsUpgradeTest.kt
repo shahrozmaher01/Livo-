@@ -339,6 +339,6 @@ class ManagerPanelsUpgradeTest {
     composeRule.onNodeWithText("Super Admin Registry Maintenance").assertDoesNotExist()
     composeRule.onNodeWithTag("custom_id_search_input").assertExists()
     composeRule.onNodeWithTag("custom_id_search_button").assertExists()
-    composeRule.onNodeWithText("Enter a Livo ID and tap Search.").assertExists()
+    composeRule.onNodeWithText("Enter a MILO ID and tap Search.").assertExists()
   }
 }

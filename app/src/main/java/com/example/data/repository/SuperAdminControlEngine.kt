@@ -185,7 +185,7 @@ class SuperAdminControlEngine(
       prev = "${target.nickname} (Lv.${target.level}, ${target.role.name}, verified=${target.isVerified})",
       next = "${updated.nickname} (Lv.${updated.level}, ${updated.role.name}, verified=${updated.isVerified})",
       reason = reason,
-      details = "Updated user LIVO ${updated.livoId} (${updated.nickname})"
+      details = "Updated user MILO ${updated.livoId} (${updated.nickname})"
     )
     Result.success(updated)
   }
@@ -222,7 +222,7 @@ class SuperAdminControlEngine(
         prev = "banned=${target.isBanned}",
         next = "banned=$ban",
         reason = cleanReason,
-        details = "${if (ban) "Banned" else "Unbanned"} ${updated.nickname} (LIVO ${updated.livoId})"
+        details = "${if (ban) "Banned" else "Unbanned"} ${updated.nickname} (MILO ${updated.livoId})"
       )
       Result.success(updated)
     }
@@ -270,7 +270,7 @@ class SuperAdminControlEngine(
       prev = "suspendedUntil=${target.suspendedUntilMillis}",
       next = "suspendedUntil=$until ($hours h)",
       reason = cleanReason,
-      details = "Suspended ${updated.nickname} (LIVO ${updated.livoId}) for ${hours}h"
+      details = "Suspended ${updated.nickname} (MILO ${updated.livoId}) for ${hours}h"
     )
     Result.success(updated)
   }
@@ -418,7 +418,7 @@ class SuperAdminControlEngine(
       prev = "",
       next = "coins=${updatedWallet.balance}, diamonds=${updatedWallet.diamondBalance}",
       reason = cleanReason,
-      details = "Adjusted ${target.nickname} (LIVO ${target.livoId}): coins $coinDelta, diamonds $diamondDelta"
+      details = "Adjusted ${target.nickname} (MILO ${target.livoId}): coins $coinDelta, diamonds $diamondDelta"
     )
     Result.success(updatedWallet)
   }
@@ -536,7 +536,7 @@ class SuperAdminControlEngine(
       targetType = "ROOM",
       targetId = room.id,
       next = "${room.title} (#${room.roomNumber})",
-      details = "Created room '${room.title}' for owner LIVO ${owner.livoId}"
+      details = "Created room '${room.title}' for owner MILO ${owner.livoId}"
     )
     Result.success(room)
   }
@@ -630,7 +630,7 @@ class SuperAdminControlEngine(
     withContext(Dispatchers.IO) {
       val actor = requireSuperOfficial().getOrElse { return@withContext Result.failure(it) }
       val newOwner = userDao.getUserByLivoId(newOwnerLivoId)
-        ?: return@withContext Result.failure(IllegalArgumentException("New owner LIVO $newOwnerLivoId not found"))
+        ?: return@withContext Result.failure(IllegalArgumentException("New owner MILO $newOwnerLivoId not found"))
       val room = roomDao.getRoomById(roomId)
         ?: return@withContext Result.failure(IllegalArgumentException("Room not found"))
       roomDao.reassignRoomOwner(roomId, newOwner.id, newOwner.livoId, newOwner.nickname, newOwner.avatarUrl)
@@ -661,7 +661,7 @@ class SuperAdminControlEngine(
     withContext(Dispatchers.IO) {
       val actor = requireSuperOfficial().getOrElse { return@withContext Result.failure(it) }
       val target = userDao.getUserByLivoId(targetLivoId)
-        ?: return@withContext Result.failure(IllegalArgumentException("User LIVO $targetLivoId not found"))
+        ?: return@withContext Result.failure(IllegalArgumentException("User MILO $targetLivoId not found"))
       if (grant) {
         val perm = RoomMemberPermissionEntity(
           roomId = roomId,
@@ -685,7 +685,7 @@ class SuperAdminControlEngine(
         targetType = "ROOM",
         targetId = roomId,
         reason = reason,
-        details = "${if (grant) "Granted" else "Revoked"} moderator for ${target.nickname} (LIVO $targetLivoId) in $roomId"
+        details = "${if (grant) "Granted" else "Revoked"} moderator for ${target.nickname} (MILO $targetLivoId) in $roomId"
       )
       Result.success(Unit)
     }
@@ -785,7 +785,7 @@ class SuperAdminControlEngine(
     val recipients: List<UserEntity> = when (targetMode) {
       "USER" -> {
         val u = targetLivoId?.let { userDao.getUserByLivoId(it) }
-          ?: return@withContext Result.failure(IllegalArgumentException("Target LIVO ID not found"))
+          ?: return@withContext Result.failure(IllegalArgumentException("Target MILO ID not found"))
         listOf(u)
       }
       "ROLE" -> {
@@ -820,7 +820,7 @@ class SuperAdminControlEngine(
       val actor = requireSuperOfficial().getOrElse { return@withContext Result.failure(it) }
       val updated = settings.copy(
         id = "current",
-        appName = settings.appName.trim().ifBlank { "Livo" },
+        appName = settings.appName.trim().ifBlank { "MILO" },
         updatedBy = "${actor.nickname} (${actor.livoId})",
         updatedAt = System.currentTimeMillis()
       )

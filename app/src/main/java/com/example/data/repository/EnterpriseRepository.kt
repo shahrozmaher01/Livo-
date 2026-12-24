@@ -156,7 +156,7 @@ class EnterpriseManagementEngine(
             previousValue = "ACTIVE",
             newValue = "EXPIRED",
             reason = "Validity duration reached",
-            details = "Auto-expired ${panel.panelType} for ${panel.userName} (LIVO ID: ${panel.userLivoId}). Historical record preserved."
+            details = "Auto-expired ${panel.panelType} for ${panel.userName} (MILO ID: ${panel.userLivoId}). Historical record preserved."
           )
         } else if (!panel.expiryWarningSent && (panel.expiresAt - nowMillis) <= warningThresholdMs) {
           enterpriseDao.upsertPanel(panel.copy(expiryWarningSent = true))
@@ -300,7 +300,7 @@ class EnterpriseManagementEngine(
     }
 
     val targetUser = userDao.getUserByLivoId(targetLivoId)
-      ?: return@withContext Result.failure(IllegalArgumentException("Registered user with LIVO ID $targetLivoId not found."))
+      ?: return@withContext Result.failure(IllegalArgumentException("Registered user with MILO ID $targetLivoId not found."))
 
     // Super Official Admin 10001001 protection
     if ((targetUser.isPrimarySuperOfficialId() || targetUser.role == UserRole.OFFICIAL) && !actor.isSuperOfficialAdmin()) {
@@ -481,7 +481,7 @@ class EnterpriseManagementEngine(
       previousValue = existing?.status ?: "NONE",
       newValue = "ACTIVE (${panelType.name}, ${PanelDurationPolicy.formatDurationLabel(validatedDays)}, ${validPerms.size} perms)",
       reason = notes.ifBlank { "Panel distribution" },
-      details = "Sender=${actor.id} -> Receiver=${targetUser.id} (LIVO ${targetUser.livoId}) | Panel=${panelType.displayName} | Duration=${PanelDurationPolicy.formatDurationLabel(validatedDays)} | Start=${PanelDurationPolicy.formatDate(now)} | Expiry=${PanelDurationPolicy.formatDate(expiresAt)}"
+      details = "Sender=${actor.id} -> Receiver=${targetUser.id} (MILO ${targetUser.livoId}) | Panel=${panelType.displayName} | Duration=${PanelDurationPolicy.formatDurationLabel(validatedDays)} | Start=${PanelDurationPolicy.formatDate(now)} | Expiry=${PanelDurationPolicy.formatDate(expiresAt)}"
     )
 
     Result.success(newPanel)
@@ -710,7 +710,7 @@ class EnterpriseManagementEngine(
       return@withContext Result.failure(it)
     }
     val owner = userDao.getUserByLivoId(ownerLivoId)
-      ?: return@withContext Result.failure(IllegalArgumentException("Owner user with LIVO ID $ownerLivoId not found"))
+      ?: return@withContext Result.failure(IllegalArgumentException("Owner user with MILO ID $ownerLivoId not found"))
 
     val agencyId = "AGY-${UUID.randomUUID().toString().take(8).uppercase()}"
     val normalizedCode = agencyCode.trim().uppercase().ifBlank {
@@ -745,7 +745,7 @@ class EnterpriseManagementEngine(
       ownerLivoId = owner.livoId,
       ownerName = owner.nickname,
       bdId = bdId,
-      description = description.ifBlank { "Verified LIVO Partner Agency" },
+      description = description.ifBlank { "Verified MILO Partner Agency" },
       commissionRate = 0.0, // Configured via Commission Plans by Owner
       status = status,
       validityDays = validityDays,
@@ -940,7 +940,7 @@ class EnterpriseManagementEngine(
       countryCode = country.code,
       countryName = country.name,
       countryFlag = country.flag,
-      description = description.trim().ifBlank { "Verified Livo Partner Agency" },
+      description = description.trim().ifBlank { "Verified MILO Partner Agency" },
       commissionRate = 0.0,
       status = "ACTIVE",
       validityDays = -1,
@@ -1027,7 +1027,7 @@ class EnterpriseManagementEngine(
       return@withContext Result.failure(IllegalStateException("Agency is not ACTIVE (current: ${agency.status})"))
     }
     val hostUser = userDao.getUserByLivoId(hostLivoId)
-      ?: return@withContext Result.failure(IllegalArgumentException("Host user with LIVO ID $hostLivoId not found"))
+      ?: return@withContext Result.failure(IllegalArgumentException("Host user with MILO ID $hostLivoId not found"))
 
     val currentActiveMembership = socialDao.getUserAgencyMembership(hostUser.id)
     if (currentActiveMembership != null) {
@@ -1077,7 +1077,7 @@ class EnterpriseManagementEngine(
       relatedAccountId = hostUser.id,
       newValue = agency.id,
       reason = "Host onboarding",
-      details = "Added host ${hostUser.nickname} (LIVO ${hostUser.livoId}) to agency ${agency.name}"
+      details = "Added host ${hostUser.nickname} (MILO ${hostUser.livoId}) to agency ${agency.name}"
     )
     Result.success("Added ${hostUser.nickname} to ${agency.name}")
   }
@@ -1359,7 +1359,7 @@ class EnterpriseManagementEngine(
     }
 
     val targetUser = userDao.getUserByLivoId(targetLivoId)
-      ?: return@withContext Result.failure(IllegalArgumentException("Target user LIVO ID $targetLivoId not found"))
+      ?: return@withContext Result.failure(IllegalArgumentException("Target user MILO ID $targetLivoId not found"))
 
     if (targetUser.id == actor.id && !actor.isSuperOfficialAdmin()) {
       return@withContext Result.failure(IllegalStateException("Resellers cannot distribute coins to their own wallet."))
@@ -1467,7 +1467,7 @@ class EnterpriseManagementEngine(
       previousValue = "${targetWallet.balance}",
       newValue = "$newBalance",
       reason = paymentNote,
-      details = "Delivered $coinAmount coins to ${targetUser.nickname} (LIVO ${targetUser.livoId}) from inventory $txId"
+      details = "Delivered $coinAmount coins to ${targetUser.nickname} (MILO ${targetUser.livoId}) from inventory $txId"
     )
 
     Result.success(ledgerEntry)
@@ -2301,7 +2301,7 @@ class EnterpriseManagementEngine(
       }
 
       EnterpriseReportType.USER_ACTIVITY -> {
-        headers = listOf("LIVO ID", "Nickname", "Role", "Wealth / Charm", "Status")
+        headers = listOf("MILO ID", "Nickname", "Role", "Wealth / Charm", "Status")
         val filtered = users.filter {
           inDateRange(it.createdAt) &&
             matchesUser(it.id, it.livoId) &&
@@ -2320,7 +2320,7 @@ class EnterpriseManagementEngine(
       }
 
       EnterpriseReportType.HOST_PERFORMANCE -> {
-        headers = listOf("Host LIVO ID", "Host Name", "Agency ID", "Verified Mins / Gifts", "Status")
+        headers = listOf("Host MILO ID", "Host Name", "Agency ID", "Verified Mins / Gifts", "Status")
         val filtered = hosts.filter { h ->
           matchesUser(h.hostUserId, h.hostLivoId) &&
             (query.agencyIdFilter.isBlank() || h.agencyId == query.agencyIdFilter.trim()) &&
@@ -2462,7 +2462,7 @@ class EnterpriseManagementEngine(
       }
 
       EnterpriseReportType.PANEL_ASSIGNMENT_EXPIRY -> {
-        headers = listOf("Panel ID", "User (LIVO ID)", "Role Level", "Expiry", "Status")
+        headers = listOf("Panel ID", "User (MILO ID)", "Role Level", "Expiry", "Status")
         val filtered = panels.filter { p ->
           inDateRange(p.createdAt) &&
             (query.panelIdFilter.isBlank() || p.panelId.contains(query.panelIdFilter.trim(), true)) &&
@@ -2593,7 +2593,7 @@ class EnterpriseManagementEngine(
         val reservedCloud = cloudWriters()?.reserveUniqueAgencyCodeInCloud(
           code = candidate,
           agencyId = agencyId,
-          agencyName = agencyName.ifBlank { "Livo Partner Agency" },
+          agencyName = agencyName.ifBlank { "MILO Partner Agency" },
           ownerUid = ownerUid
         )?.getOrDefault(false) ?: true
         if (reservedCloud) {
@@ -2679,7 +2679,7 @@ class EnterpriseManagementEngine(
     val ownerNotif = NotificationEntity(
       userId = agency.ownerId,
       title = "Host Left Agency",
-      content = "${actor.nickname} (LIVO ${actor.livoId}) left ${agency.name}.",
+      content = "${actor.nickname} (MILO ${actor.livoId}) left ${agency.name}.",
       type = "ADMIN"
     )
     socialDao.insertNotification(ownerNotif)
@@ -2759,7 +2759,7 @@ class EnterpriseManagementEngine(
       )
     }
     val targetUser = resolveUserByLivoIdLocalOrCloud(targetLivoId)
-      ?: return@withContext Result.failure(IllegalArgumentException("Registered user with LIVO ID $targetLivoId not found."))
+      ?: return@withContext Result.failure(IllegalArgumentException("Registered user with MILO ID $targetLivoId not found."))
 
     if ((targetUser.isPrimarySuperOfficialId() || targetUser.role == UserRole.OFFICIAL) && !actor.isSuperOfficialAdmin()) {
       return@withContext Result.failure(IllegalStateException("Protected Super Official Admin cannot be invited or downgraded."))
@@ -2824,7 +2824,7 @@ class EnterpriseManagementEngine(
     val notif = NotificationEntity(
       userId = targetUser.id,
       title = "Official Panel Invitation: ${panelType.displayName}",
-      content = "${actor.nickname} (LIVO ${actor.livoId}) invited you to activate ${panelType.displayName}" +
+      content = "${actor.nickname} (MILO ${actor.livoId}) invited you to activate ${panelType.displayName}" +
         (if (generatedAgencyCode.isNotBlank()) " • Agency Code: $generatedAgencyCode" else "") +
         " • Ref: $invId",
       type = "PANEL_INVITATION"
@@ -2873,7 +2873,7 @@ class EnterpriseManagementEngine(
       val senderNotif = NotificationEntity(
         userId = inv.senderUserId,
         title = "Panel Invitation Rejected",
-        content = "${actor.nickname} (LIVO ${actor.livoId}) declined your ${inv.panelType} invitation ($invitationId).",
+        content = "${actor.nickname} (MILO ${actor.livoId}) declined your ${inv.panelType} invitation ($invitationId).",
         type = "ADMIN"
       )
       socialDao.insertNotification(senderNotif)
@@ -2972,7 +2972,7 @@ class EnterpriseManagementEngine(
           ownerLivoId = actor.livoId,
           ownerName = actor.nickname,
           bdId = "BD-${inv.senderLivoId}",
-          description = inv.note.ifBlank { "Verified Livo Partner Agency" },
+          description = inv.note.ifBlank { "Verified MILO Partner Agency" },
           status = "ACTIVE",
           validityDays = inv.durationDays,
           expiresAt = panelExp,
@@ -3045,7 +3045,7 @@ class EnterpriseManagementEngine(
     val senderNotif = NotificationEntity(
       userId = inv.senderUserId,
       title = "Panel Invitation Accepted",
-      content = "${actor.nickname} (LIVO ${actor.livoId}) accepted and activated ${panelType.displayName}.",
+      content = "${actor.nickname} (MILO ${actor.livoId}) accepted and activated ${panelType.displayName}.",
       type = "ADMIN"
     )
     socialDao.insertNotification(senderNotif)
@@ -3092,7 +3092,7 @@ class EnterpriseManagementEngine(
         return@withContext Result.failure(IllegalStateException("Only Super Official Admin can grant VIP 1–7 overrides."))
       }
       val target = resolveUserByLivoIdLocalOrCloud(targetLivoId)
-        ?: return@withContext Result.failure(IllegalArgumentException("User LIVO $targetLivoId not found"))
+        ?: return@withContext Result.failure(IllegalArgumentException("User MILO $targetLivoId not found"))
       val safeCap = maxVipLevel.coerceIn(1, 7)
       val entity = VipCeilingOverrideEntity(
         userId = target.id,
@@ -3112,7 +3112,7 @@ class EnterpriseManagementEngine(
         targetId = target.id,
         newValue = "VIP 1..$safeCap",
         reason = "Super Official VIP ceiling override",
-        details = "Allowed ${target.nickname} (LIVO ${target.livoId}) to assign up to VIP $safeCap"
+        details = "Allowed ${target.nickname} (MILO ${target.livoId}) to assign up to VIP $safeCap"
       )
       Result.success(entity)
     }
@@ -3154,8 +3154,8 @@ class EnterpriseManagementEngine(
 
     val notif = NotificationEntity(
       userId = reel.creatorId,
-      title = "LIVO Moment Removed",
-      content = "Your LIVO post was removed by moderation (${actor.role.displayName}). Reason: $cleanReason",
+      title = "MILO Moment Removed",
+      content = "Your MILO post was removed by moderation (${actor.role.displayName}). Reason: $cleanReason",
       type = "ADMIN"
     )
     socialDao.insertNotification(notif)
@@ -3192,7 +3192,7 @@ class EnterpriseManagementEngine(
       return@withContext Result.failure(IllegalStateException("Only Official or Manager can assign targets."))
     }
     val targetUser = resolveUserByLivoIdLocalOrCloud(assigneeLivoId)
-      ?: return@withContext Result.failure(IllegalArgumentException("Assignee LIVO $assigneeLivoId not found"))
+      ?: return@withContext Result.failure(IllegalArgumentException("Assignee MILO $assigneeLivoId not found"))
     val cents = (targetUsdDollars * 100.0).toLong().coerceAtLeast(0L)
     val now = System.currentTimeMillis()
     val entity = AdminTargetEntity(

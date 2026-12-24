@@ -91,7 +91,7 @@ fun RolePermissionControlView(repository: LivoRepository) {
           OutlinedTextField(
             value = grantLivoInput,
             onValueChange = { grantLivoInput = it.filter { ch -> ch.isDigit() } },
-            label = { Text("User Livo ID") },
+            label = { Text("User MILO ID") },
             colors = enterpriseTextFieldColors(),
             singleLine = true,
             modifier = Modifier.fillMaxWidth().testTag("grant_assistant_livo_input")
@@ -126,7 +126,7 @@ fun RolePermissionControlView(repository: LivoRepository) {
             onClick = {
               val id = grantLivoInput.toLongOrNull()
               if (id == null) {
-                Toast.makeText(context, "Enter a valid numeric Livo ID", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "Enter a valid numeric MILO ID", Toast.LENGTH_SHORT).show()
                 return@Button
               }
               scope.launch {
