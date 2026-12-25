@@ -78,7 +78,7 @@ fun CpOverviewAndHistoryScreen(
       }
   }
 
-  var selectedTab by remember { mutableStateOf(0) } // 0=Partner & Bind, 1=CP Lv.1-10, 2=Top & Privacy
+  var selectedTab by remember { mutableStateOf(0) } // 0=Partner & Bind, 1=CP Lv.1-3, 2=Top & Privacy
   var confirmEndCouple by remember { mutableStateOf(false) }
 
   // Livo ID Search State (NO fake or preloaded candidate lists)
@@ -90,10 +90,12 @@ fun CpOverviewAndHistoryScreen(
   var isSendingBindRequest by remember { mutableStateOf(false) }
 
   val totalCp = cpProfile?.totalCpPoints ?: 0L
-  val currentLevel = activeCouple?.coupleLevel ?: cpProfile?.cpLevel ?: 1
+  val currentLevel = (activeCouple?.coupleLevel ?: cpProfile?.cpLevel ?: 1).coerceIn(1, CpCatalog.MAX_LEVEL)
   val style = CpCatalog.styleFor(currentLevel)
 
-  val sortedConfigs = if (levelConfigs.isNotEmpty()) levelConfigs.sortedBy { it.level } else {
+  val sortedConfigs = if (levelConfigs.isNotEmpty()) {
+    levelConfigs.filter { it.level in 1..CpCatalog.MAX_LEVEL }.sortedBy { it.level }
+  } else {
     CpCatalog.tiers.map {
       CpLevelConfigEntity(
         level = it.level,
@@ -134,16 +136,16 @@ fun CpOverviewAndHistoryScreen(
         )
         TabRow(
           selectedTabIndex = selectedTab,
-          containerColor = themeState.topBarContainerColor,
-          contentColor = LivoRose
+          containerColor = if (selectedTab == 1) Color(0xFFFCE7EC) else themeState.topBarContainerColor,
+          contentColor = if (selectedTab == 1) Color(0xFFBE3455) else LivoRose
         ) {
           Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("CP Bind & Requests", fontSize = 11.5.sp) }, modifier = Modifier.testTag("cp_tab_partner"))
-          Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("CP Lv.1–10", fontSize = 11.5.sp) }, modifier = Modifier.testTag("cp_tab_levels"))
+          Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("CP Lv.1–3", fontSize = 11.5.sp) }, modifier = Modifier.testTag("cp_tab_levels"))
           Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text("Top & Privacy", fontSize = 11.5.sp) }, modifier = Modifier.testTag("cp_tab_privacy"))
         }
       }
     },
-    containerColor = themeState.screenContainerColor
+    containerColor = if (selectedTab == 1) Color(0xFFFCE7EC) else themeState.screenContainerColor
   ) { innerPadding ->
     when (selectedTab) {
       0 -> {
@@ -491,111 +493,15 @@ fun CpOverviewAndHistoryScreen(
       }
 
       1 -> {
-        LazyColumn(
-          contentPadding = PaddingValues(14.dp),
-          verticalArrangement = Arrangement.spacedBy(12.dp),
-          modifier = Modifier.fillMaxSize().padding(innerPadding)
-        ) {
-          item {
-            Card(
-              shape = RoundedCornerShape(20.dp),
-              border = BorderStroke(1.2.dp, Color(style.primaryHex)),
-              colors = CardDefaults.cardColors(containerColor = Color.Transparent),
-              modifier = Modifier.fillMaxWidth()
-            ) {
-              Column(
-                modifier = Modifier
-                  .background(Brush.linearGradient(listOf(Color(style.secondaryHex), Color(style.primaryHex), Color(0xFF0F172A))))
-                  .padding(16.dp)
-              ) {
-                Row(
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.SpaceBetween,
-                  modifier = Modifier.fillMaxWidth()
-                ) {
-                  Column {
-                    CpLevelBadge(cpLevel = currentLevel)
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text("${style.title} (Lv.$currentLevel / 10)", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
-                    Text("${String.format("%,d", totalCp)} CP Points", color = LivoGoldLight, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                  }
-                  Text(style.badgeEmoji, fontSize = 38.sp)
-                }
-                Spacer(modifier = Modifier.height(12.dp))
-                LinearProgressIndicator(
-                  progress = { progress },
-                  color = LivoGold,
-                  trackColor = Color.White.copy(alpha = 0.2f),
-                  modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp))
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                  text = if (nextConfig != null) {
-                    "${String.format("%,d", (nextConfig.minCpThreshold - totalCp).coerceAtLeast(0L))} CP needed for Lv.${nextConfig.level} (${nextConfig.title})"
-                  } else {
-                    "Maximum CP Level 10 Reached!"
-                  },
-                  color = Color.White.copy(alpha = 0.9f),
-                  fontSize = 11.sp
-                )
-              }
-            }
-          }
-
-          item {
-            Text("CP Level 1–10 Progression", color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-          }
-          items(sortedConfigs, key = { it.level }) { cfg ->
-            val unlocked = currentLevel >= cfg.level
-            Card(
-              shape = RoundedCornerShape(14.dp),
-              colors = CardDefaults.cardColors(containerColor = themeState.cardColor),
-              border = BorderStroke(if (unlocked) 1.2.dp else 0.6.dp, if (unlocked) Color(cfg.badgeColorHex) else themeState.borderColor),
-              modifier = Modifier.fillMaxWidth()
-            ) {
-              Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(12.dp)) {
-                Text(cfg.badgeEmoji, fontSize = 22.sp)
-                Spacer(modifier = Modifier.width(10.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                  Text("Lv.${cfg.level} • ${cfg.title}", color = if (cfg.level == 10) LivoGold else MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                  Text("Threshold: ${String.format("%,d", cfg.minCpThreshold)} CP", color = LivoCyan, fontSize = 11.sp)
-                  Text(cfg.perksDescription, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
-                }
-              }
-            }
-          }
-
-          if (history.isNotEmpty()) {
-            item {
-              Text("CP History", color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-            }
-            items(history, key = { it.id }) { entry ->
-              Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = themeState.cardColor,
-                border = BorderStroke(0.6.dp, themeState.borderColor),
-                modifier = Modifier.fillMaxWidth()
-              ) {
-                Row(
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.SpaceBetween,
-                  modifier = Modifier.padding(10.dp)
-                ) {
-                  Column(modifier = Modifier.weight(1f)) {
-                    Text("${entry.giftName} from ${entry.senderName}", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-                    Text("${entry.sourceType} • ${dateFmt.format(Date(entry.timestamp))}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
-                  }
-                  Text(
-                    text = "${if (entry.cpEarned >= 0) "+" else ""}${String.format("%,d", entry.cpEarned)} CP",
-                    color = if (entry.cpEarned >= 0) SpeakingGreen else LivoRose,
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 12.sp
-                  )
-                }
-              }
-            }
-          }
-        }
+        CpIntimacyDescriptionContent(
+          currentUser = currentUser,
+          activeCouple = activeCouple,
+          totalCp = totalCp,
+          currentLevel = currentLevel,
+          levelConfigs = sortedConfigs,
+          history = history,
+          contentPadding = innerPadding
+        )
       }
 
       else -> {

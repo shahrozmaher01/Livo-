@@ -1545,9 +1545,13 @@ fun ChatDetailScreen(
         val isMe = msg.senderId == currentUser?.id
         val isPlayingThis = playingMessageId == msg.id
         val senderBubble = if (isMe) {
-          currentUser?.chatBubbleId?.takeIf { it.isNotBlank() }?.let { bubblesById[it] }
+          currentUser?.chatBubbleId?.takeIf { it.isNotBlank() }?.let {
+            bubblesById[it] ?: com.example.ui.screens.vip.VipTierThemes.syntheticChatBubble(it)
+          }
         } else {
-          peerUser?.chatBubbleId?.takeIf { it.isNotBlank() }?.let { bubblesById[it] }
+          peerUser?.chatBubbleId?.takeIf { it.isNotBlank() }?.let {
+            bubblesById[it] ?: com.example.ui.screens.vip.VipTierThemes.syntheticChatBubble(it)
+          }
         }
         PrivateMessageBubble(
           msg = msg,

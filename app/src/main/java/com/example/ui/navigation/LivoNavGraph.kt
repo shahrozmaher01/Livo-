@@ -575,7 +575,8 @@ fun LivoNavGraph(
         VipCenterScreen(
           repository = repository,
           onBackClick = { navController.popBackStack() },
-          onNavigateToWallet = { navController.navigateSingleTop(Screen.Wallet.route) }
+          onNavigateToWallet = { navController.navigateSingleTop(Screen.Wallet.route) },
+          onNavigateToBackpack = { navController.navigateSingleTop(Screen.Backpack.route) }
         )
       }
 

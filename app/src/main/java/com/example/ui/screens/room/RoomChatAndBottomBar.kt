@@ -550,6 +550,8 @@ fun RoomBottomControlBar(
   onSelectCustomEmoji: (CustomEmojiEntity) -> Unit = {},
   onOpenGiftSheet: () -> Unit,
   onOpenGamesSheet: () -> Unit = {},
+  showLpBagButton: Boolean = true,
+  onOpenLpBag: () -> Unit = {},
   showRocketButton: Boolean = true,
   rocketLevel: Int = 1,
   rocketProgress: Float = 0f,
@@ -576,6 +578,44 @@ fun RoomBottomControlBar(
           .fillMaxWidth()
           .padding(horizontal = 10.dp, vertical = 4.dp)
       ) {
+        if (showLpBagButton) {
+          Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+              .size(48.dp)
+              .clip(CircleShape)
+              .clickable(onClick = onOpenLpBag)
+              .testTag("room_lp_bag_button")
+          ) {
+            Surface(
+              shape = CircleShape,
+              color = Color(0xE628123F),
+              border = BorderStroke(
+                1.2.dp,
+                Color(0xFFFFD666).copy(alpha = 0.85f)
+              ),
+              modifier = Modifier.size(40.dp)
+            ) {
+              Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+                modifier = Modifier.fillMaxSize()
+              ) {
+                Text("🧧", fontSize = 13.sp, lineHeight = 13.sp)
+                Text(
+                  text = "LP Bag",
+                  color = Color(0xFFFFE082),
+                  fontSize = 6.5.sp,
+                  fontWeight = FontWeight.ExtraBold,
+                  lineHeight = 7.sp,
+                  maxLines = 1,
+                  softWrap = false
+                )
+              }
+            }
+          }
+        }
+
         if (showRocketButton) {
           val clampedProgress = rocketProgress.coerceIn(0f, 1f)
           Surface(

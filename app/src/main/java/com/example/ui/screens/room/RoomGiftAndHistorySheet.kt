@@ -149,6 +149,7 @@ fun RoomGiftAndBackpackSheet(
   val selectedFlagGift = flagGifts.find { it.id == selectedFlagGiftId } ?: flagGifts.firstOrNull()
   var selectedMultiplier by remember { mutableStateOf(1) }
   var isSending by remember { mutableStateOf(false) }
+  var luckyPlayGift by remember { mutableStateOf<DynamicGiftEntity?>(null) }
 
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   val themeState = LocalLivoThemeState.current
@@ -571,6 +572,10 @@ fun RoomGiftAndBackpackSheet(
           Button(
             onClick = {
               val g = activeGiftObj ?: return@Button
+              if (mainTab == 1 || effectiveSection(g) == GiftSection.LUCKY) {
+                luckyPlayGift = g
+                return@Button
+              }
               if (isSending) return@Button
               isSending = true
               scope.launch {
@@ -589,8 +594,8 @@ fun RoomGiftAndBackpackSheet(
                 }
               }
             },
-            enabled = !isSending && activeGiftObj != null && walletBalance >= totalCost,
-            colors = ButtonDefaults.buttonColors(containerColor = LivoRose),
+            enabled = !isSending && activeGiftObj != null && (mainTab == 1 || walletBalance >= totalCost),
+            colors = ButtonDefaults.buttonColors(containerColor = if (mainTab == 1) SpeakingGreen else LivoRose),
             modifier = Modifier
               .height(48.dp)
               .testTag("room_confirm_send_gift_button")
@@ -598,15 +603,44 @@ fun RoomGiftAndBackpackSheet(
             Text(
               text = when {
                 isSending -> "Sending..."
+                mainTab == 1 -> "Play Lucky Gift"
                 walletBalance < totalCost -> "Recharge Required"
                 else -> "Send Gift 🎁"
               },
+              color = if (mainTab == 1) Color(0xFF042214) else Color.White,
               fontWeight = FontWeight.Bold
             )
           }
         }
       }
     }
+  }
+
+  luckyPlayGift?.let { lg ->
+    val targetIds = if (selectedRecipientKey == "ALL") {
+      recipients.map { it.userId }
+    } else {
+      listOf(selectedRecipientKey.ifBlank { room.ownerId })
+    }
+    val singleTarget = recipients.find { it.userId == selectedRecipientKey }
+    val targetName = if (selectedRecipientKey == "ALL") "All Seated (${targetIds.size})"
+      else singleTarget?.displayName ?: room.ownerName
+    val targetAvatar = if (selectedRecipientKey == "ALL") room.coverUrl
+      else singleTarget?.avatarUrl.orEmpty()
+    LuckyGiftPlayDialog(
+      room = room,
+      gift = lg,
+      recipientIds = targetIds,
+      recipientName = targetName,
+      recipientAvatar = targetAvatar,
+      repository = repository,
+      onOpenWallet = {
+        luckyPlayGift = null
+        onOpenWallet()
+      },
+      onGiftSentSuccess = onGiftSentSuccess,
+      onDismiss = { luckyPlayGift = null }
+    )
   }
 }
 
@@ -758,6 +792,7 @@ fun RoomFullScreenGiftAnimationOverlay(
   event: RoomGiftAnimationEvent?,
   floatingScreen: FloatingScreenEntity? = null,
   isMutedExternally: Boolean = false,
+  luckyGiftConfig: com.example.data.repository.LuckyGiftConfig? = null,
   onFinished: () -> Unit
 ) {
   if (event == null || !event.animationEnabled) return
@@ -772,14 +807,24 @@ fun RoomFullScreenGiftAnimationOverlay(
     }
   }
 
-  val hasRemoteVideo = event.videoUrl.isNotBlank()
+  val isHalfScreen = luckyGiftConfig?.displayMode == com.example.data.repository.GiftDisplayMode.HALF_SCREEN
+  val animScale = (luckyGiftConfig?.animationScale ?: 1.0f).coerceIn(0.6f, 1.8f)
+  val stageAlign = when (luckyGiftConfig?.animationPosition) {
+    com.example.data.repository.GiftAnimPosition.TOP -> Alignment.TopCenter
+    com.example.data.repository.GiftAnimPosition.BOTTOM -> Alignment.BottomCenter
+    else -> if (isHalfScreen) Alignment.BottomCenter else Alignment.Center
+  }
+
+  val hasRemoteVideo = event.videoUrl.isNotBlank() || !luckyGiftConfig?.animationUrl.isNullOrBlank() &&
+    luckyGiftConfig!!.animationUrl.endsWith(".mp4", ignoreCase = true)
   val isBase64Video = event.animationBase64.isNotBlank() && (
     event.animationMimeType.startsWith("video/", ignoreCase = true) ||
       event.animationBase64.startsWith("data:video/", ignoreCase = true)
     )
   val isVideoAnim = hasRemoteVideo || isBase64Video
-  val resolvedAnimSource = remember(event.eventId, event.videoUrl, event.animationBase64, event.animationMimeType) {
+  val resolvedAnimSource = remember(event.eventId, event.videoUrl, event.animationBase64, event.animationMimeType, luckyGiftConfig?.animationUrl) {
     when {
+      !luckyGiftConfig?.animationUrl.isNullOrBlank() -> luckyGiftConfig!!.animationUrl
       event.videoUrl.isNotBlank() -> event.videoUrl
       event.animationBase64.isNotBlank() -> {
         val raw = event.animationBase64.trim()
@@ -799,8 +844,9 @@ fun RoomFullScreenGiftAnimationOverlay(
     }
   }
 
-  val displayDurationMs = (event.durationSec.coerceIn(1, 20) * 1000L)
-  LaunchedEffect(event.eventId, isVideoAnim) {
+  val configuredMs = luckyGiftConfig?.animationDurationMs ?: (event.durationSec.coerceIn(1, 20) * 1000L)
+  val displayDurationMs = configuredMs.coerceIn(1000L, 20_000L)
+  LaunchedEffect(event.eventId, isVideoAnim, displayDurationMs) {
     if (!isVideoAnim) {
       delay(displayDurationMs)
       dispatchFinishedOnce()
@@ -818,60 +864,70 @@ fun RoomFullScreenGiftAnimationOverlay(
     label = "gift_emoji_scale"
   )
 
-  // Completely transparent, full-screen (status bar to bottom bar), non-blocking overlay.
+  // Transparent, non-blocking overlay honoring FULL_SCREEN vs HALF_SCREEN mode without cropping.
   Box(
     modifier = Modifier
       .fillMaxSize()
-      .testTag("room_gift_fullscreen_overlay")
+      .testTag(if (isHalfScreen) "room_gift_halfscreen_overlay" else "room_gift_fullscreen_overlay")
   ) {
-    if (floatingScreen != null && floatingScreen.mediaUrl.isNotBlank()) {
+    val contentModifier = if (isHalfScreen) {
+      Modifier
+        .align(Alignment.BottomCenter)
+        .fillMaxWidth()
+        .fillMaxHeight(0.52f)
+        .scale(animScale)
+    } else {
+      Modifier
+        .align(stageAlign)
+        .fillMaxSize()
+        .scale(animScale)
+    }
+
+    if (!isHalfScreen && floatingScreen != null && floatingScreen.mediaUrl.isNotBlank()) {
       AnimatedCosmeticImage(
         mediaUrl = floatingScreen.mediaUrl,
         contentDescription = floatingScreen.name,
-        contentScale = ContentScale.Crop,
+        contentScale = ContentScale.Fit,
         modifier = Modifier.fillMaxSize()
       )
     }
 
-    when {
-      isVideoAnim -> {
-        com.example.ui.components.Media3VideoOverlay(
-          videoSourceUrl = resolvedAnimSource,
-          cacheKey = "gift_anim_${event.eventId}",
-          mutedByDefault = isMutedExternally,
-          showMuteToggle = false,
-          showOverlayControls = false,
-          useCoverResize = true,
-          isMutedExternally = isMutedExternally,
-          maxDurationMs = maxOf(event.durationSec.coerceIn(1, 20) * 1000L, 15_000L),
-          modifier = Modifier.fillMaxSize(),
-          onFinished = { dispatchFinishedOnce() }
-        )
-      }
-      resolvedAnimSource.isNotBlank() -> {
-        AnimatedCosmeticImage(
-          mediaUrl = resolvedAnimSource,
-          contentDescription = event.giftName,
-          contentScale = ContentScale.Crop,
-          modifier = Modifier.fillMaxSize()
-        )
-      }
-      event.iconUrl.isNotBlank() -> {
-        AnimatedCosmeticImage(
-          mediaUrl = event.iconUrl,
-          contentDescription = event.giftName,
-          contentScale = ContentScale.Crop,
-          modifier = Modifier.fillMaxSize()
-        )
-      }
-      else -> {
-        Box(
-          contentAlignment = Alignment.Center,
-          modifier = Modifier.fillMaxSize()
-        ) {
+    Box(modifier = contentModifier, contentAlignment = Alignment.Center) {
+      when {
+        isVideoAnim -> {
+          com.example.ui.components.Media3VideoOverlay(
+            videoSourceUrl = resolvedAnimSource,
+            cacheKey = "gift_anim_${event.eventId}",
+            mutedByDefault = isMutedExternally,
+            showMuteToggle = false,
+            showOverlayControls = false,
+            useCoverResize = false,
+            isMutedExternally = isMutedExternally,
+            maxDurationMs = maxOf(displayDurationMs, 15_000L),
+            modifier = Modifier.fillMaxSize(),
+            onFinished = { dispatchFinishedOnce() }
+          )
+        }
+        resolvedAnimSource.isNotBlank() -> {
+          AnimatedCosmeticImage(
+            mediaUrl = resolvedAnimSource,
+            contentDescription = event.giftName,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.fillMaxSize()
+          )
+        }
+        event.iconUrl.isNotBlank() -> {
+          AnimatedCosmeticImage(
+            mediaUrl = event.iconUrl,
+            contentDescription = event.giftName,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.fillMaxSize()
+          )
+        }
+        else -> {
           Text(
             text = event.iconEmoji.ifBlank { "🎁" },
-            fontSize = 112.sp,
+            fontSize = if (isHalfScreen) 84.sp else 118.sp,
             modifier = Modifier.scale(pulseScale)
           )
         }

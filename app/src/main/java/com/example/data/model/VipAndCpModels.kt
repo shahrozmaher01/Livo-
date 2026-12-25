@@ -358,14 +358,14 @@ data class BannerAuditLogEntity(
 data class CpSystemConfigEntity(
   @PrimaryKey val id: String = "current",
   val isCpEnabled: Boolean = true,
-  val maximumLevel: Int = 10,
+  val maximumLevel: Int = 3,
   val coinsPerCpPoint: Long = 1L,
   val luckyGiftCpMultiplier: Double = 1.0,
   val countSelfGifts: Boolean = false,
   val reverseCpOnRefund: Boolean = true,
   val level10FrameEnabled: Boolean = true,
   val level10EntranceEffectEnabled: Boolean = true,
-  val level10BenefitsSummary: String = "Monarch Crown Crest, Special Profile Frame, Room Entrance Spotlight & Top Leaderboard Honor",
+  val level10BenefitsSummary: String = "Torrid Love CP Title, Golden Couple Frame & Dual Avatar Frame",
   val updatedBy: String = "SYSTEM",
   val updatedAt: Long = System.currentTimeMillis()
 )
@@ -475,32 +475,32 @@ object VipCatalog {
     ),
     VipTierStyle(
       level = 6,
-      name = "VIP 6 • Celestial Legend",
+      name = "VIP 6 • Crimson Flame",
       tag = "VIP 6",
       badgeEmoji = "🔥",
-      primaryHex = 0xFFEC4899L,
-      secondaryHex = 0xFF701A75L,
-      glowHex = 0xFFF9A8D4L,
-      nameColorHex = 0xFFF472B6L,
-      base30dCoins = 2_500_000L,
-      entranceTitle = "Phoenix Flame Arrival",
-      perks = listOf("VIP 6 Celestial Wing Frame", "Legend Animated Name Tint", "Phoenix Entry Banner + SFX", "Exclusive VIP Lounge Access")
+      primaryHex = 0xFFEF4444L,
+      secondaryHex = 0xFF7F1D1DL,
+      glowHex = 0xFFFDE68AL,
+      nameColorHex = 0xFFFCA5A5L,
+      base30dCoins = 4_025_000L,
+      entranceTitle = "Crimson Dragon Inferno",
+      perks = listOf("VIP 6 Crimson Flame Frame", "Molten Gold Name Tint", "Crimson Dragon Entry Banner", "All 17 VIP Privileges Unlocked")
     ),
     VipTierStyle(
       level = 7,
-      name = "VIP 7 • Imperial Emperor",
+      name = "VIP 7 • Imperial Violet",
       tag = "VIP 7",
       badgeEmoji = "👑",
-      primaryHex = 0xFFFACC15L,
-      secondaryHex = 0xFFDC2626L,
-      glowHex = 0xFFFEF08AL,
-      nameColorHex = 0xFFFACC15L,
-      base30dCoins = 5_000_000L,
-      entranceTitle = "Supreme Imperial Coronation",
+      primaryHex = 0xFFA855F7L,
+      secondaryHex = 0xFF581C87L,
+      glowHex = 0xFFFDE68AL,
+      nameColorHex = 0xFFE9D5FFL,
+      base30dCoins = 5_750_000L,
+      entranceTitle = "Twin-Dragon Coronation",
       perks = listOf(
-        "VIP 7 Sovereign Animated Crown Frame",
-        "Supreme Imperial Gold Name & Tag",
-        "Full-Width Coronation Room Entrance",
+        "VIP 7 Sovereign Amethyst Crown Frame",
+        "Imperial Purple & Gold Name & Tag",
+        "Full-Width Twin-Dragon Room Entrance",
         "All VIP Frames & Decorations Unlocked",
         "Top Room Spotlight & VIP Concierge"
       )
@@ -512,32 +512,51 @@ object VipCatalog {
 }
 
 object CpCatalog {
+  const val MAX_LEVEL: Int = 3
+  const val MIN_CP_GIFT_COINS: Long = 10_000L
+
   val defaultThresholds: List<Long> = listOf(
-    0L,          // Lv 1
-    1_000L,      // Lv 2
-    5_000L,      // Lv 3
-    15_000L,     // Lv 4
-    40_000L,     // Lv 5
-    100_000L,    // Lv 6
-    250_000L,    // Lv 7
-    600_000L,    // Lv 8
-    1_200_000L,  // Lv 9
-    2_500_000L   // Lv 10 (Ultimate Max)
+    10_000L,     // Lv 1: 10,000 - 199,999 (Simple Love)
+    200_000L,    // Lv 2: 200,000 - 999,999 (Sweet Love)
+    1_000_000L   // Lv 3: 1,000,000 - 9,999,999 (Torrid Love)
   )
 
   val tiers: List<CpTierStyle> = listOf(
-    CpTierStyle(1, "Charm Spark", 0L, 0xFF64748BL, 0xFF334155L, "✨", "Entry Charm Power badge on profile & rooms"),
-    CpTierStyle(2, "Rising Star", 1_000L, 0xFF10B981L, 0xFF047857L, "🌿", "Emerald Charm badge & CP ranking eligibility"),
-    CpTierStyle(3, "Aqua Muse", 5_000L, 0xFF06B6D4L, 0xFF0E7490L, "💠", "Cyan Aura badge in room chat & seat card"),
-    CpTierStyle(4, "Velvet Heart", 15_000L, 0xFF3B82F6L, 0xFF1D4ED8L, "💙", "Cobalt Charm tag & gift spotlight chime"),
-    CpTierStyle(5, "Amethyst Charm", 40_000L, 0xFF8B5CF6L, 0xFF5B21B6L, "🔮", "Royal Violet CP crest across leaderboards"),
-    CpTierStyle(6, "Rose Enchantress", 100_000L, 0xFFEC4899L, 0xFF9D174DL, "🌹", "Rose Quartz badge + highlighted sender feed"),
-    CpTierStyle(7, "Crimson Idol", 250_000L, 0xFFF43F5EL, 0xFF9F1239L, "❤️‍🔥", "Crimson Halo CP crest & room top spotlight"),
-    CpTierStyle(8, "Amber Phoenix", 600_000L, 0xFFF59E0BL, 0xFFB45309L, "🔥", "Golden Phoenix CP wing emblem"),
-    CpTierStyle(9, "Diamond Icon", 1_200_000L, 0xFF38BDF8L, 0xFF312E81L, "💎", "Prismatic Diamond Lv.9 prestige insignia"),
-    CpTierStyle(10, "Supreme CP Monarch", 2_500_000L, 0xFFFACC15L, 0xFFEC4899L, "👑", "Ultimate CP Lv.10 Crown Crest, Celebration Effect & Top Leaderboard Honor")
+    CpTierStyle(
+      level = 1,
+      title = "Simple Love",
+      minThreshold = 10_000L,
+      primaryHex = 0xFFFF4D94L,
+      secondaryHex = 0xFF38BDF8L,
+      badgeEmoji = "💗",
+      perksSummary = "CP title (Simple Love CP) • Wide Heart-Pulse Frame & Sky-Blue Dual Avatar Frame"
+    ),
+    CpTierStyle(
+      level = 2,
+      title = "Sweet Love",
+      minThreshold = 200_000L,
+      primaryHex = 0xFFD946EFL,
+      secondaryHex = 0xFF8B5CF6L,
+      badgeEmoji = "💞",
+      perksSummary = "CP title (Sweet Love CP) • Winged Magenta Banner & Purple Starry Dual Avatar Frame"
+    ),
+    CpTierStyle(
+      level = 3,
+      title = "Torrid Love",
+      minThreshold = 1_000_000L,
+      primaryHex = 0xFFF43F5EL,
+      secondaryHex = 0xFFF59E0BL,
+      badgeEmoji = "💖",
+      perksSummary = "CP title (Torrid Love CP) • Golden Crowned Winged Banner & Orange-Gold Dual Avatar Frame"
+    )
   )
 
+  fun thresholdRangeLabel(level: Int): String = when (level.coerceIn(1, MAX_LEVEL)) {
+    1 -> "10,000–199,999"
+    2 -> "200,000–999,999"
+    else -> "1,000,000–9,999,999"
+  }
+
   fun styleFor(level: Int): CpTierStyle =
-    tiers.firstOrNull { it.level == level.coerceIn(1, 10) } ?: tiers.first()
+    tiers.firstOrNull { it.level == level.coerceIn(1, MAX_LEVEL) } ?: tiers.first()
 }

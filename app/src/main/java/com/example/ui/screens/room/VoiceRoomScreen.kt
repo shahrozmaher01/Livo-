@@ -187,17 +187,30 @@ fun VoiceRoomScreen(
     val fromUserField = allUsers.mapNotNull { u ->
       val bid = u.chatBubbleId.takeIf { it.isNotBlank() } ?: return@mapNotNull null
       if (bid in expiredByUser[u.id].orEmpty()) return@mapNotNull null
-      mapById[bid]?.let { u.id to it }
+      val resolved = mapById[bid] ?: com.example.ui.screens.vip.VipTierThemes.syntheticChatBubble(bid)
+      resolved?.let { u.id to it }
     }.toMap()
     fromDecor + fromUserField
   }
-  val wavesByUser = remember(allSoundWaves, allEquippedDecor) {
+  val myVipExtras by repository.vip.entitlements.observeExtras(userId)
+    .collectAsState(initial = com.example.data.repository.UserVipExtras())
+  val wavesByUser = remember(allSoundWaves, allEquippedDecor, allUsers, myVipExtras) {
     val now = System.currentTimeMillis()
     val mapById = allSoundWaves.associateBy { it.waveId }
-    allEquippedDecor
+    val fromDecor = allEquippedDecor
       .filter { it.assetType == "SOUND_WAVE" && it.isEquipped && (it.expiresAt <= 0L || it.expiresAt > now) }
       .mapNotNull { dec -> mapById[dec.assetId]?.let { dec.userId to it } }
       .toMap()
+    val fromVipExtras = allUsers.mapNotNull { u ->
+      val wId = if (u.id == userId) {
+        myVipExtras.equippedVoiceWaveId
+      } else {
+        repository.vip.entitlements.getExtras(u.id).equippedVoiceWaveId
+      }
+      if (wId.isBlank()) return@mapNotNull null
+      com.example.ui.screens.vip.VipTierThemes.syntheticSoundWave(wId)?.let { u.id to it }
+    }.toMap()
+    fromDecor + fromVipExtras
   }
   val badgesByUser = remember(allBadges, allBadgeAssigns) {
     val mapById = allBadges.associateBy { it.badgeId }
@@ -976,6 +989,11 @@ fun VoiceRoomScreen(
             activeSheet = RoomModalSheet.GIFT_BACKPACK
           },
           onOpenGamesSheet = { activeSheet = RoomModalSheet.GAMES_CENTER },
+          showLpBagButton = true,
+          onOpenLpBag = {
+            luckyBagCreateError = null
+            showLuckyBagCreateSheet = true
+          },
           showRocketButton = rocketSettings.systemEnabled && rocketSettings.roomButtonEnabled,
           rocketLevel = currentRocketLvlCfg.level,
           rocketProgress = roomRocketRatio,
@@ -1892,10 +1910,17 @@ fun VoiceRoomScreen(
     !effectAudioSettings.giftSoundEnabled ||
     activeGiftAnimation?.soundEnabled == false ||
     !activeGiftAnimation?.soundUrl.isNullOrBlank()
+  val luckyGiftConfigsMap by repository.luckyGiftConfig.configs.collectAsState()
+  val activeLuckyGiftCfg = activeGiftAnimation?.let { evt ->
+    if (evt.isLucky || luckyGiftConfigsMap.containsKey(evt.giftId)) {
+      repository.luckyGiftConfig.getConfig(evt.giftId)
+    } else null
+  }
   RoomFullScreenGiftAnimationOverlay(
     event = activeGiftAnimation,
     floatingScreen = activeGiftFloatingScreen,
     isMutedExternally = muteGiftVideoTrack,
+    luckyGiftConfig = activeLuckyGiftCfg,
     onFinished = {
       val currentId = activeGiftAnimation?.eventId
       if (currentId != null) {

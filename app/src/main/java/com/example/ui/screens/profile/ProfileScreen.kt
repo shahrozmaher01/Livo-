@@ -147,6 +147,9 @@ fun ProfileScreen(
   val myRoleInventory by repository.roleAssets
     .observeInventoryForUser(userId)
     .collectAsState(initial = emptyList())
+  val vipExtras by repository.vip.entitlements
+    .observeExtras(userId)
+    .collectAsState(initial = com.example.data.repository.UserVipExtras())
   val equippedProfileCard = remember(allProfileCards, currentUser?.equippedProfileCardId, userDecorations, allRoleAssets, myRoleInventory) {
     val cardId = currentUser?.equippedProfileCardId.orEmpty().trim()
     if (cardId.isBlank()) return@remember null
@@ -164,6 +167,15 @@ fun ProfileScreen(
           mediaUrl = ra.imageUrl
         )
       }
+      ?: if (cardId.startsWith("vip_profile_card_")) {
+        val lvl = cardId.removePrefix("vip_profile_card_").toIntOrNull()?.coerceIn(1, 7) ?: 1
+        com.example.data.model.ProfileCardEntity(
+          cardId = cardId,
+          name = "VIP $lvl Royal Profile Card",
+          description = "Exclusive VIP $lvl Dragon Profile Card",
+          mediaUrl = ""
+        )
+      } else null
   }
   val selectedCpHeart = remember(allCpHearts, cpLevelDesign, activeCouple?.coupleLevel) {
     val level = activeCouple?.coupleLevel ?: 1
@@ -326,9 +338,16 @@ fun ProfileScreen(
               verticalArrangement = Arrangement.spacedBy(3.dp),
               modifier = Modifier.weight(1f)
             ) {
+              val vipHighlightLvl = com.example.ui.screens.vip.VipTierThemes.levelFromVipItemId(
+                vipExtras.equippedHighlightNameId,
+                "vip_highlight_name"
+              )
+              val vipNameColor = vipHighlightLvl?.let {
+                com.example.ui.screens.vip.VipTierThemes.forLevel(it).accentBright
+              } ?: textPrimaryColor
               Text(
                 text = u?.nickname?.ifBlank { "MILO User" } ?: "MILO User",
-                color = textPrimaryColor,
+                color = vipNameColor,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.ExtraBold,
                 maxLines = 1,
@@ -354,6 +373,54 @@ fun ProfileScreen(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                   )
+                }
+              }
+              val vipBadgeLvl = com.example.ui.screens.vip.VipTierThemes.levelFromVipItemId(
+                vipExtras.equippedBadgeId,
+                "vip_badge"
+              )
+              val vipTagLvl = com.example.ui.screens.vip.VipTierThemes.levelFromVipItemId(
+                vipExtras.equippedTagId,
+                "vip_tag"
+              )
+              if (vipBadgeLvl != null || vipTagLvl != null) {
+                Row(
+                  horizontalArrangement = Arrangement.spacedBy(6.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  modifier = Modifier.padding(top = 2.dp)
+                ) {
+                  vipBadgeLvl?.let { lvl ->
+                    val tierTheme = com.example.ui.screens.vip.VipTierThemes.forLevel(lvl)
+                    Surface(
+                      shape = RoundedCornerShape(999.dp),
+                      color = tierTheme.pillBg,
+                      border = BorderStroke(0.8.dp, tierTheme.accentBright)
+                    ) {
+                      Text(
+                        text = "🏅 VIP$lvl Crest",
+                        color = tierTheme.accentBright,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                      )
+                    }
+                  }
+                  vipTagLvl?.let { lvl ->
+                    val tierTheme = com.example.ui.screens.vip.VipTierThemes.forLevel(lvl)
+                    Surface(
+                      shape = RoundedCornerShape(999.dp),
+                      color = tierTheme.cardTop,
+                      border = BorderStroke(0.8.dp, tierTheme.accentPrimary)
+                    ) {
+                      Text(
+                        text = "👑 VIP $lvl",
+                        color = tierTheme.accentBright,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Black,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                      )
+                    }
+                  }
                 }
               }
               if (equippedBadges.isNotEmpty()) {

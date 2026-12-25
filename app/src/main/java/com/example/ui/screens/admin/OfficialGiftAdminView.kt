@@ -70,7 +70,7 @@ fun OfficialGiftAdminView(repository: LivoRepository) {
       contentColor = EnterpriseColors.GoldBright,
       edgePadding = 10.dp
     ) {
-      listOf("Catalog (${gifts.size})", "Free / Event", "Settings & 5 Spots", "Categories & Audit", "12-Panel Perms").forEachIndexed { idx, lbl ->
+      listOf("Catalog (${gifts.size})", "Free / Event", "Settings & 5 Spots", "Categories & Audit", "12-Panel Perms", "Gift Display Settings").forEachIndexed { idx, lbl ->
         Tab(
           selected = subTab == idx,
           onClick = { subTab = idx },
@@ -243,7 +243,8 @@ fun OfficialGiftAdminView(repository: LivoRepository) {
       1 -> GiftFreeDistributionTab(repository = repository, gifts = gifts, distributions = distributions)
       2 -> GiftGlobalSettingsTab(repository = repository, settings = settings)
       3 -> GiftCategoriesAndLogsTab(repository = repository, categories = categories, priceLogs = priceLogs)
-      else -> GiftPanelPermissionsTab(repository = repository, permissions = panelPermissions)
+      4 -> GiftPanelPermissionsTab(repository = repository, permissions = panelPermissions)
+      else -> LuckyGiftDisplaySettingsTab(repository = repository, gifts = gifts)
     }
   }
 

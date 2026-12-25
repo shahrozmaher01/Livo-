@@ -426,4 +426,81 @@ class CpAndCosmeticUpgradeTest {
     assertEquals(room.id, emitted.roomId)
     giftJob.cancel()
   }
+
+  @Test
+  fun testCpLevelsOneToThreeStrictlyEnforced() = runBlocking {
+    repository.cp.ensureDefaultsSeeded()
+
+    // Strictly 3 tiers matching the reference video
+    assertEquals(3, com.example.data.model.CpCatalog.MAX_LEVEL)
+    assertEquals(3, com.example.data.model.CpCatalog.tiers.size)
+    assertEquals(listOf("Simple Love", "Sweet Love", "Torrid Love"), com.example.data.model.CpCatalog.tiers.map { it.title })
+    assertEquals(listOf(10_000L, 200_000L, 1_000_000L), com.example.data.model.CpCatalog.tiers.map { it.minThreshold })
+    assertEquals("10,000–199,999", com.example.data.model.CpCatalog.thresholdRangeLabel(1))
+    assertEquals("200,000–999,999", com.example.data.model.CpCatalog.thresholdRangeLabel(2))
+    assertEquals("1,000,000–9,999,999", com.example.data.model.CpCatalog.thresholdRangeLabel(3))
+
+    val configs = repository.cp.observeCpLevelConfigs().first()
+    assertEquals(1, repository.cp.computeLevel(0L, configs))
+    assertEquals(1, repository.cp.computeLevel(10_000L, configs))
+    assertEquals(1, repository.cp.computeLevel(199_999L, configs))
+    assertEquals(2, repository.cp.computeLevel(200_000L, configs))
+    assertEquals(2, repository.cp.computeLevel(999_999L, configs))
+    assertEquals(3, repository.cp.computeLevel(1_000_000L, configs))
+    // Must cap strictly at Level 3 even for huge intimacy values
+    assertEquals(3, repository.cp.computeLevel(50_000_000L, configs))
+
+    // Admin cannot update removed levels (4..10)
+    val rejectLv4 = repository.cp.adminUpdateCpConfig(
+      level = 4,
+      title = "Invalid Tier",
+      minThreshold = 20_000_000L,
+      perksDescription = "Should fail"
+    )
+    assertTrue(rejectLv4.isFailure)
+
+    // Admin can still update Level 1 threshold without it being reset to 0
+    val updatedLv1 = repository.cp.adminUpdateCpConfig(
+      level = 1,
+      title = "Simple Love",
+      minThreshold = 10_000L,
+      perksDescription = "Simple Love CP Title & Frame"
+    ).getOrThrow()
+    assertEquals(10_000L, updatedLv1.minCpThreshold)
+  }
+
+  @Test
+  fun testCpIntimacyDescriptionUiRendersLevelsOneToThree() {
+    val activeCp = CoupleRelationshipEntity(
+      relationshipId = "cp_ui_desc_rel",
+      partnerOneId = "u1",
+      partnerOneLivoId = 1001L,
+      partnerOneName = "Ayesha",
+      partnerTwoId = "u2",
+      partnerTwoLivoId = 1002L,
+      partnerTwoName = "Bilal",
+      relationshipTitle = "Sweet Love CP",
+      status = "ACTIVE",
+      coupleLevel = 2,
+      couplePoints = 350_000L
+    )
+
+    composeTestRule.setContent {
+      MyApplicationTheme {
+        com.example.ui.screens.cp.CpIntimacyDescriptionContent(
+          currentUser = officialUser,
+          activeCouple = activeCp,
+          totalCp = 350_000L,
+          currentLevel = 2,
+          levelConfigs = emptyList(),
+          history = emptyList(),
+          contentPadding = androidx.compose.foundation.layout.PaddingValues()
+        )
+      }
+    }
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("cp_intimacy_description_root").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Intimacy Level Description", useUnmergedTree = true).assertIsDisplayed()
+    composeTestRule.onNodeWithTag("cp_q1_card").assertIsDisplayed()
+  }
 }

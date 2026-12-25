@@ -210,6 +210,10 @@ class LivoRepository(
     )
   }
 
+  val vipEntitlements: VipEntitlementRepository by lazy {
+    VipEntitlementRepository(context)
+  }
+
   val vip: VipEngine by lazy {
     VipEngine(
       database = database,
@@ -219,7 +223,8 @@ class LivoRepository(
           _currentUser.value = database.userDao().getUserById(mutatedId)
         }
       },
-      cloudWriters = { cloudSyncEngine.writers }
+      cloudWriters = { cloudSyncEngine.writers },
+      entitlements = vipEntitlements
     )
   }
 
@@ -312,6 +317,31 @@ class LivoRepository(
   val topRoomLeaderboard: TopRoomLeaderboardRepository by lazy {
     TopRoomLeaderboardRepository.get(context)
   }
+
+  val luckyGiftConfig: LuckyGiftConfigRepository by lazy {
+    LuckyGiftConfigRepository.get(context)
+  }
+
+  val rankingConfig: RankingConfigRepository by lazy {
+    RankingConfigRepository.get(context)
+  }
+
+  val cpRanking: CpRankingRepository by lazy {
+    CpRankingRepository.get(context)
+  }
+
+  fun observeActiveRoomsForRanking(): Flow<List<RoomEntity>> =
+    database.roomDao().observeActiveRooms()
+
+  suspend fun distributeYesterdayCpRewards(
+    rankedYesterdayPairs: List<CpRankedPair>,
+    periodKey: String
+  ): Result<Int> = cpRanking.distributeDailyCpRewards(
+    database = database,
+    rankedYesterdayPairs = rankedYesterdayPairs,
+    actor = _currentUser.value,
+    periodKey = periodKey
+  )
 
   val coupleAndMentions: CoupleAndMentionEngine by lazy {
     CoupleAndMentionEngine(

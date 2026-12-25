@@ -65,18 +65,18 @@ class CpEngine(
     }
   }
 
-  fun computeLevel(totalCp: Long, configs: List<CpLevelConfigEntity>, maxLevel: Int = 10): Int {
-    val ceiling = maxLevel.coerceIn(1, 10)
-    if (configs.isEmpty()) {
+  fun computeLevel(totalCp: Long, configs: List<CpLevelConfigEntity>, maxLevel: Int = CpCatalog.MAX_LEVEL): Int {
+    val ceiling = maxLevel.coerceIn(1, CpCatalog.MAX_LEVEL)
+    val validConfigs = configs.filter { it.level in 1..ceiling }.sortedBy { it.level }
+    if (validConfigs.isEmpty()) {
       var lvl = 1
       CpCatalog.defaultThresholds.forEachIndexed { idx, threshold ->
         if (totalCp >= threshold) lvl = idx + 1
       }
       return lvl.coerceIn(1, ceiling)
     }
-    val sorted = configs.sortedBy { it.level }
     var matched = 1
-    sorted.forEach { cfg ->
+    validConfigs.forEach { cfg ->
       if (totalCp >= cfg.minCpThreshold) {
         matched = cfg.level
       }
@@ -214,8 +214,8 @@ class CpEngine(
       val style = CpCatalog.styleFor(levelAfter)
       val notif = NotificationEntity(
         userId = receiver.id,
-        title = if (levelAfter >= 10) "👑 CP Level 10 Reached!" else "CP Level Up: Lv.$levelAfter!",
-        content = "You reached CP Level $levelAfter (${style.title}) with ${String.format("%,d", newTotalCp)} Charm Power!",
+        title = if (levelAfter >= CpCatalog.MAX_LEVEL) "💖 Torrid Love CP (Lv.3) Reached!" else "CP Level Up: ${style.title} (Lv.$levelAfter)!",
+        content = "You reached CP Level $levelAfter (${style.title}) with ${String.format("%,d", newTotalCp)} Intimacy!",
         type = "SYSTEM"
       )
       database.socialDao().insertNotification(notif)
@@ -227,7 +227,7 @@ class CpEngine(
           oldLevel = levelBefore,
           newLevel = levelAfter,
           totalCp = newTotalCp,
-          isLevel10 = levelAfter >= 10,
+          isLevel10 = levelAfter >= CpCatalog.MAX_LEVEL,
           timestamp = now
         )
       )
@@ -290,7 +290,7 @@ class CpEngine(
       val actor = requireAuthorizedCpAdmin().getOrElse { return@withContext Result.failure(it) }
       val updated = config.copy(
         id = "current",
-        maximumLevel = config.maximumLevel.coerceIn(1, 10),
+        maximumLevel = config.maximumLevel.coerceIn(1, CpCatalog.MAX_LEVEL),
         coinsPerCpPoint = config.coinsPerCpPoint.coerceAtLeast(1L),
         luckyGiftCpMultiplier = config.luckyGiftCpMultiplier.coerceIn(0.1, 10.0),
         updatedBy = actor.nickname,
@@ -331,7 +331,7 @@ class CpEngine(
   ): Result<CpLevelConfigEntity> = withContext(Dispatchers.IO) {
     ensureDefaultsSeeded()
     val actor = requireAuthorizedCpAdmin().getOrElse { return@withContext Result.failure(it) }
-    if (level !in 1..10) return@withContext Result.failure(IllegalArgumentException("Level must be 1..10"))
+    if (level !in 1..CpCatalog.MAX_LEVEL) return@withContext Result.failure(IllegalArgumentException("Level must be 1..3"))
     if (minThreshold < 0L) return@withContext Result.failure(IllegalArgumentException("Threshold cannot be negative"))
 
     val existing = dao.getCpLevelConfigs().firstOrNull { it.level == level }
@@ -339,7 +339,7 @@ class CpEngine(
 
     val updated = existing.copy(
       title = title.trim().ifBlank { existing.title },
-      minCpThreshold = if (level == 1) 0L else minThreshold,
+      minCpThreshold = minThreshold,
       perksDescription = perksDescription.trim().ifBlank { existing.perksDescription },
       updatedAt = System.currentTimeMillis()
     )

@@ -46,45 +46,87 @@ fun RoomTopHeader(
   val avatarSrc = room?.dpBase64?.ifBlank { room.coverUrl }?.ifBlank { room.ownerAvatar }.orEmpty()
 
   Row(
-    verticalAlignment = Alignment.CenterVertically,
+    verticalAlignment = Alignment.Top,
     horizontalArrangement = Arrangement.SpaceBetween,
     modifier = Modifier
       .fillMaxWidth()
       .statusBarsPadding()
       .padding(horizontal = 12.dp, vertical = 8.dp)
   ) {
-    // Top-Left: 4x4 Rounded-Square Room DP + Title/ID + Follow/Following Pill
+    // Top-Left: Room DP + compact Top Room chip directly below + Title/ID + Follow/Following Pill
     Row(
-      verticalAlignment = Alignment.CenterVertically,
+      verticalAlignment = Alignment.Top,
       horizontalArrangement = Arrangement.spacedBy(8.dp),
       modifier = Modifier.weight(1f)
     ) {
-      Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = Color(0x880B0E1D),
-        border = BorderStroke(1.5.dp, themeAccent.copy(alpha = 0.75f)),
-        modifier = Modifier
-          .size(48.dp)
-          .aspectRatio(1f)
-          .clip(RoundedCornerShape(12.dp))
-          .clickable(onClick = onClickRoomAvatar)
-          .testTag("room_dp_button")
+      Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp)
       ) {
-        if (avatarSrc.isNotBlank()) {
-          LivoMediaImage(
-            model = avatarSrc,
-            contentDescription = "Room Picture",
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
-          )
-        } else {
-          Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-            LivoBrandLogo(size = 38.dp, showGlow = false)
+        Surface(
+          shape = RoundedCornerShape(12.dp),
+          color = Color(0x880B0E1D),
+          border = BorderStroke(1.5.dp, themeAccent.copy(alpha = 0.75f)),
+          modifier = Modifier
+            .size(48.dp)
+            .aspectRatio(1f)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClickRoomAvatar)
+            .testTag("room_dp_button")
+        ) {
+          if (avatarSrc.isNotBlank()) {
+            LivoMediaImage(
+              model = avatarSrc,
+              contentDescription = "Room Picture",
+              contentScale = ContentScale.Crop,
+              modifier = Modifier.fillMaxSize()
+            )
+          } else {
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+              LivoBrandLogo(size = 38.dp, showGlow = false)
+            }
+          }
+        }
+
+        // Compact Top Room pill directly below the Room DP
+        Surface(
+          shape = RoundedCornerShape(10.dp),
+          color = Color(0xCC3A2204),
+          border = BorderStroke(0.9.dp, LivoGold.copy(alpha = 0.8f)),
+          modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onOpenTopRoom)
+            .testTag("room_top_room_button")
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+          ) {
+            Icon(
+              imageVector = Icons.Default.EmojiEvents,
+              contentDescription = "Top Room Leaderboard",
+              tint = LivoGold,
+              modifier = Modifier.size(10.dp)
+            )
+            Text(
+              text = "Top Room",
+              color = Color(0xFFFFE082),
+              fontSize = 7.5.sp,
+              fontWeight = FontWeight.ExtraBold,
+              lineHeight = 9.sp,
+              maxLines = 1,
+              softWrap = false
+            )
           }
         }
       }
 
-      Column(modifier = Modifier.weight(1f, fill = false)) {
+      Column(
+        modifier = Modifier
+          .weight(1f, fill = false)
+          .padding(top = 6.dp)
+      ) {
         Text(
           text = room?.title.orEmpty().ifBlank { "Voice Room" },
           color = Color.White,
@@ -106,6 +148,7 @@ fun RoomTopHeader(
         color = if (isFollowing) Color(0xAA1E293B) else LivoViolet,
         border = BorderStroke(1.dp, if (isFollowing) LivoCyan.copy(alpha = 0.6f) else Color.Transparent),
         modifier = Modifier
+          .padding(top = 6.dp)
           .heightIn(min = 36.dp)
           .clip(RoundedCornerShape(16.dp))
           .clickable(onClick = onToggleFollowClick)
@@ -139,36 +182,6 @@ fun RoomTopHeader(
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-      Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = Color(0x883A2204),
-        border = BorderStroke(1.dp, LivoGold.copy(alpha = 0.78f)),
-        modifier = Modifier
-          .heightIn(min = 48.dp)
-          .clip(RoundedCornerShape(14.dp))
-          .clickable(onClick = onOpenTopRoom)
-          .testTag("room_top_room_button")
-      ) {
-        Column(
-          horizontalAlignment = Alignment.CenterHorizontally,
-          verticalArrangement = Arrangement.Center,
-          modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-        ) {
-          Icon(
-            imageVector = Icons.Default.EmojiEvents,
-            contentDescription = "Top Room Leaderboard",
-            tint = LivoGold,
-            modifier = Modifier.size(16.dp)
-          )
-          Text(
-            text = "Top Room",
-            color = Color(0xFFFFE082),
-            fontSize = 9.sp,
-            fontWeight = FontWeight.ExtraBold,
-            maxLines = 1
-          )
-        }
-      }
 
       IconButton(
         onClick = onOpenMusicPlayer,

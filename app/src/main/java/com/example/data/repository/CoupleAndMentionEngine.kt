@@ -270,8 +270,17 @@ class CoupleAndMentionEngine(
       if (!isBetweenPartners || coins <= 0L) return@withContext
 
       val newPts = rel.couplePoints + coins
-      val newLevel = (1 + (newPts / 2_000L).toInt()).coerceIn(1, 50)
-      val updated = rel.copy(couplePoints = newPts, coupleLevel = newLevel)
+      val newLevel = when {
+        newPts >= 1_000_000L -> 3
+        newPts >= 200_000L -> 2
+        else -> 1
+      }
+      val levelTitle = CpCatalog.styleFor(newLevel).title
+      val updated = rel.copy(
+        couplePoints = newPts,
+        coupleLevel = newLevel,
+        relationshipTitle = if (newLevel > rel.coupleLevel) "$levelTitle CP" else rel.relationshipTitle
+      )
       dao.upsertCoupleRelationship(updated)
       dao.insertCoupleHistory(
         CoupleHistoryEntity(

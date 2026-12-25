@@ -115,6 +115,9 @@ fun UserProfileSheet(
   val targetRoleInventory by repository.roleAssets
     .observeInventoryForUser(targetUser.id)
     .collectAsState(initial = emptyList())
+  val targetVipExtras by repository.vip.entitlements
+    .observeExtras(targetUser.id)
+    .collectAsState(initial = com.example.data.repository.UserVipExtras())
   val equippedProfileCard = remember(targetUser.equippedProfileCardId, allProfileCards, targetDecorations, allRoleAssets, targetRoleInventory) {
     val cardId = targetUser.equippedProfileCardId.trim()
     if (cardId.isBlank()) return@remember null
@@ -132,6 +135,15 @@ fun UserProfileSheet(
           mediaUrl = ra.imageUrl
         )
       }
+      ?: if (cardId.startsWith("vip_profile_card_")) {
+        val lvl = cardId.removePrefix("vip_profile_card_").toIntOrNull()?.coerceIn(1, 7) ?: 1
+        ProfileCardEntity(
+          cardId = cardId,
+          name = "VIP $lvl Royal Profile Card",
+          description = "Exclusive VIP $lvl Dragon Profile Card",
+          mediaUrl = ""
+        )
+      } else null
   }
   val allCustomBadges by repository.managerAssets.observeAllBadges().collectAsState(initial = emptyList())
   val agencies by repository.observeAgencies().collectAsState(initial = emptyList())
@@ -340,9 +352,16 @@ fun UserProfileSheet(
             horizontalArrangement = Arrangement.Center,
             modifier = Modifier.fillMaxWidth()
           ) {
+            val targetHighlightLvl = com.example.ui.screens.vip.VipTierThemes.levelFromVipItemId(
+              targetVipExtras.equippedHighlightNameId,
+              "vip_highlight_name"
+            )
+            val resolvedNameColor = targetHighlightLvl?.let {
+              com.example.ui.screens.vip.VipTierThemes.forLevel(it).accentBright
+            } ?: vipNameColor(targetVipLevel, primaryTextColor)
             Text(
               text = targetUser.nickname,
-              color = vipNameColor(targetVipLevel, primaryTextColor),
+              color = resolvedNameColor,
               fontWeight = FontWeight.Bold,
               fontSize = 16.sp,
               maxLines = 1,
@@ -365,9 +384,56 @@ fun UserProfileSheet(
             }
           }
 
-          if (targetVipLevel > 0) {
+          val targetVipBadgeLvl = com.example.ui.screens.vip.VipTierThemes.levelFromVipItemId(
+            targetVipExtras.equippedBadgeId,
+            "vip_badge"
+          )
+          val targetVipTagLvl = com.example.ui.screens.vip.VipTierThemes.levelFromVipItemId(
+            targetVipExtras.equippedTagId,
+            "vip_tag"
+          )
+          if (targetVipLevel > 0 || targetVipBadgeLvl != null || targetVipTagLvl != null) {
             Spacer(modifier = Modifier.height(4.dp))
-            VipBadgePill(vipLevel = targetVipLevel, compact = true)
+            Row(
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              if (targetVipLevel > 0) {
+                VipBadgePill(vipLevel = targetVipLevel, compact = true)
+              }
+              targetVipBadgeLvl?.let { lvl ->
+                val tTheme = com.example.ui.screens.vip.VipTierThemes.forLevel(lvl)
+                Surface(
+                  shape = RoundedCornerShape(999.dp),
+                  color = tTheme.pillBg,
+                  border = BorderStroke(0.8.dp, tTheme.accentBright)
+                ) {
+                  Text(
+                    text = "🏅 VIP$lvl Crest",
+                    color = tTheme.accentBright,
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                  )
+                }
+              }
+              targetVipTagLvl?.let { lvl ->
+                val tTheme = com.example.ui.screens.vip.VipTierThemes.forLevel(lvl)
+                Surface(
+                  shape = RoundedCornerShape(999.dp),
+                  color = tTheme.cardTop,
+                  border = BorderStroke(0.8.dp, tTheme.accentPrimary)
+                ) {
+                  Text(
+                    text = "👑 VIP $lvl",
+                    color = tTheme.accentBright,
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.Black,
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                  )
+                }
+              }
+            }
           }
 
           // Wealth Shield & Charm Heart Level Badges (live central progress)

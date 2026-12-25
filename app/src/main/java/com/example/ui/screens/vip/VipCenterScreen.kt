@@ -1,66 +1,110 @@
 package com.example.ui.screens.vip
 
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.*
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
+import androidx.compose.material.icons.filled.Backpack
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import com.example.R
+import com.example.data.model.SystemSettingsEntity
+import com.example.data.model.UserEntity
 import com.example.data.model.VipCatalog
+import com.example.data.model.VipLevelConfigEntity
+import com.example.data.model.VipPackageEntity
 import com.example.data.model.isSuperOfficialAdmin
 import com.example.data.repository.LivoRepository
-import com.example.ui.components.*
-import com.example.ui.theme.*
+import com.example.data.repository.UserVipExtras
+import com.example.data.repository.VipOutfitCategory
+import com.example.data.repository.VipPrivilegeCatalog
+import com.example.data.repository.VipPrivilegeSpec
+import com.example.ui.components.LivoMediaImage
+import com.example.ui.components.UserAvatar
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
-import java.util.*
+import java.util.Date
+import java.util.Locale
+import kotlin.math.cos
+import kotlin.math.sin
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun VipCenterScreen(
   repository: LivoRepository,
   onBackClick: () -> Unit,
-  onNavigateToWallet: () -> Unit
+  onNavigateToWallet: () -> Unit,
+  onNavigateToBackpack: () -> Unit = {}
 ) {
   val context = LocalContext.current
   val coroutineScope = rememberCoroutineScope()
-  val themeState = LocalLivoThemeState.current
   val currentUser by repository.currentUser.collectAsState()
-  val userId = currentUser?.id ?: ""
+  val userId = currentUser?.id.orEmpty()
 
   val wallet by repository.observeWallet(userId).collectAsState(initial = null)
   val userVip by repository.vip.observeUserVip(userId).collectAsState(initial = null)
   val vipLevels by repository.vip.observeVipLevels().collectAsState(initial = emptyList())
   val vipPackages by repository.vip.observeVipPackages().collectAsState(initial = emptyList())
-  val vipBenefits by repository.vip.observeVipBenefits().collectAsState(initial = emptyList())
+  val vipInventory by repository.vip.observeVipInventory(userId).collectAsState(initial = emptyList())
   val vipTxs by repository.vip.observeVipTransactions(userId).collectAsState(initial = emptyList())
   val vipAlerts by repository.vip.observeVipNotifications(userId).collectAsState(initial = emptyList())
-  val sysSettings by repository.superAdmin.observeSystemSettings()
-    .collectAsState(initial = com.example.data.model.SystemSettingsEntity())
+  val vipExtras by repository.vip.entitlements.observeExtras(userId).collectAsState(initial = UserVipExtras())
+  val sysSettings by repository.superAdmin.observeSystemSettings().collectAsState(initial = SystemSettingsEntity())
   val isOfficial = currentUser?.isSuperOfficialAdmin() == true
 
   val now = System.currentTimeMillis()
   val activeVipLevel = if (userVip != null && userVip!!.status == "ACTIVE" && userVip!!.expiresAt > now) {
     userVip!!.vipLevel
   } else 0
+  val remainingDays = if (activeVipLevel in 1..7 && userVip != null) {
+    ((userVip!!.expiresAt - now + 86_399_999L) / 86_400_000L).coerceAtLeast(0L)
+  } else 0L
 
   var selectedLevel by remember(activeVipLevel) {
     mutableStateOf(if (activeVipLevel in 1..7) activeVipLevel else 1)
@@ -68,486 +112,1359 @@ fun VipCenterScreen(
   var selectedDuration by remember { mutableStateOf(30) }
   var isProcessing by remember { mutableStateOf(false) }
 
+  var previewCategory by remember { mutableStateOf<VipOutfitCategory?>(null) }
+  var showGiveDialog by remember { mutableStateOf(false) }
+  var showHelpDialog by remember { mutableStateOf(false) }
+  var showMyVipSheet by remember { mutableStateOf(false) }
+  var showHistorySheet by remember { mutableStateOf(false) }
+  var selectedPrivilege by remember { mutableStateOf<VipPrivilegeSpec?>(null) }
+
+  val listState = rememberLazyListState()
+  val tierTheme = remember(selectedLevel) { VipTierThemes.forLevel(selectedLevel) }
+  val artworkFilter = remember(selectedLevel) { tierTheme.artworkColorFilter() }
+
+  BackHandler(enabled = previewCategory != null) {
+    previewCategory = null
+  }
+
   val tierConfig = vipLevels.firstOrNull { it.level == selectedLevel }
   val tierStyle = VipCatalog.styleFor(selectedLevel)
-  val selectedPkg = vipPackages.firstOrNull { it.vipLevel == selectedLevel && it.durationDays == selectedDuration }
-    ?: vipPackages.firstOrNull { it.vipLevel == selectedLevel }
+  val levelPackages = remember(vipPackages, selectedLevel) {
+    vipPackages.filter { it.vipLevel == selectedLevel }.sortedBy { it.durationDays }
+  }
+  val selectedPkg = levelPackages.firstOrNull { it.durationDays == selectedDuration }
+    ?: levelPackages.firstOrNull { it.durationDays == 30 }
+    ?: levelPackages.firstOrNull()
 
   val proratedCredit = if (activeVipLevel in 1..7 && selectedLevel > activeVipLevel) {
     repository.vip.calculateProratedCredit(userVip, selectedLevel, now)
   } else 0L
   val grossCoins = selectedPkg?.coinPrice ?: tierStyle.base30dCoins
-  val netCoins = (grossCoins - proratedCredit).coerceAtLeast(0L)
+  val renewalCoins = repository.vip.calculateRenewalPrice(selectedLevel, grossCoins)
+  val isSameActiveTier = activeVipLevel == selectedLevel && activeVipLevel in 1..7
+  val netCoins = if (isSameActiveTier) renewalCoins else (grossCoins - proratedCredit).coerceAtLeast(0L)
+  val durationDays = selectedPkg?.durationDays ?: 30
   val balance = wallet?.balance ?: 0L
+  val isDowngrade = activeVipLevel in 1..7 && selectedLevel < activeVipLevel
+  val canPurchase = sysSettings.vipPurchaseEnabled || isOfficial
 
   val dateFmt = remember { SimpleDateFormat("MMM dd, yyyy", Locale.getDefault()) }
+  val previewDragonBg = if (LocalInspectionMode.current) painterResource(R.drawable.img_vip_dragon_bg_1798206154796) else null
 
-  Scaffold(
-    topBar = {
+  val executePurchase: () -> Unit = {
+    if (!canPurchase) {
+      Toast.makeText(context, "VIP purchases are currently paused by Official", Toast.LENGTH_SHORT).show()
+    } else if (isDowngrade) {
+      Toast.makeText(context, "Active VIP $activeVipLevel cannot downgrade until expiry", Toast.LENGTH_LONG).show()
+    } else if (balance < netCoins) {
+      Toast.makeText(context, "Insufficient Coins. Tap balance to top up.", Toast.LENGTH_SHORT).show()
+      onNavigateToWallet()
+    } else if (!isProcessing) {
+      isProcessing = true
+      coroutineScope.launch {
+        val res = repository.vip.purchaseOrUpgradeVip(selectedLevel, durationDays)
+        isProcessing = false
+        res.onSuccess {
+          Toast.makeText(context, "VIP $selectedLevel Activated! All 9 items added to Backpack.", Toast.LENGTH_LONG).show()
+        }.onFailure { err ->
+          Toast.makeText(context, err.message ?: "VIP activation failed", Toast.LENGTH_LONG).show()
+        }
+      }
+    }
+  }
+
+  Box(
+    modifier = Modifier
+      .fillMaxSize()
+      .background(tierTheme.bgDark)
+  ) {
+    // Full-bleed atmospheric dragon backdrop dynamically tinted to match each VIP tier!
+    AsyncImage(
+      model = R.drawable.img_vip_dragon_bg_1798206154796,
+      contentDescription = null,
+      placeholder = previewDragonBg,
+      error = previewDragonBg,
+      contentScale = ContentScale.Crop,
+      colorFilter = artworkFilter,
+      modifier = Modifier
+        .fillMaxWidth()
+        .height(530.dp)
+        .align(Alignment.TopCenter)
+        .alpha(0.62f)
+    )
+    Box(
+      modifier = Modifier
+        .fillMaxWidth()
+        .height(550.dp)
+        .align(Alignment.TopCenter)
+        .background(
+          Brush.verticalGradient(
+            listOf(
+              Color.Black.copy(alpha = 0.62f),
+              Color.Transparent,
+              tierTheme.bgDark.copy(alpha = 0.85f),
+              tierTheme.bgDark
+            )
+          )
+        )
+    )
+
+    if (!sysSettings.vipStoreEnabled && !isOfficial) {
+      Column(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
+        VipCenterTopBar(
+          tierTheme = tierTheme,
+          onBackClick = onBackClick,
+          onMyVipClick = { showMyVipSheet = true },
+          onHelpClick = { showHelpDialog = true },
+          onHistoryClick = { showHistorySheet = true }
+        )
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize().padding(24.dp)) {
+          Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = tierTheme.cardMid,
+            border = BorderStroke(1.dp, tierTheme.accentPrimary),
+            modifier = Modifier.fillMaxWidth()
+          ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
+              Icon(Icons.Filled.Lock, contentDescription = null, tint = tierTheme.accentBright, modifier = Modifier.size(40.dp))
+              Spacer(modifier = Modifier.height(10.dp))
+              Text("VIP Center Temporarily Closed", color = tierTheme.accentBright, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+              Spacer(modifier = Modifier.height(6.dp))
+              Text("VIP Store access is currently paused by MILO Official.", color = tierTheme.textSoft, fontSize = 12.5.sp, textAlign = TextAlign.Center)
+            }
+          }
+        }
+      }
+    } else {
+      Scaffold(
+        containerColor = Color.Transparent,
+        topBar = {
+          Column(modifier = Modifier.fillMaxWidth().statusBarsPadding()) {
+            VipCenterTopBar(
+              tierTheme = tierTheme,
+              onBackClick = onBackClick,
+              onMyVipClick = { showMyVipSheet = true },
+              onHelpClick = { showHelpDialog = true },
+              onHistoryClick = { showHistorySheet = true }
+            )
+            VipTierTabRow(
+              selectedLevel = selectedLevel,
+              activeVipLevel = activeVipLevel,
+              tierTheme = tierTheme,
+              onSelectLevel = { selectedLevel = it }
+            )
+          }
+        },
+        bottomBar = {
+          VipStickyBottomDock(
+            tierTheme = tierTheme,
+            levelPackages = levelPackages,
+            selectedDuration = durationDays,
+            grossCoins = grossCoins,
+            renewalCoins = renewalCoins,
+            netCoins = netCoins,
+            proratedCredit = proratedCredit,
+            balance = balance,
+            isSameActiveTier = isSameActiveTier,
+            isDowngrade = isDowngrade,
+            isProcessing = isProcessing,
+            canPurchase = canPurchase,
+            onSelectDuration = { selectedDuration = it },
+            onWalletClick = onNavigateToWallet,
+            onGiveClick = {
+              if (!canPurchase) {
+                Toast.makeText(context, "VIP gifting is paused by Official", Toast.LENGTH_SHORT).show()
+              } else {
+                showGiveDialog = true
+              }
+            },
+            onPurchaseClick = executePurchase
+          )
+        }
+      ) { innerPadding ->
+        LazyColumn(
+          state = listState,
+          contentPadding = PaddingValues(
+            top = innerPadding.calculateTopPadding() + 4.dp,
+            bottom = innerPadding.calculateBottomPadding() + 18.dp,
+            start = 14.dp,
+            end = 14.dp
+          ),
+          verticalArrangement = Arrangement.spacedBy(16.dp),
+          modifier = Modifier.fillMaxSize()
+        ) {
+          item(key = "hero_stage") {
+            AnimatedContent(
+              targetState = selectedLevel,
+              transitionSpec = { fadeIn(tween(240)) togetherWith fadeOut(tween(180)) },
+              label = "vip_hero_switch"
+            ) { lvl ->
+              val cfg = vipLevels.firstOrNull { it.level == lvl }
+              val stl = VipCatalog.styleFor(lvl)
+              val tTheme = VipTierThemes.forLevel(lvl)
+              VipDragonHeroStage(
+                level = lvl,
+                tierTheme = tTheme,
+                tierName = cfg?.name ?: stl.name,
+                activeVipLevel = activeVipLevel,
+                remainingDays = remainingDays,
+                expiresAtText = if (activeVipLevel in 1..7 && userVip != null) {
+                  dateFmt.format(Date(userVip!!.expiresAt))
+                } else null,
+                balance = balance,
+                onWalletClick = onNavigateToWallet
+              )
+            }
+          }
+
+          item(key = "outfit_header") {
+            VipOrnateSectionDivider(title = "Exclusive outfit", tierTheme = tierTheme)
+          }
+
+          item(key = "outfit_grid") {
+            VipExclusiveOutfitGrid(
+              selectedLevel = selectedLevel,
+              tierTheme = tierTheme,
+              levelConfig = tierConfig,
+              currentUser = currentUser,
+              onItemClick = { category -> previewCategory = category }
+            )
+          }
+
+          item(key = "privileges_header") {
+            VipOrnateSectionDivider(title = "Exclusive privileges", tierTheme = tierTheme)
+          }
+
+          item(key = "privileges_grid") {
+            VipPrivilegesGrid(
+              selectedLevel = selectedLevel,
+              activeVipLevel = activeVipLevel,
+              vipExtras = vipExtras,
+              onPrivilegeClick = { selectedPrivilege = it }
+            )
+          }
+        }
+      }
+    }
+
+    // Full-screen swipeable preview overlay with thumbnail strip + Wear/Unequip/Purchase
+    AnimatedVisibility(
+      visible = previewCategory != null,
+      enter = fadeIn(tween(200)),
+      exit = fadeOut(tween(180)),
+      modifier = Modifier.fillMaxSize()
+    ) {
+      val cat = previewCategory
+      if (cat != null) {
+        VipItemPreviewOverlay(
+          initialCategory = cat,
+          selectedLevel = selectedLevel,
+          levelConfig = tierConfig,
+          currentUser = currentUser,
+          vipInventory = vipInventory,
+          vipExtras = vipExtras,
+          onWearItem = { item ->
+            coroutineScope.launch {
+              repository.vip.equipVipInventoryItem(item.itemId)
+                .onSuccess { Toast.makeText(context, "Equipped ${item.itemName}", Toast.LENGTH_SHORT).show() }
+                .onFailure { Toast.makeText(context, it.message ?: "Cannot wear item", Toast.LENGTH_SHORT).show() }
+            }
+          },
+          onUnequipItem = { item ->
+            coroutineScope.launch {
+              repository.vip.unequipVipInventoryItem(item.itemId)
+                .onSuccess { Toast.makeText(context, "Unequipped ${item.itemName}", Toast.LENGTH_SHORT).show() }
+                .onFailure { Toast.makeText(context, it.message ?: "Cannot unequip item", Toast.LENGTH_SHORT).show() }
+            }
+          },
+          onPurchaseClick = executePurchase,
+          onDismiss = { previewCategory = null }
+        )
+      }
+    }
+  }
+
+  if (showGiveDialog) {
+    VipGiveDialog(
+      repository = repository,
+      initialLevel = selectedLevel,
+      initialDurationDays = durationDays,
+      vipPackages = vipPackages,
+      senderBalance = balance,
+      onDismiss = { showGiveDialog = false },
+      onGiftSuccess = { recipient, lvl, days ->
+        showGiveDialog = false
+        Toast.makeText(context, "Gifted VIP $lvl ($days days) to ${recipient.nickname}!", Toast.LENGTH_LONG).show()
+      }
+    )
+  }
+
+  if (showHelpDialog) {
+    AlertDialog(
+      onDismissRequest = { showHelpDialog = false },
+      containerColor = tierTheme.cardMid,
+      title = { Text("VIP Center Rules", color = tierTheme.accentBright, fontWeight = FontWeight.ExtraBold) },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          Text("• Each tier (VIP1–VIP7) has its own dragon theme, outfit items, and unlocked privileges.", color = tierTheme.textSoft, fontSize = 12.5.sp)
+          Text("• Purchasing or receiving VIP adds all 9 exclusive outfit items to your Backpack.", color = tierTheme.textSoft, fontSize = 12.5.sp)
+          Text("• Previewing never equips or buys an item automatically — tap Wear, Unequip, or Purchase when ready.", color = tierTheme.textSoft, fontSize = 12.5.sp)
+          Text("• Unequipping keeps owned items safely in your Backpack so you can wear them again anytime.", color = tierTheme.textSoft, fontSize = 12.5.sp)
+          Text("• Gifts deduct coins from the sender once and activate on the recipient account.", color = tierTheme.textSoft, fontSize = 12.5.sp)
+        }
+      },
+      confirmButton = {
+        TextButton(onClick = { showHelpDialog = false }) {
+          Text("Got it", color = tierTheme.accentBright, fontWeight = FontWeight.Bold)
+        }
+      }
+    )
+  }
+
+  if (showMyVipSheet) {
+    ModalBottomSheet(
+      onDismissRequest = { showMyVipSheet = false },
+      containerColor = tierTheme.cardMid,
+      contentColor = tierTheme.textSoft
+    ) {
       Column(
         modifier = Modifier
           .fillMaxWidth()
-          .statusBarsPadding()
+          .navigationBarsPadding()
+          .padding(horizontal = 20.dp, vertical = 10.dp)
       ) {
-        LivoTopBar(
-          title = "VIP Center",
-          onBackClick = onBackClick,
-          actions = {
-            Surface(
-              shape = RoundedCornerShape(12.dp),
-              color = themeState.cardColor,
-              border = BorderStroke(0.8.dp, themeState.borderColor),
-              modifier = Modifier
-                .clickable(onClick = onNavigateToWallet)
-                .padding(end = 10.dp)
-            ) {
-              Text(
-                text = "🪙 ${String.format("%,d", balance)}",
-                color = LivoGold,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-              )
-            }
-          }
-        )
-      }
-    },
-    containerColor = themeState.screenContainerColor
-  ) { innerPadding ->
-    if (!sysSettings.vipStoreEnabled && !isOfficial) {
-      Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-          .fillMaxSize()
-          .padding(innerPadding)
-          .padding(24.dp)
-      ) {
-        Card(
-          shape = RoundedCornerShape(20.dp),
-          colors = CardDefaults.cardColors(containerColor = themeState.elevatedCardColor),
-          border = BorderStroke(1.dp, themeState.borderColor),
-          modifier = Modifier.fillMaxWidth()
-        ) {
-          Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.padding(24.dp)
-          ) {
-            Icon(
-              imageVector = Icons.Default.WorkspacePremium,
-              contentDescription = "VIP Store Closed",
-              tint = LivoGold,
-              modifier = Modifier.size(44.dp)
-            )
-            Text("VIP Store Unavailable", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-            Text(
-              "The VIP Store is temporarily paused by administration. Your active VIP perks remain unaffected.",
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-              fontSize = 13.sp
-            )
-          }
-        }
-      }
-      return@Scaffold
-    }
-
-    LazyColumn(
-      contentPadding = PaddingValues(14.dp),
-      verticalArrangement = Arrangement.spacedBy(12.dp),
-      modifier = Modifier
-        .fillMaxSize()
-        .padding(innerPadding)
-    ) {
-      // Current Active Status Card
-      item {
-        Card(
-          shape = RoundedCornerShape(18.dp),
-          colors = CardDefaults.cardColors(containerColor = themeState.elevatedCardColor),
-          border = BorderStroke(
-            1.dp,
-            if (activeVipLevel > 0) Color(VipCatalog.styleFor(activeVipLevel).glowHex) else themeState.borderColor
-          ),
-          modifier = Modifier.fillMaxWidth()
-        ) {
-          Column(modifier = Modifier.padding(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-              VipFrameAvatar(
-                avatarUrl = currentUser?.avatarUrl ?: "",
-                vipLevel = activeVipLevel,
-                fallbackFrameId = currentUser?.equippedFrameId,
-                size = 54.dp
-              )
-              Spacer(modifier = Modifier.width(12.dp))
-              Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                  Text(
-                    text = currentUser?.nickname ?: "Member",
-                    color = vipNameColor(activeVipLevel, MaterialTheme.colorScheme.onSurface),
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp
-                  )
-                  Spacer(modifier = Modifier.width(6.dp))
-                  if (activeVipLevel > 0) VipBadgePill(vipLevel = activeVipLevel, compact = true)
-                }
-                if (activeVipLevel > 0 && userVip != null) {
-                  val remDays = ((userVip!!.expiresAt - now) / 86_400_000L).coerceAtLeast(0L)
-                  val remHours = (((userVip!!.expiresAt - now) % 86_400_000L) / 3_600_000L).coerceAtLeast(0L)
-                  Text(
-                    text = "Active • Expires ${dateFmt.format(Date(userVip!!.expiresAt))} (${remDays}d ${remHours}h left)",
-                    color = SpeakingGreen,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold
-                  )
-                } else {
-                  Text(
-                    text = "No active VIP • Choose VIP 1–7 below",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 11.sp
-                  )
-                }
-              }
-            }
-
-            if (activeVipLevel > 0 && userVip != null) {
-              Spacer(modifier = Modifier.height(10.dp))
-              HorizontalDivider(color = themeState.borderColor)
-              Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .padding(top = 6.dp)
-              ) {
-                Text("Room Entry Animation", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-                Switch(
-                  checked = userVip!!.showEntryAnimation,
-                  onCheckedChange = { enabled ->
-                    coroutineScope.launch { repository.vip.toggleEntryAnimation(enabled) }
-                  }
-                )
-              }
-            }
-          }
-        }
-      }
-
-      // VIP 1 - VIP 7 Tier Selector
-      item {
-        Text(
-          text = "Select VIP Tier (1–7)",
-          color = MaterialTheme.colorScheme.onBackground,
-          fontWeight = FontWeight.Bold,
-          fontSize = 14.sp
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          items((1..7).toList()) { lvl ->
-            val st = VipCatalog.styleFor(lvl)
-            val isSelected = selectedLevel == lvl
-            Surface(
-              shape = RoundedCornerShape(14.dp),
-              border = BorderStroke(if (isSelected) 2.dp else 0.8.dp, if (isSelected) Color(st.glowHex) else themeState.borderColor),
-              color = Color.Transparent,
-              modifier = Modifier
-                .clickable { selectedLevel = lvl }
-                .testTag("vip_tier_tab_$lvl")
-            ) {
-              Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                  .background(
-                    Brush.horizontalGradient(
-                      if (isSelected) listOf(Color(st.primaryHex), Color(st.secondaryHex))
-                      else listOf(themeState.cardColor, themeState.cardColor)
-                    )
-                  )
-                  .padding(horizontal = 12.dp, vertical = 8.dp)
-              ) {
-                Text(st.badgeEmoji, fontSize = 14.sp)
-                Spacer(modifier = Modifier.width(5.dp))
-                Text(
-                  text = "VIP $lvl",
-                  color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface,
-                  fontWeight = FontWeight.ExtraBold,
-                  fontSize = 12.sp
-                )
-              }
-            }
-          }
-        }
-      }
-
-      // Visual VIP Showcase Card
-      item {
-        val cardBrush = Brush.linearGradient(
-          listOf(Color(tierStyle.secondaryHex), Color(tierStyle.primaryHex), Color(0xFF0B1020))
-        )
-        Card(
-          shape = RoundedCornerShape(20.dp),
-          border = BorderStroke(1.5.dp, Color(tierStyle.glowHex)),
-          colors = CardDefaults.cardColors(containerColor = Color.Transparent),
-          modifier = Modifier.fillMaxWidth()
-        ) {
-          Column(
-            modifier = Modifier
-              .background(cardBrush)
-              .padding(16.dp)
-          ) {
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.SpaceBetween,
-              modifier = Modifier.fillMaxWidth()
-            ) {
-              Row(verticalAlignment = Alignment.CenterVertically) {
-                VipFrameAvatar(
-                  avatarUrl = currentUser?.avatarUrl ?: "",
-                  vipLevel = selectedLevel,
-                  size = 62.dp
-                )
-                Spacer(modifier = Modifier.width(12.dp))
-                Column {
-                  VipBadgePill(vipLevel = selectedLevel)
-                  Spacer(modifier = Modifier.height(4.dp))
-                  Text(
-                    text = tierConfig?.name ?: tierStyle.name,
-                    color = Color(tierStyle.nameColorHex),
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 16.sp
-                  )
-                  Text(
-                    text = tierConfig?.entranceStyle ?: tierStyle.entranceTitle,
-                    color = Color.White.copy(alpha = 0.88f),
-                    fontSize = 11.sp
-                  )
-                }
-              }
-              Text(tierStyle.badgeEmoji, fontSize = 32.sp)
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-            Text(
-              text = "Exclusive VIP $selectedLevel Privileges",
-              color = Color.White,
-              fontWeight = FontWeight.Bold,
-              fontSize = 12.sp
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            val levelBenefits = vipBenefits.filter { it.vipLevel == selectedLevel }
-            if (levelBenefits.isNotEmpty()) {
-              levelBenefits.forEach { perk ->
-                Row(
-                  verticalAlignment = Alignment.CenterVertically,
-                  modifier = Modifier.padding(vertical = 2.dp)
-                ) {
-                  Icon(
-                    Icons.Default.CheckCircle,
-                    contentDescription = null,
-                    tint = Color(tierStyle.glowHex),
-                    modifier = Modifier.size(14.dp)
-                  )
-                  Spacer(modifier = Modifier.width(6.dp))
-                  Text(perk.title, color = Color.White.copy(alpha = 0.94f), fontSize = 12.sp)
-                }
-              }
-            } else {
-              tierStyle.perks.forEach { perk ->
-                Row(
-                  verticalAlignment = Alignment.CenterVertically,
-                  modifier = Modifier.padding(vertical = 2.dp)
-                ) {
-                  Icon(Icons.Default.CheckCircle, contentDescription = null, tint = Color(tierStyle.glowHex), modifier = Modifier.size(14.dp))
-                  Spacer(modifier = Modifier.width(6.dp))
-                  Text(perk, color = Color.White.copy(alpha = 0.94f), fontSize = 12.sp)
-                }
-              }
-            }
-          }
-        }
-      }
-
-      // Duration Packages & Checkout
-      item {
-        Card(
+        Text("My VIP Status", color = tierTheme.accentBright, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
+        Spacer(modifier = Modifier.height(12.dp))
+        Surface(
           shape = RoundedCornerShape(16.dp),
-          colors = CardDefaults.cardColors(containerColor = themeState.cardColor),
-          border = BorderStroke(0.8.dp, themeState.borderColor),
+          color = tierTheme.bgDark,
+          border = BorderStroke(1.dp, tierTheme.accentPrimary),
           modifier = Modifier.fillMaxWidth()
         ) {
-          Column(modifier = Modifier.padding(14.dp)) {
-            Text(
-              text = "Choose Duration",
-              color = MaterialTheme.colorScheme.onSurface,
-              fontWeight = FontWeight.Bold,
-              fontSize = 14.sp
+          Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(14.dp)) {
+            UserAvatar(
+              photoUrl = currentUser?.avatarUrl,
+              equippedFrameId = currentUser?.equippedFrameId?.takeIf { it != "frame_none" },
+              size = 58.dp
             )
-            Spacer(modifier = Modifier.height(8.dp))
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-              items(VipCatalog.durations) { (days, label) ->
-                val pkg = vipPackages.firstOrNull { it.vipLevel == selectedLevel && it.durationDays == days }
-                val chosen = selectedDuration == days
-                Surface(
-                  shape = RoundedCornerShape(12.dp),
-                  color = if (chosen) LivoViolet.copy(alpha = 0.25f) else themeState.elevatedCardColor,
-                  border = BorderStroke(1.dp, if (chosen) LivoViolet else themeState.borderColor),
-                  modifier = Modifier
-                    .clickable { selectedDuration = days }
-                    .testTag("vip_duration_$days")
-                ) {
-                  Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                  ) {
-                    Text(label, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                    Text(
-                      text = "${String.format("%,d", pkg?.coinPrice ?: tierStyle.base30dCoins)} 🪙",
-                      color = LivoGold,
-                      fontSize = 10.sp,
-                      fontWeight = FontWeight.SemiBold
-                    )
-                    if ((pkg?.discountPercent ?: 0) > 0) {
-                      Text("-${pkg!!.discountPercent}%", color = SpeakingGreen, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                    }
-                  }
-                }
-              }
-            }
-
-            if (proratedCredit > 0L) {
-              Spacer(modifier = Modifier.height(10.dp))
-              Surface(
-                shape = RoundedCornerShape(8.dp),
-                color = SpeakingGreen.copy(alpha = 0.16f),
-                modifier = Modifier.fillMaxWidth()
-              ) {
-                Text(
-                  text = "Upgrade Credit Applied: -${String.format("%,d", proratedCredit)} 🪙 from active VIP $activeVipLevel",
-                  color = SpeakingGreen,
-                  fontSize = 11.sp,
-                  fontWeight = FontWeight.SemiBold,
-                  modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                )
-              }
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-            val actionLabel = when {
-              !sysSettings.vipPurchaseEnabled && !isOfficial -> "VIP Purchases Paused"
-              selectedPkg == null -> "Tier Package Unavailable"
-              activeVipLevel == 0 -> "Activate VIP $selectedLevel"
-              selectedLevel == activeVipLevel -> "Renew VIP $selectedLevel (+${selectedDuration}d)"
-              selectedLevel > activeVipLevel -> "Upgrade to VIP $selectedLevel"
-              else -> "Active VIP $activeVipLevel Higher"
-            }
-            val canPurchase = !isProcessing &&
-              (sysSettings.vipPurchaseEnabled || isOfficial) &&
-              selectedPkg != null &&
-              (activeVipLevel == 0 || selectedLevel >= activeVipLevel)
-
-            Button(
-              onClick = {
-                if (balance < netCoins) {
-                  Toast.makeText(context, "Insufficient Coins. Recharge in Wallet first.", Toast.LENGTH_SHORT).show()
-                  onNavigateToWallet()
-                  return@Button
-                }
-                isProcessing = true
-                coroutineScope.launch {
-                  val res = repository.vip.purchaseOrUpgradeVip(selectedLevel, selectedDuration)
-                  isProcessing = false
-                  res.onSuccess {
-                    Toast.makeText(context, "VIP $selectedLevel activated! Items unlocked in Backpack.", Toast.LENGTH_LONG).show()
-                  }.onFailure { err ->
-                    Toast.makeText(context, err.message ?: "VIP purchase failed", Toast.LENGTH_SHORT).show()
-                  }
-                }
-              },
-              enabled = canPurchase,
-              shape = RoundedCornerShape(14.dp),
-              colors = ButtonDefaults.buttonColors(
-                containerColor = Color(tierStyle.primaryHex)
-              ),
-              modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp)
-                .testTag("vip_purchase_button")
-            ) {
-              if (isProcessing) {
-                CircularProgressIndicator(color = Color.White, modifier = Modifier.size(18.dp))
-              } else {
-                Icon(Icons.Default.WorkspacePremium, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                  text = "$actionLabel • ${String.format("%,d", netCoins)} 🪙",
-                  color = Color.White,
-                  fontWeight = FontWeight.ExtraBold,
-                  fontSize = 13.sp
-                )
-              }
-            }
-          }
-        }
-      }
-
-      // Alerts & Transactions
-      if (vipAlerts.isNotEmpty()) {
-        item {
-          Text("VIP Alerts", color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-        }
-        items(vipAlerts.take(5), key = { it.id }) { alert ->
-          Surface(
-            shape = RoundedCornerShape(12.dp),
-            color = themeState.cardColor,
-            border = BorderStroke(0.6.dp, themeState.borderColor),
-            modifier = Modifier.fillMaxWidth()
-          ) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(10.dp)) {
-              Icon(Icons.Default.Notifications, contentDescription = null, tint = LivoGold, modifier = Modifier.size(18.dp))
-              Spacer(modifier = Modifier.width(8.dp))
-              Column(modifier = Modifier.weight(1f)) {
-                Text(alert.title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                Text(alert.message, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
-              }
-            }
-          }
-        }
-      }
-
-      if (vipTxs.isNotEmpty()) {
-        item {
-          Text("VIP History", color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-        }
-        items(vipTxs.take(10), key = { it.id }) { tx ->
-          Surface(
-            shape = RoundedCornerShape(12.dp),
-            color = themeState.cardColor,
-            border = BorderStroke(0.6.dp, themeState.borderColor),
-            modifier = Modifier.fillMaxWidth()
-          ) {
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.SpaceBetween,
-              modifier = Modifier.padding(10.dp)
-            ) {
-              Column(modifier = Modifier.weight(1f)) {
-                Text(
-                  text = "VIP ${tx.vipLevel} • ${tx.actionType} (${tx.durationDays}d)",
-                  color = MaterialTheme.colorScheme.onSurface,
-                  fontWeight = FontWeight.Bold,
-                  fontSize = 12.sp
-                )
-                Text(tx.notes, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
-              }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
               Text(
-                text = if (tx.netCoinsCharged > 0L) "-${String.format("%,d", tx.netCoinsCharged)} 🪙" else "Official",
-                color = if (tx.netCoinsCharged > 0L) LivoGold else SpeakingGreen,
-                fontWeight = FontWeight.Bold,
+                text = if (activeVipLevel in 1..7) "Active VIP $activeVipLevel" else "No Active VIP",
+                color = tierTheme.accentBright,
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 16.sp
+              )
+              Text(
+                text = if (activeVipLevel in 1..7 && userVip != null) {
+                  "$remainingDays days left • Expires ${dateFmt.format(Date(userVip!!.expiresAt))}"
+                } else {
+                  "Purchase or receive a VIP gift to unlock all 9 items & privileges."
+                },
+                color = tierTheme.textSoft,
                 fontSize = 12.sp
               )
             }
           }
         }
+        Spacer(modifier = Modifier.height(12.dp))
+        if (activeVipLevel in 1..7 && userVip != null) {
+          Row(
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth()
+          ) {
+            Text("Show Entrance Animation", color = Color.White, fontSize = 13.5.sp)
+            Switch(
+              checked = userVip!!.showEntryAnimation,
+              onCheckedChange = { enabled -> coroutineScope.launch { repository.vip.toggleEntryAnimation(enabled) } },
+              colors = SwitchDefaults.colors(checkedTrackColor = tierTheme.accentPrimary, checkedThumbColor = tierTheme.bgDark)
+            )
+          }
+          Row(
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth()
+          ) {
+            Text("Show VIP Badge in Rooms", color = Color.White, fontSize = 13.5.sp)
+            Switch(
+              checked = userVip!!.showBadgeInRooms,
+              onCheckedChange = { enabled -> coroutineScope.launch { repository.vip.toggleRoomBadge(enabled) } },
+              colors = SwitchDefaults.colors(checkedTrackColor = tierTheme.accentPrimary, checkedThumbColor = tierTheme.bgDark)
+            )
+          }
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        val ownedActiveCount = vipInventory.count {
+          it.expiresAt == com.example.data.repository.VipEntitlementRepository.PERMANENT_EXPIRES_AT ||
+            it.expiresAt <= 0L ||
+            it.expiresAt > now
+        }
+        val equippedVipCount = vipInventory.count { it.isEquipped && (it.expiresAt == com.example.data.repository.VipEntitlementRepository.PERMANENT_EXPIRES_AT || it.expiresAt <= 0L || it.expiresAt > now) }
+        Row(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = tierTheme.bgDark,
+            border = BorderStroke(0.8.dp, tierTheme.accentDeep),
+            modifier = Modifier.weight(1f)
+          ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(10.dp)) {
+              Text("$ownedActiveCount", color = tierTheme.accentBright, fontWeight = FontWeight.Black, fontSize = 18.sp)
+              Text("Owned VIP Items", color = tierTheme.textSoft, fontSize = 10.sp)
+            }
+          }
+          Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = tierTheme.bgDark,
+            border = BorderStroke(0.8.dp, tierTheme.accentDeep),
+            modifier = Modifier.weight(1f)
+          ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(10.dp)) {
+              Text("$equippedVipCount", color = Color(0xFF81C784), fontWeight = FontWeight.Black, fontSize = 18.sp)
+              Text("Currently Equipped", color = tierTheme.textSoft, fontSize = 10.sp)
+            }
+          }
+        }
+        if (activeVipLevel in 1..7 && userVip != null) {
+          Spacer(modifier = Modifier.height(8.dp))
+          Text(
+            text = "Activated: ${dateFmt.format(Date(userVip!!.startedAt))}  •  Expires: ${dateFmt.format(Date(userVip!!.expiresAt))}",
+            color = tierTheme.textSoft.copy(alpha = 0.85f),
+            fontSize = 11.sp
+          )
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+          if (activeVipLevel in 1..7) {
+            OutlinedButton(
+              onClick = {
+                selectedLevel = activeVipLevel
+                showMyVipSheet = false
+                executePurchase()
+              },
+              border = BorderStroke(1.dp, tierTheme.accentBright),
+              shape = RoundedCornerShape(14.dp),
+              modifier = Modifier.weight(1f).height(48.dp)
+            ) {
+              Text("Renew VIP $activeVipLevel", color = tierTheme.accentBright, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            }
+          }
+          OutlinedButton(
+            onClick = {
+              showMyVipSheet = false
+              showHistorySheet = true
+            },
+            border = BorderStroke(1.dp, tierTheme.accentPrimary),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.weight(1f).height(48.dp)
+          ) {
+            Text("History (${vipTxs.size})", color = tierTheme.textSoft, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+          }
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        Button(
+          onClick = {
+            showMyVipSheet = false
+            onNavigateToBackpack()
+          },
+          colors = ButtonDefaults.buttonColors(containerColor = tierTheme.accentPrimary, contentColor = tierTheme.buttonText),
+          shape = RoundedCornerShape(14.dp),
+          modifier = Modifier.fillMaxWidth().height(48.dp)
+        ) {
+          Icon(Icons.Filled.Backpack, contentDescription = null, modifier = Modifier.size(18.dp))
+          Spacer(modifier = Modifier.width(8.dp))
+          Text("Open Backpack Equipment", fontWeight = FontWeight.Bold)
+        }
+        Spacer(modifier = Modifier.height(16.dp))
       }
+    }
+  }
+
+  if (showHistorySheet) {
+    ModalBottomSheet(
+      onDismissRequest = { showHistorySheet = false },
+      containerColor = tierTheme.cardMid,
+      contentColor = tierTheme.textSoft
+    ) {
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
+          .heightIn(max = 460.dp)
+          .navigationBarsPadding()
+          .padding(horizontal = 18.dp, vertical = 8.dp)
+      ) {
+        Text("VIP History & Alerts", color = tierTheme.accentBright, fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
+        Spacer(modifier = Modifier.height(10.dp))
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          if (vipAlerts.isNotEmpty()) {
+            item { Text("Alerts", color = tierTheme.accentPrimary, fontWeight = FontWeight.Bold, fontSize = 12.5.sp) }
+            items(vipAlerts.take(5), key = { it.id }) { alert ->
+              Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = tierTheme.bgDark,
+                border = BorderStroke(0.6.dp, tierTheme.accentDeep),
+                modifier = Modifier.fillMaxWidth()
+              ) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(10.dp)) {
+                  Icon(Icons.Filled.Notifications, contentDescription = null, tint = tierTheme.accentBright, modifier = Modifier.size(18.dp))
+                  Spacer(modifier = Modifier.width(8.dp))
+                  Column(modifier = Modifier.weight(1f)) {
+                    Text(alert.title, color = tierTheme.accentBright, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Text(alert.message, color = tierTheme.textSoft, fontSize = 11.sp)
+                  }
+                }
+              }
+            }
+          }
+          item {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text("Transactions", color = tierTheme.accentPrimary, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+          }
+          if (vipTxs.isEmpty()) {
+            item {
+              Text("No VIP purchases or gifts yet.", color = tierTheme.textSoft.copy(alpha = 0.7f), fontSize = 12.sp, modifier = Modifier.padding(vertical = 12.dp))
+            }
+          } else {
+            items(vipTxs.take(20), key = { it.id }) { tx ->
+              Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = tierTheme.bgDark,
+                border = BorderStroke(0.6.dp, tierTheme.accentDeep.copy(alpha = 0.5f)),
+                modifier = Modifier.fillMaxWidth()
+              ) {
+                Row(
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  verticalAlignment = Alignment.CenterVertically,
+                  modifier = Modifier.padding(10.dp)
+                ) {
+                  Column(modifier = Modifier.weight(1f)) {
+                    Text("VIP ${tx.vipLevel} • ${tx.actionType}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Text(tx.notes.ifBlank { "${tx.durationDays} days" }, color = tierTheme.textSoft, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                  }
+                  Text(
+                    text = if (tx.netCoinsCharged > 0L) "-🪙${String.format("%,d", tx.netCoinsCharged)}" else "Free",
+                    color = if (tx.netCoinsCharged > 0L) tierTheme.accentBright else Color(0xFF81C784),
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.5.sp
+                  )
+                }
+              }
+            }
+          }
+        }
+        Spacer(modifier = Modifier.height(14.dp))
+      }
+    }
+  }
+
+  val priv = selectedPrivilege
+  if (priv != null) {
+    val unlockedForUser = activeVipLevel >= priv.minVipLevel
+    val toggleOn = vipExtras.privilegeToggles[priv.key] ?: false
+    val dailyReward = VipPrivilegeCatalog.dailyCoinsForLevel(activeVipLevel)
+    val canClaimDaily = priv.key == "DAILY_COINS" && vipExtras.canClaimDailyCoins(activeVipLevel, now)
+    val discountPct = VipPrivilegeCatalog.storeDiscountPercentForLevel(activeVipLevel.coerceAtLeast(selectedLevel))
+
+    AlertDialog(
+      onDismissRequest = { selectedPrivilege = null },
+      containerColor = tierTheme.cardMid,
+      title = {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          Text(priv.iconEmoji, fontSize = 24.sp)
+          Spacer(modifier = Modifier.width(8.dp))
+          Column {
+            Text(
+              priv.title,
+              color = if (unlockedForUser) VipTierThemes.PrivilegeGoldBright else VipTierThemes.PrivilegeSilverBright,
+              fontWeight = FontWeight.ExtraBold,
+              fontSize = 16.sp
+            )
+            Text(
+              text = if (unlockedForUser) "Unlocked on your VIP $activeVipLevel" else "Requires VIP ${priv.minVipLevel}+",
+              color = if (unlockedForUser) Color(0xFF81C784) else VipTierThemes.PrivilegeSilverMuted,
+              fontSize = 11.sp
+            )
+          }
+        }
+      },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          Text(priv.description, color = tierTheme.textSoft, fontSize = 13.sp, lineHeight = 18.sp)
+          if (priv.key == "STORE_DISCOUNT") {
+            Text("Discount at selected tier: $discountPct% off eligible decorations.", color = VipTierThemes.PrivilegeGoldBright, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+          }
+          if (priv.key == "DAILY_COINS") {
+            Text(
+              text = if (activeVipLevel in 1..7) {
+                "Your VIP $activeVipLevel daily reward: 🪙 ${String.format("%,d", dailyReward)}"
+              } else {
+                "Preview reward at VIP $selectedLevel: 🪙 ${String.format("%,d", VipPrivilegeCatalog.dailyCoinsForLevel(selectedLevel))} / day"
+              },
+              color = VipTierThemes.PrivilegeGoldBright,
+              fontWeight = FontWeight.Bold,
+              fontSize = 12.5.sp
+            )
+          }
+          if (priv.isToggleable && unlockedForUser) {
+            Row(
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+              modifier = Modifier.fillMaxWidth()
+            ) {
+              Text("Enable ${priv.title}", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+              Switch(
+                checked = toggleOn,
+                onCheckedChange = { enabled ->
+                  repository.vip.entitlements.setPrivilegeToggle(userId, priv.key, enabled, activeVipLevel)
+                    .onFailure { Toast.makeText(context, it.message ?: "Locked", Toast.LENGTH_SHORT).show() }
+                },
+                colors = SwitchDefaults.colors(checkedTrackColor = VipTierThemes.PrivilegeGoldRich, checkedThumbColor = tierTheme.bgDark)
+              )
+            }
+          }
+        }
+      },
+      confirmButton = {
+        if (priv.key == "DAILY_COINS" && unlockedForUser) {
+          Button(
+            onClick = {
+              coroutineScope.launch {
+                repository.vip.claimDailyVipCoins()
+                  .onSuccess { amt ->
+                    Toast.makeText(context, "Claimed 🪙 ${String.format("%,d", amt)} Daily VIP Coins!", Toast.LENGTH_LONG).show()
+                    selectedPrivilege = null
+                  }
+                  .onFailure { Toast.makeText(context, it.message ?: "Already claimed today", Toast.LENGTH_SHORT).show() }
+              }
+            },
+            enabled = canClaimDaily,
+            colors = ButtonDefaults.buttonColors(containerColor = VipTierThemes.PrivilegeGoldBright, contentColor = Color(0xFF241502)),
+            modifier = Modifier.testTag("vip_claim_daily_coins_button")
+          ) {
+            Text(if (canClaimDaily) "Claim Coins" else "Claimed Today", fontWeight = FontWeight.Bold)
+          }
+        } else {
+          TextButton(onClick = { selectedPrivilege = null }) {
+            Text("Close", color = tierTheme.accentBright, fontWeight = FontWeight.Bold)
+          }
+        }
+      },
+      dismissButton = {
+        if (priv.key == "DAILY_COINS" && unlockedForUser) {
+          TextButton(onClick = { selectedPrivilege = null }) { Text("Close", color = tierTheme.textSoft) }
+        }
+      }
+    )
+  }
+}
+
+@Composable
+private fun VipCenterTopBar(
+  tierTheme: VipTierVisualTheme,
+  onBackClick: () -> Unit,
+  onMyVipClick: () -> Unit,
+  onHelpClick: () -> Unit,
+  onHistoryClick: () -> Unit
+) {
+  Row(
+    verticalAlignment = Alignment.CenterVertically,
+    modifier = Modifier
+      .fillMaxWidth()
+      .height(52.dp)
+      .padding(horizontal = 4.dp)
+  ) {
+    IconButton(onClick = onBackClick, modifier = Modifier.testTag("vip_back_button")) {
+      Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = tierTheme.accentBright)
+    }
+
+    Text(
+      text = "VIP Center",
+      color = tierTheme.accentBright,
+      fontSize = 18.sp,
+      fontWeight = FontWeight.ExtraBold,
+      letterSpacing = 0.4.sp,
+      textAlign = TextAlign.Center,
+      modifier = Modifier.weight(1f)
+    )
+
+    Surface(
+      shape = RoundedCornerShape(14.dp),
+      color = tierTheme.pillBg.copy(alpha = 0.88f),
+      border = BorderStroke(0.9.dp, tierTheme.accentPrimary),
+      modifier = Modifier
+        .defaultMinSize(minHeight = 48.dp)
+        .clickable(onClick = onMyVipClick)
+        .testTag("vip_my_vip_button")
+        .wrapContentHeight(Alignment.CenterVertically)
+    ) {
+      Text(
+        text = "My VIP",
+        color = tierTheme.accentBright,
+        fontSize = 11.sp,
+        fontWeight = FontWeight.Bold,
+        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+      )
+    }
+
+    IconButton(onClick = onHelpClick, modifier = Modifier.testTag("vip_help_button")) {
+      Icon(Icons.AutoMirrored.Filled.HelpOutline, contentDescription = "VIP rules", tint = tierTheme.accentBright, modifier = Modifier.size(22.dp))
+    }
+
+    IconButton(onClick = onHistoryClick, modifier = Modifier.testTag("vip_history_button")) {
+      Icon(Icons.AutoMirrored.Filled.FormatListBulleted, contentDescription = "VIP history and alerts", tint = tierTheme.accentBright, modifier = Modifier.size(22.dp))
+    }
+  }
+}
+
+@Composable
+private fun VipTierTabRow(
+  selectedLevel: Int,
+  activeVipLevel: Int,
+  tierTheme: VipTierVisualTheme,
+  onSelectLevel: (Int) -> Unit
+) {
+  LazyRow(
+    horizontalArrangement = Arrangement.spacedBy(4.dp),
+    contentPadding = PaddingValues(horizontal = 12.dp),
+    modifier = Modifier
+      .fillMaxWidth()
+      .height(48.dp)
+  ) {
+    items((1..7).toList()) { lvl ->
+      val selected = selectedLevel == lvl
+      Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+        modifier = Modifier
+          .defaultMinSize(minWidth = 58.dp, minHeight = 48.dp)
+          .clickable { onSelectLevel(lvl) }
+          .padding(horizontal = 6.dp)
+          .testTag("vip_tier_tab_$lvl")
+      ) {
+        Text(
+          text = "VIP$lvl",
+          color = when {
+            selected -> tierTheme.accentBright
+            activeVipLevel == lvl -> tierTheme.accentPrimary
+            else -> Color(0xFF9C9E9F)
+          },
+          fontSize = if (selected) 15.sp else 13.5.sp,
+          fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium
+        )
+        Spacer(modifier = Modifier.height(5.dp))
+        Box(
+          modifier = Modifier
+            .width(if (selected) 34.dp else 0.dp)
+            .height(2.8.dp)
+            .clip(RoundedCornerShape(2.dp))
+            .background(
+              if (selected) Brush.horizontalGradient(listOf(Color.Transparent, tierTheme.accentBright, Color.Transparent))
+              else Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
+            )
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun VipDragonHeroStage(
+  level: Int,
+  tierTheme: VipTierVisualTheme,
+  tierName: String,
+  activeVipLevel: Int,
+  remainingDays: Long,
+  expiresAtText: String?,
+  balance: Long,
+  onWalletClick: () -> Unit
+) {
+  val inf = rememberInfiniteTransition(label = "vip_hero_fx")
+  val ringSpin by inf.animateFloat(0f, 360f, infiniteRepeatable(tween(14000, easing = LinearEasing)), "ringSpin")
+  val emberPhase by inf.animateFloat(0f, 1f, infiniteRepeatable(tween(4200, easing = LinearEasing)), "emberPhase")
+  val crestPulse by inf.animateFloat(0.96f, 1.04f, infiniteRepeatable(tween(2200, easing = FastOutSlowInEasing), RepeatMode.Reverse), "crestPulse")
+  val colorFilter = remember(level) { tierTheme.artworkColorFilter() }
+  val previewCrest = if (LocalInspectionMode.current) painterResource(R.drawable.img_vip_crest_medallion_1798206156095) else null
+
+  Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
+    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth().height(216.dp)) {
+      Canvas(modifier = Modifier.fillMaxSize()) {
+        val center = Offset(size.width / 2f, size.height / 2f)
+        val ringR = minOf(size.width, size.height) * 0.42f
+        drawCircle(
+          brush = Brush.radialGradient(
+            colors = listOf(tierTheme.accentPrimary.copy(alpha = 0.34f), tierTheme.accentDeep.copy(alpha = 0.16f), Color.Transparent),
+            center = center,
+            radius = ringR * 1.45f
+          ),
+          radius = ringR * 1.45f,
+          center = center
+        )
+        for (i in 0..13) {
+          val seed = i * 47.3f
+          val t = (emberPhase + (i / 14f)) % 1f
+          val x = size.width * (0.12f + ((seed % 76f) / 100f)) + sin(t * 6.28f + i).toFloat() * 14f
+          val y = size.height * (0.95f - t * 0.9f)
+          val alpha = (sin(t * 3.14f).toFloat() * 0.85f).coerceIn(0f, 0.85f)
+          drawCircle(
+            color = tierTheme.accentBright.copy(alpha = alpha),
+            radius = (1.8f + (i % 3) * 0.9f).dp.toPx(),
+            center = Offset(x, y)
+          )
+        }
+      }
+
+      Canvas(modifier = Modifier.size(176.dp).rotate(ringSpin)) {
+        drawCircle(
+          brush = Brush.sweepGradient(listOf(Color.Transparent, tierTheme.accentBright, tierTheme.accentPrimary, Color.Transparent, tierTheme.accentDeep)),
+          style = Stroke(width = 2.6.dp.toPx())
+        )
+        val r = size.minDimension / 2f
+        for (k in 0 until 8) {
+          val angle = k * 45.0 * (Math.PI / 180.0)
+          drawCircle(
+            color = tierTheme.accentBright.copy(alpha = 0.88f),
+            radius = 2.4.dp.toPx(),
+            center = Offset(
+              x = (size.width / 2f) + (cos(angle) * r).toFloat(),
+              y = (size.height / 2f) + (sin(angle) * r).toFloat()
+            )
+          )
+        }
+      }
+
+      AsyncImage(
+        model = R.drawable.img_vip_crest_medallion_1798206156095,
+        contentDescription = "VIP $level dragon crest",
+        placeholder = previewCrest,
+        error = previewCrest,
+        contentScale = ContentScale.Crop,
+        colorFilter = colorFilter,
+        modifier = Modifier
+          .size(134.dp)
+          .scale(crestPulse)
+          .clip(CircleShape)
+          .border(2.2.dp, Brush.verticalGradient(listOf(tierTheme.accentBright, tierTheme.accentDeep)), CircleShape)
+      )
+
+      Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = tierTheme.pillBg,
+        border = BorderStroke(1.2.dp, tierTheme.accentBright),
+        modifier = Modifier
+          .align(Alignment.BottomCenter)
+          .offset(y = (-8).dp)
+      ) {
+        Text(
+          text = "VIP $level",
+          color = tierTheme.accentBright,
+          fontSize = 13.sp,
+          fontWeight = FontWeight.Black,
+          letterSpacing = 1.2.sp,
+          modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+        )
+      }
+    }
+
+    Spacer(modifier = Modifier.height(6.dp))
+    Text(tierName, color = tierTheme.accentBright, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center)
+    Spacer(modifier = Modifier.height(6.dp))
+
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+      Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = tierTheme.pillBg.copy(alpha = 0.9f),
+        border = BorderStroke(0.8.dp, if (activeVipLevel in 1..7) tierTheme.accentBright else tierTheme.accentDeep)
+      ) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)) {
+          Icon(
+            imageVector = if (activeVipLevel in 1..7) Icons.Filled.CheckCircle else Icons.Filled.WorkspacePremium,
+            contentDescription = null,
+            tint = if (activeVipLevel in 1..7) Color(0xFF81C784) else tierTheme.accentPrimary,
+            modifier = Modifier.size(13.dp)
+          )
+          Spacer(modifier = Modifier.width(5.dp))
+          Text(
+            text = if (activeVipLevel in 1..7 && expiresAtText != null) "VIP$activeVipLevel • ${remainingDays}d left" else "Not Active",
+            color = tierTheme.textSoft,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold
+          )
+        }
+      }
+
+      Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = tierTheme.pillBg.copy(alpha = 0.9f),
+        border = BorderStroke(0.8.dp, tierTheme.accentPrimary),
+        modifier = Modifier
+          .defaultMinSize(minHeight = 48.dp)
+          .clickable(onClick = onWalletClick)
+          .wrapContentHeight(Alignment.CenterVertically)
+          .testTag("vip_balance_chip")
+      ) {
+        Text(
+          text = "🪙 ${String.format("%,d", balance)}",
+          color = tierTheme.accentBright,
+          fontSize = 11.5.sp,
+          fontWeight = FontWeight.ExtraBold,
+          modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun VipOrnateSectionDivider(title: String, tierTheme: VipTierVisualTheme) {
+  Row(
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.Center,
+    modifier = Modifier
+      .fillMaxWidth()
+      .padding(top = 6.dp, bottom = 2.dp)
+  ) {
+    Box(modifier = Modifier.weight(1f).height(1.dp).background(Brush.horizontalGradient(listOf(Color.Transparent, tierTheme.accentPrimary))))
+    Text("  ✦  ", color = tierTheme.accentBright, fontSize = 11.sp)
+    Text(title, color = tierTheme.accentBright, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.6.sp)
+    Text("  ✦  ", color = tierTheme.accentBright, fontSize = 11.sp)
+    Box(modifier = Modifier.weight(1f).height(1.dp).background(Brush.horizontalGradient(listOf(tierTheme.accentPrimary, Color.Transparent))))
+  }
+}
+
+@Composable
+private fun VipExclusiveOutfitGrid(
+  selectedLevel: Int,
+  tierTheme: VipTierVisualTheme,
+  levelConfig: VipLevelConfigEntity?,
+  currentUser: UserEntity?,
+  onItemClick: (VipOutfitCategory) -> Unit
+) {
+  val rows = remember { VipOutfitCategory.ordered.chunked(3) }
+  Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+    rows.forEach { rowItems ->
+      Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+        rowItems.forEach { category ->
+          VipOutfitGridCard(
+            category = category,
+            selectedLevel = selectedLevel,
+            tierTheme = tierTheme,
+            levelConfig = levelConfig,
+            userAvatarUrl = currentUser?.avatarUrl,
+            onClick = { onItemClick(category) },
+            modifier = Modifier.weight(1f)
+          )
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun VipOutfitGridCard(
+  category: VipOutfitCategory,
+  selectedLevel: Int,
+  tierTheme: VipTierVisualTheme,
+  levelConfig: VipLevelConfigEntity?,
+  userAvatarUrl: String?,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier
+) {
+  val colorFilter = remember(selectedLevel) { tierTheme.artworkColorFilter() }
+  val previewCrest = if (LocalInspectionMode.current) painterResource(R.drawable.img_vip_crest_medallion_1798206156095) else null
+  val previewRide = if (LocalInspectionMode.current) painterResource(R.drawable.img_vip_ride_dragon_1798206155660) else null
+  val previewBg = if (LocalInspectionMode.current) painterResource(R.drawable.img_vip_dragon_bg_1798206154796) else null
+
+  Surface(
+    shape = RoundedCornerShape(14.dp),
+    color = Color.Transparent,
+    border = BorderStroke(1.dp, Brush.verticalGradient(listOf(tierTheme.accentBright.copy(alpha = 0.85f), tierTheme.accentDeep))),
+    modifier = modifier
+      .height(114.dp)
+      .clip(RoundedCornerShape(14.dp))
+      .clickable(onClick = onClick)
+      .testTag("vip_outfit_item_${category.name.lowercase()}")
+  ) {
+    Box(
+      modifier = Modifier
+        .fillMaxSize()
+        .background(Brush.verticalGradient(listOf(tierTheme.cardTop.copy(alpha = 0.85f), tierTheme.cardMid, tierTheme.cardBottom)))
+    ) {
+      Canvas(modifier = Modifier.fillMaxSize()) {
+        val c = 10.dp.toPx()
+        val p = 4.dp.toPx()
+        val stroke = Stroke(width = 1.2.dp.toPx())
+        val path = Path().apply {
+          moveTo(p, p + c); lineTo(p, p); lineTo(p + c, p)
+          moveTo(size.width - p - c, p); lineTo(size.width - p, p); lineTo(size.width - p, p + c)
+          moveTo(p, size.height - p - c); lineTo(p, size.height - p); lineTo(p + c, size.height - p)
+          moveTo(size.width - p - c, size.height - p); lineTo(size.width - p, size.height - p); lineTo(size.width - p, size.height - p - c)
+        }
+        drawPath(path, color = tierTheme.accentBright.copy(alpha = 0.58f), style = stroke)
+      }
+
+      Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 10.dp)
+      ) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth().weight(1f)) {
+          when (category) {
+            VipOutfitCategory.HIGHLIGHT_NAME -> {
+              Surface(shape = RoundedCornerShape(10.dp), color = tierTheme.pillBg, border = BorderStroke(0.9.dp, tierTheme.accentBright)) {
+                Text("MILO VIP", color = tierTheme.accentBright, fontSize = 10.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+              }
+            }
+            VipOutfitCategory.BADGE -> {
+              val customUrl = levelConfig?.badgeIconUrl.orEmpty()
+              if (customUrl.isNotBlank()) {
+                LivoMediaImage(model = customUrl, contentDescription = "VIP Badge", contentScale = ContentScale.Fit, modifier = Modifier.size(48.dp))
+              } else {
+                AsyncImage(
+                  model = R.drawable.img_vip_crest_medallion_1798206156095,
+                  contentDescription = "VIP Badge",
+                  placeholder = previewCrest,
+                  error = previewCrest,
+                  contentScale = ContentScale.Crop,
+                  colorFilter = colorFilter,
+                  modifier = Modifier.size(48.dp).clip(CircleShape).border(1.2.dp, tierTheme.accentBright, CircleShape)
+                )
+              }
+            }
+            VipOutfitCategory.AVATAR_FRAME -> {
+              UserAvatar(photoUrl = userAvatarUrl, equippedFrameId = "vip_frame_$selectedLevel", size = 46.dp)
+            }
+            VipOutfitCategory.PROFILE_CARD -> {
+              AsyncImage(
+                model = R.drawable.img_vip_dragon_bg_1798206154796,
+                contentDescription = "VIP Profile Card",
+                placeholder = previewBg,
+                error = previewBg,
+                contentScale = ContentScale.Crop,
+                colorFilter = colorFilter,
+                modifier = Modifier.fillMaxWidth(0.86f).height(40.dp).clip(RoundedCornerShape(8.dp)).border(1.dp, tierTheme.accentBright, RoundedCornerShape(8.dp))
+              )
+            }
+            VipOutfitCategory.CHAT_BUBBLE -> {
+              Surface(
+                shape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp, bottomEnd = 12.dp, bottomStart = 3.dp),
+                color = tierTheme.cardTop,
+                border = BorderStroke(1.dp, tierTheme.accentBright)
+              ) {
+                Text("Hi! •••", color = tierTheme.accentBright, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+              }
+            }
+            VipOutfitCategory.TAG -> {
+              Surface(shape = RoundedCornerShape(10.dp), color = tierTheme.accentDeep, border = BorderStroke(1.dp, tierTheme.accentBright)) {
+                Text("👑 VIP$selectedLevel", color = tierTheme.accentBright, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+              }
+            }
+            VipOutfitCategory.ENTRANCE -> {
+              Surface(shape = RoundedCornerShape(10.dp), color = Color.Transparent, border = BorderStroke(0.9.dp, tierTheme.accentBright), modifier = Modifier.fillMaxWidth(0.92f)) {
+                Box(
+                  contentAlignment = Alignment.Center,
+                  modifier = Modifier.background(Brush.horizontalGradient(listOf(tierTheme.accentDeep, tierTheme.cardMid))).padding(horizontal = 6.dp, vertical = 7.dp)
+                ) {
+                  Text("✨ Welcome", color = tierTheme.accentBright, fontSize = 9.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                }
+              }
+            }
+            VipOutfitCategory.VOICE_WAVE -> {
+              Box(contentAlignment = Alignment.Center, modifier = Modifier.size(50.dp)) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                  drawCircle(color = tierTheme.accentBright.copy(alpha = 0.4f), style = Stroke(1.5.dp.toPx()))
+                  drawCircle(color = tierTheme.accentPrimary.copy(alpha = 0.8f), radius = size.minDimension * 0.36f, style = Stroke(1.8.dp.toPx()))
+                }
+                Text("🎙️", fontSize = 16.sp)
+              }
+            }
+            VipOutfitCategory.RIDE -> {
+              AsyncImage(
+                model = R.drawable.img_vip_ride_dragon_1798206155660,
+                contentDescription = "VIP Ride",
+                placeholder = previewRide,
+                error = previewRide,
+                contentScale = ContentScale.Crop,
+                colorFilter = colorFilter,
+                modifier = Modifier.size(width = 62.dp, height = 46.dp).clip(RoundedCornerShape(8.dp)).border(1.dp, tierTheme.accentBright, RoundedCornerShape(8.dp))
+              )
+            }
+          }
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+          text = category.displayName,
+          color = tierTheme.accentBright,
+          fontSize = 10.5.sp,
+          fontWeight = FontWeight.Bold,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+          textAlign = TextAlign.Center
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun VipPrivilegesGrid(
+  selectedLevel: Int,
+  activeVipLevel: Int,
+  vipExtras: UserVipExtras,
+  onPrivilegeClick: (VipPrivilegeSpec) -> Unit
+) {
+  val rows = remember { VipPrivilegeCatalog.all.chunked(3) }
+  Column(verticalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.fillMaxWidth()) {
+    rows.forEach { rowSpecs ->
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+        rowSpecs.forEach { spec ->
+          val unlockedAtSelectedTier = selectedLevel >= spec.minVipLevel
+          val ownedByUser = activeVipLevel >= spec.minVipLevel
+          val toggleOn = spec.isToggleable && ownedByUser && (vipExtras.privilegeToggles[spec.key] ?: false)
+          VipPrivilegeEmblem(
+            spec = spec,
+            isGold = unlockedAtSelectedTier,
+            isOwned = ownedByUser,
+            isToggleOn = toggleOn,
+            onClick = { onPrivilegeClick(spec) },
+            modifier = Modifier.weight(1f)
+          )
+        }
+        repeat(3 - rowSpecs.size) { Spacer(modifier = Modifier.weight(1f)) }
+      }
+    }
+  }
+}
+
+@Composable
+private fun VipPrivilegeEmblem(
+  spec: VipPrivilegeSpec,
+  isGold: Boolean,
+  isOwned: Boolean,
+  isToggleOn: Boolean,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier
+) {
+  // Exact video pattern: unlocked privileges ALWAYS glow metallic gold; locked ones render sleek metallic silver!
+  val ringColor = if (isGold) VipTierThemes.PrivilegeGoldBright else VipTierThemes.PrivilegeSilverMuted
+  val bgStart = if (isGold) Color(0xFF4A310B) else VipTierThemes.PrivilegeSilverBg
+  val bgEnd = if (isGold) Color(0xFF1A1105) else Color(0xFF111317)
+  val labelColor = if (isGold) Color(0xFFEBDAB8) else VipTierThemes.PrivilegeSilverBright.copy(alpha = 0.65f)
+
+  Column(
+    horizontalAlignment = Alignment.CenterHorizontally,
+    modifier = modifier
+      .defaultMinSize(minHeight = 48.dp)
+      .clip(RoundedCornerShape(14.dp))
+      .clickable(onClick = onClick)
+      .padding(vertical = 4.dp, horizontal = 2.dp)
+      .testTag("vip_privilege_${spec.key.lowercase()}")
+  ) {
+    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(66.dp)) {
+      Canvas(modifier = Modifier.fillMaxSize()) {
+        drawCircle(brush = Brush.radialGradient(listOf(bgStart, bgEnd)), radius = size.minDimension * 0.44f)
+        drawCircle(color = ringColor, radius = size.minDimension * 0.46f, style = Stroke(width = 1.8.dp.toPx()))
+        drawCircle(color = ringColor.copy(alpha = 0.45f), radius = size.minDimension * 0.39f, style = Stroke(width = 1.dp.toPx()))
+      }
+      Text(spec.iconEmoji, fontSize = 24.sp, modifier = Modifier.alpha(if (isGold) 1f else 0.42f))
+      if (!isGold) {
+        Surface(
+          shape = CircleShape,
+          color = Color.Black.copy(alpha = 0.78f),
+          border = BorderStroke(0.7.dp, VipTierThemes.PrivilegeSilverMuted),
+          modifier = Modifier.align(Alignment.BottomEnd).size(20.dp)
+        ) {
+          Box(contentAlignment = Alignment.Center) {
+            Icon(Icons.Filled.Lock, contentDescription = "Locked", tint = VipTierThemes.PrivilegeSilverBright, modifier = Modifier.size(11.dp))
+          }
+        }
+      } else if (isToggleOn || (spec.key == "DAILY_COINS" && isOwned)) {
+        Surface(
+          shape = CircleShape,
+          color = Color(0xFF1A3A1E),
+          border = BorderStroke(0.8.dp, Color(0xFF81C784)),
+          modifier = Modifier.align(Alignment.BottomEnd).size(18.dp)
+        ) {
+          Box(contentAlignment = Alignment.Center) {
+            Icon(Icons.Filled.CheckCircle, contentDescription = "Active", tint = Color(0xFF81C784), modifier = Modifier.size(12.dp))
+          }
+        }
+      }
+    }
+    Spacer(modifier = Modifier.height(6.dp))
+    Text(
+      text = spec.title,
+      color = labelColor,
+      fontSize = 10.5.sp,
+      fontWeight = if (isGold) FontWeight.Bold else FontWeight.Medium,
+      textAlign = TextAlign.Center,
+      maxLines = 2,
+      lineHeight = 12.5.sp,
+      overflow = TextOverflow.Ellipsis
+    )
+    Text(
+      text = if (isGold) "VIP${spec.minVipLevel}+" else "Unlock VIP${spec.minVipLevel}",
+      color = if (isGold) VipTierThemes.PrivilegeGoldRich else VipTierThemes.PrivilegeSilverMuted,
+      fontSize = 9.sp,
+      fontWeight = FontWeight.SemiBold
+    )
+  }
+}
+
+@Composable
+private fun VipStickyBottomDock(
+  tierTheme: VipTierVisualTheme,
+  levelPackages: List<VipPackageEntity>,
+  selectedDuration: Int,
+  grossCoins: Long,
+  renewalCoins: Long,
+  netCoins: Long,
+  proratedCredit: Long,
+  balance: Long,
+  isSameActiveTier: Boolean,
+  isDowngrade: Boolean,
+  isProcessing: Boolean,
+  canPurchase: Boolean,
+  onSelectDuration: (Int) -> Unit,
+  onWalletClick: () -> Unit,
+  onGiveClick: () -> Unit,
+  onPurchaseClick: () -> Unit
+) {
+  Surface(
+    color = tierTheme.bgDark.copy(alpha = 0.96f),
+    shadowElevation = 12.dp,
+    modifier = Modifier.fillMaxWidth()
+  ) {
+    Column(
+      horizontalAlignment = Alignment.CenterHorizontally,
+      modifier = Modifier
+        .fillMaxWidth()
+        .border(BorderStroke(0.6.dp, tierTheme.accentDeep.copy(alpha = 0.6f)))
+        .navigationBarsPadding()
+        .padding(horizontal = 14.dp, vertical = 10.dp)
+    ) {
+      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center, modifier = Modifier.fillMaxWidth()) {
+        Text(
+          text = if (proratedCredit > 0L) {
+            "Upgrade credit applied: -🪙 ${String.format("%,d", proratedCredit)}"
+          } else {
+            "Renewal price: 🪙 ${String.format("%,d", renewalCoins)}/${selectedDuration}days"
+          },
+          color = if (proratedCredit > 0L) Color(0xFF81C784) else tierTheme.textSoft,
+          fontSize = 11.sp,
+          fontWeight = FontWeight.SemiBold
+        )
+      }
+
+      Spacer(modifier = Modifier.height(7.dp))
+
+      if (levelPackages.isNotEmpty()) {
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+          items(levelPackages, key = { it.id }) { pkg ->
+            val selected = pkg.durationDays == selectedDuration
+            Surface(
+              shape = RoundedCornerShape(10.dp),
+              color = if (selected) tierTheme.cardTop else tierTheme.pillBg,
+              border = BorderStroke(0.9.dp, if (selected) tierTheme.accentBright else tierTheme.accentDeep.copy(alpha = 0.55f)),
+              modifier = Modifier
+                .defaultMinSize(minHeight = 48.dp)
+                .clickable { onSelectDuration(pkg.durationDays) }
+                .testTag("vip_duration_${pkg.durationDays}")
+                .wrapContentHeight(Alignment.CenterVertically)
+            ) {
+              Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                Text("${pkg.durationDays}d", color = if (selected) tierTheme.accentBright else tierTheme.textSoft, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                if (pkg.discountPercent > 0) {
+                  Spacer(modifier = Modifier.width(4.dp))
+                  Text("-${pkg.discountPercent}%", color = Color(0xFF81C784), fontSize = 9.5.sp, fontWeight = FontWeight.ExtraBold)
+                }
+              }
+            }
+          }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+      }
+
+      // Main tier-themed rounded capsule bar: price | Give | Purchase
+      Surface(
+        shape = RoundedCornerShape(28.dp),
+        color = tierTheme.pillBg,
+        border = BorderStroke(1.3.dp, tierTheme.accentBright),
+        modifier = Modifier.fillMaxWidth().height(52.dp)
+      ) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxSize()) {
+          Column(
+            horizontalAlignment = Alignment.Start,
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier
+              .weight(1.1f)
+              .fillMaxHeight()
+              .clickable(onClick = onWalletClick)
+              .padding(start = 16.dp, end = 8.dp)
+          ) {
+            Text("🪙 ${String.format("%,d", netCoins)}", color = tierTheme.accentBright, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+            Text("/ ${selectedDuration} days", color = tierTheme.textSoft, fontSize = 10.sp, maxLines = 1)
+          }
+
+          Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+              .fillMaxHeight()
+              .width(78.dp)
+              .background(tierTheme.cardTop)
+              .clickable(enabled = !isProcessing && canPurchase, onClick = onGiveClick)
+              .testTag("vip_give_button")
+          ) {
+            Text("Give", color = tierTheme.accentBright, fontSize = 13.5.sp, fontWeight = FontWeight.ExtraBold)
+          }
+
+          Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+              .fillMaxHeight()
+              .width(108.dp)
+              .background(
+                Brush.horizontalGradient(
+                  if (canPurchase && !isDowngrade) listOf(tierTheme.buttonStart, tierTheme.buttonMid, tierTheme.buttonEnd)
+                  else listOf(Color(0xFF4B5563), Color(0xFF374151))
+                )
+              )
+              .clickable(enabled = !isProcessing, onClick = onPurchaseClick)
+              .testTag("vip_purchase_button")
+          ) {
+            if (isProcessing) {
+              CircularProgressIndicator(strokeWidth = 2.dp, color = tierTheme.buttonText, modifier = Modifier.size(18.dp))
+            } else {
+              Text(
+                text = when {
+                  isDowngrade -> "Higher"
+                  isSameActiveTier -> "Renew"
+                  else -> "Purchase"
+                },
+                color = if (canPurchase && !isDowngrade) tierTheme.buttonText else Color(0xFFE5E7EB),
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.ExtraBold
+              )
+            }
+          }
+        }
+      }
+
+      Spacer(modifier = Modifier.height(5.dp))
+      Text(
+        text = if (balance < netCoins) {
+          "Insufficient balance • Tap price to recharge  |  Gifts are not eligible for renewal discount"
+        } else {
+          "Gifts are not eligible for renewal discount"
+        },
+        color = if (balance < netCoins) Color(0xFFFFB74D) else tierTheme.textSoft.copy(alpha = 0.72f),
+        fontSize = 10.sp,
+        textAlign = TextAlign.Center,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis
+      )
     }
   }
 }

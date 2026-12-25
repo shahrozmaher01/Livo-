@@ -73,6 +73,7 @@ fun BackpackScreen(
   var selectedTab by remember { mutableStateOf(0) }
   var previewItem by remember { mutableStateOf<BackpackDisplayItem?>(null) }
   var previewRoleItem by remember { mutableStateOf<com.example.data.model.RoleAssetInventoryEntity?>(null) }
+  var previewVipOverlay by remember { mutableStateOf<Pair<com.example.data.repository.VipOutfitCategory, Int>?>(null) }
   var deleteTarget by remember { mutableStateOf<PendingBackpackDelete?>(null) }
 
   val now = System.currentTimeMillis()
@@ -85,6 +86,20 @@ fun BackpackScreen(
 
   val ownedValid = remember(userDecorations, now) {
     userDecorations.filter { it.expiresAt <= 0L || it.expiresAt > now }
+  }
+  val vipExtras by repository.vip.entitlements.observeExtras(userId)
+    .collectAsState(initial = com.example.data.repository.UserVipExtras())
+  val activeVipInventory = remember(vipInventory, now) {
+    vipInventory
+      .filter {
+        it.expiresAt == com.example.data.repository.VipEntitlementRepository.PERMANENT_EXPIRES_AT ||
+          it.expiresAt <= 0L ||
+          it.expiresAt > now
+      }
+      .sortedWith(
+        compareByDescending<com.example.data.model.VipInventoryEntity> { it.vipLevel }
+          .thenBy { com.example.data.repository.VipOutfitCategory.fromInventoryCategory(it.itemCategory)?.sortOrder ?: 99 }
+      )
   }
 
   // Complete My Bubbles list (owned/received/gifted/role-assigned, including expired status so users see expiry clearly)
@@ -141,16 +156,23 @@ fun BackpackScreen(
 
   val tabs = remember {
     listOf(
-      "ENTRY_EFFECT" to "Entry Effects",
       "FRAME" to "Frames",
-      "BUBBLE" to "My Bubbles",
+      "BUBBLE" to "Bubbles",
+      "BADGE" to "Badges",
+      "HIGHLIGHT_NAME" to "Highlight Names",
+      "TAG" to "Tags",
       "PROFILE_CARD" to "Profile Cards",
-      "FLOATING_SCREEN" to "Floating Screens",
-      "SOUND_WAVE" to "Sound Waves",
-      "BADGE" to "Badges"
+      "ENTRY_EFFECT" to "Entrance Effects",
+      "SOUND_WAVE" to "Voice Waves",
+      "RIDE" to "Rides",
+      "ANIMATED_AVATAR" to "Animated Avatars",
+      "BACKGROUND" to "Exclusive Backgrounds",
+      "EXCLUSIVE_GIFT" to "Exclusive Gifts",
+      "VIP_ITEMS" to "VIP Items"
     )
   }
 
+  val vipLevelsList by repository.vip.observeVipLevels().collectAsState(initial = emptyList())
   val currentTabType = tabs.getOrElse(selectedTab) { tabs.first() }.first
   val tabItems = remember(ownedValid, userBadges, catalogMap, currentTabType, currentUser) {
     val fromDecorations = ownedValid.filter { it.assetType == currentTabType }.map { own ->
@@ -271,18 +293,25 @@ fun BackpackScreen(
         }
       }
 
-      val activeVipInventory = remember(vipInventory, now) {
-        vipInventory.filter { it.expiresAt > now }
-      }
       if (activeVipInventory.isNotEmpty()) {
         Spacer(modifier = Modifier.height(10.dp))
-        Text(
-          text = "VIP Unlocked Items",
-          color = LivoGold,
-          fontWeight = FontWeight.Bold,
-          fontSize = 13.sp,
-          modifier = Modifier.align(Alignment.Start)
-        )
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Text(
+            text = "VIP Exclusive Outfit (${activeVipInventory.size})",
+            color = LivoGold,
+            fontWeight = FontWeight.Bold,
+            fontSize = 13.sp
+          )
+          Text(
+            text = "Tap to equip / unequip",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 10.sp
+          )
+        }
         Spacer(modifier = Modifier.height(6.dp))
         LazyRow(
           horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -290,16 +319,24 @@ fun BackpackScreen(
         ) {
           rowItems(activeVipInventory, key = { it.itemId }) { vipItem ->
             val daysLeft = ((vipItem.expiresAt - now) / 86_400_000L).coerceAtLeast(0L)
-            val isActive = vipItem.isEquipped
+            val outfitCat = com.example.data.repository.VipOutfitCategory.fromInventoryCategory(vipItem.itemCategory)
+            val isActive = when (vipItem.itemCategory) {
+              "VIP_FRAME" -> currentUser?.equippedFrameId == vipItem.itemId
+              "VIP_ENTRANCE" -> currentUser?.equippedEntryEffectId == vipItem.itemId
+              "VIP_CHAT_BUBBLE" -> currentUser?.chatBubbleId == vipItem.itemId
+              "VIP_PROFILE_CARD" -> currentUser?.equippedProfileCardId == vipItem.itemId
+              else -> if (outfitCat != null) vipExtras.equippedIdFor(outfitCat) == vipItem.itemId else vipItem.isEquipped
+            }
             Card(
               shape = RoundedCornerShape(12.dp),
               colors = CardDefaults.cardColors(
-                containerColor = if (isActive) LivoViolet.copy(alpha = 0.22f) else themeState.cardColor
+                containerColor = if (isActive) Color(0xFF3E2A0B) else Color(0xFF1D1508)
               ),
-              border = if (isActive) BorderStroke(1.2.dp, LivoGold) else BorderStroke(0.6.dp, themeState.borderColor),
+              border = if (isActive) BorderStroke(1.4.dp, Color(0xFFFFD66B)) else BorderStroke(0.8.dp, Color(0xFF8C6928)),
               modifier = Modifier
-                .width(136.dp)
+                .width(142.dp)
                 .defaultMinSize(minHeight = 48.dp)
+                .testTag("backpack_vip_item_${vipItem.itemId}")
                 .clickable {
                   coroutineScope.launch {
                     val res = if (isActive) {
@@ -316,15 +353,45 @@ fun BackpackScreen(
                   }
                 }
             ) {
-              Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(10.dp)) {
+              Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .padding(10.dp)
+              ) {
+                Surface(
+                  shape = RoundedCornerShape(6.dp),
+                  color = Color(0xFF5A3E12).copy(alpha = 0.7f)
+                ) {
+                  Text(
+                    text = outfitCat?.displayName ?: vipItem.itemCategory.removePrefix("VIP_"),
+                    color = Color(0xFFFFE599),
+                    fontSize = 8.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                  )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
                 Text(vipItem.previewEmoji, fontSize = 22.sp)
                 Spacer(modifier = Modifier.height(4.dp))
-                Text(vipItem.itemName, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 11.sp, maxLines = 1)
                 Text(
-                  text = if (isActive) "Equipped • Unequip" else "${daysLeft}d left • Equip",
-                  color = if (isActive) LivoGold else SpeakingGreen,
+                  text = vipItem.itemName,
+                  color = Color(0xFFFFF3CC),
+                  fontWeight = FontWeight.Bold,
+                  fontSize = 10.5.sp,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                  textAlign = TextAlign.Center
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                  text = if (isActive) "Equipped • Tap Off" else "${daysLeft}d left • Equip",
+                  color = if (isActive) Color(0xFFFFD66B) else SpeakingGreen,
                   fontSize = 9.sp,
-                  fontWeight = FontWeight.SemiBold
+                  fontWeight = FontWeight.SemiBold,
+                  maxLines = 1
                 )
               }
             }
@@ -416,8 +483,137 @@ fun BackpackScreen(
 
       Spacer(modifier = Modifier.height(12.dp))
 
-      if (currentTabType == "BUBBLE") {
-        if (myBubbleItems.isEmpty()) {
+      val matchingVipForTab = remember(activeVipInventory, currentTabType) {
+        when (currentTabType) {
+          "VIP_ITEMS" -> activeVipInventory
+          "FRAME" -> activeVipInventory.filter { it.itemCategory == "VIP_FRAME" }
+          "BUBBLE" -> activeVipInventory.filter { it.itemCategory == "VIP_CHAT_BUBBLE" }
+          "BADGE" -> activeVipInventory.filter { it.itemCategory == "VIP_BADGE" }
+          "HIGHLIGHT_NAME" -> activeVipInventory.filter { it.itemCategory == "VIP_HIGHLIGHT_NAME" }
+          "TAG" -> activeVipInventory.filter { it.itemCategory == "VIP_TAG" }
+          "PROFILE_CARD" -> activeVipInventory.filter { it.itemCategory == "VIP_PROFILE_CARD" }
+          "ENTRY_EFFECT" -> activeVipInventory.filter { it.itemCategory == "VIP_ENTRANCE" }
+          "SOUND_WAVE" -> activeVipInventory.filter { it.itemCategory == "VIP_VOICE_WAVE" }
+          "RIDE" -> activeVipInventory.filter { it.itemCategory == "VIP_RIDE" }
+          else -> emptyList()
+        }
+      }
+
+      if (currentTabType == "VIP_ITEMS") {
+        if (activeVipInventory.isEmpty()) {
+          Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+              .fillMaxWidth()
+              .weight(1f)
+          ) {
+            EmptyStateView(
+              icon = Icons.Default.Backpack,
+              title = "No VIP Items Yet",
+              description = "Purchase or receive VIP to unlock exclusive frames, badges, cards, rides, voice waves, and more."
+            )
+          }
+        } else {
+          LazyVerticalGrid(
+            columns = GridCells.Fixed(2),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier
+              .fillMaxWidth()
+              .weight(1f)
+              .testTag("backpack_vip_items_grid")
+          ) {
+            items(activeVipInventory, key = { it.itemId }) { vipItem ->
+              val outfitCat = com.example.data.repository.VipOutfitCategory.fromInventoryCategory(vipItem.itemCategory)
+              val isPermanent = vipItem.expiresAt == com.example.data.repository.VipEntitlementRepository.PERMANENT_EXPIRES_AT || vipItem.expiresAt <= 0L
+              val isActive = when (vipItem.itemCategory) {
+                "VIP_FRAME" -> currentUser?.equippedFrameId == vipItem.itemId
+                "VIP_ENTRANCE" -> currentUser?.equippedEntryEffectId == vipItem.itemId
+                "VIP_CHAT_BUBBLE" -> currentUser?.chatBubbleId == vipItem.itemId
+                "VIP_PROFILE_CARD" -> currentUser?.equippedProfileCardId == vipItem.itemId
+                else -> if (outfitCat != null) vipExtras.equippedIdFor(outfitCat) == vipItem.itemId else vipItem.isEquipped
+              }
+              val tierTheme = com.example.ui.screens.vip.VipTierThemes.forLevel(vipItem.vipLevel)
+              val expiryLabel = if (isPermanent) {
+                "Permanent"
+              } else {
+                val fmt = SimpleDateFormat("MMM dd, yyyy", Locale.getDefault())
+                "Exp: ${fmt.format(Date(vipItem.expiresAt))}"
+              }
+              Card(
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = tierTheme.cardMid),
+                border = BorderStroke(if (isActive) 1.5.dp else 0.9.dp, if (isActive) tierTheme.accentBright else tierTheme.accentDeep),
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .testTag("backpack_vip_grid_item_${vipItem.itemId}")
+              ) {
+                Column(
+                  horizontalAlignment = Alignment.CenterHorizontally,
+                  modifier = Modifier.fillMaxWidth().padding(10.dp)
+                ) {
+                  Row(
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                  ) {
+                    Surface(shape = RoundedCornerShape(6.dp), color = tierTheme.cardTop) {
+                      Text("VIP${vipItem.vipLevel}", color = tierTheme.accentBright, fontSize = 9.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                    }
+                    Surface(shape = RoundedCornerShape(6.dp), color = if (isActive) Color(0xFF14532D) else Color(0xFF1E293B)) {
+                      Text(if (isActive) "Equipped" else "Owned", color = if (isActive) Color(0xFF86EFAC) else Color(0xFFCBD5E1), fontSize = 9.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                    }
+                  }
+                  Spacer(modifier = Modifier.height(8.dp))
+                  Text(vipItem.previewEmoji, fontSize = 28.sp)
+                  Spacer(modifier = Modifier.height(6.dp))
+                  Text(vipItem.itemName, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+                  Text(outfitCat?.displayName ?: vipItem.itemCategory.removePrefix("VIP_"), color = tierTheme.accentBright, fontSize = 9.5.sp, maxLines = 1)
+                  Text(expiryLabel, color = if (isPermanent) Color(0xFF86EFAC) else tierTheme.textSoft.copy(alpha = 0.8f), fontSize = 9.sp, maxLines = 1)
+                  Spacer(modifier = Modifier.height(8.dp))
+                  Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                      onClick = {
+                        if (outfitCat != null) previewVipOverlay = outfitCat to vipItem.vipLevel
+                      },
+                      contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                      border = BorderStroke(0.8.dp, tierTheme.accentPrimary),
+                      modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
+                    ) {
+                      Text("Preview", color = tierTheme.accentBright, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
+                    Button(
+                      onClick = {
+                        coroutineScope.launch {
+                          val res = if (isActive) {
+                            repository.vip.unequipVipInventoryItem(vipItem.itemId)
+                          } else {
+                            repository.vip.equipVipInventoryItem(vipItem.itemId)
+                          }
+                          res.onSuccess {
+                            Toast.makeText(context, "${if (isActive) "Unequipped" else "Wearing"} ${vipItem.itemName}", Toast.LENGTH_SHORT).show()
+                          }.onFailure { err ->
+                            Toast.makeText(context, err.message ?: "Action failed", Toast.LENGTH_SHORT).show()
+                          }
+                        }
+                      },
+                      contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                      colors = ButtonDefaults.buttonColors(
+                        containerColor = if (isActive) Color(0xFF475569) else tierTheme.accentPrimary,
+                        contentColor = if (isActive) Color.White else tierTheme.buttonText
+                      ),
+                      modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
+                    ) {
+                      Text(if (isActive) "Unequip" else "Wear", fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      } else if (currentTabType == "BUBBLE") {
+        if (myBubbleItems.isEmpty() && matchingVipForTab.isEmpty()) {
           Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
@@ -438,6 +634,43 @@ fun BackpackScreen(
               .weight(1f)
               .testTag("backpack_my_bubbles_list")
           ) {
+            colItems(matchingVipForTab, key = { "vip_${it.itemId}" }) { vipBubble ->
+              val isEquipped = currentUser?.chatBubbleId == vipBubble.itemId
+              val tierTheme = com.example.ui.screens.vip.VipTierThemes.forLevel(vipBubble.vipLevel)
+              Card(
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = tierTheme.cardMid),
+                border = BorderStroke(if (isEquipped) 1.4.dp else 0.8.dp, if (isEquipped) tierTheme.accentBright else tierTheme.accentDeep),
+                modifier = Modifier.fillMaxWidth()
+              ) {
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  modifier = Modifier.fillMaxWidth().padding(12.dp)
+                ) {
+                  Column(modifier = Modifier.weight(1f)) {
+                    Text("${vipBubble.previewEmoji} ${vipBubble.itemName}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Text("VIP${vipBubble.vipLevel} • ${if (isEquipped) "Equipped" else "Owned"}", color = tierTheme.accentBright, fontSize = 11.sp)
+                  }
+                  Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(
+                      onClick = { previewVipOverlay = com.example.data.repository.VipOutfitCategory.CHAT_BUBBLE to vipBubble.vipLevel },
+                      modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                    ) { Text("Preview", color = tierTheme.accentBright, fontSize = 11.sp) }
+                    Button(
+                      onClick = {
+                        coroutineScope.launch {
+                          if (isEquipped) repository.vip.unequipVipInventoryItem(vipBubble.itemId)
+                          else repository.vip.equipVipInventoryItem(vipBubble.itemId)
+                        }
+                      },
+                      colors = ButtonDefaults.buttonColors(containerColor = tierTheme.accentPrimary, contentColor = tierTheme.buttonText),
+                      modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                    ) { Text(if (isEquipped) "Unequip" else "Wear", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                  }
+                }
+              }
+            }
             colItems(myBubbleItems, key = { it.assetId }) { bItem ->
               MyBubbleBackpackCard(
                 item = bItem,
@@ -485,7 +718,7 @@ fun BackpackScreen(
             }
           }
         }
-      } else if (tabItems.isEmpty()) {
+      } else if (tabItems.isEmpty() && matchingVipForTab.isEmpty()) {
         Box(
           contentAlignment = Alignment.Center,
           modifier = Modifier
@@ -495,7 +728,7 @@ fun BackpackScreen(
           EmptyStateView(
             icon = Icons.Default.Backpack,
             title = "No Owned ${tabs[selectedTab].second}",
-            description = "Items you purchase or unlock from the MILO Store appear here."
+            description = "Items you purchase, receive via VIP, or unlock from the MILO Store appear here."
           )
         }
       } else {
@@ -505,6 +738,56 @@ fun BackpackScreen(
           verticalArrangement = Arrangement.spacedBy(10.dp),
           modifier = Modifier.weight(1f)
         ) {
+          items(matchingVipForTab, key = { "tab_vip_${it.itemId}" }) { vipItem ->
+            val outfitCat = com.example.data.repository.VipOutfitCategory.fromInventoryCategory(vipItem.itemCategory)
+            val isPermanent = vipItem.expiresAt == com.example.data.repository.VipEntitlementRepository.PERMANENT_EXPIRES_AT || vipItem.expiresAt <= 0L
+            val isActive = when (vipItem.itemCategory) {
+              "VIP_FRAME" -> currentUser?.equippedFrameId == vipItem.itemId
+              "VIP_ENTRANCE" -> currentUser?.equippedEntryEffectId == vipItem.itemId
+              "VIP_CHAT_BUBBLE" -> currentUser?.chatBubbleId == vipItem.itemId
+              "VIP_PROFILE_CARD" -> currentUser?.equippedProfileCardId == vipItem.itemId
+              else -> if (outfitCat != null) vipExtras.equippedIdFor(outfitCat) == vipItem.itemId else vipItem.isEquipped
+            }
+            val tierTheme = com.example.ui.screens.vip.VipTierThemes.forLevel(vipItem.vipLevel)
+            Card(
+              shape = RoundedCornerShape(14.dp),
+              colors = CardDefaults.cardColors(containerColor = tierTheme.cardMid),
+              border = BorderStroke(if (isActive) 1.5.dp else 0.9.dp, if (isActive) tierTheme.accentBright else tierTheme.accentDeep),
+              modifier = Modifier.fillMaxWidth()
+            ) {
+              Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth().padding(10.dp)) {
+                Text("VIP${vipItem.vipLevel} • ${if (isActive) "Equipped" else "Owned"}", color = tierTheme.accentBright, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(vipItem.previewEmoji, fontSize = 26.sp)
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(vipItem.itemName, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                  text = if (isPermanent) "Permanent" else "Time-Limited",
+                  color = if (isPermanent) Color(0xFF86EFAC) else tierTheme.textSoft.copy(alpha = 0.8f),
+                  fontSize = 9.sp
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+                  OutlinedButton(
+                    onClick = { if (outfitCat != null) previewVipOverlay = outfitCat to vipItem.vipLevel },
+                    contentPadding = PaddingValues(horizontal = 4.dp),
+                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
+                  ) { Text("Preview", color = tierTheme.accentBright, fontSize = 9.5.sp, maxLines = 1) }
+                  Button(
+                    onClick = {
+                      coroutineScope.launch {
+                        if (isActive) repository.vip.unequipVipInventoryItem(vipItem.itemId)
+                        else repository.vip.equipVipInventoryItem(vipItem.itemId)
+                      }
+                    },
+                    contentPadding = PaddingValues(horizontal = 4.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = tierTheme.accentPrimary, contentColor = tierTheme.buttonText),
+                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
+                  ) { Text(if (isActive) "Unequip" else "Wear", fontSize = 9.5.sp, fontWeight = FontWeight.Bold, maxLines = 1) }
+                }
+              }
+            }
+          }
           items(tabItems, key = { "${it.assetType}:${it.assetId}" }) { item ->
             OwnedBackpackItemCard(
               item = item,
@@ -537,6 +820,39 @@ fun BackpackScreen(
           }
         }
       }
+    }
+  }
+
+  // Full-screen VIP item preview overlay inside Backpack (never auto-equips or deletes!)
+  previewVipOverlay?.let { (cat, lvl) ->
+    androidx.compose.ui.window.Dialog(
+      onDismissRequest = { previewVipOverlay = null },
+      properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+      com.example.ui.screens.vip.VipItemPreviewOverlay(
+        initialCategory = cat,
+        selectedLevel = lvl,
+        levelConfig = vipLevelsList.firstOrNull { it.level == lvl },
+        currentUser = currentUser,
+        vipInventory = activeVipInventory,
+        vipExtras = vipExtras,
+        onWearItem = { item ->
+          coroutineScope.launch {
+            repository.vip.equipVipInventoryItem(item.itemId)
+              .onSuccess { Toast.makeText(context, "Wearing ${item.itemName}", Toast.LENGTH_SHORT).show() }
+              .onFailure { Toast.makeText(context, it.message ?: "Cannot wear", Toast.LENGTH_SHORT).show() }
+          }
+        },
+        onUnequipItem = { item ->
+          coroutineScope.launch {
+            repository.vip.unequipVipInventoryItem(item.itemId)
+              .onSuccess { Toast.makeText(context, "Unequipped ${item.itemName}", Toast.LENGTH_SHORT).show() }
+              .onFailure { Toast.makeText(context, it.message ?: "Cannot unequip", Toast.LENGTH_SHORT).show() }
+          }
+        },
+        onPurchaseClick = { previewVipOverlay = null },
+        onDismiss = { previewVipOverlay = null }
+      )
     }
   }
 

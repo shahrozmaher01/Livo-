@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -682,15 +683,47 @@ fun FrameManagementAdminView(repository: LivoRepository) {
 // ============================================================================
 @Composable
 fun RankingManagementAdminView(repository: LivoRepository) {
+  val context = LocalContext.current
+  val scope = rememberCoroutineScope()
+  val currentActor by repository.currentUser.collectAsState()
+  val saved by repository.rankingConfig.config.collectAsState()
+  val history by repository.rankingConfig.history.collectAsState()
+  var draft by remember(saved) { mutableStateOf(saved) }
+  var resetHourStr by remember(saved) { mutableStateOf(saved.resetUtcHour.toString()) }
+
   LazyColumn(
-    contentPadding = PaddingValues(16.dp),
-    verticalArrangement = Arrangement.spacedBy(12.dp),
-    modifier = Modifier.fillMaxSize()
+    contentPadding = PaddingValues(14.dp),
+    verticalArrangement = Arrangement.spacedBy(10.dp),
+    modifier = Modifier.fillMaxSize().testTag("ranking_management_admin_view")
   ) {
     item {
-      Text("Ranking & Leaderboards Management", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-      Spacer(modifier = Modifier.height(4.dp))
-      Text("Configure refresh periods, display thresholds, and anti-fraud filters.", color = Color(0xFF94A3B8), fontSize = 12.sp)
+      Text("Ranking & Leaderboards Management", color = Color(0xFFFFD54F), fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+      Text("Control Wealth, Charm, Room categories, DAILY/WEEKLY/MONTHLY tabs, rewards, and royal podium assets.", color = Color(0xFF94A3B8), fontSize = 11.5.sp)
+    }
+
+    item {
+      Card(
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF0F172A)),
+        border = BorderStroke(0.8.dp, Color(0x55FFD54F)),
+        modifier = Modifier.fillMaxWidth()
+      ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+          Text("1. Category & Period Visibility", color = Color(0xFFFFD54F), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+          RankingAdminSwitchRow("Enable Wealth Ranking", draft.wealthEnabled) { draft = draft.copy(wealthEnabled = it) }
+          RankingAdminSwitchRow("Enable Charm Ranking", draft.charmEnabled) { draft = draft.copy(charmEnabled = it) }
+          RankingAdminSwitchRow("Enable Room Ranking", draft.roomEnabled) { draft = draft.copy(roomEnabled = it) }
+          HorizontalDivider(color = Color(0xFF1E293B))
+          RankingAdminSwitchRow("Show DAILY Tab", draft.dailyEnabled) { draft = draft.copy(dailyEnabled = it) }
+          RankingAdminSwitchRow("Show WEEKLY Tab", draft.weeklyEnabled) { draft = draft.copy(weeklyEnabled = it) }
+          RankingAdminSwitchRow("Show MONTHLY Tab", draft.monthlyEnabled) { draft = draft.copy(monthlyEnabled = it) }
+          HorizontalDivider(color = Color(0xFF1E293B))
+          RankingAdminSwitchRow("Show Country Flag", draft.showCountryFlag) { draft = draft.copy(showCountryFlag = it) }
+          RankingAdminSwitchRow("Show VIP Badge", draft.showVipBadge) { draft = draft.copy(showVipBadge = it) }
+          RankingAdminSwitchRow("Show Level Badge", draft.showLevelBadge) { draft = draft.copy(showLevelBadge = it) }
+          RankingAdminSwitchRow("Golden Glow Lighting Effects", draft.glowEffectsEnabled) { draft = draft.copy(glowEffectsEnabled = it) }
+        }
+      }
     }
 
     item {
@@ -699,14 +732,82 @@ fun RankingManagementAdminView(repository: LivoRepository) {
         colors = CardDefaults.cardColors(containerColor = Color(0xFF0F172A)),
         modifier = Modifier.fillMaxWidth()
       ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-          Text("Active Leaderboard Categories:", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-          Text("1. Wealth Ranking (Coins spent in rooms & gifts)", color = Color(0xFFCBD5E1), fontSize = 12.sp)
-          Text("2. Charm Ranking (Gifts & Diamonds received by hosts)", color = Color(0xFFCBD5E1), fontSize = 12.sp)
-          Text("3. Room Ranking (Active audience volume & engagement)", color = Color(0xFFCBD5E1), fontSize = 12.sp)
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          Text("2. Calculation Rules & Reset Schedule", color = Color(0xFF38BDF8), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+          OutlinedTextField(value = draft.wealthCalcRule, onValueChange = { draft = draft.copy(wealthCalcRule = it) }, label = { Text("Wealth Rule") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+          OutlinedTextField(value = draft.charmCalcRule, onValueChange = { draft = draft.copy(charmCalcRule = it) }, label = { Text("Charm Rule") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+          OutlinedTextField(value = draft.roomCalcRule, onValueChange = { draft = draft.copy(roomCalcRule = it) }, label = { Text("Room Rule") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+          OutlinedTextField(
+            value = resetHourStr,
+            onValueChange = {
+              resetHourStr = it.filter(Char::isDigit)
+              draft = draft.copy(resetUtcHour = (resetHourStr.toIntOrNull() ?: 0).coerceIn(0, 23))
+            },
+            label = { Text("Daily Reset UTC Hour (0–23)") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+          )
         }
       }
     }
+
+    item {
+      Card(
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF0F172A)),
+        modifier = Modifier.fillMaxWidth()
+      ) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          Text("3. Podium Rewards & Royal Assets", color = Color(0xFFFFD54F), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+          OutlinedTextField(value = draft.top1RewardLabel, onValueChange = { draft = draft.copy(top1RewardLabel = it) }, label = { Text("TOP 1 Reward") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+          OutlinedTextField(value = draft.top2RewardLabel, onValueChange = { draft = draft.copy(top2RewardLabel = it) }, label = { Text("TOP 2 Reward") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+          OutlinedTextField(value = draft.top3RewardLabel, onValueChange = { draft = draft.copy(top3RewardLabel = it) }, label = { Text("TOP 3 Reward") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+          OutlinedTextField(value = draft.top1FrameUrl, onValueChange = { draft = draft.copy(top1FrameUrl = it) }, label = { Text("TOP 1 Golden Frame URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+          OutlinedTextField(value = draft.top2FrameUrl, onValueChange = { draft = draft.copy(top2FrameUrl = it) }, label = { Text("TOP 2 Silver Frame URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+          OutlinedTextField(value = draft.top3FrameUrl, onValueChange = { draft = draft.copy(top3FrameUrl = it) }, label = { Text("TOP 3 Bronze Frame URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+          OutlinedTextField(value = draft.podiumBgUrl, onValueChange = { draft = draft.copy(podiumBgUrl = it) }, label = { Text("Podium Background URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+          OutlinedTextField(value = draft.podiumAnimationUrl, onValueChange = { draft = draft.copy(podiumAnimationUrl = it) }, label = { Text("Podium Animation URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+          OutlinedTextField(value = draft.rankCardBgUrl, onValueChange = { draft = draft.copy(rankCardBgUrl = it) }, label = { Text("Rank Card Background URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+
+          Button(
+            onClick = {
+              scope.launch {
+                val res = repository.rankingConfig.saveConfig(currentActor, draft, "Saved ranking configuration")
+                Toast.makeText(context, res.fold({ "Ranking settings saved!" }, { it.message ?: "Error" }), Toast.LENGTH_SHORT).show()
+              }
+            },
+            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF59E0B), contentColor = Color.Black),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("ranking_mgmt_save_btn")
+          ) {
+            Text("Save Ranking Configuration", fontWeight = FontWeight.ExtraBold)
+          }
+        }
+      }
+    }
+
+    item {
+      Text("Configuration History (${history.size})", color = Color(0xFF94A3B8), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+    }
+    items(history.take(15), key = { it.id }) { log ->
+      Surface(shape = RoundedCornerShape(10.dp), color = Color(0xFF0F172A), modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(10.dp)) {
+          Text(log.summary, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+          Text("By ${log.actorName}", color = Color(0xFFFFD54F), fontSize = 10.5.sp)
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun RankingAdminSwitchRow(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+  Row(
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.SpaceBetween,
+    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+  ) {
+    Text(label, color = Color(0xFFE2E8F0), fontSize = 12.sp, modifier = Modifier.weight(1f))
+    Switch(checked = checked, onCheckedChange = onCheckedChange)
   }
 }
 

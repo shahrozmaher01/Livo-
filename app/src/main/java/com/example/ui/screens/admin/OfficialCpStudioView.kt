@@ -206,11 +206,11 @@ fun OfficialCpStudioView(repository: LivoRepository) {
   }
 
   Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-    Text("Official CP Card Studio (Lv.1–10)", color = EnterpriseColors.GoldBright, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+    Text("Official CP Card Studio (Lv.1–3)", color = EnterpriseColors.GoldBright, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
 
-    // Level Selector Lv.1..10
+    // Level Selector Lv.1..3
     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-      items((1..10).toList()) { lv ->
+      items((1..3).toList()) { lv ->
         FilterChip(
           selected = selectedLevel == lv,
           onClick = { selectedLevel = lv },

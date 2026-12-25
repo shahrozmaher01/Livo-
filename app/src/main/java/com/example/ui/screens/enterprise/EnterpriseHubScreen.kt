@@ -629,7 +629,7 @@ fun EnterpriseHubScreen(
               if (activePanel.panelType == PanelType.OFFICIAL.name) {
                 Column(modifier = Modifier.fillMaxSize()) {
                   ScrollableTabRow(
-                    selectedTabIndex = ownerToolTab.coerceIn(0, 23),
+                    selectedTabIndex = ownerToolTab.coerceIn(0, 24),
                     containerColor = EnterpriseColors.SurfaceSidebar,
                     contentColor = EnterpriseColors.GoldBright
                   ) {
@@ -657,7 +657,8 @@ fun EnterpriseHubScreen(
                       "Assistant Official",
                       "Effect Management",
                       "Agency Management",
-                      "Rocket Launch"
+                      "Rocket Launch",
+                      "CP Ranking"
                     ).forEachIndexed { idx, lbl ->
                       Tab(selected = ownerToolTab == idx, onClick = { ownerToolTab = idx }, text = { Text(lbl, fontSize = 11.sp) })
                     }
@@ -688,7 +689,8 @@ fun EnterpriseHubScreen(
                     20 -> AssistantOfficialPanelScreen(repository)
                     21 -> OfficialEffectManagementView(repository)
                     22 -> com.example.ui.screens.admin.OfficialAgencyAdminView(repository)
-                    else -> com.example.ui.screens.admin.OfficialRocketAdminView(repository)
+                    23 -> com.example.ui.screens.admin.OfficialRocketAdminView(repository)
+                    else -> com.example.ui.screens.admin.OfficialCpRankingAdminView(repository)
                   }
                 }
               } else if (

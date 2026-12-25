@@ -4,33 +4,32 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.data.model.AdminBadgeConfigEntity
-import com.example.data.model.RankingItem
 import com.example.data.model.RankingPeriod
 import com.example.data.model.RankingType
 import com.example.data.model.UserEntity
 import com.example.data.repository.LivoRepository
-import com.example.data.repository.observeAdminBadgeConfig
-import com.example.ui.components.*
-import com.example.ui.theme.*
+import com.example.data.repository.TopRoomLeaderboardRepository
+import com.example.data.repository.TopRoomPeriod
+import com.example.ui.components.LivoBrandLogo
+import com.example.ui.components.LivoTopBar
+import com.example.ui.components.PremiumPeriodTabsBar
+import com.example.ui.components.PremiumRankDisplayEntry
+import com.example.ui.components.PremiumRankingContent
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -42,91 +41,188 @@ fun RankingsScreen(
   onOpenRoom: (String) -> Unit
 ) {
   val coroutineScope = rememberCoroutineScope()
-  val themeState = LocalLivoThemeState.current
-  val primaryText = MaterialTheme.colorScheme.onSurface
-  val secondaryText = MaterialTheme.colorScheme.onSurfaceVariant
-  var selectedType by remember { mutableStateOf(RankingType.WEALTH) }
-  var selectedPeriod by remember { mutableStateOf(RankingPeriod.ALL_TIME) }
+  val rankingConfig by repository.rankingConfig.config.collectAsState()
+  val cpSettings by repository.cpRanking.settings.collectAsState()
+
+  val enabledTypes = remember(rankingConfig, cpSettings) {
+    buildList {
+      if (rankingConfig.wealthEnabled) add(RankingType.WEALTH)
+      if (rankingConfig.charmEnabled) add(RankingType.CHARM)
+      if (rankingConfig.roomEnabled) add(RankingType.ROOM)
+      if (cpSettings.cpRankingEnabled) add(RankingType.CP)
+    }.ifEmpty { listOf(RankingType.WEALTH) }
+  }
+  val enabledPeriods = remember(rankingConfig) {
+    buildList {
+      if (rankingConfig.dailyEnabled) add(RankingPeriod.DAILY)
+      if (rankingConfig.weeklyEnabled) add(RankingPeriod.WEEKLY)
+      if (rankingConfig.monthlyEnabled) add(RankingPeriod.MONTHLY)
+    }.ifEmpty { listOf(RankingPeriod.DAILY) }
+  }
+
+  var selectedType by remember(enabledTypes) {
+    mutableStateOf(if (selectedTypeOrDefault(enabledTypes) in enabledTypes) selectedTypeOrDefault(enabledTypes) else enabledTypes.first())
+  }
+  var selectedPeriod by remember(enabledPeriods) {
+    mutableStateOf(if (RankingPeriod.DAILY in enabledPeriods) RankingPeriod.DAILY else enabledPeriods.first())
+  }
   var isRefreshing by remember { mutableStateOf(false) }
 
-  val baseRankings by remember(selectedType, selectedPeriod) {
-    repository.observeRankings(selectedType, selectedPeriod)
-  }.collectAsState(initial = emptyList())
-  val topCharmProgress by repository.charmWealthLevels.observeTopCharmProgress().collectAsState(initial = emptyList())
-  val topWealthProgress by repository.charmWealthLevels.observeTopWealthProgress().collectAsState(initial = emptyList())
-  val topCouples by repository.coupleAndMentions.observeTopCouples().collectAsState(initial = emptyList())
   val allUsers by repository.observeAllUsers().collectAsState(initial = emptyList())
   val usersById = remember(allUsers) { allUsers.associateBy { it.id } }
-  val adminBadgeCfg by repository.managerAssets.observeAdminBadgeConfig().collectAsState(initial = AdminBadgeConfigEntity())
+  val allVips by repository.vip.observeAllUserVips().collectAsState(initial = emptyList())
+  val vipLevelByUserId = remember(allVips) {
+    val now = System.currentTimeMillis()
+    allVips.filter { it.status.equals("ACTIVE", true) && it.expiresAt > now && it.vipLevel in 1..7 }
+      .associate { it.userId to it.vipLevel }
+  }
+  val topCharmProgress by repository.charmWealthLevels.observeTopCharmProgress().collectAsState(initial = emptyList())
+  val topWealthProgress by repository.charmWealthLevels.observeTopWealthProgress().collectAsState(initial = emptyList())
+  val activeRooms by repository.observeActiveRoomsForRanking().collectAsState(initial = emptyList())
+  val allGiftTxs by repository.observeAllGiftTransactions().collectAsState(initial = emptyList())
 
-  val rankings = remember(selectedType, selectedPeriod, baseRankings, topCharmProgress, topWealthProgress, topCouples) {
+  val premiumEntries = remember(
+    selectedType, selectedPeriod, topWealthProgress, topCharmProgress, activeRooms, allGiftTxs, usersById, vipLevelByUserId
+  ) {
+    val periodStartMs = when (selectedPeriod) {
+      RankingPeriod.DAILY -> TopRoomLeaderboardRepository.periodStartMillis(TopRoomPeriod.DAILY)
+      RankingPeriod.WEEKLY -> TopRoomLeaderboardRepository.periodStartMillis(TopRoomPeriod.WEEKLY)
+      RankingPeriod.MONTHLY -> TopRoomLeaderboardRepository.periodStartMillis(TopRoomPeriod.MONTHLY)
+      RankingPeriod.ALL_TIME -> 0L
+    }
+
     when (selectedType) {
       RankingType.WEALTH -> {
-        val mapped = topWealthProgress.mapNotNull { u ->
-          val score = when (selectedPeriod) {
+        val fromGifts = allGiftTxs
+          .filter { it.status.equals("COMPLETED", true) && it.totalCoins > 0L && it.timestamp >= periodStartMs && it.senderId.isNotBlank() }
+          .groupBy { it.senderId }
+          .mapValues { (_, txs) -> txs.sumOf { it.totalCoins } }
+
+        val fromProgress = topWealthProgress.mapNotNull { u ->
+          val sc = when (selectedPeriod) {
             RankingPeriod.DAILY -> u.wealthDailyPoints
             RankingPeriod.WEEKLY -> u.wealthWeeklyPoints
             RankingPeriod.MONTHLY -> u.wealthMonthlyPoints
             RankingPeriod.ALL_TIME -> u.wealthPoints
           }
-          if (score <= 0L) null else Triple(u, score, u.wealthLevel)
-        }.sortedByDescending { it.second }.mapIndexed { idx, (u, score, lvl) ->
-          RankingItem(
-            rank = idx + 1,
-            entityId = u.userId,
-            name = u.userName.ifBlank { "User ${u.userLivoId}" },
-            avatarUrl = u.userAvatar,
-            numericId = u.userLivoId,
-            score = score,
-            level = lvl,
-            subtitle = repository.charmWealthLevels.tierPaletteForLevel(lvl, "WEALTH").tierName
-          )
-        }
-        mapped.ifEmpty { baseRankings }
+          if (sc <= 0L) null else u.userId to sc
+        }.toMap()
+
+        val progressByUid = topWealthProgress.associateBy { it.userId }
+        val mergedIds = (fromGifts.keys + fromProgress.keys)
+        mergedIds.mapNotNull { uid ->
+          val score = maxOf(fromGifts[uid] ?: 0L, fromProgress[uid] ?: 0L)
+          if (score <= 0L) return@mapNotNull null
+          val u = usersById[uid]
+          val p = progressByUid[uid]
+          Triple(uid, score, Pair(u, p))
+        }.sortedByDescending { it.second }
+          .mapIndexed { idx, (uid, score, pair) ->
+            val (u, p) = pair
+            val lvl = p?.wealthLevel ?: u?.level ?: 1
+            PremiumRankDisplayEntry(
+              rank = idx + 1,
+              entityId = uid,
+              title = u?.nickname?.ifBlank { p?.userName.orEmpty() } ?: p?.userName.orEmpty().ifBlank { "MILO User" },
+              avatarUrl = u?.photoBase64?.ifBlank { u.avatarUrl }.orEmpty().ifBlank { p?.userAvatar.orEmpty() },
+              numericId = u?.livoId ?: p?.userLivoId ?: 0L,
+              score = score,
+              level = lvl,
+              countryFlag = u?.countryFlag.orEmpty(),
+              vipLevel = vipLevelByUserId[uid] ?: 0,
+              frameUrl = u?.activeFrameUrl.orEmpty(),
+              equippedFrameId = u?.equippedFrameId,
+              subtitle = repository.charmWealthLevels.tierPaletteForLevel(lvl, "WEALTH").tierName
+            )
+          }
       }
+
       RankingType.CHARM -> {
-        val mapped = topCharmProgress.mapNotNull { u ->
-          val score = when (selectedPeriod) {
+        val fromGifts = allGiftTxs
+          .filter { it.status.equals("COMPLETED", true) && it.totalCoins > 0L && it.timestamp >= periodStartMs && it.receiverId.isNotBlank() }
+          .groupBy { it.receiverId }
+          .mapValues { (_, txs) -> txs.sumOf { it.totalCoins } }
+
+        val fromProgress = topCharmProgress.mapNotNull { u ->
+          val sc = when (selectedPeriod) {
             RankingPeriod.DAILY -> u.charmDailyPoints
             RankingPeriod.WEEKLY -> u.charmWeeklyPoints
             RankingPeriod.MONTHLY -> u.charmMonthlyPoints
             RankingPeriod.ALL_TIME -> u.charmPoints
           }
-          if (score <= 0L) null else Triple(u, score, u.charmLevel)
-        }.sortedByDescending { it.second }.mapIndexed { idx, (u, score, lvl) ->
-          RankingItem(
-            rank = idx + 1,
-            entityId = u.userId,
-            name = u.userName.ifBlank { "User ${u.userLivoId}" },
-            avatarUrl = u.userAvatar,
-            numericId = u.userLivoId,
-            score = score,
-            level = lvl,
-            subtitle = repository.charmWealthLevels.tierPaletteForLevel(lvl, "CHARM").tierName
-          )
-        }
-        mapped.ifEmpty { baseRankings }
-      }
-      RankingType.CP -> {
-        if (topCouples.isNotEmpty()) {
-          topCouples.mapIndexed { idx, rel ->
-            RankingItem(
+          if (sc <= 0L) null else u.userId to sc
+        }.toMap()
+
+        val progressByUid = topCharmProgress.associateBy { it.userId }
+        val mergedIds = (fromGifts.keys + fromProgress.keys)
+        mergedIds.mapNotNull { uid ->
+          val score = maxOf(fromGifts[uid] ?: 0L, fromProgress[uid] ?: 0L)
+          if (score <= 0L) return@mapNotNull null
+          val u = usersById[uid]
+          val p = progressByUid[uid]
+          Triple(uid, score, Pair(u, p))
+        }.sortedByDescending { it.second }
+          .mapIndexed { idx, (uid, score, pair) ->
+            val (u, p) = pair
+            val lvl = p?.charmLevel ?: u?.level ?: 1
+            PremiumRankDisplayEntry(
               rank = idx + 1,
-              entityId = rel.partnerOneId,
-              name = "${rel.partnerOneName} & ${rel.partnerTwoName}",
-              avatarUrl = rel.partnerOneAvatar,
-              numericId = rel.partnerOneLivoId,
-              score = rel.couplePoints,
-              level = rel.coupleLevel,
-              subtitle = rel.relationshipTitle
+              entityId = uid,
+              title = u?.nickname?.ifBlank { p?.userName.orEmpty() } ?: p?.userName.orEmpty().ifBlank { "MILO User" },
+              avatarUrl = u?.photoBase64?.ifBlank { u.avatarUrl }.orEmpty().ifBlank { p?.userAvatar.orEmpty() },
+              numericId = u?.livoId ?: p?.userLivoId ?: 0L,
+              score = score,
+              level = lvl,
+              countryFlag = u?.countryFlag.orEmpty(),
+              vipLevel = vipLevelByUserId[uid] ?: 0,
+              frameUrl = u?.activeFrameUrl.orEmpty(),
+              equippedFrameId = u?.equippedFrameId,
+              subtitle = repository.charmWealthLevels.tierPaletteForLevel(lvl, "CHARM").tierName
             )
           }
-        } else {
-          baseRankings
-        }
       }
-      else -> baseRankings
+
+      RankingType.ROOM -> {
+        val giftsByRoom = allGiftTxs
+          .filter { it.status.equals("COMPLETED", true) && it.totalCoins > 0L && it.timestamp >= periodStartMs && !it.roomId.isNullOrBlank() }
+          .groupBy { it.roomId.orEmpty() }
+          .mapValues { (_, txs) -> txs.sumOf { it.totalCoins } }
+
+        val roomsById = activeRooms.associateBy { it.id }
+        val candidates = (activeRooms.map { it.id } + giftsByRoom.keys).distinct()
+        candidates.mapNotNull { roomId ->
+          val room = roomsById[roomId] ?: return@mapNotNull null
+          val giftScore = giftsByRoom[roomId] ?: 0L
+          val score = giftScore + room.popularityScore.coerceAtLeast(0L)
+          if (score <= 0L && room.listenersCount <= 0) return@mapNotNull null
+          Triple(room, score.coerceAtLeast(room.listenersCount.toLong()), giftScore)
+        }.sortedByDescending { it.second }
+          .mapIndexed { idx, (room, score, _) ->
+            val owner = usersById[room.ownerId]
+            PremiumRankDisplayEntry(
+              rank = idx + 1,
+              entityId = room.id,
+              title = room.title.ifBlank { "Room ${room.roomNumber}" },
+              avatarUrl = room.coverUrl.ifBlank { room.ownerAvatar },
+              numericId = room.roomNumber,
+              score = score,
+              level = room.roomLevel,
+              liveParticipantCount = room.listenersCount,
+              ownerName = owner?.nickname?.ifBlank { room.ownerName } ?: room.ownerName,
+              ownerAvatarUrl = owner?.avatarUrl.orEmpty().ifBlank { room.ownerAvatar }
+            )
+          }
+      }
+
+      else -> emptyList()
     }
+  }
+
+  val screenBg = when (selectedType) {
+    RankingType.CP -> Brush.verticalGradient(listOf(Color(0xFF4C1158), Color(0xFF28083B), Color(0xFF12041E)))
+    RankingType.CHARM -> Brush.verticalGradient(listOf(Color(0xFF3F0C3F), Color(0xFF1B082E), Color(0xFF0A0415)))
+    RankingType.ROOM -> Brush.verticalGradient(listOf(Color(0xFF063229), Color(0xFF12102C), Color(0xFF090516)))
+    else -> Brush.verticalGradient(listOf(Color(0xFF351D04), Color(0xFF190C2A), Color(0xFF090414)))
   }
 
   Scaffold(
@@ -134,257 +230,126 @@ fun RankingsScreen(
       Column(
         modifier = Modifier
           .fillMaxWidth()
+          .background(Color(0xFF110722))
           .statusBarsPadding()
       ) {
         LivoTopBar(
-          title = "MILO Leaderboards",
+          title = "MILO Rankings",
           actions = {
             LivoBrandLogo(size = 30.dp, showGlow = false)
             Spacer(modifier = Modifier.width(12.dp))
           }
         )
 
-        ScrollableTabRow(
-          selectedTabIndex = selectedType.ordinal,
-          containerColor = themeState.topBarContainerColor,
-          contentColor = primaryText,
-          edgePadding = 8.dp
+        // Category Selector: Wealth | Charm | Room | CP
+        LazyRow(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+          modifier = Modifier.fillMaxWidth()
         ) {
-          Tab(
-            selected = selectedType == RankingType.WEALTH,
-            onClick = { selectedType = RankingType.WEALTH },
-            modifier = Modifier.testTag("ranking_tab_wealth"),
-            text = { Text("Wealth 🪙", fontWeight = FontWeight.Bold, fontSize = 13.sp) }
-          )
-          Tab(
-            selected = selectedType == RankingType.CHARM,
-            onClick = { selectedType = RankingType.CHARM },
-            modifier = Modifier.testTag("ranking_tab_charm"),
-            text = { Text("Charm ✨", fontWeight = FontWeight.Bold, fontSize = 13.sp) }
-          )
-          Tab(
-            selected = selectedType == RankingType.ROOM,
-            onClick = { selectedType = RankingType.ROOM },
-            modifier = Modifier.testTag("ranking_tab_room"),
-            text = { Text("Rooms 🎙️", fontWeight = FontWeight.Bold, fontSize = 13.sp) }
-          )
-          Tab(
-            selected = selectedType == RankingType.HOST,
-            onClick = { selectedType = RankingType.HOST },
-            modifier = Modifier.testTag("ranking_tab_host"),
-            text = { Text("Host 🌟", fontWeight = FontWeight.Bold, fontSize = 13.sp) }
-          )
-          Tab(
-            selected = selectedType == RankingType.CP,
-            onClick = { selectedType = RankingType.CP },
-            modifier = Modifier.testTag("ranking_tab_cp"),
-            text = { Text("Couple 💞", fontWeight = FontWeight.Bold, fontSize = 13.sp) }
-          )
-        }
-
-        Row(
-          horizontalArrangement = Arrangement.Center,
-          modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 8.dp)
-        ) {
-          RankingPeriod.values().forEach { period ->
+          items(enabledTypes, key = { it.name }) { type ->
+            val sel = selectedType == type
+            val label = when (type) {
+              RankingType.WEALTH -> "Wealth 🪙"
+              RankingType.CHARM -> "Charm ✨"
+              RankingType.ROOM -> "Room 🎙️"
+              RankingType.CP -> "CP 💞"
+              RankingType.HOST -> "Host 🌟"
+            }
+            val pillAccent = when (type) {
+              RankingType.CHARM -> Color(0xFFEC4899)
+              RankingType.ROOM -> Color(0xFF10B981)
+              RankingType.CP -> Color(0xFFF472B6)
+              else -> Color(0xFFF59E0B)
+            }
             Surface(
-              shape = RoundedCornerShape(12.dp),
-              color = if (selectedPeriod == period) MaterialTheme.colorScheme.primary else themeState.cardColor,
+              shape = RoundedCornerShape(999.dp),
+              color = if (sel) pillAccent else Color(0x441E1038),
+              border = BorderStroke(1.dp, if (sel) Color(0xFFFFF59D) else pillAccent.copy(alpha = 0.45f)),
               modifier = Modifier
-                .clickable { selectedPeriod = period }
-                .padding(horizontal = 4.dp)
-                .testTag("ranking_period_${period.name.lowercase()}")
+                .heightIn(min = 48.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .clickable { selectedType = type }
+                .testTag("ranking_tab_${type.name.lowercase()}")
             ) {
-              Text(
-                text = period.name.replace("_", " ").lowercase().replaceFirstChar { it.uppercase() },
-                color = if (selectedPeriod == period) Color.White else secondaryText,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-              )
+              Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 16.dp)) {
+                Text(
+                  text = label,
+                  color = if (sel && type == RankingType.WEALTH) Color(0xFF281200) else Color.White,
+                  fontWeight = FontWeight.ExtraBold,
+                  fontSize = 12.5.sp
+                )
+              }
             }
           }
+        }
+
+        // Unified Glowing Golden DAILY | WEEKLY | MONTHLY Tabs (Wealth / Charm / Room)
+        if (selectedType != RankingType.CP) {
+          PremiumPeriodTabsBar(
+            selectedPeriod = selectedPeriod,
+            enabledPeriods = enabledPeriods,
+            accentColor = when (selectedType) {
+              RankingType.CHARM -> Color(0xFFF9A8D4)
+              RankingType.ROOM -> Color(0xFF6EE7B7)
+              else -> Color(0xFFFFD54F)
+            },
+            onSelectPeriod = { selectedPeriod = it }
+          )
         }
       }
     },
-    containerColor = themeState.screenContainerColor
+    containerColor = Color(0xFF0A0414)
   ) { innerPadding ->
-    PullToRefreshBox(
-      isRefreshing = isRefreshing,
-      onRefresh = {
-        if (!isRefreshing) {
-          isRefreshing = true
-          coroutineScope.launch {
-            runCatching { repository.refreshHomeRooms() }
-            delay(350)
-            isRefreshing = false
-          }
-        }
-      },
+    Box(
       modifier = Modifier
         .fillMaxSize()
+        .background(screenBg)
         .padding(innerPadding)
-        .testTag("rankings_pull_refresh")
     ) {
-      if (rankings.isEmpty()) {
-        EmptyStateView(
-          icon = Icons.Default.EmojiEvents,
-          title = "No Rankings Yet",
-          description = "Ranking data will appear when users become active."
+      if (selectedType == RankingType.CP) {
+        CpRankingContent(
+          repository = repository,
+          onOpenUserProfile = onOpenUserProfile
         )
       } else {
-        LazyColumn(
-          contentPadding = PaddingValues(16.dp),
-          verticalArrangement = Arrangement.spacedBy(8.dp),
-          modifier = Modifier.fillMaxSize()
-        ) {
-          items(rankings, key = { "${selectedType}_${selectedPeriod}_${it.entityId}" }) { item ->
-            val matchedUser = if (selectedType != RankingType.ROOM) usersById[item.entityId] else null
-            RankingRow(
-              item = item,
-              rankingType = selectedType,
-              matchedUser = matchedUser,
-              adminBadgeConfig = adminBadgeCfg,
-              onClick = {
-                if (selectedType == RankingType.ROOM) {
-                  onOpenRoom(item.entityId)
-                } else {
-                  coroutineScope.launch {
-                    val realUser = repository.getUserById(item.entityId)
-                    if (realUser != null) {
-                      onOpenUserProfile(realUser)
-                    }
-                  }
-                }
+        PullToRefreshBox(
+          isRefreshing = isRefreshing,
+          onRefresh = {
+            if (!isRefreshing) {
+              isRefreshing = true
+              coroutineScope.launch {
+                runCatching { repository.refreshHomeRooms() }
+                delay(350)
+                isRefreshing = false
               }
-            )
-          }
-        }
-      }
-    }
-  }
-}
-
-@Composable
-fun RankingRow(
-  item: RankingItem,
-  rankingType: RankingType,
-  matchedUser: UserEntity? = null,
-  adminBadgeConfig: AdminBadgeConfigEntity? = null,
-  onClick: () -> Unit
-) {
-  val themeState = LocalLivoThemeState.current
-  val primaryText = MaterialTheme.colorScheme.onSurface
-  val secondaryText = MaterialTheme.colorScheme.onSurfaceVariant
-
-  val (rankBadgeColor, rankTextColor) = when (item.rank) {
-    1 -> LivoGold to Color.Black
-    2 -> Color(0xFFE2E8F0) to Color.Black
-    3 -> Color(0xFFD97706) to Color.White
-    else -> Color.Transparent to secondaryText
-  }
-
-  Card(
-    shape = RoundedCornerShape(16.dp),
-    colors = CardDefaults.cardColors(containerColor = themeState.cardColor),
-    border = if (item.rank <= 3) BorderStroke(1.dp, rankBadgeColor.copy(alpha = 0.5f)) else null,
-    modifier = Modifier
-      .fillMaxWidth()
-      .clickable(onClick = onClick)
-  ) {
-    Row(
-      verticalAlignment = Alignment.CenterVertically,
-      modifier = Modifier.padding(12.dp)
-    ) {
-      Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-          .size(32.dp)
-          .clip(CircleShape)
-          .then(if (item.rank <= 3) Modifier.background(rankBadgeColor) else Modifier)
-      ) {
-        Text(
-          text = "${item.rank}",
-          color = rankTextColor,
-          fontWeight = FontWeight.ExtraBold,
-          fontSize = if (item.rank <= 3) 14.sp else 13.sp
-        )
-      }
-
-      Spacer(modifier = Modifier.width(12.dp))
-
-      UserAvatar(
-        photoUrl = item.avatarUrl,
-        frameUrl = matchedUser?.activeFrameUrl,
-        equippedFrameId = matchedUser?.equippedFrameId ?: item.frameId,
-        size = 46.dp
-      )
-
-      Spacer(modifier = Modifier.width(12.dp))
-
-      Column(modifier = Modifier.weight(1f)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-          Text(
-            text = item.name,
-            color = primaryText,
-            fontWeight = FontWeight.Bold,
-            fontSize = 14.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-          )
-          if (rankingType != RankingType.ROOM && matchedUser != null) {
-            Spacer(modifier = Modifier.width(5.dp))
-            AdminBadge(role = matchedUser.role, badgeConfig = adminBadgeConfig, size = 16.dp)
-          }
-          if (rankingType == RankingType.CP) {
-            Spacer(modifier = Modifier.width(6.dp))
-            CpLevelBadge(cpLevel = item.level, compact = true)
-          } else if (rankingType == RankingType.WEALTH) {
-            Spacer(modifier = Modifier.width(6.dp))
-            WealthLevelBadge(level = item.level, compact = true)
-          } else if (rankingType == RankingType.CHARM) {
-            Spacer(modifier = Modifier.width(6.dp))
-            CharmLevelBadge(level = item.level, compact = true)
-          } else if (rankingType != RankingType.ROOM) {
-            Spacer(modifier = Modifier.width(6.dp))
-            LevelBadge(level = item.level)
-          }
-        }
-        Text(
-          text = buildString {
-            append(if (rankingType == RankingType.ROOM) "Room ID: ${item.numericId}" else "MILO ID: ${item.numericId}")
-            if (!item.subtitle.isNullOrBlank()) {
-              append(" • ${item.subtitle}")
             }
           },
-          color = secondaryText,
-          fontSize = 11.sp,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis
-        )
-      }
-
-      Column(horizontalAlignment = Alignment.End) {
-        val scoreLabel = when (rankingType) {
-          RankingType.WEALTH -> "🪙 ${String.format("%,d", item.score)}"
-          RankingType.CHARM -> "✨ ${String.format("%,d", item.score)}"
-          RankingType.ROOM -> "🎙️ ${String.format("%,d", item.score)} pts"
-          RankingType.HOST -> "🌟 ${String.format("%,d", item.score)} pts"
-          RankingType.CP -> "💞 ${String.format("%,d", item.score)} CP"
+          modifier = Modifier
+            .fillMaxSize()
+            .testTag("rankings_pull_refresh")
+        ) {
+          PremiumRankingContent(
+            entries = premiumEntries,
+            rankingType = selectedType,
+            config = rankingConfig,
+            emptyTitle = "No ${selectedPeriod.name.lowercase().replaceFirstChar { it.uppercase() }} ${selectedType.name.lowercase().replaceFirstChar { it.uppercase() }} Rankings Yet",
+            emptyDescription = "Real rankings appear automatically as gifts and room activity occur.",
+            onEntryClick = { entry ->
+              if (selectedType == RankingType.ROOM) {
+                onOpenRoom(entry.entityId)
+              } else {
+                usersById[entry.entityId]?.let(onOpenUserProfile) ?: coroutineScope.launch {
+                  repository.getUserById(entry.entityId)?.let(onOpenUserProfile)
+                }
+              }
+            }
+          )
         }
-        Text(
-          text = scoreLabel,
-          color = when (rankingType) {
-            RankingType.WEALTH, RankingType.HOST, RankingType.CP -> LivoGold
-            RankingType.ROOM -> SpeakingGreen
-            RankingType.CHARM -> LivoRose
-          },
-          fontWeight = FontWeight.Bold,
-          fontSize = 13.sp
-        )
       }
     }
   }
 }
+
+private fun selectedTypeOrDefault(types: List<RankingType>): RankingType =
+  types.firstOrNull { it == RankingType.WEALTH } ?: types.first()
