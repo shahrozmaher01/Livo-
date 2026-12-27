@@ -10,6 +10,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,16 +25,17 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -41,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.core.content.ContextCompat
+import com.example.R
 import com.example.data.media.LivoImageProcessor
 import com.example.data.model.AdminBadgeConfigEntity
 import com.example.data.model.ChatBubbleEntity
@@ -166,84 +169,91 @@ fun MessagesScreen(
 
           Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
           ) {
-            FilterChip(
-              selected = filterUnreadOnly,
-              onClick = { filterUnreadOnly = !filterUnreadOnly },
-              label = {
-                Text(
-                  text = "Unread",
-                  fontSize = 12.sp,
-                  color = if (filterUnreadOnly) Color.White else secondaryText
-                )
-              },
-              colors = FilterChipDefaults.filterChipColors(
-                selectedContainerColor = AccentPurple.copy(alpha = 0.85f),
-                containerColor = themeState.cardColor
-              ),
-              border = BorderStroke(
-                1.dp,
-                if (filterUnreadOnly) AccentPink else themeState.borderColor
-              ),
-              modifier = Modifier.height(34.dp)
-            )
-
-              IconButton(
-                onClick = { showNotificationsDialog = true },
+            // Ornate Unread button (Image 6)
+            Box(
+              contentAlignment = Alignment.Center,
+              modifier = Modifier
+                .height(48.dp)
+                .width(88.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .clickable { filterUnreadOnly = !filterUnreadOnly }
+                .testTag("messages_unread_filter_button")
+            ) {
+              Image(
+                painter = painterResource(id = R.drawable.msg_btn_unread),
+                contentDescription = if (filterUnreadOnly) "Show All Messages" else "Filter Unread Messages",
+                contentScale = ContentScale.Fit,
                 modifier = Modifier
-                  .size(48.dp)
-                  .clip(CircleShape)
-                  .background(themeState.cardColor)
-                  .border(1.dp, if (unreadNotifCount > 0) LivoCyan else themeState.borderColor, CircleShape)
-                  .testTag("chat_notifications_button")
-              ) {
-                BadgedBox(
-                  badge = {
-                    if (unreadNotifCount > 0) {
-                      Badge(containerColor = Color(0xFFEF4444), contentColor = Color.White) {
-                        Text(
-                          text = if (unreadNotifCount > 99) "99+" else "$unreadNotifCount",
-                          fontSize = 9.sp,
-                          fontWeight = FontWeight.Bold
-                        )
-                      }
-                    }
-                  }
-                ) {
-                  Icon(
-                    imageVector = Icons.Default.Notifications,
-                    contentDescription = "System Notifications & Invitations",
-                    tint = if (unreadNotifCount > 0) LivoCyan else primaryText,
-                    modifier = Modifier.size(21.dp)
-                  )
-                }
-              }
-
-              IconButton(
-                onClick = { showNewMessageDialog = true },
-                modifier = Modifier
-                  .size(48.dp)
-                  .clip(CircleShape)
-                  .background(
-                    Brush.linearGradient(
-                      listOf(
-                        Color(0xFF9333EA),
-                        Color(0xFFEC4899)
-                      )
-                    )
-                  )
-                  .testTag("messages_new_chat_button")
-              ) {
-                Icon(
-                  imageVector = Icons.Default.Edit,
-                  contentDescription = "New Friend Chat",
-                  tint = Color.White,
-                  modifier = Modifier.size(20.dp)
+                  .fillMaxSize()
+                  .alpha(if (filterUnreadOnly) 1f else 0.88f)
+              )
+              if (filterUnreadOnly) {
+                Box(
+                  modifier = Modifier
+                    .matchParentSize()
+                    .padding(horizontal = 4.dp, vertical = 5.dp)
+                    .border(1.5.dp, Color(0xFFFFD54F), RoundedCornerShape(14.dp))
                 )
               }
             }
+
+            // Ornate Crowned Bell button (Image 6) with live unread badge
+            Box(
+              contentAlignment = Alignment.Center,
+              modifier = Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .clickable { showNotificationsDialog = true }
+                .testTag("chat_notifications_button")
+            ) {
+              Image(
+                painter = painterResource(id = R.drawable.msg_btn_bell),
+                contentDescription = "System Notifications & Invitations",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.size(46.dp)
+              )
+              if (unreadNotifCount > 0) {
+                Box(
+                  contentAlignment = Alignment.Center,
+                  modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .offset(x = (-2).dp, y = 4.dp)
+                    .defaultMinSize(minWidth = 17.dp, minHeight = 17.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFFEF4444))
+                    .border(1.dp, Color(0xFFFFD54F), CircleShape)
+                    .padding(horizontal = 4.dp)
+                ) {
+                  Text(
+                    text = if (unreadNotifCount > 99) "99+" else "$unreadNotifCount",
+                    color = Color.White,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.ExtraBold
+                  )
+                }
+              }
+            }
+
+            // Ornate Crowned Edit / New Chat button (Image 6)
+            Box(
+              contentAlignment = Alignment.Center,
+              modifier = Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .clickable { showNewMessageDialog = true }
+                .testTag("messages_new_chat_button")
+            ) {
+              Image(
+                painter = painterResource(id = R.drawable.msg_btn_edit),
+                contentDescription = "New Friend Chat",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.size(46.dp)
+              )
+            }
           }
+        }
 
         Box(
           modifier = Modifier
@@ -303,7 +313,7 @@ fun MessagesScreen(
     },
     containerColor = themeState.screenContainerColor
   ) { innerPadding ->
-    PullToRefreshBox(
+    MiloPullToRefreshBox(
       isRefreshing = isRefreshing,
       onRefresh = {
         if (!isRefreshing) {

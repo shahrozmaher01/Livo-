@@ -194,7 +194,6 @@ fun ProfileScreen(
   var showStoreSheet by remember { mutableStateOf(false) }
   var showFeedbackDialog by remember { mutableStateOf(false) }
   var showSettingsSheet by remember { mutableStateOf(false) }
-  var showEffectAudioDialog by remember { mutableStateOf(false) }
   var showProfileStoryViewer by remember { mutableStateOf(false) }
   var isRefreshing by remember { mutableStateOf(false) }
   var activeSocialListType by remember { mutableStateOf<SocialListType?>(null) }
@@ -248,7 +247,7 @@ fun ProfileScreen(
       .background(themeState.screenContainerColor)
   ) {
 
-    PullToRefreshBox(
+    com.example.ui.components.MiloPullToRefreshBox(
       isRefreshing = isRefreshing,
       onRefresh = {
         if (!isRefreshing) {
@@ -283,195 +282,103 @@ fun ProfileScreen(
           storeCatalog.firstOrNull { it.id == fid }?.mediaUrl?.takeIf { it.isNotBlank() }
             ?: allRoleAssets.firstOrNull { it.assetId == fid }?.imageUrl?.takeIf { it.isNotBlank() }
         }
-        val equippedBadges = remember(myBadgeAssignments, allCustomBadges, allRoleAssets, myRoleInventory) {
+        val vipBadgeLvl = com.example.ui.screens.vip.VipTierThemes.levelFromVipItemId(
+          vipExtras.equippedBadgeId,
+          "vip_badge"
+        )
+        val vipTagLvl = com.example.ui.screens.vip.VipTierThemes.levelFromVipItemId(
+          vipExtras.equippedTagId,
+          "vip_tag"
+        )
+        val ownedBadgesList = remember(myBadgeAssignments, allCustomBadges, allRoleAssets, myRoleInventory, vipBadgeLvl, vipTagLvl) {
           val customMap = allCustomBadges.associateBy { it.badgeId }
           val fromCustom = myBadgeAssignments
             .filter { it.isEquipped && (it.expiresAt <= 0L || it.expiresAt > now) }
-            .mapNotNull { assign -> customMap[assign.badgeId]?.let { it.name to it.imageUrl } }
+            .mapNotNull { assign ->
+              customMap[assign.badgeId]?.let { b ->
+                OwnedProfileBadgeInfo(
+                  id = "custom_${b.badgeId}",
+                  name = b.name,
+                  imageUrl = b.imageUrl,
+                  categoryLabel = "Official Badge",
+                  statusLabel = "Equipped",
+                  description = b.description
+                )
+              }
+            }
           val fromRole = myRoleInventory
             .filter { it.assetType == com.example.data.model.RoleAssetType.BADGE && it.isEquipped && it.status == "ACTIVE" && (it.expiresAt <= 0L || it.expiresAt > now) }
-            .mapNotNull { inv -> allRoleAssets.firstOrNull { it.assetId == inv.assetId }?.let { it.assetName to it.imageUrl } }
-          (fromCustom + fromRole).distinctBy { it.first }.take(4)
-        }
-        val visibleLivoId = rememberLiveMiloDisplayId(
-          userId = u?.id,
-          fallbackNumericId = u?.livoId
-        )
-
-        Column(
-          modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 18.dp, vertical = 6.dp)
-            .testTag("profile_top_identity_header")
-        ) {
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.fillMaxWidth()
-          ) {
-            Box(
-              contentAlignment = Alignment.Center,
-              modifier = Modifier
-                .size(72.dp)
-                .clickable {
-                  photoPickerLauncher.launch(
-                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                  )
-                }
-                .testTag("profile_top_avatar_button")
-            ) {
-              UserAvatar(
-                photoUrl = u?.avatarUrl.orEmpty(),
-                size = 64.dp,
-                frameUrl = equippedFrameUrl
-              )
-              if (isUploadingAvatar) {
-                CircularProgressIndicator(
-                  color = LivoGold,
-                  strokeWidth = 2.dp,
-                  modifier = Modifier.size(24.dp)
+            .mapNotNull { inv ->
+              allRoleAssets.firstOrNull { it.assetId == inv.assetId }?.let { ra ->
+                OwnedProfileBadgeInfo(
+                  id = "role_${ra.assetId}",
+                  name = ra.assetName,
+                  imageUrl = ra.imageUrl,
+                  categoryLabel = "Role Badge",
+                  statusLabel = "Equipped",
+                  description = ra.description
                 )
               }
             }
-
-            Column(
-              verticalArrangement = Arrangement.spacedBy(3.dp),
-              modifier = Modifier.weight(1f)
-            ) {
-              val vipHighlightLvl = com.example.ui.screens.vip.VipTierThemes.levelFromVipItemId(
-                vipExtras.equippedHighlightNameId,
-                "vip_highlight_name"
-              )
-              val vipNameColor = vipHighlightLvl?.let {
-                com.example.ui.screens.vip.VipTierThemes.forLevel(it).accentBright
-              } ?: textPrimaryColor
-              Text(
-                text = u?.nickname?.ifBlank { "MILO User" } ?: "MILO User",
-                color = vipNameColor,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.ExtraBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.testTag("profile_top_nickname")
-              )
-              Column(
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-              ) {
-                AnimatedUserIdBanner(
-                  userId = u?.id,
-                  fallbackNumericId = u?.livoId,
-                  bannerWidth = 176.dp,
-                  minFontSizeSp = 6f,
-                  maxFontSizeSp = 18f,
-                  testTagValue = "profile_top_livo_id"
+          val fromVip = buildList {
+            vipBadgeLvl?.let { lvl ->
+              add(
+                OwnedProfileBadgeInfo(
+                  id = "vip_badge_$lvl",
+                  name = "VIP$lvl Crest",
+                  imageUrl = "",
+                  categoryLabel = "VIP Badge",
+                  statusLabel = "Equipped (VIP $lvl)",
+                  description = "Exclusive VIP $lvl crest badge assigned to your account."
                 )
-                if (countryDisplay.isNotBlank()) {
-                  Text(
-                    text = countryDisplay,
-                    color = textSecondaryColor,
-                    fontSize = 11.5.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                  )
-                }
-              }
-              val vipBadgeLvl = com.example.ui.screens.vip.VipTierThemes.levelFromVipItemId(
-                vipExtras.equippedBadgeId,
-                "vip_badge"
               )
-              val vipTagLvl = com.example.ui.screens.vip.VipTierThemes.levelFromVipItemId(
-                vipExtras.equippedTagId,
-                "vip_tag"
-              )
-              if (vipBadgeLvl != null || vipTagLvl != null) {
-                Row(
-                  horizontalArrangement = Arrangement.spacedBy(6.dp),
-                  verticalAlignment = Alignment.CenterVertically,
-                  modifier = Modifier.padding(top = 2.dp)
-                ) {
-                  vipBadgeLvl?.let { lvl ->
-                    val tierTheme = com.example.ui.screens.vip.VipTierThemes.forLevel(lvl)
-                    Surface(
-                      shape = RoundedCornerShape(999.dp),
-                      color = tierTheme.pillBg,
-                      border = BorderStroke(0.8.dp, tierTheme.accentBright)
-                    ) {
-                      Text(
-                        text = "🏅 VIP$lvl Crest",
-                        color = tierTheme.accentBright,
-                        fontSize = 9.5.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                      )
-                    }
-                  }
-                  vipTagLvl?.let { lvl ->
-                    val tierTheme = com.example.ui.screens.vip.VipTierThemes.forLevel(lvl)
-                    Surface(
-                      shape = RoundedCornerShape(999.dp),
-                      color = tierTheme.cardTop,
-                      border = BorderStroke(0.8.dp, tierTheme.accentPrimary)
-                    ) {
-                      Text(
-                        text = "👑 VIP $lvl",
-                        color = tierTheme.accentBright,
-                        fontSize = 9.5.sp,
-                        fontWeight = FontWeight.Black,
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                      )
-                    }
-                  }
-                }
-              }
-              if (equippedBadges.isNotEmpty()) {
-                LazyRow(
-                  horizontalArrangement = Arrangement.spacedBy(6.dp),
-                  modifier = Modifier.padding(top = 2.dp)
-                ) {
-                  items(equippedBadges, key = { it.first }) { (bName, bUrl) ->
-                    Surface(
-                      shape = RoundedCornerShape(999.dp),
-                      color = LivoGold.copy(alpha = 0.16f),
-                      border = BorderStroke(0.7.dp, LivoGold.copy(alpha = 0.65f))
-                    ) {
-                      Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                      ) {
-                        if (bUrl.isNotBlank()) {
-                          LivoMediaImage(
-                            model = bUrl,
-                            contentDescription = bName,
-                            modifier = Modifier.size(13.dp)
-                          )
-                        }
-                        Text(
-                          text = bName,
-                          color = LivoGold,
-                          fontSize = 9.5.sp,
-                          fontWeight = FontWeight.Bold,
-                          maxLines = 1
-                        )
-                      }
-                    }
-                  }
-                }
-              }
             }
-
-            IconButton(
-              onClick = { showEditProfileDialog = true },
-              modifier = Modifier.size(48.dp).testTag("profile_top_edit_button")
-            ) {
-              Icon(
-                imageVector = Icons.Default.Edit,
-                contentDescription = "Edit Profile",
-                tint = textSecondaryColor
+            vipTagLvl?.let { lvl ->
+              add(
+                OwnedProfileBadgeInfo(
+                  id = "vip_tag_$lvl",
+                  name = "VIP $lvl",
+                  imageUrl = "",
+                  categoryLabel = "VIP Tag",
+                  statusLabel = "Equipped (VIP $lvl)",
+                  description = "Exclusive VIP $lvl noble tag displayed on your profile."
+                )
               )
             }
           }
+          (fromVip + fromCustom + fromRole).distinctBy { it.id }
         }
+        val vipHighlightLvl = com.example.ui.screens.vip.VipTierThemes.levelFromVipItemId(
+          vipExtras.equippedHighlightNameId,
+          "vip_highlight_name"
+        )
+        val vipNameColor = vipHighlightLvl?.let {
+          com.example.ui.screens.vip.VipTierThemes.forLevel(it).accentBright
+        } ?: textPrimaryColor
+
+        ProfileIdentityHeader(
+          user = u,
+          equippedFrameUrl = equippedFrameUrl,
+          isUploadingAvatar = isUploadingAvatar,
+          nameColor = vipNameColor,
+          wealthLevel = levelProgress.wealthLevel,
+          charmLevel = levelProgress.charmLevel,
+          ownedBadges = ownedBadgesList,
+          onAvatarClick = {
+            photoPickerLauncher.launch(
+              PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+            )
+          },
+          onEditClick = { showEditProfileDialog = true },
+          onWealthClick = {
+            showLevelInitialSystem = LevelBadgeSystem.WEALTH
+            showLevelSheet = true
+          },
+          onCharmClick = {
+            showLevelInitialSystem = LevelBadgeSystem.CHARM
+            showLevelSheet = true
+          }
+        )
         Spacer(modifier = Modifier.height(6.dp))
       }
 
@@ -515,46 +422,6 @@ fun ProfileScreen(
               .clickable { activeSocialListType = SocialListType.VISITORS }
               .testTag("profile_visitors_stat")
           )
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        // Live Wealth Shield & Charm Heart Level Badges (tap either to open My Level tier showcase)
-        Row(
-          horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
-          verticalAlignment = Alignment.CenterVertically,
-          modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp)
-        ) {
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-              .minimumInteractiveComponentSize()
-              .clip(RoundedCornerShape(999.dp))
-              .clickable {
-                showLevelInitialSystem = LevelBadgeSystem.WEALTH
-                showLevelSheet = true
-              }
-              .padding(horizontal = 6.dp, vertical = 4.dp)
-              .testTag("profile_wealth_badge_button")
-          ) {
-            WealthLevelBadge(level = levelProgress.wealthLevel)
-          }
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-              .minimumInteractiveComponentSize()
-              .clip(RoundedCornerShape(999.dp))
-              .clickable {
-                showLevelInitialSystem = LevelBadgeSystem.CHARM
-                showLevelSheet = true
-              }
-              .padding(horizontal = 6.dp, vertical = 4.dp)
-              .testTag("profile_charm_badge_button")
-          ) {
-            CharmLevelBadge(level = levelProgress.charmLevel)
-          }
         }
 
         Spacer(modifier = Modifier.height(6.dp))
@@ -633,6 +500,9 @@ fun ProfileScreen(
               levelDesign = cpLevelDesign,
               customHeart = selectedCpHeart,
               compact = true,
+              currentUserId = currentUser?.id,
+              currentUserName = currentUser?.nickname,
+              currentUserAvatar = currentUser?.avatarUrl,
               onClick = onOpenCpDetails
             )
           }
@@ -1605,21 +1475,6 @@ fun ProfileScreen(
         OutlinedButton(
           onClick = {
             showSettingsSheet = false
-            showEffectAudioDialog = true
-          },
-          border = BorderStroke(1.dp, borderColor),
-          modifier = Modifier
-            .fillMaxWidth()
-            .testTag("profile_effect_audio_settings_btn")
-        ) {
-          Icon(Icons.Default.VolumeUp, contentDescription = "Effect Sound Settings", tint = Color(0xFFFBBF24))
-          Spacer(modifier = Modifier.width(8.dp))
-          Text("Effect Sound Settings", color = textPrimaryColor)
-        }
-
-        OutlinedButton(
-          onClick = {
-            showSettingsSheet = false
             onLogout()
           },
           border = BorderStroke(1.dp, borderColor),
@@ -1646,13 +1501,6 @@ fun ProfileScreen(
         Spacer(modifier = Modifier.height(16.dp))
       }
     }
-  }
-
-  if (showEffectAudioDialog) {
-    com.example.ui.components.EffectAudioSettingsDialog(
-      userId = currentUser?.id.orEmpty(),
-      onDismiss = { showEffectAudioDialog = false }
-    )
   }
 
   if (showProfileStoryViewer && myStories.isNotEmpty()) {

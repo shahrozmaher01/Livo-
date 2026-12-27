@@ -10,6 +10,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -38,8 +39,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
@@ -176,34 +179,26 @@ fun VipCenterScreen(
   Box(
     modifier = Modifier
       .fillMaxSize()
-      .background(tierTheme.bgDark)
+      .background(Color(0xFF1A1609))
   ) {
-    // Full-bleed atmospheric dragon backdrop dynamically tinted to match each VIP tier!
-    AsyncImage(
-      model = R.drawable.img_vip_dragon_bg_1798206154796,
+    // Exact Image 3 moody dark bronze / olive-gold metallic backdrop
+    Image(
+      painter = painterResource(id = R.drawable.bg_vip_bronze_dark),
       contentDescription = null,
-      placeholder = previewDragonBg,
-      error = previewDragonBg,
       contentScale = ContentScale.Crop,
-      colorFilter = artworkFilter,
-      modifier = Modifier
-        .fillMaxWidth()
-        .height(530.dp)
-        .align(Alignment.TopCenter)
-        .alpha(0.62f)
+      modifier = Modifier.fillMaxSize()
     )
+    // Subtle tier atmosphere gradient overlay preserving Image 3 bronze richness
     Box(
       modifier = Modifier
-        .fillMaxWidth()
-        .height(550.dp)
-        .align(Alignment.TopCenter)
+        .fillMaxSize()
         .background(
           Brush.verticalGradient(
             listOf(
-              Color.Black.copy(alpha = 0.62f),
-              Color.Transparent,
-              tierTheme.bgDark.copy(alpha = 0.85f),
-              tierTheme.bgDark
+              Color.Black.copy(alpha = 0.36f),
+              tierTheme.bgDark.copy(alpha = 0.20f),
+              Color(0xFF130F06).copy(alpha = 0.72f),
+              Color(0xFF0B0803).copy(alpha = 0.90f)
             )
           )
         )
@@ -1247,11 +1242,8 @@ private fun VipPrivilegeEmblem(
   onClick: () -> Unit,
   modifier: Modifier = Modifier
 ) {
-  // Exact video pattern: unlocked privileges ALWAYS glow metallic gold; locked ones render sleek metallic silver!
-  val ringColor = if (isGold) VipTierThemes.PrivilegeGoldBright else VipTierThemes.PrivilegeSilverMuted
-  val bgStart = if (isGold) Color(0xFF4A310B) else VipTierThemes.PrivilegeSilverBg
-  val bgEnd = if (isGold) Color(0xFF1A1105) else Color(0xFF111317)
-  val labelColor = if (isGold) Color(0xFFEBDAB8) else VipTierThemes.PrivilegeSilverBright.copy(alpha = 0.65f)
+  // Exact Image 3 Silver Metallic Coiled Dragon Medallions (golden tint when unlocked!)
+  val labelColor = if (isGold) Color(0xFFF3E5C0) else Color(0xFFCFC8B8)
 
   Column(
     horizontalAlignment = Alignment.CenterHorizontally,
@@ -1259,25 +1251,49 @@ private fun VipPrivilegeEmblem(
       .defaultMinSize(minHeight = 48.dp)
       .clip(RoundedCornerShape(14.dp))
       .clickable(onClick = onClick)
-      .padding(vertical = 4.dp, horizontal = 2.dp)
+      .padding(vertical = 6.dp, horizontal = 2.dp)
       .testTag("vip_privilege_${spec.key.lowercase()}")
   ) {
-    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(66.dp)) {
-      Canvas(modifier = Modifier.fillMaxSize()) {
-        drawCircle(brush = Brush.radialGradient(listOf(bgStart, bgEnd)), radius = size.minDimension * 0.44f)
-        drawCircle(color = ringColor, radius = size.minDimension * 0.46f, style = Stroke(width = 1.8.dp.toPx()))
-        drawCircle(color = ringColor.copy(alpha = 0.45f), radius = size.minDimension * 0.39f, style = Stroke(width = 1.dp.toPx()))
+    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(88.dp)) {
+      if (isGold) {
+        // Warm golden halo behind unlocked dragon medallion
+        Canvas(modifier = Modifier.fillMaxSize()) {
+          drawCircle(
+            brush = Brush.radialGradient(
+              listOf(Color(0x55FFD54F), Color.Transparent)
+            ),
+            radius = size.minDimension * 0.50f
+          )
+        }
       }
-      Text(spec.iconEmoji, fontSize = 24.sp, modifier = Modifier.alpha(if (isGold) 1f else 0.42f))
+      Image(
+        painter = painterResource(id = R.drawable.vip_dragon_medallion),
+        contentDescription = spec.title,
+        contentScale = ContentScale.Fit,
+        colorFilter = if (isGold) ColorFilter.tint(Color(0xFFFFD54F), BlendMode.Modulate) else null,
+        modifier = Modifier
+          .fillMaxSize()
+          .alpha(if (isGold) 1f else 0.96f)
+      )
+      Text(
+        text = spec.iconEmoji,
+        fontSize = 24.sp,
+        modifier = Modifier
+          .offset(x = 1.dp, y = 4.dp)
+          .alpha(if (isGold) 1f else 0.80f)
+      )
       if (!isGold) {
         Surface(
           shape = CircleShape,
           color = Color.Black.copy(alpha = 0.78f),
-          border = BorderStroke(0.7.dp, VipTierThemes.PrivilegeSilverMuted),
-          modifier = Modifier.align(Alignment.BottomEnd).size(20.dp)
+          border = BorderStroke(0.7.dp, Color(0xFFB0BEC5)),
+          modifier = Modifier
+            .align(Alignment.BottomEnd)
+            .offset(x = (-6).dp, y = (-6).dp)
+            .size(18.dp)
         ) {
           Box(contentAlignment = Alignment.Center) {
-            Icon(Icons.Filled.Lock, contentDescription = "Locked", tint = VipTierThemes.PrivilegeSilverBright, modifier = Modifier.size(11.dp))
+            Icon(Icons.Filled.Lock, contentDescription = "Locked", tint = Color(0xFFE2E8F0), modifier = Modifier.size(10.dp))
           }
         }
       } else if (isToggleOn || (spec.key == "DAILY_COINS" && isOwned)) {
@@ -1285,7 +1301,10 @@ private fun VipPrivilegeEmblem(
           shape = CircleShape,
           color = Color(0xFF1A3A1E),
           border = BorderStroke(0.8.dp, Color(0xFF81C784)),
-          modifier = Modifier.align(Alignment.BottomEnd).size(18.dp)
+          modifier = Modifier
+            .align(Alignment.BottomEnd)
+            .offset(x = (-6).dp, y = (-6).dp)
+            .size(18.dp)
         ) {
           Box(contentAlignment = Alignment.Center) {
             Icon(Icons.Filled.CheckCircle, contentDescription = "Active", tint = Color(0xFF81C784), modifier = Modifier.size(12.dp))
@@ -1293,22 +1312,16 @@ private fun VipPrivilegeEmblem(
         }
       }
     }
-    Spacer(modifier = Modifier.height(6.dp))
+    Spacer(modifier = Modifier.height(4.dp))
     Text(
       text = spec.title,
       color = labelColor,
-      fontSize = 10.5.sp,
+      fontSize = 11.5.sp,
       fontWeight = if (isGold) FontWeight.Bold else FontWeight.Medium,
       textAlign = TextAlign.Center,
       maxLines = 2,
-      lineHeight = 12.5.sp,
+      lineHeight = 13.sp,
       overflow = TextOverflow.Ellipsis
-    )
-    Text(
-      text = if (isGold) "VIP${spec.minVipLevel}+" else "Unlock VIP${spec.minVipLevel}",
-      color = if (isGold) VipTierThemes.PrivilegeGoldRich else VipTierThemes.PrivilegeSilverMuted,
-      fontSize = 9.sp,
-      fontWeight = FontWeight.SemiBold
     )
   }
 }
@@ -1333,41 +1346,51 @@ private fun VipStickyBottomDock(
   onPurchaseClick: () -> Unit
 ) {
   Surface(
-    color = tierTheme.bgDark.copy(alpha = 0.96f),
-    shadowElevation = 12.dp,
+    color = Color(0xF0141006),
+    shadowElevation = 14.dp,
     modifier = Modifier.fillMaxWidth()
   ) {
     Column(
       horizontalAlignment = Alignment.CenterHorizontally,
       modifier = Modifier
         .fillMaxWidth()
-        .border(BorderStroke(0.6.dp, tierTheme.accentDeep.copy(alpha = 0.6f)))
         .navigationBarsPadding()
         .padding(horizontal = 14.dp, vertical = 10.dp)
     ) {
-      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center, modifier = Modifier.fillMaxWidth()) {
-        Text(
-          text = if (proratedCredit > 0L) {
-            "Upgrade credit applied: -🪙 ${String.format("%,d", proratedCredit)}"
-          } else {
-            "Renewal price: 🪙 ${String.format("%,d", renewalCoins)}/${selectedDuration}days"
-          },
-          color = if (proratedCredit > 0L) Color(0xFF81C784) else tierTheme.textSoft,
-          fontSize = 11.sp,
-          fontWeight = FontWeight.SemiBold
-        )
+      // Exact Image 3 Right-Aligned Dark Renewal Price Bubble
+      Row(
+        horizontalArrangement = Arrangement.End,
+        modifier = Modifier.fillMaxWidth()
+      ) {
+        Surface(
+          shape = RoundedCornerShape(999.dp),
+          color = Color(0xFF0A0906),
+          border = BorderStroke(0.6.dp, Color(0x55E5C158))
+        ) {
+          Text(
+            text = if (proratedCredit > 0L) {
+              "Upgrade credit: -${String.format("%,d", proratedCredit)} 🪙"
+            } else {
+              "Renewal price: ${String.format("%,d", renewalCoins)} 🪙 /${selectedDuration}days"
+            },
+            color = if (proratedCredit > 0L) Color(0xFF81C784) else Color(0xFFE5C158),
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+          )
+        }
       }
 
-      Spacer(modifier = Modifier.height(7.dp))
+      Spacer(modifier = Modifier.height(6.dp))
 
-      if (levelPackages.isNotEmpty()) {
+      if (levelPackages.size > 1) {
         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
           items(levelPackages, key = { it.id }) { pkg ->
             val selected = pkg.durationDays == selectedDuration
             Surface(
               shape = RoundedCornerShape(10.dp),
-              color = if (selected) tierTheme.cardTop else tierTheme.pillBg,
-              border = BorderStroke(0.9.dp, if (selected) tierTheme.accentBright else tierTheme.accentDeep.copy(alpha = 0.55f)),
+              color = if (selected) Color(0xFF4F3810) else Color(0xFF1F1A0D),
+              border = BorderStroke(0.9.dp, if (selected) Color(0xFFFFD54F) else Color(0x44C8A24A)),
               modifier = Modifier
                 .defaultMinSize(minHeight = 48.dp)
                 .clickable { onSelectDuration(pkg.durationDays) }
@@ -1375,7 +1398,7 @@ private fun VipStickyBottomDock(
                 .wrapContentHeight(Alignment.CenterVertically)
             ) {
               Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
-                Text("${pkg.durationDays}d", color = if (selected) tierTheme.accentBright else tierTheme.textSoft, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text("${pkg.durationDays}d", color = if (selected) Color(0xFFFFF59D) else Color(0xFFCFC8B8), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 if (pkg.discountPercent > 0) {
                   Spacer(modifier = Modifier.width(4.dp))
                   Text("-${pkg.discountPercent}%", color = Color(0xFF81C784), fontSize = 9.5.sp, fontWeight = FontWeight.ExtraBold)
@@ -1387,80 +1410,122 @@ private fun VipStickyBottomDock(
         Spacer(modifier = Modifier.height(8.dp))
       }
 
-      // Main tier-themed rounded capsule bar: price | Give | Purchase
+      // Exact Image 3 Golden Metallic Capsule Bar with White Split Pill (Give | Purchase)
       Surface(
-        shape = RoundedCornerShape(28.dp),
-        color = tierTheme.pillBg,
-        border = BorderStroke(1.3.dp, tierTheme.accentBright),
-        modifier = Modifier.fillMaxWidth().height(52.dp)
+        shape = RoundedCornerShape(999.dp),
+        color = Color.Transparent,
+        shadowElevation = 8.dp,
+        modifier = Modifier
+          .fillMaxWidth()
+          .height(58.dp)
+          .clip(RoundedCornerShape(999.dp))
+          .background(
+            Brush.horizontalGradient(
+              listOf(Color(0xFFD6A442), Color(0xFFB38632), Color(0xFF7B5B20))
+            )
+          )
       ) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxSize()) {
-          Column(
-            horizontalAlignment = Alignment.Start,
-            verticalArrangement = Arrangement.Center,
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          modifier = Modifier
+            .fillMaxSize()
+            .padding(start = 18.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
-              .weight(1.1f)
+              .weight(1f)
               .fillMaxHeight()
               .clickable(onClick = onWalletClick)
-              .padding(start = 16.dp, end = 8.dp)
           ) {
-            Text("🪙 ${String.format("%,d", netCoins)}", color = tierTheme.accentBright, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
-            Text("/ ${selectedDuration} days", color = tierTheme.textSoft, fontSize = 10.sp, maxLines = 1)
+            Text(
+              text = "${String.format("%,d", netCoins)}",
+              color = Color.White,
+              fontSize = 18.sp,
+              fontWeight = FontWeight.Black,
+              maxLines = 1
+            )
+            Spacer(modifier = Modifier.width(5.dp))
+            Text(
+              text = "🪙 /${selectedDuration}days",
+              color = Color(0xFFFFF3C4),
+              fontSize = 12.sp,
+              fontWeight = FontWeight.SemiBold,
+              maxLines = 1
+            )
           }
 
-          Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-              .fillMaxHeight()
-              .width(78.dp)
-              .background(tierTheme.cardTop)
-              .clickable(enabled = !isProcessing && canPurchase, onClick = onGiveClick)
-              .testTag("vip_give_button")
+          // White Split Pill: Give | Purchase (Image 3)
+          Surface(
+            shape = RoundedCornerShape(999.dp),
+            color = Color(0xFFFDF8EC),
+            shadowElevation = 2.dp,
+            modifier = Modifier.fillMaxHeight()
           ) {
-            Text("Give", color = tierTheme.accentBright, fontSize = 13.5.sp, fontWeight = FontWeight.ExtraBold)
-          }
-
-          Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-              .fillMaxHeight()
-              .width(108.dp)
-              .background(
-                Brush.horizontalGradient(
-                  if (canPurchase && !isDowngrade) listOf(tierTheme.buttonStart, tierTheme.buttonMid, tierTheme.buttonEnd)
-                  else listOf(Color(0xFF4B5563), Color(0xFF374151))
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              modifier = Modifier.fillMaxHeight()
+            ) {
+              Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                  .fillMaxHeight()
+                  .width(68.dp)
+                  .clickable(enabled = !isProcessing && canPurchase, onClick = onGiveClick)
+                  .testTag("vip_give_button")
+              ) {
+                Text(
+                  text = "Give",
+                  color = Color(0xFF7A5317),
+                  fontSize = 14.5.sp,
+                  fontWeight = FontWeight.Bold
                 )
+              }
+
+              Box(
+                modifier = Modifier
+                  .width(1.dp)
+                  .height(22.dp)
+                  .background(Color(0x557A5317))
               )
-              .clickable(enabled = !isProcessing, onClick = onPurchaseClick)
-              .testTag("vip_purchase_button")
-          ) {
-            if (isProcessing) {
-              CircularProgressIndicator(strokeWidth = 2.dp, color = tierTheme.buttonText, modifier = Modifier.size(18.dp))
-            } else {
-              Text(
-                text = when {
-                  isDowngrade -> "Higher"
-                  isSameActiveTier -> "Renew"
-                  else -> "Purchase"
-                },
-                color = if (canPurchase && !isDowngrade) tierTheme.buttonText else Color(0xFFE5E7EB),
-                fontSize = 13.5.sp,
-                fontWeight = FontWeight.ExtraBold
-              )
+
+              Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                  .fillMaxHeight()
+                  .width(102.dp)
+                  .clickable(enabled = !isProcessing, onClick = onPurchaseClick)
+                  .testTag("vip_purchase_button")
+              ) {
+                if (isProcessing) {
+                  CircularProgressIndicator(strokeWidth = 2.dp, color = Color(0xFF7A5317), modifier = Modifier.size(18.dp))
+                } else {
+                  Text(
+                    text = when {
+                      isDowngrade -> "Higher"
+                      isSameActiveTier -> "Renew"
+                      else -> "Purchase"
+                    },
+                    color = if (canPurchase && !isDowngrade) Color(0xFF7A5317) else Color(0xFF6B7280),
+                    fontSize = 14.5.sp,
+                    fontWeight = FontWeight.Bold
+                  )
+                }
+              }
             }
           }
         }
       }
 
-      Spacer(modifier = Modifier.height(5.dp))
+      Spacer(modifier = Modifier.height(6.dp))
       Text(
         text = if (balance < netCoins) {
           "Insufficient balance • Tap price to recharge  |  Gifts are not eligible for renewal discount"
         } else {
           "Gifts are not eligible for renewal discount"
         },
-        color = if (balance < netCoins) Color(0xFFFFB74D) else tierTheme.textSoft.copy(alpha = 0.72f),
-        fontSize = 10.sp,
+        color = if (balance < netCoins) Color(0xFFFFB74D) else Color(0xFF8C8575),
+        fontSize = 11.sp,
         textAlign = TextAlign.Center,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis

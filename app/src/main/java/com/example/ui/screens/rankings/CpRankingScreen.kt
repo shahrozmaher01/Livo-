@@ -10,6 +10,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -36,12 +37,14 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.data.model.UserEntity
 import com.example.data.model.UserRole
 import com.example.data.model.isSuperOfficialAdmin
@@ -128,11 +131,7 @@ fun CpRankingContent(
   Box(
     modifier = modifier
       .fillMaxSize()
-      .background(
-        Brush.verticalGradient(
-          listOf(Color(0xFF4C1158), Color(0xFF28083B), Color(0xFF12041E))
-        )
-      )
+      .background(Color(0xFF28083B))
       .testTag("cp_ranking_screen")
   ) {
     if (settings.backgroundUrl.isNotBlank()) {
@@ -142,15 +141,37 @@ fun CpRankingContent(
         contentScale = ContentScale.Crop,
         modifier = Modifier.fillMaxSize()
       )
+    } else {
+      // Exact Image 1 Royal Purple Castle Window & Pink Rose Staircase Backdrop
+      Image(
+        painter = painterResource(id = R.drawable.bg_cp_ranking_palace),
+        contentDescription = "Royal Palace Backdrop",
+        contentScale = ContentScale.Crop,
+        modifier = Modifier.fillMaxSize()
+      )
+      Box(
+        modifier = Modifier
+          .fillMaxSize()
+          .background(
+            Brush.verticalGradient(
+              listOf(
+                Color(0x4428053B),
+                Color(0x2228053B),
+                Color(0x55220534),
+                Color(0xAA190428)
+              )
+            )
+          )
+      )
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-      // YESTERDAY | TODAY | REWARDS tabs
+      // Image 1 Ornate Yesterday | Today | Rewards Tabs
       Row(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier
           .fillMaxWidth()
-          .padding(horizontal = 16.dp, vertical = 8.dp)
+          .padding(horizontal = 12.dp, vertical = 10.dp)
       ) {
         enabledTabs.forEach { tab ->
           val sel = selectedTab == tab
@@ -158,27 +179,32 @@ fun CpRankingContent(
             shape = RoundedCornerShape(999.dp),
             color = Color.Transparent,
             border = BorderStroke(
-              width = if (sel) 1.5.dp else 0.9.dp,
-              color = if (sel) Color(0xFFFDE047) else Color(0x88F9A8D4)
+              width = if (sel) 2.dp else 1.3.dp,
+              brush = if (sel) {
+                Brush.linearGradient(listOf(Color(0xFFFDE047), Color(0xFFF59E0B), Color(0xFFFEF08A)))
+              } else {
+                Brush.linearGradient(listOf(Color(0xFFE2E8F0), Color(0xFF94A3B8), Color(0xFFE2E8F0)))
+              }
             ),
+            shadowElevation = if (sel) 6.dp else 0.dp,
             modifier = Modifier
               .weight(1f)
               .heightIn(min = 48.dp)
               .clip(RoundedCornerShape(999.dp))
               .background(
-                if (sel) Brush.horizontalGradient(listOf(Color(0xFFEC4899), Color(0xFFF472B6), Color(0xFFDB2777)))
-                else Brush.horizontalGradient(listOf(Color(0x552E1042), Color(0x551F0730)))
+                if (sel) Brush.verticalGradient(listOf(Color(0xFFD93870), Color(0xFF9D174D), Color(0xFF701A3C)))
+                else Brush.verticalGradient(listOf(Color(0xCC6D5155), Color(0xCC4A353B), Color(0xCC3B282E)))
               )
               .clickable { selectedTab = tab }
               .testTag("cp_ranking_tab_${tab.key}")
           ) {
             Box(contentAlignment = Alignment.Center) {
               Text(
-                text = tab.label,
-                color = Color.White,
+                text = tab.label.lowercase().replaceFirstChar { it.uppercase() },
+                color = if (sel) Color(0xFFFEF08A) else Color.White,
                 fontWeight = FontWeight.ExtraBold,
-                fontSize = 11.5.sp,
-                letterSpacing = 0.7.sp
+                fontSize = 13.sp,
+                letterSpacing = 0.4.sp
               )
             }
           }
@@ -303,8 +329,8 @@ private fun CpRoyalStaircasePodium(
     label = "heart_drift"
   )
   val pulse by infinite.animateFloat(
-    initialValue = 0.30f,
-    targetValue = 0.58f,
+    initialValue = 0.25f,
+    targetValue = 0.55f,
     animationSpec = infiniteRepeatable(tween(1600, easing = FastOutSlowInEasing), RepeatMode.Reverse),
     label = "cp_glow_pulse"
   )
@@ -312,34 +338,27 @@ private fun CpRoyalStaircasePodium(
   Box(
     modifier = Modifier
       .fillMaxWidth()
-      .clip(RoundedCornerShape(22.dp))
-      .background(
-        Brush.verticalGradient(
-          listOf(Color(0xFF6B1564), Color(0xFF3A0C4E), Color(0xFF1A052B))
-        )
-      )
-      .border(1.3.dp, Color(0x99F9A8D4), RoundedCornerShape(22.dp))
-      .padding(horizontal = 8.dp, vertical = 12.dp)
+      .padding(horizontal = 2.dp, vertical = 4.dp)
   ) {
-    // Royal staircase & floating heart spotlight backdrop
+    // Winged pink-silver-gold shimmer behind Top 1 couple (lets palace & rose staircase shine through!)
     Canvas(modifier = Modifier.matchParentSize()) {
       val cx = size.width / 2f
       drawCircle(
         brush = Brush.radialGradient(
           colors = listOf(Color(0xFFF472B6).copy(alpha = pulse), Color.Transparent),
-          center = Offset(cx, size.height * 0.25f),
-          radius = size.minDimension * 0.85f
+          center = Offset(cx, size.height * 0.26f),
+          radius = size.minDimension * 0.65f
         ),
-        radius = size.minDimension * 0.85f,
-        center = Offset(cx, size.height * 0.25f)
+        radius = size.minDimension * 0.65f,
+        center = Offset(cx, size.height * 0.26f)
       )
-      drawRoyalStaircase(cx)
+      drawCpTop1AngelWings(cx, size.height * 0.26f, size.width * 0.45f)
       for (i in 0 until 8) {
-        val x = size.width * (0.12f + i * 0.11f)
-        val y = size.height * (0.15f + (i % 3) * 0.18f) + sin(drift + i) * 6f
+        val x = size.width * (0.10f + i * 0.11f)
+        val y = size.height * (0.10f + (i % 3) * 0.20f) + sin(drift + i) * 5f
         drawCircle(
-          color = if (i % 2 == 0) Color(0xFFFDE047).copy(alpha = 0.55f) else Color(0xFFF472B6).copy(alpha = 0.65f),
-          radius = if (i % 3 == 0) 5f else 3.2f,
+          color = if (i % 2 == 0) Color(0xFFFDE047).copy(alpha = 0.65f) else Color(0xFFFBCFE8).copy(alpha = 0.72f),
+          radius = if (i % 3 == 0) 4.5f else 2.8f,
           center = Offset(x, y)
         )
       }
@@ -347,34 +366,34 @@ private fun CpRoyalStaircasePodium(
 
     Column(
       horizontalAlignment = Alignment.CenterHorizontally,
-      verticalArrangement = Arrangement.spacedBy(12.dp),
+      verticalArrangement = Arrangement.spacedBy(14.dp),
       modifier = Modifier.fillMaxWidth()
     ) {
-      // TOP 1 COUPLE (Center, Largest — Twin Winged Golden/Pink Frames)
+      // TOP 1 COUPLE — Huge Winged Golden-Silver Double Heart Frame (Image 1)
       top1?.let { pair ->
         CpCoupleSpotlightCard(
           pair = pair,
-          avatarSize = 62.dp,
+          avatarSize = 74.dp,
           frameUrl = top1FrameUrl,
           isTop1 = true,
-          accentBrush = Brush.horizontalGradient(listOf(Color(0xFFFDE047), Color(0xFFF472B6), Color(0xFFFDE047))),
+          accentBrush = Brush.linearGradient(listOf(Color(0xFFFDE047), Color(0xFFF472B6), Color(0xFFE2E8F0), Color(0xFFFDE047))),
           onPartnerClick = onPartnerClick
         )
       }
 
-      // TOP 2 (Left) & TOP 3 (Right) Beneath TOP 1
+      // TOP 2 (Left) & TOP 3 (Right) — Side-by-side Ornate Double Frames (Image 1)
       Row(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
         modifier = Modifier.fillMaxWidth()
       ) {
         Box(modifier = Modifier.weight(1f)) {
           top2?.let { pair ->
             CpCoupleSpotlightCard(
               pair = pair,
-              avatarSize = 44.dp,
+              avatarSize = 50.dp,
               frameUrl = top2FrameUrl,
               isTop1 = false,
-              accentBrush = Brush.horizontalGradient(listOf(Color(0xFFE2E8F0), Color(0xFFF9A8D4))),
+              accentBrush = Brush.linearGradient(listOf(Color(0xFFF8FAFC), Color(0xFFFDE047), Color(0xFFF472B6))),
               onPartnerClick = onPartnerClick
             )
           }
@@ -383,15 +402,50 @@ private fun CpRoyalStaircasePodium(
           top3?.let { pair ->
             CpCoupleSpotlightCard(
               pair = pair,
-              avatarSize = 44.dp,
+              avatarSize = 50.dp,
               frameUrl = top3FrameUrl,
               isTop1 = false,
-              accentBrush = Brush.horizontalGradient(listOf(Color(0xFFFDBA74), Color(0xFFF472B6))),
+              accentBrush = Brush.linearGradient(listOf(Color(0xFFFDBA74), Color(0xFFFDE047), Color(0xFFF472B6))),
               onPartnerClick = onPartnerClick
             )
           }
         }
       }
+    }
+  }
+}
+
+private fun DrawScope.drawCpTop1AngelWings(cx: Float, cy: Float, span: Float) {
+  listOf(-1f, 1f).forEach { side ->
+    for (f in 0 until 4) {
+      val off = f * 16f
+      val path = Path().apply {
+        moveTo(cx + side * 66f, cy - 10f + off * 0.4f)
+        quadraticBezierTo(
+          cx + side * (span * 0.78f),
+          cy - 72f + off * 1.1f,
+          cx + side * (span - f * 18f),
+          cy - 34f + off * 1.4f
+        )
+        quadraticBezierTo(
+          cx + side * (span * 0.65f),
+          cy + 8f + off * 1.0f,
+          cx + side * 68f,
+          cy + 14f + off * 0.6f
+        )
+        close()
+      }
+      drawPath(
+        path = path,
+        brush = Brush.horizontalGradient(
+          listOf(Color(0xFFFCE7F3).copy(alpha = 0.78f - f * 0.12f), Color(0xFFF472B6).copy(alpha = 0.35f))
+        )
+      )
+      drawPath(
+        path = path,
+        color = Color(0xFFFDE047).copy(alpha = 0.50f),
+        style = Stroke(width = 1.2f)
+      )
     }
   }
 }
@@ -409,142 +463,167 @@ private fun CpCoupleSpotlightCard(
     horizontalAlignment = Alignment.CenterHorizontally,
     modifier = Modifier
       .fillMaxWidth()
-      .clip(RoundedCornerShape(18.dp))
-      .background(if (isTop1) Color(0x993E0A48) else Color(0x88240736))
-      .border(if (isTop1) 1.8.dp else 1.1.dp, accentBrush, RoundedCornerShape(18.dp))
-      .padding(horizontal = 8.dp, vertical = if (isTop1) 12.dp else 9.dp)
+      .padding(horizontal = if (isTop1) 8.dp else 2.dp, vertical = 2.dp)
       .testTag("cp_podium_rank_${pair.rank}")
   ) {
-    Surface(
-      shape = RoundedCornerShape(999.dp),
-      color = Color.Transparent,
-      border = BorderStroke(1.dp, Color(0xFFFDE047)),
-      modifier = Modifier.background(accentBrush, RoundedCornerShape(999.dp))
-    ) {
-      Text(
-        text = if (isTop1) "👑💖 TOP 1 COUPLE" else "💖 TOP ${pair.rank}",
-        color = Color(0xFF280523),
-        fontWeight = FontWeight.ExtraBold,
-        fontSize = if (isTop1) 11.5.sp else 9.5.sp,
-        modifier = Modifier.padding(horizontal = if (isTop1) 12.dp else 8.dp, vertical = 2.dp)
-      )
-    }
+    // Embossed gold "Top 1 / Top 2 / Top 3" title crest overlapping top of the twin frame
+    Text(
+      text = "Top ${pair.rank}",
+      color = Color(0xFFFFE57F),
+      fontWeight = FontWeight.Black,
+      fontSize = if (isTop1) 20.sp else 13.5.sp,
+      letterSpacing = 0.6.sp
+    )
 
-    Spacer(modifier = Modifier.height(8.dp))
+    Spacer(modifier = Modifier.height(if (isTop1) 2.dp else 1.dp))
 
-    // Paired Partner Avatars Side-by-Side with Heart Connector
-    Row(
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.Center
-    ) {
-      PairedAvatarSlot(
-        avatarUrl = pair.partner1Avatar,
-        name = pair.partner1Name,
-        miloId = pair.partner1MiloId,
-        size = avatarSize,
-        frameUrl = frameUrl,
-        frameBrush = accentBrush,
-        showId = isTop1,
-        onClick = { onPartnerClick(pair.partner1Id) }
-      )
-      Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-          .padding(horizontal = if (isTop1) 6.dp else 2.dp)
-          .size(if (isTop1) 30.dp else 20.dp)
-          .clip(CircleShape)
-          .background(Brush.radialGradient(listOf(Color(0xFFF43F5E), Color(0xFF9D174D))))
-          .border(1.dp, Color(0xFFFDE047), CircleShape)
-      ) {
-        Icon(
-          imageVector = Icons.Default.Favorite,
-          contentDescription = "CP Heart",
-          tint = Color.White,
-          modifier = Modifier.size(if (isTop1) 16.dp else 11.dp)
-        )
-      }
-      PairedAvatarSlot(
-        avatarUrl = pair.partner2Avatar,
-        name = pair.partner2Name,
-        miloId = pair.partner2MiloId,
-        size = avatarSize,
-        frameUrl = frameUrl,
-        frameBrush = accentBrush,
-        showId = isTop1,
-        onClick = { onPartnerClick(pair.partner2Id) }
-      )
-    }
-
-    Spacer(modifier = Modifier.height(6.dp))
-
-    // Glowing Heart Score Pill
-    Surface(
-      shape = RoundedCornerShape(999.dp),
-      color = Color(0xCC4A0A40),
-      border = BorderStroke(1.dp, Color(0xFFF472B6))
-    ) {
+    Box(contentAlignment = Alignment.BottomCenter) {
+      // Twin Partner Avatars Flanking Pink Diamond Heart Jewel
       Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+        horizontalArrangement = Arrangement.Center,
+        modifier = Modifier.padding(bottom = if (isTop1) 14.dp else 11.dp)
       ) {
-        Icon(Icons.Default.Favorite, contentDescription = null, tint = Color(0xFFF472B6), modifier = Modifier.size(13.dp))
-        Text(
-          text = if (isTop1) "${String.format("%,d", pair.combinedScore)} CP" else formatScoreCompact(pair.combinedScore),
-          color = Color(0xFFFDE047),
-          fontWeight = FontWeight.ExtraBold,
-          fontSize = if (isTop1) 12.sp else 10.5.sp
+        PairedAvatarOnly(
+          avatarUrl = pair.partner1Avatar,
+          size = avatarSize,
+          frameUrl = frameUrl,
+          frameBrush = accentBrush,
+          isTop1 = isTop1,
+          onClick = { onPartnerClick(pair.partner1Id) }
+        )
+
+        // Center faceted pink jewel heart
+        Box(
+          contentAlignment = Alignment.Center,
+          modifier = Modifier
+            .offset(y = 0.dp)
+            .size(if (isTop1) 42.dp else 26.dp)
+            .clip(CircleShape)
+            .background(
+              Brush.radialGradient(
+                listOf(Color(0xFFFCE7F3), Color(0xFFEC4899), Color(0xFF9D174D))
+              )
+            )
+            .border(if (isTop1) 2.dp else 1.4.dp, Color(0xFFFDE047), CircleShape)
+        ) {
+          Icon(
+            imageVector = Icons.Default.Favorite,
+            contentDescription = "CP Heart",
+            tint = Color.White,
+            modifier = Modifier.size(if (isTop1) 22.dp else 14.dp)
+          )
+        }
+
+        PairedAvatarOnly(
+          avatarUrl = pair.partner2Avatar,
+          size = avatarSize,
+          frameUrl = frameUrl,
+          frameBrush = accentBrush,
+          isTop1 = isTop1,
+          onClick = { onPartnerClick(pair.partner2Id) }
         )
       }
+
+      // Signature Image 1 Golden Heart Score Pill overlapping bottom of double frame
+      Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = Color.Transparent,
+        border = BorderStroke(1.3.dp, Color(0xFFFEF08A)),
+        shadowElevation = 5.dp,
+        modifier = Modifier
+          .background(
+            Brush.horizontalGradient(listOf(Color(0xFFF59E0B), Color(0xFFFBBF24), Color(0xFFD97706))),
+            RoundedCornerShape(999.dp)
+          )
+      ) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(4.dp),
+          modifier = Modifier.padding(
+            horizontal = if (isTop1) 18.dp else 10.dp,
+            vertical = if (isTop1) 4.dp else 2.dp
+          )
+        ) {
+          Text(
+            text = if (isTop1) String.format("%,d", pair.combinedScore) else formatScoreCompact(pair.combinedScore),
+            color = Color.White,
+            fontWeight = FontWeight.Black,
+            fontSize = if (isTop1) 13.sp else 10.5.sp
+          )
+          Icon(
+            Icons.Default.Favorite,
+            contentDescription = null,
+            tint = Color(0xFFFF66B2),
+            modifier = Modifier.size(if (isTop1) 15.dp else 11.dp)
+          )
+        }
+      }
+    }
+
+    Spacer(modifier = Modifier.height(5.dp))
+
+    // Real Partner Names Side-by-Side Underneath (Zero Demo Names!)
+    Row(
+      horizontalArrangement = Arrangement.SpaceEvenly,
+      verticalAlignment = Alignment.CenterVertically,
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = if (isTop1) 16.dp else 2.dp)
+    ) {
+      Text(
+        text = pair.partner1Name,
+        color = Color.White,
+        fontWeight = FontWeight.ExtraBold,
+        fontSize = if (isTop1) 13.sp else 10.sp,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        textAlign = TextAlign.Center,
+        modifier = Modifier
+          .weight(1f)
+          .clickable { onPartnerClick(pair.partner1Id) }
+      )
+      Spacer(modifier = Modifier.width(8.dp))
+      Text(
+        text = pair.partner2Name,
+        color = Color.White,
+        fontWeight = FontWeight.ExtraBold,
+        fontSize = if (isTop1) 13.sp else 10.sp,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        textAlign = TextAlign.Center,
+        modifier = Modifier
+          .weight(1f)
+          .clickable { onPartnerClick(pair.partner2Id) }
+      )
     }
   }
 }
 
 @Composable
-private fun PairedAvatarSlot(
+private fun PairedAvatarOnly(
   avatarUrl: String,
-  name: String,
-  miloId: Long,
   size: Dp,
   frameUrl: String,
   frameBrush: Brush,
-  showId: Boolean,
+  isTop1: Boolean,
   onClick: () -> Unit
 ) {
-  Column(
-    horizontalAlignment = Alignment.CenterHorizontally,
+  Box(
+    contentAlignment = Alignment.Center,
     modifier = Modifier
-      .widthIn(max = if (showId) 108.dp else 66.dp)
+      .size(size + if (isTop1) 12.dp else 8.dp)
+      .clip(CircleShape)
+      .background(
+        Brush.sweepGradient(
+          listOf(Color(0xFFE2E8F0), Color(0xFFFDE047), Color(0xFFEC4899), Color(0xFFFDE047), Color(0xFFE2E8F0))
+        )
+      )
+      .border(if (isTop1) 2.5.dp else 1.8.dp, frameBrush, CircleShape)
+      .padding(if (isTop1) 4.dp else 3.dp)
       .clickable(onClick = onClick)
   ) {
-    Box(
-      contentAlignment = Alignment.Center,
-      modifier = Modifier
-        .size(size + 7.dp)
-        .clip(CircleShape)
-        .border(2.5.dp, frameBrush, CircleShape)
-        .padding(3.dp)
-    ) {
-      UserAvatar(photoUrl = avatarUrl, frameUrl = frameUrl, size = size, onClick = onClick)
-    }
-    Spacer(modifier = Modifier.height(3.dp))
-    Text(
-      text = name,
-      color = Color.White,
-      fontWeight = FontWeight.Bold,
-      fontSize = if (showId) 11.5.sp else 9.5.sp,
-      maxLines = 1,
-      overflow = TextOverflow.Ellipsis,
-      textAlign = TextAlign.Center
-    )
-    if (showId && miloId > 0L) {
-      Text(
-        text = "ID: $miloId",
-        color = Color(0xFFFBCFE8),
-        fontSize = 9.sp,
-        maxLines = 1
-      )
-    }
+    UserAvatar(photoUrl = avatarUrl, frameUrl = frameUrl, size = size, onClick = onClick)
   }
 }
 
@@ -553,58 +632,127 @@ private fun CpRankedPairRowCard(
   pair: CpRankedPair,
   onPartnerClick: (String) -> Unit
 ) {
+  // Exact Image 1 Ornate Gold-Trimmed Purple Couple Card
   Surface(
     shape = RoundedCornerShape(14.dp),
-    color = Color(0xE626093A),
-    border = BorderStroke(1.dp, Color(0x88F472B6)),
+    color = Color.Transparent,
+    border = BorderStroke(
+      width = 1.8.dp,
+      brush = Brush.horizontalGradient(listOf(Color(0xFFFDE047), Color(0xFFF472B6), Color(0xFFFDE047)))
+    ),
+    shadowElevation = 6.dp,
     modifier = Modifier
       .fillMaxWidth()
+      .clip(RoundedCornerShape(14.dp))
+      .background(
+        Brush.verticalGradient(listOf(Color(0xEE6A1B9A), Color(0xEE4A148C), Color(0xEE310A61)))
+      )
       .testTag("cp_rank_row_${pair.rank}")
   ) {
     Row(
       verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
-      modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp)
+      horizontalArrangement = Arrangement.SpaceBetween,
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = 12.dp, vertical = 10.dp)
     ) {
-      Box(
-        contentAlignment = Alignment.Center,
+      // Rank number
+      Text(
+        text = "${pair.rank}",
+        color = Color.White,
+        fontWeight = FontWeight.Black,
+        fontSize = 18.sp,
+        modifier = Modifier.widthIn(min = 24.dp),
+        textAlign = TextAlign.Center
+      )
+
+      // Partner 1 Avatar + Name
+      Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
-          .size(30.dp)
-          .clip(CircleShape)
-          .background(Color(0x44EC4899))
-          .border(1.dp, Color(0xFFF472B6), CircleShape)
+          .width(78.dp)
+          .clickable { onPartnerClick(pair.partner1Id) }
       ) {
-        Text("${pair.rank}", color = Color(0xFFFDE047), fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
-      }
-
-      UserAvatar(photoUrl = pair.partner1Avatar, size = 38.dp, onClick = { onPartnerClick(pair.partner1Id) })
-      Icon(Icons.Default.Favorite, contentDescription = null, tint = Color(0xFFF472B6), modifier = Modifier.size(16.dp))
-      UserAvatar(photoUrl = pair.partner2Avatar, size = 38.dp, onClick = { onPartnerClick(pair.partner2Id) })
-
-      Column(modifier = Modifier.weight(1f)) {
+        Box(
+          modifier = Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .border(1.8.dp, Color(0xFFFDE047), CircleShape)
+            .padding(2.dp)
+        ) {
+          UserAvatar(photoUrl = pair.partner1Avatar, size = 44.dp, onClick = { onPartnerClick(pair.partner1Id) })
+        }
+        Spacer(modifier = Modifier.height(3.dp))
         Text(
-          text = "${pair.partner1Name} & ${pair.partner2Name}",
+          text = pair.partner1Name,
           color = Color.White,
           fontWeight = FontWeight.Bold,
-          fontSize = 12.5.sp,
+          fontSize = 11.5.sp,
           maxLines = 1,
-          overflow = TextOverflow.Ellipsis
+          overflow = TextOverflow.Ellipsis,
+          textAlign = TextAlign.Center
         )
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-          CpLevelBadge(cpLevel = pair.coupleLevel, compact = true)
-          if (pair.isEnded) {
-            Text("Ended", color = Color(0xFFFCA5A5), fontSize = 9.sp, fontWeight = FontWeight.Bold)
-          }
-        }
       }
 
-      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-        Icon(Icons.Default.Favorite, contentDescription = null, tint = Color(0xFFF472B6), modifier = Modifier.size(14.dp))
+      // Center Golden Heart Pill
+      Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Surface(
+          shape = RoundedCornerShape(999.dp),
+          color = Color.Transparent,
+          border = BorderStroke(1.2.dp, Color(0xFFFEF08A)),
+          modifier = Modifier.background(
+            Brush.horizontalGradient(listOf(Color(0xFFF59E0B), Color(0xFFFBBF24), Color(0xFFD97706))),
+            RoundedCornerShape(999.dp)
+          )
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
+          ) {
+            Text(
+              text = formatScoreCompact(pair.combinedScore),
+              color = Color.White,
+              fontWeight = FontWeight.Black,
+              fontSize = 12.5.sp
+            )
+            Icon(
+              Icons.Default.Favorite,
+              contentDescription = null,
+              tint = Color(0xFFFF66B2),
+              modifier = Modifier.size(14.dp)
+            )
+          }
+        }
+        Spacer(modifier = Modifier.height(3.dp))
+        CpLevelBadge(cpLevel = pair.coupleLevel, compact = true)
+      }
+
+      // Partner 2 Avatar + Name
+      Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+          .width(78.dp)
+          .clickable { onPartnerClick(pair.partner2Id) }
+      ) {
+        Box(
+          modifier = Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .border(1.8.dp, Color(0xFFFDE047), CircleShape)
+            .padding(2.dp)
+        ) {
+          UserAvatar(photoUrl = pair.partner2Avatar, size = 44.dp, onClick = { onPartnerClick(pair.partner2Id) })
+        }
+        Spacer(modifier = Modifier.height(3.dp))
         Text(
-          text = formatScoreCompact(pair.combinedScore),
-          color = Color(0xFFFDE047),
-          fontWeight = FontWeight.ExtraBold,
-          fontSize = 12.5.sp
+          text = pair.partner2Name,
+          color = Color.White,
+          fontWeight = FontWeight.Bold,
+          fontSize = 11.5.sp,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+          textAlign = TextAlign.Center
         )
       }
     }

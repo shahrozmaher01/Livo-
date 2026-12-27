@@ -247,18 +247,27 @@ class CoupleAndMentionEngine(
     val now = System.currentTimeMillis()
     val ended = rel.copy(status = "ENDED", endedAt = now)
     dao.upsertCoupleRelationship(ended)
+    val partnerId = if (rel.partnerOneId == current.id) rel.partnerTwoId else rel.partnerOneId
     dao.insertCoupleHistory(
       CoupleHistoryEntity(
         relationshipId = rel.relationshipId,
         senderId = current.id,
-        receiverId = if (rel.partnerOneId == current.id) rel.partnerTwoId else rel.partnerOneId,
+        receiverId = partnerId,
         eventType = "ENDED",
         pointsAdded = 0L,
-        details = "${current.nickname} ended the CP relationship"
+        details = "${current.nickname} unbound the CP relationship"
       )
     )
+    val unbindNotif = NotificationEntity(
+      userId = partnerId,
+      title = "CP Relationship Unbound",
+      content = "${current.nickname} ended your ${rel.relationshipTitle} CP relationship. Relationship history is preserved.",
+      type = "CP_UNBOUND"
+    )
+    database.socialDao().insertNotification(unbindNotif)
+    cloudWriters().syncNotification(unbindNotif)
     cloudWriters().syncCoupleRelationship(ended)
-    Result.success("CP relationship ended")
+    Result.success("CP relationship unbound (history preserved)")
   }
 
   suspend fun recordPartnerGiftPoints(senderId: String, receiverId: String, coins: Long, giftName: String) =
@@ -270,11 +279,11 @@ class CoupleAndMentionEngine(
       if (!isBetweenPartners || coins <= 0L) return@withContext
 
       val newPts = rel.couplePoints + coins
-      val newLevel = when {
-        newPts >= 1_000_000L -> 3
-        newPts >= 200_000L -> 2
-        else -> 1
+      var newLevel = 1
+      CpCatalog.defaultThresholds.forEachIndexed { idx, threshold ->
+        if (newPts >= threshold) newLevel = idx + 1
       }
+      newLevel = newLevel.coerceIn(1, CpCatalog.MAX_LEVEL)
       val levelTitle = CpCatalog.styleFor(newLevel).title
       val updated = rel.copy(
         couplePoints = newPts,

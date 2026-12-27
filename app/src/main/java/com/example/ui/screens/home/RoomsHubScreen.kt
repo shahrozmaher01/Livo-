@@ -92,7 +92,7 @@ fun RoomsHubScreen(
     },
     containerColor = themeState.screenContainerColor
   ) { innerPadding ->
-    PullToRefreshBox(
+    com.example.ui.components.MiloPullToRefreshBox(
       isRefreshing = isRefreshing,
       onRefresh = {
         if (!isRefreshing) {

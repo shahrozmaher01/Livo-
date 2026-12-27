@@ -29,6 +29,8 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import com.example.R
 import com.example.data.media.LivoImageProcessor
 import com.example.data.model.AppThemePresetEntity
 import com.example.data.model.UserThemePreferencesEntity
@@ -60,7 +62,7 @@ data class LivoThemeRuntimeState(
     get() = when {
       hasCustomWallpaper -> Color.Transparent
       isLightMode -> Color(0xFFF8FAFC)
-      else -> backgroundStart
+      else -> Color.Transparent
     }
 
   val topBarContainerColor: Color
@@ -68,7 +70,7 @@ data class LivoThemeRuntimeState(
       hasCustomWallpaper && isLightMode -> Color.White.copy(alpha = 0.82f)
       hasCustomWallpaper -> Color(0xFF0A0D1C).copy(alpha = 0.72f)
       isLightMode -> Color.White
-      else -> backgroundStart
+      else -> Color(0x990A0318)
     }
 
   val cardColor: Color
@@ -76,7 +78,7 @@ data class LivoThemeRuntimeState(
       hasCustomWallpaper && isLightMode -> Color.White.copy(alpha = 0.88f)
       hasCustomWallpaper -> cardSurface.copy(alpha = 0.84f)
       isLightMode -> Color.White
-      else -> cardSurface
+      else -> cardSurface.copy(alpha = 0.80f)
     }
 
   val elevatedCardColor: Color
@@ -84,7 +86,7 @@ data class LivoThemeRuntimeState(
       hasCustomWallpaper && isLightMode -> Color(0xFFF1F5F9).copy(alpha = 0.90f)
       hasCustomWallpaper -> DarkSurfaceElevated.copy(alpha = 0.86f)
       isLightMode -> Color(0xFFF1F5F9)
-      else -> DarkSurfaceElevated
+      else -> DarkSurfaceElevated.copy(alpha = 0.84f)
     }
 
   val borderColor: Color
@@ -95,7 +97,7 @@ data class LivoThemeRuntimeState(
       hasCustomWallpaper && isLightMode -> Color.White.copy(alpha = 0.92f)
       hasCustomWallpaper -> Color(0xE6070A14)
       isLightMode -> Color.White
-      else -> Color(0xFF070A14)
+      else -> Color.Transparent
     }
 }
 
@@ -325,6 +327,13 @@ fun LivoThemedBackgroundContainer(
             if (state.isLightMode && state.customBgType != "IMAGE") Color.White.copy(alpha = scrimAlpha)
             else Color.Black.copy(alpha = scrimAlpha)
           )
+      )
+    } else if (!state.isLightMode) {
+      Image(
+        painter = painterResource(id = R.drawable.bg_milo_global_dark),
+        contentDescription = null,
+        contentScale = ContentScale.Crop,
+        modifier = Modifier.fillMaxSize()
       )
     }
     content()

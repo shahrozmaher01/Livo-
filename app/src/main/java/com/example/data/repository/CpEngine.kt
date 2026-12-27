@@ -214,7 +214,7 @@ class CpEngine(
       val style = CpCatalog.styleFor(levelAfter)
       val notif = NotificationEntity(
         userId = receiver.id,
-        title = if (levelAfter >= CpCatalog.MAX_LEVEL) "💖 Torrid Love CP (Lv.3) Reached!" else "CP Level Up: ${style.title} (Lv.$levelAfter)!",
+        title = if (levelAfter >= CpCatalog.MAX_LEVEL) "💎 Immortal Love CP (Lv.10) Reached!" else "CP Level Up: ${style.title} (Lv.$levelAfter)!",
         content = "You reached CP Level $levelAfter (${style.title}) with ${String.format("%,d", newTotalCp)} Intimacy!",
         type = "SYSTEM"
       )
@@ -331,7 +331,7 @@ class CpEngine(
   ): Result<CpLevelConfigEntity> = withContext(Dispatchers.IO) {
     ensureDefaultsSeeded()
     val actor = requireAuthorizedCpAdmin().getOrElse { return@withContext Result.failure(it) }
-    if (level !in 1..CpCatalog.MAX_LEVEL) return@withContext Result.failure(IllegalArgumentException("Level must be 1..3"))
+    if (level !in 1..CpCatalog.MAX_LEVEL) return@withContext Result.failure(IllegalArgumentException("Level must be 1..${CpCatalog.MAX_LEVEL}"))
     if (minThreshold < 0L) return@withContext Result.failure(IllegalArgumentException("Threshold cannot be negative"))
 
     val existing = dao.getCpLevelConfigs().firstOrNull { it.level == level }

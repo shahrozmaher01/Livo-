@@ -1,6 +1,7 @@
 package com.example.ui.screens.room
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -16,13 +17,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.R
 import com.example.data.model.RankingPeriod
 import com.example.data.model.RankingType
 import com.example.data.model.RoomEntity
@@ -57,7 +61,6 @@ fun TopRoomLeaderboardDialog(
   val cpSettings by repository.cpRanking.settings.collectAsState()
   val allGiftTxs by repository.observeAllGiftTransactions().collectAsState(initial = emptyList())
   val allVips by repository.vip.observeAllUserVips().collectAsState(initial = emptyList())
-  val activeRooms by repository.observeActiveRoomsForRanking().collectAsState(initial = emptyList())
 
   val vipLevelByUserId = remember(allVips) {
     val now = System.currentTimeMillis()
@@ -65,12 +68,11 @@ fun TopRoomLeaderboardDialog(
       .associate { it.userId to it.vipLevel }
   }
 
-  val enabledTypes = remember(rankingConfig, cpSettings) {
+  // Strictly show ONLY this room's sending (WEALTH) and receiving (CHARM) rankings
+  val enabledTypes = remember(rankingConfig) {
     buildList {
       if (rankingConfig.wealthEnabled) add(RankingType.WEALTH)
       if (rankingConfig.charmEnabled) add(RankingType.CHARM)
-      if (rankingConfig.roomEnabled) add(RankingType.ROOM)
-      if (cpSettings.cpRankingEnabled) add(RankingType.CP)
     }.ifEmpty { listOf(RankingType.WEALTH, RankingType.CHARM) }
   }
   val enabledPeriods = remember(rankingConfig) {
@@ -93,72 +95,40 @@ fun TopRoomLeaderboardDialog(
   }
 
   val entries = remember(
-    room.id, selectedType, topRoomPeriod, allGiftTxs, usersById, levelProgressByUserId, vipLevelByUserId, activeRooms
+    room.id, selectedType, topRoomPeriod, allGiftTxs, usersById, levelProgressByUserId, vipLevelByUserId
   ) {
-    when (selectedType) {
-      RankingType.WEALTH, RankingType.CHARM -> {
-        val cat = if (selectedType == RankingType.WEALTH) TopRoomCategory.WEALTH else TopRoomCategory.CHARM
-        repository.topRoomLeaderboard.computeRoomLeaderboard(
-          roomId = room.id,
-          period = topRoomPeriod,
-          category = cat,
-          allGiftTransactions = allGiftTxs,
-          usersById = usersById,
-          levelProgressByUserId = levelProgressByUserId
-        ).map { e ->
-          val u = usersById[e.userId]
-          PremiumRankDisplayEntry(
-            rank = e.rank,
-            entityId = e.userId,
-            title = e.userName,
-            avatarUrl = u?.photoBase64?.ifBlank { u.avatarUrl }.orEmpty().ifBlank { e.avatarUrl },
-            numericId = e.miloId,
-            score = e.totalValue,
-            level = if (cat == TopRoomCategory.WEALTH) e.wealthLevel else e.charmLevel,
-            countryFlag = u?.countryFlag.orEmpty(),
-            vipLevel = vipLevelByUserId[e.userId] ?: 0,
-            frameUrl = u?.activeFrameUrl.orEmpty(),
-            equippedFrameId = u?.equippedFrameId
-          )
-        }
-      }
-      RankingType.ROOM -> {
-        val periodStartMs = TopRoomLeaderboardRepository.periodStartMillis(topRoomPeriod)
-        val giftsByRoom = allGiftTxs
-          .filter { it.status.equals("COMPLETED", true) && it.totalCoins > 0L && it.timestamp >= periodStartMs && !it.roomId.isNullOrBlank() }
-          .groupBy { it.roomId.orEmpty() }
-          .mapValues { (_, txs) -> txs.sumOf { it.totalCoins } }
-        activeRooms.mapNotNull { r ->
-          val score = (giftsByRoom[r.id] ?: 0L) + r.popularityScore.coerceAtLeast(0L)
-          if (score <= 0L && r.listenersCount <= 0) null else r to score.coerceAtLeast(r.listenersCount.toLong())
-        }.sortedByDescending { it.second }.mapIndexed { idx, (r, score) ->
-          val owner = usersById[r.ownerId]
-          PremiumRankDisplayEntry(
-            rank = idx + 1,
-            entityId = r.id,
-            title = r.title,
-            avatarUrl = r.coverUrl.ifBlank { r.ownerAvatar },
-            numericId = r.roomNumber,
-            score = score,
-            level = r.roomLevel,
-            liveParticipantCount = r.listenersCount,
-            ownerName = owner?.nickname?.ifBlank { r.ownerName } ?: r.ownerName
-          )
-        }
-      }
-      else -> emptyList()
+    val cat = if (selectedType == RankingType.CHARM) TopRoomCategory.CHARM else TopRoomCategory.WEALTH
+    repository.topRoomLeaderboard.computeRoomLeaderboard(
+      roomId = room.id,
+      period = topRoomPeriod,
+      category = cat,
+      allGiftTransactions = allGiftTxs,
+      usersById = usersById,
+      levelProgressByUserId = levelProgressByUserId
+    ).map { e ->
+      val u = usersById[e.userId]
+      PremiumRankDisplayEntry(
+        rank = e.rank,
+        entityId = e.userId,
+        title = e.userName,
+        avatarUrl = u?.photoBase64?.ifBlank { u.avatarUrl }.orEmpty().ifBlank { e.avatarUrl },
+        numericId = e.miloId,
+        score = e.totalValue,
+        level = if (cat == TopRoomCategory.WEALTH) e.wealthLevel else e.charmLevel,
+        countryFlag = u?.countryFlag.orEmpty(),
+        vipLevel = vipLevelByUserId[e.userId] ?: 0,
+        frameUrl = u?.activeFrameUrl.orEmpty(),
+        equippedFrameId = u?.equippedFrameId
+      )
     }
   }
 
   val bgGradient = when (selectedType) {
-    RankingType.CP -> Brush.verticalGradient(listOf(Color(0xFF4C1158), Color(0xFF28083B), Color(0xFF12041E)))
     RankingType.CHARM -> Brush.verticalGradient(listOf(Color(0xFF4A0D4F), Color(0xFF210A3F), Color(0xFF0A0318)))
-    RankingType.ROOM -> Brush.verticalGradient(listOf(Color(0xFF063229), Color(0xFF12102C), Color(0xFF090516)))
     else -> Brush.verticalGradient(listOf(Color(0xFF3A2404), Color(0xFF1E1038), Color(0xFF0A0318)))
   }
   val accentColor = when (selectedType) {
     RankingType.CHARM -> Color(0xFFF9A8D4)
-    RankingType.ROOM -> Color(0xFF6EE7B7)
     else -> Color(0xFFFFD54F)
   }
 
@@ -176,10 +146,24 @@ fun TopRoomLeaderboardDialog(
       modifier = Modifier
         .fillMaxSize()
         .background(bgGradient)
-        .systemBarsPadding()
         .testTag("top_room_leaderboard_dialog")
     ) {
-      Column(modifier = Modifier.fillMaxSize()) {
+      Image(
+        painter = painterResource(id = R.drawable.bg_ranking_golden_hall),
+        contentDescription = null,
+        contentScale = ContentScale.Crop,
+        modifier = Modifier.fillMaxSize()
+      )
+      Box(
+        modifier = Modifier
+          .fillMaxSize()
+          .background(
+            Brush.verticalGradient(
+              listOf(Color(0x661B0F02), Color(0x33100802), Color(0xB30C0602), Color(0xE00A0501))
+            )
+          )
+      )
+      Column(modifier = Modifier.fillMaxSize().systemBarsPadding()) {
         // Header with Back (keeps voice room connected!)
         Row(
           verticalAlignment = Alignment.CenterVertically,
@@ -193,13 +177,13 @@ fun TopRoomLeaderboardDialog(
           }
           Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
             Text(
-              "🏆 Top Room Rankings",
+              "🏆 Room Ranking",
               color = accentColor,
               fontWeight = FontWeight.ExtraBold,
               fontSize = 17.sp
             )
             Text(
-              room.title,
+              "${room.title} • This Room Only",
               color = Color(0xFFE9D5FF),
               fontSize = 11.sp,
               maxLines = 1,
@@ -209,32 +193,23 @@ fun TopRoomLeaderboardDialog(
           Spacer(modifier = Modifier.size(48.dp))
         }
 
-        // Unified Category Selector: Wealth | Charm | Room | CP
-        LazyRow(
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-          contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-          modifier = Modifier.fillMaxWidth()
+        // Category Selector: Room Sending (Wealth) | Room Receiving (Charm)
+        Row(
+          horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 4.dp)
         ) {
-          items(enabledTypes, key = { it.name }) { type ->
+          enabledTypes.forEach { type ->
             val sel = selectedType == type
-            val label = when (type) {
-              RankingType.WEALTH -> "Wealth 🪙"
-              RankingType.CHARM -> "Charm ✨"
-              RankingType.ROOM -> "Room 🎙️"
-              RankingType.CP -> "CP 💞"
-              RankingType.HOST -> "Host 🌟"
-            }
-            val pillAccent = when (type) {
-              RankingType.CHARM -> Color(0xFFEC4899)
-              RankingType.ROOM -> Color(0xFF10B981)
-              RankingType.CP -> Color(0xFFF472B6)
-              else -> Color(0xFFF59E0B)
-            }
+            val label = if (type == RankingType.CHARM) "Received ✨" else "Sending 🪙"
+            val pillAccent = if (type == RankingType.CHARM) Color(0xFFEC4899) else Color(0xFFF59E0B)
             Surface(
               shape = RoundedCornerShape(999.dp),
               color = if (sel) pillAccent else Color(0x44000000),
               border = BorderStroke(1.dp, if (sel) Color(0xFFFFF59D) else pillAccent.copy(alpha = 0.5f)),
               modifier = Modifier
+                .weight(1f)
                 .heightIn(min = 48.dp)
                 .clip(RoundedCornerShape(999.dp))
                 .clickable { selectedType = type }
@@ -245,39 +220,34 @@ fun TopRoomLeaderboardDialog(
                   text = label,
                   color = if (sel && type == RankingType.WEALTH) Color(0xFF281200) else Color.White,
                   fontWeight = FontWeight.ExtraBold,
-                  fontSize = 12.sp
+                  fontSize = 12.5.sp
                 )
               }
             }
           }
         }
 
-        if (selectedType == RankingType.CP) {
-          CpRankingContent(
-            repository = repository,
-            onOpenUserProfile = onOpenUserProfile
-          )
-        } else {
-          PremiumPeriodTabsBar(
-            selectedPeriod = selectedPeriod,
-            enabledPeriods = enabledPeriods,
-            accentColor = accentColor,
-            onSelectPeriod = { selectedPeriod = it }
-          )
+        PremiumPeriodTabsBar(
+          selectedPeriod = selectedPeriod,
+          enabledPeriods = enabledPeriods,
+          accentColor = accentColor,
+          onSelectPeriod = { selectedPeriod = it }
+        )
 
-          PremiumRankingContent(
-            entries = entries,
-            rankingType = selectedType,
-            config = rankingConfig,
-            emptyTitle = "No ${topRoomPeriod.label} ${selectedType.name.lowercase().replaceFirstChar { it.uppercase() }} Activity",
-            emptyDescription = "Send or receive gifts in ${room.title} to claim the #1 golden throne!",
-            onEntryClick = { entry ->
-              if (selectedType != RankingType.ROOM) {
-                openProfileById(entry.entityId)
-              }
-            }
-          )
-        }
+        PremiumRankingContent(
+          entries = entries,
+          rankingType = selectedType,
+          config = rankingConfig,
+          emptyTitle = if (selectedType == RankingType.CHARM) {
+            "No ${topRoomPeriod.label} Room Gifts Received"
+          } else {
+            "No ${topRoomPeriod.label} Room Sending Yet"
+          },
+          emptyDescription = "Send gifts inside ${room.title} to claim the #1 golden throne!",
+          onEntryClick = { entry ->
+            openProfileById(entry.entityId)
+          }
+        )
       }
     }
   }

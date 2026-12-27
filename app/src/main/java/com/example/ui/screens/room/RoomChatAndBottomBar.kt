@@ -2,6 +2,7 @@ package com.example.ui.screens.room
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -31,6 +32,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -38,6 +40,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.data.model.*
 import com.example.ui.components.AdminBadge
 import com.example.ui.components.CpLevelBadge
@@ -550,7 +553,7 @@ fun RoomBottomControlBar(
   onSelectCustomEmoji: (CustomEmojiEntity) -> Unit = {},
   onOpenGiftSheet: () -> Unit,
   onOpenGamesSheet: () -> Unit = {},
-  showLpBagButton: Boolean = true,
+  showLpBagButton: Boolean = false,
   onOpenLpBag: () -> Unit = {},
   showRocketButton: Boolean = true,
   rocketLevel: Int = 1,
@@ -569,113 +572,72 @@ fun RoomBottomControlBar(
       // union() takes max(ime, navigationBars) so there is zero empty gap above the keyboard.
       .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
   ) {
-    // Dedicated Rocket Launch + Quick Animated Emoji Buttons anchored above bottom bar
+    // Floating icon-only room action stack: Rocket, LP, Emoji (no text labels)
     if (!showEmojiTray && !isImeVisible) {
       Column(
         horizontalAlignment = Alignment.End,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
         modifier = Modifier
           .fillMaxWidth()
-          .padding(horizontal = 10.dp, vertical = 4.dp)
+          .padding(horizontal = 8.dp, vertical = 4.dp)
       ) {
-        if (showLpBagButton) {
-          Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-              .size(48.dp)
-              .clip(CircleShape)
-              .clickable(onClick = onOpenLpBag)
-              .testTag("room_lp_bag_button")
-          ) {
-            Surface(
-              shape = CircleShape,
-              color = Color(0xE628123F),
-              border = BorderStroke(
-                1.2.dp,
-                Color(0xFFFFD666).copy(alpha = 0.85f)
-              ),
-              modifier = Modifier.size(40.dp)
-            ) {
-              Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-                modifier = Modifier.fillMaxSize()
-              ) {
-                Text("🧧", fontSize = 13.sp, lineHeight = 13.sp)
-                Text(
-                  text = "LP Bag",
-                  color = Color(0xFFFFE082),
-                  fontSize = 6.5.sp,
-                  fontWeight = FontWeight.ExtraBold,
-                  lineHeight = 7.sp,
-                  maxLines = 1,
-                  softWrap = false
-                )
-              }
-            }
-          }
-        }
-
         if (showRocketButton) {
           val clampedProgress = rocketProgress.coerceIn(0f, 1f)
-          Surface(
-            shape = CircleShape,
-            color = Color(0xE628123F),
-            border = BorderStroke(
-              1.4.dp,
-              if (clampedProgress >= 1f) Color(0xFFFFD54F) else Color(0xFFF59E0B).copy(alpha = 0.85f)
-            ),
+          Box(
+            contentAlignment = Alignment.Center,
             modifier = Modifier
               .size(48.dp)
               .clip(CircleShape)
               .clickable(onClick = onOpenRocket)
               .testTag("room_rocket_button")
           ) {
-            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-              CircularProgressIndicator(
-                progress = { clampedProgress },
-                color = Color(0xFFFFD54F),
-                trackColor = Color(0x44FFFFFF),
-                strokeWidth = 2.5.dp,
-                modifier = Modifier.fillMaxSize().padding(3.dp)
-              )
-              Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("🚀", fontSize = 16.sp)
-                Text(
-                  text = "Lv.$rocketLevel",
-                  color = Color(0xFFFFE082),
-                  fontSize = 7.5.sp,
-                  fontWeight = FontWeight.ExtraBold,
-                  lineHeight = 8.sp
-                )
-              }
-            }
+            CircularProgressIndicator(
+              progress = { clampedProgress },
+              color = if (clampedProgress >= 1f) Color(0xFFFFD54F) else Color(0xFFF59E0B),
+              trackColor = Color(0x33FFFFFF),
+              strokeWidth = 2.5.dp,
+              modifier = Modifier.fillMaxSize().padding(2.dp)
+            )
+            Image(
+              painter = painterResource(id = R.drawable.ic_room_action_rocket),
+              contentDescription = "Rocket",
+              contentScale = ContentScale.Fit,
+              modifier = Modifier.size(40.dp)
+            )
           }
         }
 
-        Surface(
-          shape = CircleShape,
-          color = Color(0xE6191E36),
-          border = BorderStroke(
-            1.2.dp,
-            if (isMyReactionPlaying) LivoCyanLight else LivoVioletLight.copy(alpha = 0.75f)
-          ),
-          modifier = Modifier
-            .size(48.dp)
-            .clip(CircleShape)
-            .clickable {
-              openCuteShowcaseOnOpen = false
-              showEmojiTray = true
-            }
-            .testTag("room_animated_emoji_button")
-        ) {
-          Box(contentAlignment = Alignment.Center) {
-            CuteAnimatedCharacterSticker(
-              characterType = EmojiCharacterType.BLOSSOM_CAT_CLAP,
-              isCompactPreview = true,
-              modifier = Modifier.size(34.dp)
+        if (showLpBagButton) {
+          IconButton(
+            onClick = onOpenLpBag,
+            modifier = Modifier
+              .size(48.dp)
+              .testTag("room_lp_bag_button")
+          ) {
+            Image(
+              painter = painterResource(id = R.drawable.ic_room_action_lp),
+              contentDescription = "LP",
+              contentScale = ContentScale.Fit,
+              modifier = Modifier.size(44.dp)
             )
           }
+        }
+
+        IconButton(
+          onClick = {
+            openCuteShowcaseOnOpen = false
+            showEmojiTray = true
+          },
+          modifier = Modifier
+            .size(48.dp)
+            .testTag("room_animated_emoji_button")
+        ) {
+          Image(
+            painter = painterResource(id = R.drawable.ic_room_action_emoji),
+            contentDescription = "Emoji",
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.size(44.dp)
+          )
         }
       }
     }
@@ -876,31 +838,33 @@ fun RoomBottomControlBar(
         }
       }
 
-      // Virtual Gift Button
+      // Virtual Gift Button (icon-only transparent artwork)
       IconButton(
         onClick = onOpenGiftSheet,
         modifier = Modifier
           .size(48.dp)
-          .clip(CircleShape)
-          .background(LivoRose)
           .testTag("room_gift_button")
       ) {
-        Text("🎁", fontSize = 19.sp)
+        Image(
+          painter = painterResource(id = R.drawable.ic_room_action_gift),
+          contentDescription = "Gift",
+          contentScale = ContentScale.Fit,
+          modifier = Modifier.size(44.dp)
+        )
       }
 
-      // Room Games Button
+      // Room Games Button (icon-only transparent artwork)
       IconButton(
         onClick = onOpenGamesSheet,
         modifier = Modifier
           .size(48.dp)
-          .clip(CircleShape)
-          .background(Color(0xFF1A2246))
           .testTag("room_games_button")
       ) {
-        Icon(
-          imageVector = Icons.Default.SportsEsports,
-          contentDescription = "Room Games",
-          tint = LivoGold
+        Image(
+          painter = painterResource(id = R.drawable.ic_room_action_game),
+          contentDescription = "Game",
+          contentScale = ContentScale.Fit,
+          modifier = Modifier.size(44.dp)
         )
       }
     }

@@ -57,6 +57,7 @@ fun CpIntimacyDescriptionContent(
   levelConfigs: List<CpLevelConfigEntity>,
   history: List<CpHistoryEntity>,
   contentPadding: PaddingValues,
+  onOpenBindRequests: (() -> Unit)? = null,
   modifier: Modifier = Modifier
 ) {
   val clampedLevel = currentLevel.coerceIn(1, CpCatalog.MAX_LEVEL)
@@ -84,13 +85,9 @@ fun CpIntimacyDescriptionContent(
     }
   }
 
-  val nextThreshold = when (clampedLevel) {
-    1 -> effectiveConfigs.firstOrNull { it.level == 2 }?.minCpThreshold ?: 200_000L
-    2 -> effectiveConfigs.firstOrNull { it.level == 3 }?.minCpThreshold ?: 1_000_000L
-    else -> 1_000_000L
-  }
   val currentThreshold = effectiveConfigs.firstOrNull { it.level == clampedLevel }?.minCpThreshold ?: 10_000L
-  val progress = if (clampedLevel >= 3) {
+  val nextThreshold = effectiveConfigs.firstOrNull { it.level == clampedLevel + 1 }?.minCpThreshold
+  val progress = if (clampedLevel >= CpCatalog.MAX_LEVEL || nextThreshold == null) {
     1f
   } else {
     ((totalCp - currentThreshold).toFloat() / (nextThreshold - currentThreshold).coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
@@ -150,6 +147,62 @@ fun CpIntimacyDescriptionContent(
       // Hero Banner: Ribbon + Twin Golden-Winged Heart Crests + Rings
       item(key = "cp_hero") {
         CpIntimacyHeroHeader()
+      }
+
+      if (onOpenBindRequests != null) {
+        item(key = "cp_bind_request_shortcut") {
+          Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = Color.White.copy(alpha = 0.94f),
+            border = BorderStroke(1.dp, CpCardBorder),
+            modifier = Modifier
+              .fillMaxWidth()
+              .testTag("cp_level_bind_request_card")
+          ) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+            ) {
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = if (activeCouple != null) "CP Bound • ${activeCouple.partnerTwoName.ifBlank { "Partner" }}" else "No CP Partner Bound",
+                  color = CpCrimsonTitle,
+                  fontSize = 13.sp,
+                  fontWeight = FontWeight.Bold,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                  text = if (activeCouple != null) "Manage partner status or unbind" else "Search User ID to send a Bind Request",
+                  color = CpBodyMuted,
+                  fontSize = 11.sp,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis
+                )
+              }
+              Spacer(modifier = Modifier.width(8.dp))
+              Button(
+                onClick = onOpenBindRequests,
+                shape = RoundedCornerShape(20.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = CpRibbonStart),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                modifier = Modifier
+                  .heightIn(min = 48.dp)
+                  .testTag("cp_level_open_bind_requests_button")
+              ) {
+                Text(
+                  text = if (activeCouple != null) "Manage" else "Bind Request",
+                  color = Color.White,
+                  fontSize = 11.5.sp,
+                  fontWeight = FontWeight.Bold
+                )
+              }
+            }
+          }
+        }
       }
 
       // Q1: How to become CP?
@@ -223,6 +276,23 @@ fun CpIntimacyDescriptionContent(
                   .height(7.dp)
                   .clip(RoundedCornerShape(4.dp))
               )
+              if (nextThreshold != null) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                  text = "Next tier: Lv.${clampedLevel + 1} (${String.format("%,d", nextThreshold)} Intimacy)",
+                  color = CpBodyMuted,
+                  fontSize = 10.sp,
+                  fontWeight = FontWeight.Medium
+                )
+              } else {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                  text = "Max CP Level (${CpCatalog.MAX_LEVEL}) Reached",
+                  color = Color(0xFFB45309),
+                  fontSize = 10.sp,
+                  fontWeight = FontWeight.Bold
+                )
+              }
             }
           }
 
@@ -536,7 +606,7 @@ private fun CpWideAnnouncementBanner(
   Surface(
     shape = RoundedCornerShape(16.dp),
     color = Color.Transparent,
-    border = BorderStroke(if (level == 3) 2.dp else 1.4.dp, borderColor as Color),
+    border = BorderStroke(if (level >= 3) 2.dp else 1.4.dp, borderColor as Color),
     modifier = Modifier
       .fillMaxWidth()
       .height(104.dp)
@@ -550,8 +620,8 @@ private fun CpWideAnnouncementBanner(
           )
         )
     ) {
-      // Decorative crown apex for Level 3 Torrid Love
-      if (level == 3) {
+      // Decorative crown apex for high-tier CP levels
+      if (level >= 3) {
         Text(
           text = "👑",
           fontSize = 18.sp,

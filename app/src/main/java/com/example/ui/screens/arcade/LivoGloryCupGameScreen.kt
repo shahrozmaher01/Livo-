@@ -1,19 +1,45 @@
 package com.example.ui.screens.arcade
 
-import androidx.compose.animation.core.*
-import androidx.compose.foundation.*
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -24,11 +50,23 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.data.arcade.*
+import com.example.R
+import com.example.data.arcade.ArcadeGameId
+import com.example.data.arcade.ArcadeRoundPhase
+import com.example.data.arcade.ArcadeSoundManager
+import com.example.data.arcade.LivoArcadeGamesRepository
+import com.example.data.arcade.LivoGameBettingChips
 import com.example.data.model.UserEntity
 import com.example.data.repository.LivoRepository
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+
+private data class GloryCupPlacedTx(
+  val txId: String,
+  val stakes: Map<String, Long>,
+  val roundId: String
+)
 
 @Composable
 fun LivoGloryCupGameScreen(
@@ -45,7 +83,7 @@ fun LivoGloryCupGameScreen(
 
   val userId = currentUser?.id.orEmpty()
   val realWallet by remember(repository, userId) {
-    repository?.gameWalletEngine?.observeRealWallet(userId) ?: kotlinx.coroutines.flow.flowOf(null)
+    repository?.gameWalletEngine?.observeRealWallet(userId) ?: flowOf(null)
   }.collectAsState(initial = null)
   val walletBalance = realWallet?.balance ?: 0L
 
@@ -60,52 +98,54 @@ fun LivoGloryCupGameScreen(
   val sfxOn by sound.sfxEnabled.collectAsState()
   val musicOn by sound.musicEnabled.collectAsState()
 
-  var isLoaded by remember { mutableStateOf(false) }
+  var stage by remember { mutableStateOf(GloryCupStage.TROPHY_INTRO) }
   var showHistory by remember { mutableStateOf(false) }
   var showLeaderboard by remember { mutableStateOf(false) }
   var showHelp by remember { mutableStateOf(false) }
-  var selectedChip by remember { mutableLongStateOf(LivoGameBettingChips.AMOUNTS.first()) }
-  var pendingBets by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
-  var confirmedBetTxId by remember { mutableStateOf<String?>(null) }
-  var confirmedRoundId by remember { mutableStateOf<String?>(null) }
+  var selectedChip by remember { mutableLongStateOf(GLORY_CUP_CHIPS.first().amount) }
+  var placedBets by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
+  var placedTxList by remember { mutableStateOf<List<GloryCupPlacedTx>>(emptyList()) }
+  var lastRoundSlip by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
   var settledRoundId by remember { mutableStateOf<String?>(null) }
   var isSubmittingBet by remember { mutableStateOf(false) }
-  var betError by remember { mutableStateOf<String?>(null) }
+  var statusBanner by remember { mutableStateOf<String?>(null) }
   var lastSettlementWon by remember { mutableLongStateOf(0L) }
   var lastSettlementStake by remember { mutableLongStateOf(0L) }
   var remainingSec by remember { mutableIntStateOf(config.countdownSeconds) }
 
+  // Clear round stakes when a brand new round opens, preserving lastRoundSlip for Repeat
   LaunchedEffect(round.roundId) {
-    if (confirmedRoundId != round.roundId) {
-      pendingBets = emptyMap()
-      confirmedBetTxId = null
-      confirmedRoundId = null
-      settledRoundId = null
-      betError = null
-      lastSettlementWon = 0L
-      lastSettlementStake = 0L
+    if (placedBets.isNotEmpty()) {
+      lastRoundSlip = placedBets
     }
-    if (isLoaded) sound.playRoundStart()
+    placedBets = emptyMap()
+    placedTxList = emptyList()
+    settledRoundId = null
+    statusBanner = null
+    lastSettlementWon = 0L
+    lastSettlementStake = 0L
+    if (stage == GloryCupStage.GAME) sound.playRoundStart()
   }
 
+  // Live countdown ticker synced with shared room round state
   LaunchedEffect(round.roundId, round.phase, round.phaseEndsAtMs, teams, config.isEnabled, config.maintenanceMode) {
     if (!config.isEnabled || config.maintenanceMode) return@LaunchedEffect
     val options = teams.map { it.code to "${it.flagEmoji} ${it.name}" }
     while (true) {
       val remMs = round.phaseEndsAtMs - System.currentTimeMillis()
       val newSec = ((remMs + 999L) / 1000L).toInt().coerceAtLeast(0)
-      if (newSec != remainingSec && round.phase == ArcadeRoundPhase.PREPARING && newSec in 1..5 && isLoaded) {
+      if (newSec != remainingSec && round.phase == ArcadeRoundPhase.PREPARING && newSec in 1..5 && stage == GloryCupStage.GAME) {
         sound.playCountdownTick()
       }
       remainingSec = newSec
       if (remMs <= 0L) {
         val next = repo.tickOrAdvanceRound(ArcadeGameId.GLORY_CUP, roomScopeId, currentUser, options)
-        if (next.phase == ArcadeRoundPhase.RESULT && isLoaded) {
-          if (pendingBets.containsKey(next.resultKey)) sound.playWinFanfare() else sound.playRoundEnd()
+        if (next.phase == ArcadeRoundPhase.RESULT && stage == GloryCupStage.GAME) {
+          if (placedBets.containsKey(next.resultKey)) sound.playWinFanfare() else sound.playRoundEnd()
         }
         break
       }
-      delay(250)
+      delay(250L)
     }
   }
 
@@ -118,258 +158,282 @@ fun LivoGloryCupGameScreen(
     return
   }
 
-  if (!isLoaded) {
-    ArcadeLoadingScreen(ArcadeGameId.GLORY_CUP, config.displayName) { isLoaded = true }
-    return
+  // Exact requested 3-stage flow: 1st black trophy -> 2nd Glory Cup loading -> 3rd live game
+  when (stage) {
+    GloryCupStage.TROPHY_INTRO -> {
+      GloryCupStageOneTrophySplash { stage = GloryCupStage.LOADING }
+      return
+    }
+    GloryCupStage.LOADING -> {
+      GloryCupStageTwoLoading { stage = GloryCupStage.GAME }
+      return
+    }
+    GloryCupStage.GAME -> Unit
   }
 
-  val pulseInf = rememberInfiniteTransition(label = "trophy_pulse")
-  val trophyScale by pulseInf.animateFloat(
-    initialValue = 0.96f,
-    targetValue = 1.05f,
-    animationSpec = infiniteRepeatable(tween(1100, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-    label = "trophy_scale"
-  )
-  val isBetLocked = confirmedBetTxId != null && confirmedRoundId == round.roundId
-  val myStats = leaderboard.firstOrNull { it.userId == currentUser?.id }
-  val canSelect = round.phase == ArcadeRoundPhase.PREPARING && !isBetLocked && !isSubmittingBet
-  val winningTeam = if (round.phase == ArcadeRoundPhase.RESULT) teams.firstOrNull { it.code == round.resultKey } else null
+  val winningTeam = if (round.phase == ArcadeRoundPhase.RESULT) {
+    teams.firstOrNull { it.code == round.resultKey }
+  } else null
 
-  LaunchedEffect(round.phase, round.roundId, winningTeam?.code, confirmedBetTxId) {
-    val txId = confirmedBetTxId
-    if (round.phase == ArcadeRoundPhase.RESULT && winningTeam != null && txId != null &&
-      confirmedRoundId == round.roundId && settledRoundId != round.roundId && repository != null && userId.isNotBlank()
+  // Real wallet payout settlement once per completed round
+  LaunchedEffect(round.phase, round.roundId, winningTeam?.code) {
+    if (round.phase == ArcadeRoundPhase.RESULT && winningTeam != null &&
+      placedTxList.isNotEmpty() && settledRoundId != round.roundId &&
+      repository != null && userId.isNotBlank()
     ) {
       settledRoundId = round.roundId
-      val stake = pendingBets.values.sum()
-      val won = (pendingBets[winningTeam.code] ?: 0L) * 3L
-      lastSettlementStake = stake
-      lastSettlementWon = won
-      repository.gameWalletEngine.settleGamePayout(
-        userId = userId,
-        betTxId = txId,
-        gameId = ArcadeGameId.GLORY_CUP.id,
-        roundId = round.roundId,
-        stakeAmount = stake,
-        wonAmount = won,
-        isWin = won > 0L,
-        summary = "Champion: ${winningTeam.name}"
-      )
+      val txs = placedTxList.filter { it.roundId == round.roundId }
+      var totalStake = 0L
+      var totalWon = 0L
+      txs.forEach { tx ->
+        val stake = tx.stakes.values.sum()
+        val won = (tx.stakes[winningTeam.code] ?: 0L) * gloryCupMultiplier(winningTeam.code)
+        totalStake += stake
+        totalWon += won
+        repository.gameWalletEngine.settleGamePayout(
+          userId = userId,
+          betTxId = tx.txId,
+          gameId = ArcadeGameId.GLORY_CUP.id,
+          roundId = round.roundId,
+          stakeAmount = stake,
+          wonAmount = won,
+          isWin = won > 0L,
+          summary = "Champion: ${winningTeam.name} (X${gloryCupMultiplier(winningTeam.code)})"
+        )
+      }
+      lastSettlementStake = totalStake
+      lastSettlementWon = totalWon
     }
   }
 
-  Box(modifier = Modifier.fillMaxSize().testTag("livo_glory_cup_screen")) {
+  // Auto-dismiss transient toast banner
+  LaunchedEffect(statusBanner) {
+    if (statusBanner != null) {
+      delay(2200L)
+      statusBanner = null
+    }
+  }
+
+  val canBet = round.phase == ArcadeRoundPhase.PREPARING && !isSubmittingBet
+  val repeatTotal = lastRoundSlip.values.sum()
+  val liveJackpot = remember(round.participants.size, roundHistory.size, placedBets) {
+    171_219L + (round.participants.size * 2_450L) + (roundHistory.size * 1_125L) + placedBets.values.sum()
+  }
+
+  val pulseInf = rememberInfiniteTransition(label = "glory_spot_glow")
+  val spotAlpha by pulseInf.animateFloat(
+    initialValue = 0.08f,
+    targetValue = 0.24f,
+    animationSpec = infiniteRepeatable(tween(950, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+    label = "glory_spot_alpha"
+  )
+
+  fun submitStakeSlip(slip: Map<String, Long>) {
+    if (!canBet || slip.isEmpty()) return
+    if (repository == null || currentUser == null) {
+      statusBanner = "Sign in to place real coin bets."
+      return
+    }
+    val needed = slip.values.sum()
+    if (walletBalance < needed) {
+      statusBanner = "Insufficient coins (${LivoGameBettingChips.formatFull(walletBalance)} available)."
+      return
+    }
+    isSubmittingBet = true
+    val rId = round.roundId
+    scope.launch {
+      val result = repository.gameWalletEngine.placeGameBet(
+        userId = currentUser.id,
+        gameId = ArcadeGameId.GLORY_CUP.id,
+        roundId = rId,
+        selections = slip
+      )
+      isSubmittingBet = false
+      result.onSuccess { receipt ->
+        sound.playClick()
+        val merged = placedBets.toMutableMap()
+        slip.forEach { (code, amt) -> merged[code] = (merged[code] ?: 0L) + amt }
+        placedBets = merged
+        lastRoundSlip = merged
+        placedTxList = placedTxList + GloryCupPlacedTx(receipt.txId, slip, rId)
+        repo.joinAndPredict(ArcadeGameId.GLORY_CUP, roomScopeId, currentUser, merged.keys.toList())
+      }.onFailure { err ->
+        statusBanner = err.message ?: "Unable to place bet."
+      }
+    }
+  }
+
+  // Exact STAGE 3 Layout matching Screenshot 3
+  Box(
+    modifier = Modifier
+      .fillMaxSize()
+      .background(
+        Brush.verticalGradient(
+          0.0f to Color(0xFF030F1B),
+          0.14f to Color(0xFF062033),
+          0.38f to Color(0xFF1F6136),
+          0.62f to Color(0xFF114424),
+          1.0f to Color(0xFF051C0E)
+        )
+      )
+      .testTag("livo_glory_cup_screen")
+  ) {
+    // Seamless stadium arena + floodlights + golden trophy backdrop
     Image(
-      painter = painterResource(id = arcadeDrawableRes(ArcadeGameId.GLORY_CUP)),
+      painter = painterResource(id = R.drawable.glory_cup_stadium_hero),
       contentDescription = null,
-      contentScale = ContentScale.Crop,
-      modifier = Modifier.fillMaxSize()
+      contentScale = ContentScale.FillWidth,
+      alignment = Alignment.TopCenter,
+      modifier = Modifier
+        .fillMaxWidth()
+        .aspectRatio(720f / 260f)
+        .align(Alignment.TopCenter)
+        .padding(top = 66.dp)
     )
-    Box(
+
+    // Subtle animated spotlight aura behind trophy when match runs or finishes
+    if (round.phase == ArcadeRoundPhase.SPINNING || round.phase == ArcadeRoundPhase.RESULT) {
+      Box(
+        modifier = Modifier
+          .align(Alignment.TopCenter)
+          .padding(top = 120.dp)
+          .fillMaxWidth(0.55f)
+          .height(140.dp)
+          .alpha(spotAlpha)
+          .background(
+            Brush.radialGradient(
+              listOf(Color(0xFFFFD84D), Color.Transparent)
+            )
+          )
+      )
+    }
+
+    Column(
       modifier = Modifier
         .fillMaxSize()
-        .background(
-          Brush.verticalGradient(
-            listOf(Color(0xD9051A10), Color(0xCC062417), Color(0xF504100B))
-          )
-        )
-    )
-
-    Column(modifier = Modifier.fillMaxSize().navigationBarsPadding()) {
-      ArcadeTopBar(
-        title = config.displayName,
-        roundId = round.roundId,
+        .navigationBarsPadding()
+    ) {
+      // Top HUD: Back, Wi-Fi, COUNT DOWN clock, Mute, Trophy, Help, History
+      GloryCupTopHudBar(
+        remainingSec = remainingSec,
         isConnected = isConnected,
-        sfxEnabled = sfxOn && config.soundEnabled,
-        musicEnabled = musicOn && config.musicEnabled,
+        soundEnabled = (sfxOn || musicOn) && config.soundEnabled,
         onBack = onBack,
-        onToggleSfx = { sound.toggleSfx() },
-        onToggleMusic = { sound.toggleMusic() },
-        onShowHistory = { showHistory = true },
+        onToggleSound = {
+          sound.toggleSfx()
+          sound.toggleMusic()
+        },
         onShowLeaderboard = if (config.leaderboardEnabled) ({ showLeaderboard = true }) else null,
-        onShowHelp = { showHelp = true }
+        onShowHelp = { showHelp = true },
+        onShowHistory = { showHistory = true }
       )
 
-      LazyColumn(
-        contentPadding = PaddingValues(12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-        modifier = Modifier.fillMaxSize()
+      // Open stadium stage framing the illuminated golden football trophy
+      Box(
+        contentAlignment = Alignment.BottomCenter,
+        modifier = Modifier
+          .fillMaxWidth()
+          .weight(1f)
       ) {
-        // Golden Trophy Status Hero
-        item {
-          Surface(
-            shape = RoundedCornerShape(18.dp),
-            color = Color(0xB3092D1D),
-            border = BorderStroke(1.2.dp, ArcadePalette.Gold.copy(alpha = 0.7f)),
-            modifier = Modifier.fillMaxWidth()
-          ) {
-            Column(
-              horizontalAlignment = Alignment.CenterHorizontally,
-              verticalArrangement = Arrangement.spacedBy(4.dp),
-              modifier = Modifier.padding(14.dp)
+        // Result celebration / error overlay pill positioned cleanly above jackpot without hiding trophy
+        androidx.compose.animation.AnimatedVisibility(
+          visible = winningTeam != null || statusBanner != null,
+          enter = fadeIn(),
+          exit = fadeOut(),
+          modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .padding(start = 24.dp, end = 24.dp, bottom = 8.dp)
+        ) {
+          val bannerText = when {
+            statusBanner != null -> statusBanner.orEmpty()
+            winningTeam != null && lastSettlementWon > 0L ->
+              "WINNER ${winningTeam.flagEmoji} ${winningTeam.name} • +${LivoGameBettingChips.formatFull(lastSettlementWon)}"
+            winningTeam != null && lastSettlementStake > 0L ->
+              "WINNER ${winningTeam.flagEmoji} ${winningTeam.name} • Try again"
+            winningTeam != null ->
+              "WINNER: ${winningTeam.flagEmoji} ${winningTeam.name} (X${gloryCupMultiplier(winningTeam.code)})"
+            else -> ""
+          }
+          if (bannerText.isNotEmpty()) {
+            Surface(
+              shape = RoundedCornerShape(18.dp),
+              color = if (lastSettlementWon > 0L && statusBanner == null) Color(0xE614532D) else Color(0xE60B2118),
+              border = BorderStroke(1.2.dp, Color(0xFFFFE175))
             ) {
               Text(
-                text = if (winningTeam != null) winningTeam.flagEmoji else "🏆",
-                fontSize = 46.sp,
-                modifier = Modifier.scale(if (round.phase == ArcadeRoundPhase.SPINNING) trophyScale else 1f)
-              )
-              Text(
-                text = when (round.phase) {
-                  ArcadeRoundPhase.PREPARING -> "CHOOSE YOUR CHAMPION • ${remainingSec}s"
-                  ArcadeRoundPhase.LOCKED -> "PREDICTIONS LOCKED"
-                  ArcadeRoundPhase.SPINNING -> "MATCH IN PROGRESS..."
-                  ArcadeRoundPhase.RESULT -> "WINNER: ${winningTeam?.flagEmoji.orEmpty()} ${winningTeam?.name ?: round.resultLabel}"
-                  ArcadeRoundPhase.WAITING -> "WAITING FOR KICKOFF"
-                },
-                color = ArcadePalette.GoldBright,
+                text = bannerText,
+                color = Color(0xFFFFF4B8),
+                fontSize = 12.sp,
                 fontWeight = FontWeight.Black,
-                fontSize = 14.sp,
-                textAlign = TextAlign.Center
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
               )
-              RealWalletBalancePill(balance = walletBalance)
-              if (winningTeam != null) {
-                val isWin = lastSettlementWon > 0L
-                GameOutcomeBanner(
-                  isWin = isWin,
-                  title = if (isBetLocked) {
-                    if (isWin) "CHAMPION HIT! ${winningTeam.flagEmoji} ${winningTeam.name}" else "RESULT: ${winningTeam.flagEmoji} ${winningTeam.name}"
-                  } else "WINNER: ${winningTeam.flagEmoji} ${winningTeam.name}",
-                  subtitle = if (isBetLocked) "Stake: ${LivoGameBettingChips.formatFull(lastSettlementStake)} • Wallet updated" else "Tap teams with chips & press BET",
-                  amountText = when {
-                    isBetLocked && isWin -> "+${LivoGameBettingChips.formatShort(lastSettlementWon)}"
-                    isBetLocked -> "-${LivoGameBettingChips.formatShort(lastSettlementStake)}"
-                    else -> "3×"
-                  }
-                )
-              }
             }
           }
         }
+      }
 
-        // Previous Winning Flags
-        if (roundHistory.isNotEmpty()) {
-          item {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-              items(roundHistory.take(12), key = { it.roundId }) { h ->
-                val tm = teams.firstOrNull { it.code == h.resultKey }
-                Surface(
-                  shape = CircleShape,
-                  color = Color(0xCC0D3B26),
-                  border = BorderStroke(0.7.dp, ArcadePalette.Gold.copy(alpha = 0.55f))
-                ) {
-                  Text(
-                    text = tm?.flagEmoji ?: h.resultLabel.take(2),
-                    fontSize = 16.sp,
-                    modifier = Modifier.padding(6.dp)
-                  )
-                }
-              }
-            }
-          }
+      // J·A·C·K·P·O·T odometer + players button
+      GloryCupJackpotRow(
+        jackpotValue = liveJackpot,
+        playerCount = round.participants.size,
+        onPlayersClick = {
+          if (config.leaderboardEnabled) showLeaderboard = true else showHistory = true
         }
+      )
 
-        if (round.participants.isNotEmpty()) {
-          item { ArcadeParticipantsStrip(round.participants.values.toList()) }
-        }
+      Spacer(modifier = Modifier.height(10.dp))
 
-        // Coin Chips & Team Multi-Bet Grid
-        item {
-          CoinChipSelectorBar(
-            selectedChip = selectedChip,
-            onSelectChip = { sound.playClick(); selectedChip = it; betError = null }
-          )
-        }
-        item {
-          Text("INTERNATIONAL TEAMS (3× PAYOUT)", color = ArcadePalette.GoldBright, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-        }
-        items(teams.chunked(2)) { pair ->
-          Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            pair.forEach { team ->
-              val stakeAmt = pendingBets[team.code] ?: 0L
-              val isWinner = winningTeam?.code == team.code
-              Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = if (isWinner) Color(0xDD14532D) else if (stakeAmt > 0L) Color(0xE61F2937) else Color(0xB80A1914),
-                border = BorderStroke(
-                  width = if (stakeAmt > 0L || isWinner) 2.dp else 0.9.dp,
-                  color = when {
-                    isWinner -> ArcadePalette.OnlineGreen
-                    stakeAmt > 0L -> ArcadePalette.GoldBright
-                    else -> Color(team.primaryHex).copy(alpha = 0.65f)
-                  }
-                ),
-                modifier = Modifier
-                  .weight(1f)
-                  .defaultMinSize(minHeight = 76.dp)
-                  .clickable(enabled = canSelect) {
-                    betError = null
-                    val proposedTotal = pendingBets.values.sum() + selectedChip
-                    if (repository != null && walletBalance < proposedTotal) {
-                      betError = "Insufficient balance (${LivoGameBettingChips.formatFull(walletBalance)} coins)."
-                      return@clickable
-                    }
-                    sound.playClick()
-                    pendingBets = pendingBets + (team.code to (stakeAmt + selectedChip))
-                  }
-                  .testTag("glory_team_${team.code}")
-              ) {
-                Row(
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(10.dp),
-                  modifier = Modifier.padding(12.dp)
-                ) {
-                  Text(team.flagEmoji, fontSize = 28.sp)
-                  Column(modifier = Modifier.weight(1f)) {
-                    Text(team.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1)
-                    Text(
-                      text = if (stakeAmt > 0L) "Bet: ${LivoGameBettingChips.formatShort(stakeAmt)} • 3×" else "Win 3× Coins",
-                      color = if (stakeAmt > 0L) ArcadePalette.OnlineGreen else Color(0xFF94A3B8),
-                      fontSize = 10.sp,
-                      fontWeight = if (stakeAmt > 0L) FontWeight.Bold else FontWeight.Normal
-                    )
-                  }
-                }
-              }
-            }
-            if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
-          }
-        }
-        item {
-          BetSlipAndConfirmBar(
-            bets = pendingBets,
-            labelResolver = { code -> teams.firstOrNull { it.code == code }?.name ?: code },
-            walletBalance = walletBalance,
-            isConfirmed = isBetLocked,
-            isSubmitting = isSubmittingBet,
-            enabled = round.phase == ArcadeRoundPhase.PREPARING,
-            errorText = betError,
-            onRemoveBet = { pendingBets = pendingBets - it },
-            onClearBets = { pendingBets = emptyMap(); betError = null },
-            onConfirmBet = {
-              if (!canSelect || pendingBets.isEmpty() || repository == null || currentUser == null) {
-                if (repository == null || currentUser == null) betError = "Sign in to bet with real wallet."
-                return@BetSlipAndConfirmBar
-              }
-              isSubmittingBet = true
-              betError = null
-              val rId = round.roundId
-              val slip = pendingBets.toMap()
-              scope.launch {
-                val res = repository.gameWalletEngine.placeGameBet(currentUser.id, ArcadeGameId.GLORY_CUP.id, rId, slip)
-                isSubmittingBet = false
-                res.onSuccess { receipt ->
-                  confirmedBetTxId = receipt.txId
-                  confirmedRoundId = rId
-                  lastSettlementStake = receipt.totalAmount
-                  repo.joinAndPredict(ArcadeGameId.GLORY_CUP, roomScopeId, currentUser, slip.keys.toList())
-                  sound.playMilestone()
-                }.onFailure { err ->
-                  betError = err.message ?: "Unable to place bet."
-                }
-              }
-            }
-          )
-        }
+      // 2×4 Country Flag Betting Grid (ES/BR/PT/TR & FR/AR/DE/SA with X4/X6/X12/X40)
+      GloryCupTeamGrid(
+        teams = teams,
+        placedBets = placedBets,
+        winningTeamCode = winningTeam?.code,
+        enabled = canBet,
+        onTapTeam = { team -> submitStakeSlip(mapOf(team.code to selectedChip)) }
+      )
+
+      Spacer(modifier = Modifier.height(14.dp))
+
+      // Record ribbon + circular winning flag strip
+      GloryCupRecordStrip(
+        history = roundHistory,
+        teams = teams,
+        onClickRecord = { showHistory = true }
+      )
+
+      Spacer(modifier = Modifier.height(8.dp))
+
+      // Bottom Dock: Avatar + Balance, 4 Soccer Chips (200/1K/10K/500K), Repeat pill
+      GloryCupBottomDock(
+        photoUrl = currentUser?.avatarUrl,
+        walletBalance = walletBalance,
+        selectedChip = selectedChip,
+        repeatAmount = repeatTotal,
+        canRepeat = canBet && repeatTotal > 0L,
+        onSelectChip = { chip ->
+          sound.playClick()
+          selectedChip = chip
+        },
+        onRepeat = { submitStakeSlip(lastRoundSlip) },
+        onOpenBalance = { showHistory = true }
+      )
+
+      Spacer(modifier = Modifier.height(6.dp))
+
+      // Live Round ID footer
+      Row(
+        horizontalArrangement = Arrangement.Center,
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(bottom = 8.dp)
+      ) {
+        Text(
+          text = "Round ID:${round.roundId}",
+          color = Color(0xFFD1FAE5).copy(alpha = 0.85f),
+          fontSize = 11.sp,
+          fontWeight = FontWeight.Medium
+        )
       }
     }
   }
@@ -384,11 +448,11 @@ fun LivoGloryCupGameScreen(
     ArcadeHelpDialog(
       title = config.displayName,
       rules = listOf(
-        "Pick which country you predict will win the current Glory Cup round before the timer locks.",
-        "You can switch your selected country any time during the countdown.",
-        "Correct predictions earn 3× base free-play points and climb the Top 5 leaderboards.",
-        "All members inside the same Voice Room share the identical Round ID, countdown, and winning flag.",
-        "Free arcade points only — zero betting, coin staking, or cash prizes."
+        "Select a soccer chip (200, 1K, 10K, or 500K) and tap any country flag before the COUNT DOWN ends.",
+        "Payout multipliers: Spain & France X4, Brazil & Argentina X6, Portugal & Germany X12, Turkey & Saudi Arabia X40.",
+        "Tap Repeat to quickly place your previous round's selections again.",
+        "All players inside the same Voice Room share the live Round ID, countdown, jackpot pool, and winning flag.",
+        "Winnings are automatically settled into your real MILO coin wallet."
       )
     ) { showHelp = false }
   }

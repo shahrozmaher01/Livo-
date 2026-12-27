@@ -83,6 +83,8 @@ fun ReelsScreen(
   val currentUser by repository.currentUser.collectAsState()
   val mutualFriends by repository.observeMutualFriends().collectAsState(initial = emptyList())
   val allUsers by repository.observeAllUsers().collectAsState(initial = emptyList())
+  val notifList by repository.observeNotifications(currentUser?.id.orEmpty()).collectAsState(initial = emptyList())
+  val unreadNotifCount = remember(notifList) { notifList.count { !it.isRead } }
 
   var selectedTab by remember { mutableStateOf("MILO") } // "MILO" or "Friends"
   val mutualFriendIds = remember(mutualFriends) { mutualFriends.map { it.id }.toSet() }
@@ -249,67 +251,87 @@ fun ReelsScreen(
           )
         }
 
-        // Center Search Bar
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
+        // Center Ornate Search Bar (Image 7)
+        Box(
+          contentAlignment = Alignment.Center,
           modifier = Modifier
             .weight(1f)
-            .padding(horizontal = 10.dp)
-            .height(38.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .background(Color(0xFF141419))
-            .border(BorderStroke(0.8.dp, Color(0xFF282834)), RoundedCornerShape(20.dp))
+            .padding(horizontal = 4.dp)
+            .height(48.dp)
+            .clip(RoundedCornerShape(22.dp))
             .clickable { onOpenSearch() }
-            .padding(horizontal = 12.dp)
+            .testTag("milo_search_bar_button")
         ) {
-          Icon(
-            imageVector = Icons.Default.Search,
+          Image(
+            painter = painterResource(id = R.drawable.milo_search_frame),
             contentDescription = "Search",
-            tint = Color(0xFF7A7A85),
-            modifier = Modifier.size(16.dp)
+            contentScale = ContentScale.FillBounds,
+            modifier = Modifier.fillMaxSize()
           )
-          Spacer(modifier = Modifier.width(6.dp))
           Text(
             text = "Search...",
-            color = Color(0xFF7A7A85),
-            fontSize = 13.sp
+            color = Color(0xFFE9D5FF),
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.padding(top = 6.dp, start = 10.dp)
           )
         }
 
-        // Right Icons: Notifications & Upload (+)
+        // Right Ornate Icons: Notifications & Upload (+) (Image 7)
         Row(
           verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(10.dp)
+          horizontalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-          IconButton(
-            onClick = onOpenNotifications,
-            modifier = Modifier.size(34.dp)
+          Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+              .size(48.dp)
+              .clip(CircleShape)
+              .clickable(onClick = onOpenNotifications)
+              .testTag("milo_notifications_button")
           ) {
-            Icon(
-              imageVector = Icons.Default.NotificationsNone,
+            Image(
+              painter = painterResource(id = R.drawable.milo_btn_bell),
               contentDescription = "Notifications",
-              tint = Color.White,
-              modifier = Modifier.size(22.dp)
+              contentScale = ContentScale.Fit,
+              modifier = Modifier.size(46.dp)
             )
+            if (unreadNotifCount > 0) {
+              Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                  .align(Alignment.TopEnd)
+                  .offset(x = (-3).dp, y = 4.dp)
+                  .defaultMinSize(minWidth = 16.dp, minHeight = 16.dp)
+                  .clip(CircleShape)
+                  .background(Color(0xFFEF4444))
+                  .border(1.dp, Color(0xFFFFD54F), CircleShape)
+                  .padding(horizontal = 3.dp)
+              ) {
+                Text(
+                  text = if (unreadNotifCount > 99) "99+" else "$unreadNotifCount",
+                  color = Color.White,
+                  fontSize = 8.5.sp,
+                  fontWeight = FontWeight.ExtraBold
+                )
+              }
+            }
           }
 
-          // Upload (+) button
-          Surface(
-            shape = RoundedCornerShape(10.dp),
-            color = Color(0xFF1E1E26),
-            border = BorderStroke(1.dp, Color(0xFF383846)),
+          Box(
+            contentAlignment = Alignment.Center,
             modifier = Modifier
-              .size(40.dp)
+              .size(48.dp)
+              .clip(RoundedCornerShape(12.dp))
               .clickable { showMediaSourceSheetForStory = false }
+              .testTag("milo_upload_button")
           ) {
-            Box(contentAlignment = Alignment.Center) {
-              Icon(
-                imageVector = Icons.Default.Add,
-                contentDescription = "Upload MILO",
-                tint = Color.White,
-                modifier = Modifier.size(20.dp)
-              )
-            }
+            Image(
+              painter = painterResource(id = R.drawable.milo_btn_plus),
+              contentDescription = "Upload MILO",
+              contentScale = ContentScale.Fit,
+              modifier = Modifier.size(46.dp)
+            )
           }
         }
       }

@@ -58,7 +58,7 @@ private val VIP_STUDIO_SECTIONS = listOf(
   "1. Perks",
   "2. Assets",
   "3. Rules",
-  "4. Save/Reset"
+  "4. Sound & Effects"
 )
 
 @Composable
@@ -79,6 +79,7 @@ fun OfficialVipStudioView(repository: LivoRepository) {
   var showEntryPreview by remember { mutableStateOf(false) }
   var showResetConfirm by remember { mutableStateOf(false) }
   var isSaving by remember { mutableStateOf(false) }
+  val assetsRepo = remember(context) { com.example.data.repository.VipStudioAssetsRepository.get(context) }
 
   val levelCount = remember(vipLevels) {
     if (vipLevels.isNotEmpty()) vipLevels.map { it.level }.sorted() else (1..7).toList()
@@ -198,14 +199,19 @@ fun OfficialVipStudioView(repository: LivoRepository) {
             }
           }
 
-          1 -> { // 2. Assets
-            Text(
-              text = "VIP ${editor.level} Linked Assets & Colors",
-              color = EnterpriseColors.GoldBright,
-              fontWeight = FontWeight.Bold,
-              fontSize = 12.5.sp
+          1 -> { // 2. Assets (8 independent assets with Firebase Storage PNG/WebP/GIF uploads)
+            VipStudioAssetsTabContent(
+              vipLevel = editor.level,
+              assetsRepo = assetsRepo,
+              onSyncBadgeUrlToTier = { url -> editor = editor.copy(badgeIconUrl = url) }
             )
-
+            HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+            Text(
+              text = "Optional Linked Catalog Assets & Theme Colors",
+              color = EnterpriseColors.TextMuted,
+              fontWeight = FontWeight.SemiBold,
+              fontSize = 11.sp
+            )
             VipAssetPickerRow(
               label = "Avatar Frame",
               selectedId = editor.avatarFrameId,
@@ -241,8 +247,6 @@ fun OfficialVipStudioView(repository: LivoRepository) {
               enabled = editor.hasProfileCard,
               onSelect = { editor = editor.copy(profileCardId = it) }
             )
-
-            HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
             VipHexColorField("Primary Color Hex", editor.primaryColorHex) {
               editor = editor.copy(primaryColorHex = it)
             }
@@ -259,14 +263,6 @@ fun OfficialVipStudioView(repository: LivoRepository) {
               value = editor.badgeIcon,
               onValueChange = { editor = editor.copy(badgeIcon = it) },
               label = { Text("VIP Badge Emoji / Icon") },
-              colors = enterpriseTextFieldColors(),
-              singleLine = true,
-              modifier = Modifier.fillMaxWidth()
-            )
-            OutlinedTextField(
-              value = editor.badgeIconUrl,
-              onValueChange = { editor = editor.copy(badgeIconUrl = it) },
-              label = { Text("VIP Badge Image URL (optional)") },
               colors = enterpriseTextFieldColors(),
               singleLine = true,
               modifier = Modifier.fillMaxWidth()
@@ -362,83 +358,56 @@ fun OfficialVipStudioView(repository: LivoRepository) {
             )
           }
 
-          else -> { // 4. Save / Reset
-            val activePerks = remember(editor) {
-              buildList {
-                if (editor.hasAvatarFrame) add("Avatar Frame")
-                if (editor.hasEntryEffect) add("Entry Effect")
-                if (editor.hasChatBubble) add("Chat Bubble")
-                if (editor.hasSoundWaveRing) add("Sound Wave Ring")
-                if (editor.hasProfileCard) add("Profile Card")
-                if (editor.hasVipBadge) add("VIP Badge")
-                if (editor.hasNameColor) add("Name Color")
-                if (editor.hasExclusiveEmojis) add("Exclusive Emojis")
-                if (editor.hasExclusiveGifts) add("Exclusive Gifts")
-              }
-            }
-            Text(
-              text = "VIP ${editor.level} Summary",
-              color = EnterpriseColors.GoldBright,
-              fontWeight = FontWeight.Bold,
-              fontSize = 13.sp
+          else -> { // 4. Sound & Effects (Audio upload & anti-overlap preview studio)
+            VipStudioSoundAndEffectsTabContent(
+              vipLevel = editor.level,
+              assetsRepo = assetsRepo
             )
-            Text(
-              text = "${editor.badgeIcon} ${editor.name} (${editor.tagLabel}) • ${formatCompactNumber(editor.base30DayCoins)} Coins / 30d • ${if (editor.isEnabled) "ENABLED" else "DISABLED"}",
-              color = EnterpriseColors.TextMain,
-              fontSize = 11.5.sp
-            )
-            Text(
-              text = "Active perks (${activePerks.size}/9): ${activePerks.ifEmpty { listOf("None") }.joinToString(", ")}",
-              color = EnterpriseColors.TextMuted,
-              fontSize = 11.sp
-            )
-            Text(
-              text = "Linked assets: Frame=${linkedFrame?.name ?: "Default"}, Entry=${linkedEntry?.name ?: "Default"}, Bubble=${linkedBubble?.name ?: "Default"}, Wave=${linkedWave?.name ?: "Default"}, Card=${linkedCard?.name ?: "Default"}",
-              color = EnterpriseColors.TextMuted,
-              fontSize = 10.5.sp
-            )
-
-            Spacer(modifier = Modifier.height(4.dp))
-            Button(
-              onClick = {
-                scope.launch {
-                  isSaving = true
-                  val res = repository.vip.adminSaveVipLevelDesign(editor)
-                  isSaving = false
-                  Toast.makeText(
-                    context,
-                    res.fold({ "Saved VIP ${it.level} configuration" }, { it.message ?: "Save failed" }),
-                    Toast.LENGTH_SHORT
-                  ).show()
-                }
-              },
-              enabled = !isSaving,
-              colors = ButtonDefaults.buttonColors(containerColor = EnterpriseColors.GoldPrimary, contentColor = Color.Black),
-              modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp)
-                .testTag("vip_studio_save_button")
-            ) {
-              Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(18.dp))
-              Spacer(modifier = Modifier.width(6.dp))
-              Text("Save VIP ${editor.level} Design", fontWeight = FontWeight.Bold)
-            }
-
-            OutlinedButton(
-              onClick = { showResetConfirm = true },
-              enabled = !isSaving,
-              border = BorderStroke(1.dp, EnterpriseColors.Crimson.copy(alpha = 0.7f)),
-              modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp)
-                .testTag("vip_studio_reset_button")
-            ) {
-              Icon(Icons.Default.RestartAlt, contentDescription = null, tint = EnterpriseColors.Crimson, modifier = Modifier.size(18.dp))
-              Spacer(modifier = Modifier.width(6.dp))
-              Text("Reset VIP ${editor.level} to Default", color = EnterpriseColors.Crimson, fontWeight = FontWeight.Bold)
-            }
           }
         }
+      }
+    }
+
+    // Persistent Save Changes & Reset to Default controls for current VIP level
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+      Button(
+        onClick = {
+          scope.launch {
+            isSaving = true
+            val res = repository.vip.adminSaveVipLevelDesign(editor)
+            assetsRepo.saveLevelAssets(editor.level, assetsRepo.assetsForLevel(editor.level))
+            isSaving = false
+            Toast.makeText(
+              context,
+              res.fold({ "Saved VIP ${it.level} configuration & assets" }, { it.message ?: "Save failed" }),
+              Toast.LENGTH_SHORT
+            ).show()
+          }
+        },
+        enabled = !isSaving,
+        colors = ButtonDefaults.buttonColors(containerColor = EnterpriseColors.GoldPrimary, contentColor = Color.Black),
+        modifier = Modifier
+          .weight(1.3f)
+          .height(48.dp)
+          .testTag("vip_studio_save_button")
+      ) {
+        Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(modifier = Modifier.width(6.dp))
+        Text("Save Changes", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+      }
+
+      OutlinedButton(
+        onClick = { showResetConfirm = true },
+        enabled = !isSaving,
+        border = BorderStroke(1.dp, EnterpriseColors.Crimson.copy(alpha = 0.7f)),
+        modifier = Modifier
+          .weight(1f)
+          .height(48.dp)
+          .testTag("vip_studio_reset_button")
+      ) {
+        Icon(Icons.Default.RestartAlt, contentDescription = null, tint = EnterpriseColors.Crimson, modifier = Modifier.size(18.dp))
+        Spacer(modifier = Modifier.width(4.dp))
+        Text("Reset", color = EnterpriseColors.Crimson, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
       }
     }
   }
@@ -462,6 +431,7 @@ fun OfficialVipStudioView(repository: LivoRepository) {
             scope.launch {
               isSaving = true
               val res = repository.vip.adminResetVipLevelDesign(editor.level)
+              assetsRepo.resetLevelToDefault(editor.level)
               isSaving = false
               res.onSuccess { editor = it }
               Toast.makeText(

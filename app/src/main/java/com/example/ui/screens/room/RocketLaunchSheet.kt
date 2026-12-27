@@ -269,7 +269,7 @@ fun RocketLaunchDialog(
                       fontWeight = FontWeight.Bold
                     )
                   }
-                  if (isReadyToLaunch && !settings.autoLaunchOnThreshold) {
+                  if (isReadyToLaunch) {
                     Spacer(modifier = Modifier.height(12.dp))
                     Button(
                       onClick = {
@@ -277,7 +277,7 @@ fun RocketLaunchDialog(
                           val res = repository.rocketLaunch.triggerManualLaunch(repository, room)
                           Toast.makeText(
                             context,
-                            res.fold({ "Rocket Lv.${it.rocketLevel} Launched!" }, { it.message ?: "Unable to launch" }),
+                            res.fold({ "Rocket Lv.${it.rocketLevel} Launched & Completed!" }, { it.message ?: "Unable to launch" }),
                             Toast.LENGTH_SHORT
                           ).show()
                         }
@@ -288,7 +288,11 @@ fun RocketLaunchDialog(
                     ) {
                       Icon(Icons.Default.RocketLaunch, contentDescription = null, tint = Color(0xFF2B1300))
                       Spacer(modifier = Modifier.width(6.dp))
-                      Text("LAUNCH ROCKET NOW", color = Color(0xFF2B1300), fontWeight = FontWeight.ExtraBold)
+                      Text(
+                        if (countdownSec > 0) "LAUNCHING IN ${countdownSec}s" else "LAUNCH ROCKET NOW",
+                        color = Color(0xFF2B1300),
+                        fontWeight = FontWeight.ExtraBold
+                      )
                     }
                   }
                 }
@@ -473,11 +477,14 @@ fun FullScreenRocketLaunchOverlay(
   val riseAnim = remember(event.launchId) { Animatable(240f) }
   val alphaAnim = remember(event.launchId) { Animatable(0f) }
   LaunchedEffect(event.launchId) {
-    launch { alphaAnim.animateTo(1f, tween(350)) }
-    riseAnim.animateTo(-40f, tween(1600, easing = FastOutSlowInEasing))
-    delay(2600)
-    alphaAnim.animateTo(0f, tween(400))
-    onFinished()
+    try {
+      launch { alphaAnim.animateTo(1f, tween(300)) }
+      riseAnim.animateTo(-40f, tween(1400, easing = FastOutSlowInEasing))
+      delay(1800)
+      alphaAnim.animateTo(0f, tween(350))
+    } finally {
+      onFinished()
+    }
   }
 
   Box(

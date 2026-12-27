@@ -159,6 +159,7 @@ class RocketLaunchRepository private constructor(
   val latestLaunchEvent: StateFlow<RocketLaunchRecord?> = _latestLaunchEvent.asStateFlow()
 
   private val processedGiftTxIds: MutableSet<String> = loadProcessedGifts()
+  private val launchingRooms: MutableSet<String> = mutableSetOf()
 
   private fun firestoreOrNull(): FirebaseFirestore? {
     if (!FirestoreAuthManager.isFirebaseInitialized(appContext)) return null
@@ -332,8 +333,31 @@ class RocketLaunchRepository private constructor(
 
     val cooldownPassed = now - prev.lastLaunchAt >= cfg.launchCooldownSec * 1000L
     if (cfg.autoLaunchOnThreshold && cooldownPassed && newTotal >= activeLvl.requiredCoins) {
-      executeRocketLaunch(repository, room, activeLvl, newTotal)
+      executeRocketLaunch(repository, room, activeLvl, newTotal, fallbackUser = sender)
+    } else if (cfg.autoLaunchOnThreshold && newTotal >= activeLvl.requiredCoins) {
+      // Mark countdown end so UI accurately displays remaining cooldown before auto-completion
+      val readyAt = prev.lastLaunchAt + cfg.launchCooldownSec * 1000L
+      saveRoomProgress(updatedProgress.copy(countdownEndsAt = readyAt))
     }
+  }
+
+  /**
+   * Automatically completes a rocket that already reached its sending target (e.g., after cooldown ends
+   * or when a room reopens with a completed rocket stuck at 100%).
+   */
+  suspend fun tryCompleteReadyRocket(
+    repository: LivoRepository,
+    room: RoomEntity,
+    fallbackUser: UserEntity? = null
+  ): RocketLaunchRecord? = withContext(Dispatchers.IO) {
+    val cfg = _settings.value
+    if (!cfg.systemEnabled || !cfg.autoLaunchOnThreshold) return@withContext null
+    val progress = progressForRoom(room.id)
+    val lvl = levelConfig(progress.currentLevel)
+    if (progress.currentCoins < lvl.requiredCoins) return@withContext null
+    val now = System.currentTimeMillis()
+    if (now - progress.lastLaunchAt < cfg.launchCooldownSec * 1000L) return@withContext null
+    executeRocketLaunch(repository, room, lvl, progress.currentCoins, fallbackUser = fallbackUser)
   }
 
   /**
@@ -341,7 +365,8 @@ class RocketLaunchRepository private constructor(
    */
   suspend fun triggerManualLaunch(
     repository: LivoRepository,
-    room: RoomEntity
+    room: RoomEntity,
+    fallbackUser: UserEntity? = null
   ): Result<RocketLaunchRecord> = withContext(Dispatchers.IO) {
     val cfg = _settings.value
     if (!cfg.systemEnabled) return@withContext Result.failure(IllegalStateException("Rocket Launch is currently disabled."))
@@ -353,10 +378,11 @@ class RocketLaunchRepository private constructor(
     }
     val now = System.currentTimeMillis()
     if (now - progress.lastLaunchAt < cfg.launchCooldownSec * 1000L) {
-      return@withContext Result.failure(IllegalStateException("Rocket launch is cooling down. Please wait a moment."))
+      val waitSec = ((cfg.launchCooldownSec * 1000L - (now - progress.lastLaunchAt)) / 1000L).coerceAtLeast(1L)
+      return@withContext Result.failure(IllegalStateException("Launching in ${waitSec}s cooldown..."))
     }
-    val rec = executeRocketLaunch(repository, room, lvl, progress.currentCoins)
-      ?: return@withContext Result.failure(IllegalStateException("Minimum ${cfg.minRoomParticipants} live participants required to launch."))
+    val rec = executeRocketLaunch(repository, room, lvl, progress.currentCoins, fallbackUser = fallbackUser)
+      ?: return@withContext Result.failure(IllegalStateException("Rocket launch is already completing."))
     Result.success(rec)
   }
 
@@ -364,12 +390,32 @@ class RocketLaunchRepository private constructor(
     repository: LivoRepository,
     room: RoomEntity,
     levelCfg: RocketLevelConfig,
-    coinsCollected: Long
+    coinsCollected: Long,
+    fallbackUser: UserEntity? = null
   ): RocketLaunchRecord? {
-    val cfg = _settings.value
-    val liveParticipants = repository.database.roomDao().observeConnectedParticipants(room.id).first()
-      .distinctBy { it.userId }
-    if (liveParticipants.size < cfg.minRoomParticipants) return null
+    synchronized(lock) {
+      if (!launchingRooms.add(room.id)) return null
+    }
+    try {
+      val cfg = _settings.value
+      val queriedParticipants = repository.database.roomDao().observeConnectedParticipants(room.id).first()
+        .distinctBy { it.userId }
+      // Never leave a completed rocket stuck at 100% if participant presence briefly lagged
+      val liveParticipants = queriedParticipants.ifEmpty {
+        listOfNotNull(
+          fallbackUser?.let { u ->
+            com.example.data.model.RoomParticipantEntity(
+              roomId = room.id,
+              userId = u.id,
+              userLivoId = u.livoId,
+              userName = u.nickname.ifBlank { "User" },
+              userAvatar = u.avatarUrl,
+              isConnected = true
+            )
+          }
+        )
+      }
+      if (liveParticipants.isEmpty() && room.ownerId.isBlank()) return null
 
     val launchId = "rkt_${UUID.randomUUID().toString().replace("-", "").take(14)}"
     val now = System.currentTimeMillis()
@@ -468,53 +514,58 @@ class RocketLaunchRepository private constructor(
       timestamp = now
     )
 
-    // Advance level & handle reset / carry-forward
-    val activeLevels = _levels.value.filter { it.enabled }.sortedBy { it.level }
-    val nextLvlObj = activeLevels.firstOrNull { it.level > levelCfg.level } ?: activeLevels.firstOrNull() ?: levelCfg
-    val nextCoins = when {
-      cfg.carryForwardOverflow -> (coinsCollected - levelCfg.requiredCoins).coerceAtLeast(0L)
-      cfg.resetProgressAfterLaunch -> 0L
-      else -> coinsCollected
-    }
-    val prevProg = progressForRoom(room.id)
-    saveRoomProgress(
-      prevProg.copy(
-        currentCoins = nextCoins,
-        currentLevel = nextLvlObj.level,
-        lastLaunchAt = now,
-        launchCount = prevProg.launchCount + 1,
-        countdownEndsAt = now + cfg.launchCountdownSec * 1000L,
-        updatedAt = now
-      )
-    )
-
-    val newHistory = (listOf(record) + _launchHistory.value).take(200)
-    _launchHistory.value = newHistory
-    saveHistory(newHistory)
-    _latestLaunchEvent.value = record
-
-    firestoreOrNull()?.let { fs ->
-      runCatching {
-        fs.collection("rocketLaunchHistory").document(record.launchId).set(
-          mapOf(
-            "launchId" to record.launchId,
-            "roomId" to record.roomId,
-            "roomName" to record.roomName,
-            "roomNumber" to record.roomNumber,
-            "ownerId" to record.ownerId,
-            "ownerName" to record.ownerName,
-            "rocketLevel" to record.rocketLevel,
-            "totalCoinsCollected" to record.totalCoinsCollected,
-            "ownerReward" to record.ownerReward,
-            "totalRewardedCoins" to record.totalRewardedCoins,
-            "recipientCount" to record.recipients.size,
-            "status" to record.status,
-            "timestamp" to record.timestamp
-          )
+      // Advance level & cleanly reset completed rocket back to 0% so it finishes immediately
+      val activeLevels = _levels.value.filter { it.enabled }.sortedBy { it.level }
+      val nextLvlObj = activeLevels.firstOrNull { it.level > levelCfg.level } ?: activeLevels.firstOrNull() ?: levelCfg
+      val nextCoins = if (cfg.carryForwardOverflow) {
+        (coinsCollected - levelCfg.requiredCoins).coerceIn(0L, (nextLvlObj.requiredCoins - 1L).coerceAtLeast(0L))
+      } else {
+        0L
+      }
+      val prevProg = progressForRoom(room.id)
+      saveRoomProgress(
+        prevProg.copy(
+          currentCoins = nextCoins,
+          currentLevel = nextLvlObj.level,
+          lastLaunchAt = now,
+          launchCount = prevProg.launchCount + 1,
+          countdownEndsAt = 0L,
+          updatedAt = now
         )
+      )
+
+      val newHistory = (listOf(record) + _launchHistory.value).take(200)
+      _launchHistory.value = newHistory
+      saveHistory(newHistory)
+      _latestLaunchEvent.value = record
+
+      firestoreOrNull()?.let { fs ->
+        runCatching {
+          fs.collection("rocketLaunchHistory").document(record.launchId).set(
+            mapOf(
+              "launchId" to record.launchId,
+              "roomId" to record.roomId,
+              "roomName" to record.roomName,
+              "roomNumber" to record.roomNumber,
+              "ownerId" to record.ownerId,
+              "ownerName" to record.ownerName,
+              "rocketLevel" to record.rocketLevel,
+              "totalCoinsCollected" to record.totalCoinsCollected,
+              "ownerReward" to record.ownerReward,
+              "totalRewardedCoins" to record.totalRewardedCoins,
+              "recipientCount" to record.recipients.size,
+              "status" to record.status,
+              "timestamp" to record.timestamp
+            )
+          )
+        }
+      }
+      return record
+    } finally {
+      synchronized(lock) {
+        launchingRooms.remove(room.id)
       }
     }
-    return record
   }
 
   private fun saveRoomProgress(p: RocketRoomProgress) {

@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
@@ -18,9 +19,11 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -196,6 +199,179 @@ fun AnimatedCosmeticImage(
       contentDescription = contentDescription,
       contentScale = contentScale,
       placeholderIcon = placeholderIcon,
+      modifier = modifier
+    )
+  }
+}
+
+private val emojiTransparentBitmapCache = object : android.util.LruCache<String, Bitmap>(64) {}
+
+/**
+ * Strips a solid opaque outer background (white, black, or uniform corner color) from
+ * static custom emoji bitmaps using edge-connected flood fill so interior eyes, outlines,
+ * and highlights remain untouched. Returns null if the bitmap already has transparent corners.
+ */
+private fun removeSolidEmojiBackgroundIfNeeded(src: Bitmap): Bitmap? {
+  val w = src.width
+  val h = src.height
+  if (w <= 2 || h <= 2) return null
+  val pixels = IntArray(w * h)
+  src.getPixels(pixels, 0, w, 0, 0, w, h)
+
+  val cornerCoords = intArrayOf(0, w - 1, (h - 1) * w, (h - 1) * w + (w - 1))
+  // If any corner is already mostly transparent, keep original untouched.
+  var opaqueCorners = 0
+  var sumR = 0
+  var sumG = 0
+  var sumB = 0
+  for (idx in cornerCoords) {
+    val c = pixels[idx]
+    val a = (c ushr 24) and 0xFF
+    if (a > 210) {
+      opaqueCorners++
+      sumR += (c ushr 16) and 0xFF
+      sumG += (c ushr 8) and 0xFF
+      sumB += c and 0xFF
+    }
+  }
+  if (opaqueCorners < 3) return null
+  val bgR = sumR / opaqueCorners
+  val bgG = sumG / opaqueCorners
+  val bgB = sumB / opaqueCorners
+
+  // Ensure corners are reasonably similar to one another (uniform solid backdrop)
+  fun colorDist(c: Int): Int {
+    val r = (c ushr 16) and 0xFF
+    val g = (c ushr 8) and 0xFF
+    val b = c and 0xFF
+    val dr = r - bgR
+    val dg = g - bgG
+    val db = b - bgB
+    return kotlin.math.sqrt((dr * dr + dg * dg + db * db).toDouble()).toInt()
+  }
+  if (cornerCoords.count { colorDist(pixels[it]) <= 46 } < 3) return null
+
+  val total = w * h
+  val visited = BooleanArray(total)
+  val queue = IntArray(total)
+  var head = 0
+  var tail = 0
+
+  fun enqueueIfBg(x: Int, y: Int) {
+    if (x < 0 || x >= w || y < 0 || y >= h) return
+    val p = y * w + x
+    if (visited[p]) return
+    val c = pixels[p]
+    val a = (c ushr 24) and 0xFF
+    if (a > 10 && colorDist(c) <= 46) {
+      visited[p] = true
+      queue[tail++] = p
+    }
+  }
+
+  for (x in 0 until w) {
+    enqueueIfBg(x, 0)
+    enqueueIfBg(x, h - 1)
+  }
+  for (y in 0 until h) {
+    enqueueIfBg(0, y)
+    enqueueIfBg(w - 1, y)
+  }
+
+  if (tail == 0) return null
+  // Safety: never erase > 92% of the image in case of a solid square emoji
+  val maxClear = (total * 0.92f).toInt()
+  while (head < tail) {
+    val p = queue[head++]
+    pixels[p] = 0x00000000
+    val x = p % w
+    val y = p / w
+    enqueueIfBg(x - 1, y)
+    enqueueIfBg(x + 1, y)
+    enqueueIfBg(x, y - 1)
+    enqueueIfBg(x, y + 1)
+  }
+  if (tail > maxClear) return null
+
+  val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+  out.setPixels(pixels, 0, w, 0, 0, w, h)
+  return out
+}
+
+/**
+ * Renders an emoji image with automatic transparent background cleanup for static
+ * non-transparent PNG/JPG/WebP assets while preserving animated GIF/WebP playback.
+ */
+@Composable
+fun TransparentEmojiImage(
+  mediaUrl: String?,
+  contentDescription: String?,
+  isAnimatedHint: Boolean = false,
+  modifier: Modifier = Modifier,
+  contentScale: ContentScale = ContentScale.Fit
+) {
+  val context = LocalContext.current
+  val source = mediaUrl?.trim().orEmpty()
+  if (source.isBlank()) return
+
+  val lower = source.lowercase()
+  val isLikelyAnimated = isAnimatedHint || lower.endsWith(".gif") || lower.contains("image/gif")
+  if (isLikelyAnimated) {
+    AnimatedCosmeticImage(
+      mediaUrl = source,
+      contentDescription = contentDescription,
+      contentScale = contentScale,
+      modifier = modifier
+    )
+    return
+  }
+
+  val cacheKey = remember(source) { "emo_${LivoImageProcessor.sha256Hex(source).take(20)}" }
+  val processedBitmap by produceState<Bitmap?>(initialValue = emojiTransparentBitmapCache.get(cacheKey), key1 = cacheKey) {
+    if (value != null) return@produceState
+    value = withContext(Dispatchers.IO) {
+      runCatching {
+        val isBase64 = LivoImageProcessor.isBase64ImageSource(source)
+        val isLivoMedia = source.startsWith("livo-media://", ignoreCase = true)
+        val file: File? = when {
+          isLivoMedia -> LivoCloudMediaManager.resolveCachedOrDownloadMediaFile(context, source)
+          isBase64 -> LivoImageProcessor.decodeDataUriToCacheFile(context, source, cacheKey, "png")
+          else -> null
+        }
+        val decoded: Bitmap? = when {
+          file != null && file.exists() -> {
+            // Quick GIF header check so animated GIFs saved without extension still animate
+            val header = ByteArray(6)
+            val read = file.inputStream().use { it.read(header) }
+            if (read >= 6 && String(header, Charsets.US_ASCII).startsWith("GIF8")) {
+              return@withContext null
+            }
+            BitmapFactory.decodeFile(file.absolutePath)
+          }
+          else -> null
+        }
+        if (decoded != null) {
+          val cleaned = removeSolidEmojiBackgroundIfNeeded(decoded) ?: decoded
+          emojiTransparentBitmapCache.put(cacheKey, cleaned)
+          cleaned
+        } else null
+      }.getOrNull()
+    }
+  }
+
+  val bmp = processedBitmap
+  if (bmp != null) {
+    Image(
+      bitmap = bmp.asImageBitmap(),
+      contentDescription = contentDescription,
+      contentScale = contentScale,
+      modifier = modifier
+    )
+  } else {
+    AnimatedCosmeticImage(
+      mediaUrl = source,
+      contentDescription = contentDescription,
+      contentScale = contentScale,
       modifier = modifier
     )
   }

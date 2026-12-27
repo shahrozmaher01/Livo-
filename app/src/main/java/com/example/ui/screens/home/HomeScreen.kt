@@ -113,7 +113,7 @@ fun HomeScreen(
     modifier = Modifier
       .fillMaxSize()
   ) {
-    PullToRefreshBox(
+    MiloPullToRefreshBox(
       isRefreshing = isRefreshing,
       onRefresh = {
         if (!isRefreshing) {
@@ -213,16 +213,13 @@ fun HomeScreen(
             },
             modifier = Modifier
               .size(48.dp)
-              .clip(CircleShape)
-              .background(themeState.elevatedCardColor)
-              .border(BorderStroke(1.dp, LivoCyan.copy(alpha = 0.45f)), CircleShape)
               .testTag("home_rooms_hub_shortcut")
           ) {
-            Icon(
-              imageVector = Icons.Default.MeetingRoom,
+            Image(
+              painter = painterResource(id = R.drawable.ic_home_my_room),
               contentDescription = "Open My Room",
-              tint = LivoCyanLight,
-              modifier = Modifier.size(22.dp)
+              contentScale = ContentScale.Fit,
+              modifier = Modifier.size(46.dp)
             )
           }
         }
@@ -280,87 +277,131 @@ fun HomeScreen(
         }
       }
 
-      // 4. Real-Time Ranking Widget Pill: Crown "Ranking >" + #1 and #2 Real Users
+      // 4. Real-Time Ranking Widget Banner: Exact Image 4 purple/gold crowned frame + REAL #1 and #2 users (zero demo IDs)
       item {
-        Card(
-          shape = RoundedCornerShape(16.dp),
-          colors = CardDefaults.cardColors(containerColor = DarkCardBg),
-          border = BorderStroke(1.dp, Color(0xFF423824)),
+        Box(
           modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .padding(horizontal = 10.dp, vertical = 4.dp)
+            .aspectRatio(3f)
             .testTag("home_ranking_card")
             .clickable { onOpenRankings() }
         ) {
+          Image(
+            painter = painterResource(id = R.drawable.home_ranking_frame),
+            contentDescription = "Ranking",
+            contentScale = ContentScale.FillBounds,
+            modifier = Modifier.fillMaxSize()
+          )
+          // Left hit-target area already displays exact golden Trophy + "Ranking >" from Image 4 artwork.
+          // Right side overlays REAL #1 and #2 ranked users inside the clean masked royal purple interior.
           Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.SpaceEvenly,
             modifier = Modifier
-              .fillMaxWidth()
-              .padding(horizontal = 12.dp, vertical = 10.dp)
+              .fillMaxSize()
+              .padding(start = 136.dp, end = 24.dp, top = 26.dp, bottom = 18.dp)
           ) {
-            // Left "Ranking >"
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              modifier = Modifier.padding(end = 8.dp)
-            ) {
-              Icon(
-                painter = painterResource(id = R.drawable.ic_crown),
-                contentDescription = "Crown",
-                tint = GoldAccent,
-                modifier = Modifier.size(18.dp)
-              )
-              Spacer(modifier = Modifier.width(6.dp))
-              Text(
-                text = "Ranking",
-                color = GoldAccent,
-                fontWeight = FontWeight.Bold,
-                fontSize = 14.sp
-              )
-              Spacer(modifier = Modifier.width(3.dp))
-              Text(
-                text = ">",
-                color = GoldAccent,
-                fontWeight = FontWeight.Bold,
-                fontSize = 13.sp
-              )
-            }
-
             if (topRankedUsers.isEmpty()) {
               Text(
-                text = "Ranking data will appear when users become active.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                text = "Live rankings appear as users become active",
+                color = Color(0xFFE9D5FF),
                 fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
                 maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
+                overflow = TextOverflow.Ellipsis
               )
             } else {
-              // Real #1 and #2 users from verified database activity
-              Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.weight(1f, fill = false)
-              ) {
-                topRankedUsers.getOrNull(0)?.let { user1 ->
-                  RankUserPodiumItem(
-                    rankNumber = 1,
-                    crownColor = Color(0xFFF5BA42),
-                    username = user1.name,
-                    score = formatReelCount(user1.score),
-                    avatarUrl = user1.avatarUrl
-                  )
-                }
-                topRankedUsers.getOrNull(1)?.let { user2 ->
-                  RankUserPodiumItem(
-                    rankNumber = 2,
-                    crownColor = Color(0xFFE2E8F0),
-                    username = user2.name,
-                    score = formatReelCount(user2.score),
-                    avatarUrl = user2.avatarUrl
-                  )
+              topRankedUsers.getOrNull(0)?.let { user1 ->
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(5.dp),
+                  modifier = Modifier.weight(1f)
+                ) {
+                  Box(contentAlignment = Alignment.Center) {
+                    UserAvatar(photoUrl = user1.avatarUrl, size = 34.dp)
+                    Box(
+                      contentAlignment = Alignment.Center,
+                      modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .offset(x = (-3).dp, y = (-3).dp)
+                        .size(16.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFFF5BA42))
+                        .border(1.dp, Color.White, CircleShape)
+                    ) {
+                      Text("1", color = Color(0xFF281200), fontSize = 9.sp, fontWeight = FontWeight.ExtraBold)
+                    }
+                  }
+                  Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                      Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(Color(0xFF22C55E)))
+                      Text(
+                        text = user1.name,
+                        color = Color.White,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                      )
+                    }
+                    Text(
+                      text = "🔥 ${formatReelCount(user1.score)}",
+                      color = Color(0xFFFFD54F),
+                      fontSize = 9.5.sp,
+                      fontWeight = FontWeight.ExtraBold,
+                      maxLines = 1
+                    )
+                  }
                 }
               }
+              Box(
+                modifier = Modifier
+                  .width(1.dp)
+                  .height(34.dp)
+                  .background(Color(0x99A855F7))
+              )
+              Spacer(modifier = Modifier.width(6.dp))
+              topRankedUsers.getOrNull(1)?.let { user2 ->
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(5.dp),
+                  modifier = Modifier.weight(1f)
+                ) {
+                  Box(contentAlignment = Alignment.Center) {
+                    UserAvatar(photoUrl = user2.avatarUrl, size = 34.dp)
+                    Box(
+                      contentAlignment = Alignment.Center,
+                      modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .offset(x = (-3).dp, y = (-3).dp)
+                        .size(16.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFFE2E8F0))
+                        .border(1.dp, Color(0xFF94A3B8), CircleShape)
+                    ) {
+                      Text("2", color = Color(0xFF1E293B), fontSize = 9.sp, fontWeight = FontWeight.ExtraBold)
+                    }
+                  }
+                  Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                      text = user2.name,
+                      color = Color.White,
+                      fontSize = 10.5.sp,
+                      fontWeight = FontWeight.Bold,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                      text = "🔥 ${formatReelCount(user2.score)}",
+                      color = Color(0xFFFFD54F),
+                      fontSize = 9.5.sp,
+                      fontWeight = FontWeight.ExtraBold,
+                      maxLines = 1
+                    )
+                  }
+                }
+              } ?: Spacer(modifier = Modifier.weight(1f))
             }
           }
         }

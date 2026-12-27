@@ -476,7 +476,7 @@ fun ManagerOperationsStudioView(
                         bitmap = draft.previewBitmap.asImageBitmap(),
                         contentDescription = draft.spec.name,
                         contentScale = ContentScale.Fit,
-                        modifier = Modifier.size(64.dp).clip(RoundedCornerShape(10.dp)).background(EnterpriseColors.SurfaceCard)
+                        modifier = Modifier.size(64.dp).clip(RoundedCornerShape(10.dp))
                       )
                       Column(modifier = Modifier.weight(1f)) {
                         Text("${draft.spec.fallbackUnicode} ${draft.spec.name}", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)

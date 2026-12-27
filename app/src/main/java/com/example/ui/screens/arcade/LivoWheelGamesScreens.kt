@@ -54,48 +54,9 @@ fun LivoArcadeGameOverlay(
     ArcadeGameId.ROULETTE -> LivoRouletteGameScreen(currentUser, scopeId, repository, onBack)
     ArcadeGameId.ROCKET_FLIGHT -> LivoRocketFlightGameScreen(currentUser, scopeId, repository, onBack)
     ArcadeGameId.GLORY_CUP -> LivoGloryCupGameScreen(currentUser, scopeId, repository, onBack)
-    ArcadeGameId.ANIMAL_WHEEL -> SharedWheelArcadeScreen(
-      gameId = ArcadeGameId.ANIMAL_WHEEL,
-      wheelSegments = LivoAnimalWheelCatalog.ITEMS,
-      selectionChoices = LivoAnimalWheelCatalog.ITEMS,
-      allowMultiSelect = true,
-      showAutoPractice = true,
-      showRepeatLast = false,
-      showAchievements = false,
-      centerSymbol = "🦊",
-      currentUser = currentUser,
-      roomScopeId = scopeId,
-      repository = repository,
-      onBack = onBack
-    )
-    ArcadeGameId.FRUIT_WHEEL -> SharedWheelArcadeScreen(
-      gameId = ArcadeGameId.FRUIT_WHEEL,
-      wheelSegments = LivoFruitWheelCatalog.SEGMENTS,
-      selectionChoices = LivoFruitWheelCatalog.UNIQUE_CHOICES,
-      allowMultiSelect = false,
-      showAutoPractice = false,
-      showRepeatLast = true,
-      showAchievements = false,
-      centerSymbol = "77",
-      currentUser = currentUser,
-      roomScopeId = scopeId,
-      repository = repository,
-      onBack = onBack
-    )
-    ArcadeGameId.ROYAL_SPIN -> SharedWheelArcadeScreen(
-      gameId = ArcadeGameId.ROYAL_SPIN,
-      wheelSegments = LivoRoyalSpinCatalog.ITEMS,
-      selectionChoices = LivoRoyalSpinCatalog.ITEMS,
-      allowMultiSelect = true,
-      showAutoPractice = false,
-      showRepeatLast = false,
-      showAchievements = true,
-      centerSymbol = "★",
-      currentUser = currentUser,
-      roomScopeId = scopeId,
-      repository = repository,
-      onBack = onBack
-    )
+    ArcadeGameId.ANIMAL_WHEEL -> AnimalWheelGameScreen(currentUser, scopeId, repository, onBack)
+    ArcadeGameId.FRUIT_WHEEL -> FruitWheelGameScreen(currentUser, scopeId, repository, onBack)
+    ArcadeGameId.ROYAL_SPIN -> RoyalSpinGameScreen(currentUser, scopeId, repository, onBack)
   }
 }
 

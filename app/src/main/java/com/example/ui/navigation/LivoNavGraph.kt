@@ -4,6 +4,7 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -892,104 +893,158 @@ fun MainTabContainer(
 
   Scaffold(
     bottomBar = {
-      Surface(
-        color = themeState.bottomBarColor,
-        tonalElevation = 8.dp,
-        border = BorderStroke(0.6.dp, themeState.borderColor),
-        modifier = Modifier.fillMaxWidth()
+      // Exact Image 5 Ornate Winged-Heart 5-Tab Bottom Bar (Home | Search | MILO | Chat | Me)
+      Box(
+        modifier = Modifier
+          .fillMaxWidth()
+          .background(
+            Brush.verticalGradient(
+              listOf(Color(0x00130529), Color(0xCC130529), Color(0xFF0E041E))
+            )
+          )
+          .windowInsetsPadding(WindowInsets.navigationBars)
       ) {
-        Row(
-          horizontalArrangement = Arrangement.SpaceEvenly,
-          verticalAlignment = Alignment.CenterVertically,
+        Box(
           modifier = Modifier
             .fillMaxWidth()
-            .windowInsetsPadding(WindowInsets.navigationBars)
-            .height(56.dp)
+            .height(82.dp)
         ) {
-          // 1. Home Tab
-          BottomTabItem(
-            label = livoStr("nav_home", "Home"),
-            isSelected = selectedTab == BottomTab.HOME,
-            activeColor = Color(0xFF818CF8),
-            inactiveColor = tabInactiveTint,
-            showIndicator = true,
-            onClick = { selectedTab = BottomTab.HOME },
-            modifier = Modifier.weight(1f),
-            icon = {
-              Icon(
-                imageVector = Icons.Filled.Home,
-                contentDescription = livoStr("nav_home", "Home"),
-                tint = if (selectedTab == BottomTab.HOME) tabSelectedTint else tabInactiveTint,
-                modifier = Modifier.size(21.dp)
-              )
-            }
+          Image(
+            painter = painterResource(id = R.drawable.nav_bar_ornate_frame),
+            contentDescription = null,
+            contentScale = ContentScale.FillBounds,
+            modifier = Modifier.fillMaxSize()
           )
 
-          // 2. LIVO Video Tab
-          BottomTabItem(
-            label = "MILO",
-            isSelected = selectedTab == BottomTab.MOMENT,
-            activeColor = Color(0xFF818CF8),
-            inactiveColor = tabInactiveTint,
-            showIndicator = true,
-            onClick = { selectedTab = BottomTab.MOMENT },
-            modifier = Modifier.weight(1f),
-            icon = {
-              Icon(
-                imageVector = Icons.Filled.AutoAwesome,
-                contentDescription = "MILO",
-                tint = if (selectedTab == BottomTab.MOMENT) tabSelectedTint else tabInactiveTint,
-                modifier = Modifier.size(20.dp)
-              )
-            }
-          )
-
-          // 3. Chat Tab (ChatBubble with unread indicator)
-          BottomTabItem(
-            label = livoStr("nav_chat", "Chat"),
-            isSelected = selectedTab == BottomTab.CHAT,
-            activeColor = Color(0xFF818CF8),
-            inactiveColor = tabInactiveTint,
-            showIndicator = unreadMessages > 0,
-            badgeCount = unreadMessages,
-            onClick = { selectedTab = BottomTab.CHAT },
-            modifier = Modifier.weight(1f),
-            icon = {
-              Icon(
-                imageVector = Icons.Filled.ChatBubble,
-                contentDescription = livoStr("nav_chat", "Chat"),
-                tint = if (selectedTab == BottomTab.CHAT) tabSelectedTint else tabInactiveTint,
-                modifier = Modifier.size(20.dp)
-              )
-            }
-          )
-
-          // 4. Me Tab (Glowing purple avatar highlight)
-          BottomTabItem(
-            label = livoStr("nav_me", "Me"),
-            isSelected = selectedTab == BottomTab.ME,
-            activeColor = Color(0xFFC084FC),
-            inactiveColor = tabInactiveTint,
-            showIndicator = true,
-            onClick = { selectedTab = BottomTab.ME },
-            modifier = Modifier.weight(1f),
-            icon = {
-              Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                  .size(28.dp)
-                  .clip(CircleShape)
-                  .background(if (selectedTab == BottomTab.ME) Color(0xFF9333EA) else Color.Transparent)
-              ) {
-                Icon(
-                  imageVector = Icons.Filled.Person,
-                  contentDescription = "Me",
-                  tint = if (selectedTab == BottomTab.ME) Color.White else tabInactiveTint,
-                  modifier = Modifier.size(18.dp)
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+              .fillMaxSize()
+              .padding(top = 8.dp, bottom = 2.dp, start = 4.dp, end = 4.dp)
+          ) {
+            // 1. Home
+            Box(
+              contentAlignment = Alignment.Center,
+              modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(16.dp))
+                .clickable { selectedTab = BottomTab.HOME }
+                .testTag("nav_tab_home")
+            ) {
+              if (selectedTab == BottomTab.HOME) {
+                Box(
+                  modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 2.dp)
+                    .width(34.dp)
+                    .height(3.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Color(0xFFFFD54F))
                 )
               }
             }
-          )
+
+            // 2. Search
+            Box(
+              contentAlignment = Alignment.Center,
+              modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(16.dp))
+                .clickable { onOpenSearch() }
+                .testTag("nav_tab_search")
+            ) {}
+
+            // 3. MILO
+            Box(
+              contentAlignment = Alignment.Center,
+              modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(16.dp))
+                .clickable { selectedTab = BottomTab.MOMENT }
+                .testTag("nav_tab_milo")
+            ) {
+              if (selectedTab == BottomTab.MOMENT) {
+                Box(
+                  modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 2.dp)
+                    .width(34.dp)
+                    .height(3.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Color(0xFFFFD54F))
+                )
+              }
+            }
+
+            // 4. Chat (with live dynamic unread badge!)
+            Box(
+              contentAlignment = Alignment.Center,
+              modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(16.dp))
+                .clickable { selectedTab = BottomTab.CHAT }
+                .testTag("nav_tab_chat")
+            ) {
+              if (unreadMessages > 0) {
+                Box(
+                  contentAlignment = Alignment.Center,
+                  modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 6.dp, end = 12.dp)
+                    .defaultMinSize(minWidth = 17.dp, minHeight = 17.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFFEF4444))
+                    .border(1.dp, Color(0xFFFFD54F), CircleShape)
+                    .padding(horizontal = 4.dp)
+                ) {
+                  Text(
+                    text = if (unreadMessages > 99) "99+" else "$unreadMessages",
+                    color = Color.White,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.ExtraBold
+                  )
+                }
+              }
+              if (selectedTab == BottomTab.CHAT) {
+                Box(
+                  modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 2.dp)
+                    .width(34.dp)
+                    .height(3.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Color(0xFFFFD54F))
+                )
+              }
+            }
+
+            // 5. Me
+            Box(
+              contentAlignment = Alignment.Center,
+              modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(16.dp))
+                .clickable { selectedTab = BottomTab.ME }
+                .testTag("nav_tab_me")
+            ) {
+              if (selectedTab == BottomTab.ME) {
+                Box(
+                  modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 2.dp)
+                    .width(34.dp)
+                    .height(3.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Color(0xFFFFD54F))
+                )
+              }
+            }
+          }
         }
       }
     },

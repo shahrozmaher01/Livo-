@@ -451,6 +451,7 @@ fun CustomIdAdminView(
                 userId = target.uid,
                 fallbackNumericId = target.livoId.toLongOrNull(),
                 bannerWidth = 260.dp,
+                requireOwnership = false,
                 testTagValue = "admin_current_user_id_banner"
               )
               Row(

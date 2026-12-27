@@ -5,11 +5,13 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -23,11 +25,20 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -42,7 +53,6 @@ import com.example.data.remote.cloud.AccountSyncState
 import com.example.data.remote.cloud.FirestoreAuthManager
 import com.example.data.repository.LivoRepository
 import com.example.ui.components.LivoBrandLogo
-import com.example.ui.components.LivoButton
 import com.example.ui.theme.*
 import com.google.firebase.auth.FirebaseUser
 import kotlinx.coroutines.launch
@@ -185,8 +195,8 @@ fun LoginScreen(
     }
   }
 
-  val onSurface = MaterialTheme.colorScheme.onSurface
-  val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
+  val onSurface = Color.White
+  val onSurfaceVariant = Color(0xFFD8B4FE)
 
   Box(
     modifier = Modifier
@@ -203,6 +213,7 @@ fun LoginScreen(
     )
     Column(
       horizontalAlignment = Alignment.CenterHorizontally,
+      verticalArrangement = if (selectedMethod in 1..2) Arrangement.Top else Arrangement.Center,
       modifier = Modifier
         .fillMaxSize()
         .align(Alignment.TopCenter)
@@ -213,23 +224,84 @@ fun LoginScreen(
         .padding(horizontal = 24.dp, vertical = 28.dp)
         .widthIn(max = 480.dp)
     ) {
+      if (selectedMethod in 1..2) {
+        Spacer(modifier = Modifier.height(10.dp))
+      }
+
+      // Glowing rounded-square MILO mascot emblem matching mockup
+      Box(contentAlignment = Alignment.Center) {
+        Box(
+          modifier = Modifier
+            .size(164.dp)
+            .background(
+              Brush.radialGradient(
+                listOf(
+                  Color(0xFFA855F7).copy(alpha = 0.52f),
+                  Color(0xFF6B21A8).copy(alpha = 0.18f),
+                  Color.Transparent
+                )
+              ),
+              shape = CircleShape
+            )
+        )
+        Surface(
+          shape = RoundedCornerShape(28.dp),
+          color = Color(0xCC0D031D),
+          border = BorderStroke(
+            2.dp,
+            Brush.linearGradient(
+              listOf(Color(0xFFD946EF), Color(0xFF9333EA), Color(0xFF6D28D9))
+            )
+          ),
+          shadowElevation = 12.dp,
+          modifier = Modifier.size(128.dp)
+        ) {
+          Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize().padding(6.dp)) {
+            LivoBrandLogo(
+              size = 114.dp,
+              showGlow = false,
+              shape = RoundedCornerShape(22.dp),
+              variant = com.example.ui.components.MiloLogoVariant.FULL
+            )
+          }
+        }
+      }
+
       Spacer(modifier = Modifier.height(12.dp))
-      LivoBrandLogo(
-        size = 112.dp,
-        showGlow = true,
-        shape = RoundedCornerShape(24.dp),
-        variant = com.example.ui.components.MiloLogoVariant.FULL
-      )
-      Spacer(modifier = Modifier.height(12.dp))
+
+      // Bold italic white-to-lavender MILO title with neon purple light streak beneath
       Text(
         text = "MILO",
-        fontSize = 32.sp,
-        fontWeight = FontWeight.ExtraBold,
-        color = Color.White,
-        letterSpacing = 3.sp
+        style = TextStyle(
+          brush = Brush.verticalGradient(
+            listOf(Color.White, Color(0xFFF3E8FF), Color(0xFFC084FC))
+          ),
+          fontSize = 38.sp,
+          fontWeight = FontWeight.Black,
+          fontStyle = FontStyle.Italic,
+          letterSpacing = 2.5.sp
+        ),
+        textAlign = TextAlign.Center
+      )
+      Box(
+        modifier = Modifier
+          .width(210.dp)
+          .height(2.5.dp)
+          .background(
+            Brush.horizontalGradient(
+              listOf(
+                Color.Transparent,
+                Color(0xFF9333EA).copy(alpha = 0.7f),
+                Color(0xFFE879F9),
+                Color(0xFF9333EA).copy(alpha = 0.7f),
+                Color.Transparent
+              )
+            ),
+            shape = RoundedCornerShape(999.dp)
+          )
       )
 
-      Spacer(modifier = Modifier.height(22.dp))
+      Spacer(modifier = Modifier.height(if (selectedMethod in 1..2) 22.dp else 44.dp))
 
       if (!errorMessage.isNullOrBlank()) {
         Surface(
@@ -273,33 +345,72 @@ fun LoginScreen(
         }
       }
 
-      // Primary 1: Continue with Google
-      LivoButton(
-        text = "Continue with Google",
-        onClick = {
-          selectedMethod = 0
-          performGoogleSignIn()
-        },
-        isLoading = isLoading && selectedMethod == 0,
-        containerColor = Color(0xFF4285F4),
-        modifier = Modifier.testTag("google_sign_in_button")
-      )
+      // Primary 1: Glowing Sky-to-Royal-Blue "Continue with Google" pill button matching mockup
+      Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = Color.Transparent,
+        border = BorderStroke(1.3.dp, Color(0xFF93C5FD).copy(alpha = 0.85f)),
+        shadowElevation = 10.dp,
+        modifier = Modifier
+          .fillMaxWidth()
+          .height(56.dp)
+          .clip(RoundedCornerShape(999.dp))
+          .clickable(enabled = !isLoading) {
+            selectedMethod = 0
+            performGoogleSignIn()
+          }
+          .testTag("google_sign_in_button")
+      ) {
+        Box(
+          contentAlignment = Alignment.Center,
+          modifier = Modifier
+            .fillMaxSize()
+            .background(
+              Brush.horizontalGradient(
+                listOf(Color(0xFF38BDF8), Color(0xFF2563EB), Color(0xFF1D4ED8))
+              )
+            )
+        ) {
+          if (isLoading && selectedMethod == 0) {
+            CircularProgressIndicator(
+              color = Color.White,
+              strokeWidth = 2.4.dp,
+              modifier = Modifier.size(22.dp)
+            )
+          } else {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+              GoogleGMark(modifier = Modifier.size(26.dp))
+              Text(
+                text = "Continue with Google",
+                color = Color.White,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold
+              )
+            }
+          }
+        }
+      }
 
-      Spacer(modifier = Modifier.height(14.dp))
+      Spacer(modifier = Modifier.height(16.dp))
 
-      // Clean 2-option switcher: Email & Pass | MILO ID (Phone login removed)
+      // Clean 2-option glowing purple-bordered switcher: Email & Pass | MILO ID
       Row(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxWidth()
       ) {
         MethodPillButton(
           label = "Email & Pass",
+          icon = Icons.Default.Email,
           selected = selectedMethod == 1,
           onClick = { selectedMethod = 1; errorMessage = null; infoMessage = null },
           modifier = Modifier.weight(1f).testTag("login_method_email_pw")
         )
         MethodPillButton(
           label = "MILO ID",
+          icon = Icons.Default.Badge,
           selected = selectedMethod == 2,
           onClick = { selectedMethod = 2; errorMessage = null; infoMessage = null },
           modifier = Modifier.weight(1f).testTag("login_method_livo_id")
@@ -310,8 +421,8 @@ fun LoginScreen(
         Spacer(modifier = Modifier.height(14.dp))
         Card(
           shape = RoundedCornerShape(18.dp),
-          colors = CardDefaults.cardColors(containerColor = themeState.cardColor),
-          border = BorderStroke(0.8.dp, themeState.borderColor),
+          colors = CardDefaults.cardColors(containerColor = Color(0xEE0B0318)),
+          border = BorderStroke(1.dp, Color(0xFFA855F7).copy(alpha = 0.65f)),
           modifier = Modifier.fillMaxWidth()
         ) {
           Column(
@@ -607,26 +718,80 @@ fun LoginScreen(
 @Composable
 private fun MethodPillButton(
   label: String,
+  icon: ImageVector,
   selected: Boolean,
   onClick: () -> Unit,
   modifier: Modifier = Modifier
 ) {
-  val themeState = LocalLivoThemeState.current
+  val borderBrush = if (selected) {
+    Brush.horizontalGradient(listOf(Color(0xFFC026D3), Color(0xFFE879F9), Color(0xFFA855F7)))
+  } else {
+    Brush.horizontalGradient(listOf(Color(0xFF7C3AED), Color(0xFFC026D3), Color(0xFF9333EA)))
+  }
   Surface(
-    shape = RoundedCornerShape(12.dp),
-    color = if (selected) LivoViolet.copy(alpha = 0.22f) else themeState.cardColor,
-    border = BorderStroke(1.dp, if (selected) LivoViolet else themeState.borderColor),
+    shape = RoundedCornerShape(999.dp),
+    color = if (selected) Color(0xEE1D063B) else Color(0xE605010E),
+    border = BorderStroke(if (selected) 2.2.dp else 1.7.dp, borderBrush),
+    shadowElevation = if (selected) 8.dp else 4.dp,
     modifier = modifier
-      .heightIn(min = 48.dp)
+      .height(54.dp)
+      .clip(RoundedCornerShape(999.dp))
       .clickable(onClick = onClick)
   ) {
-    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp)) {
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.Center,
+      modifier = Modifier
+        .fillMaxSize()
+        .padding(horizontal = 14.dp)
+    ) {
+      Icon(
+        imageVector = icon,
+        contentDescription = null,
+        tint = Color.White,
+        modifier = Modifier.size(19.dp)
+      )
+      Spacer(modifier = Modifier.width(8.dp))
       Text(
         text = label,
-        color = if (selected) LivoVioletLight else MaterialTheme.colorScheme.onSurfaceVariant,
-        fontSize = 11.sp,
+        color = Color.White,
+        fontSize = 13.5.sp,
         fontWeight = FontWeight.Bold,
         maxLines = 1
+      )
+    }
+  }
+}
+
+@Composable
+private fun GoogleGMark(modifier: Modifier = Modifier) {
+  Box(
+    contentAlignment = Alignment.Center,
+    modifier = modifier
+      .clip(CircleShape)
+      .background(Color.White)
+      .padding(3.dp)
+  ) {
+    Canvas(modifier = Modifier.fillMaxSize()) {
+      val strokeWidth = size.minDimension * 0.22f
+      val inset = strokeWidth / 2f
+      val arcSize = Size(size.width - strokeWidth, size.height - strokeWidth)
+      val topLeft = Offset(inset, inset)
+      // Red top arc
+      drawArc(Color(0xFFEA4335), startAngle = 215f, sweepAngle = 110f, useCenter = false, topLeft = topLeft, size = arcSize, style = Stroke(strokeWidth, cap = StrokeCap.Butt))
+      // Yellow left arc
+      drawArc(Color(0xFFFBBC05), startAngle = 145f, sweepAngle = 72f, useCenter = false, topLeft = topLeft, size = arcSize, style = Stroke(strokeWidth, cap = StrokeCap.Butt))
+      // Green bottom arc
+      drawArc(Color(0xFF34A853), startAngle = 40f, sweepAngle = 107f, useCenter = false, topLeft = topLeft, size = arcSize, style = Stroke(strokeWidth, cap = StrokeCap.Butt))
+      // Blue right arc
+      drawArc(Color(0xFF4285F4), startAngle = -8f, sweepAngle = 50f, useCenter = false, topLeft = topLeft, size = arcSize, style = Stroke(strokeWidth, cap = StrokeCap.Butt))
+      // Blue horizontal crossbar
+      drawLine(
+        color = Color(0xFF4285F4),
+        start = Offset(size.width * 0.50f, size.height * 0.50f),
+        end = Offset(size.width * 0.96f, size.height * 0.50f),
+        strokeWidth = strokeWidth,
+        cap = StrokeCap.Butt
       )
     }
   }

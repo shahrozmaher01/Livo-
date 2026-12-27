@@ -2,58 +2,116 @@ package com.example.ui.screens.gaming
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.*
 import androidx.compose.animation.fadeIn
-import androidx.compose.animation.scaleIn
-import androidx.compose.foundation.*
-import androidx.compose.foundation.layout.*
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.automirrored.filled.Reply
+import androidx.compose.material.icons.filled.Assignment
+import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.filled.QuestionMark
+import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.R
 import com.example.data.arcade.LivoCentralGameId
 import com.example.data.arcade.LivoGameBettingChips
-import com.example.data.gaming.*
+import com.example.data.gaming.DragonTigerBet
+import com.example.data.gaming.PlayingCard
+import com.example.data.gaming.createShuffledDeck
+import com.example.data.gaming.evaluateDragonTiger
 import com.example.data.repository.LivoRepository
-import com.example.ui.screens.arcade.BetSlipAndConfirmBar
-import com.example.ui.screens.arcade.CoinChipSelectorBar
-import com.example.ui.screens.arcade.GameOutcomeBanner
-import com.example.ui.screens.arcade.RealWalletBalancePill
+import com.example.ui.screens.arcade.GameGlossyChipCircle
+import com.example.ui.screens.arcade.GameRoundHudButton
+import com.example.ui.screens.arcade.GameStageImageLoading
+import com.example.ui.screens.arcade.GoldenAlarmClockTimer
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
-private enum class DragonTigerPhase {
-  BETTING,
-  DEALING,
-  RESULT
+private enum class DtStage {
+  LOADING,
+  GAME
 }
 
+private enum class DtRoundState {
+  BETTING,
+  DEALING
+}
+
+private val DT_CHIPS = listOf(
+  Triple(100L, "100", Color(0xFF06B6D4)),
+  Triple(1_000L, "1K", Color(0xFF16A34A)),
+  Triple(5_000L, "5K", Color(0xFF4F46E5)),
+  Triple(20_000L, "20K", Color(0xFFF97316))
+)
+
+/**
+ * Dragon and Tiger 2-stage exact redesign:
+ * Stage 1 (Pick 9): Split fiery red Dragon vs icy blue Tiger splash with live golden progress bar
+ * Stage 2 (Pick 10): Fiery/icy arena, ornate card backs + alarm clock countdown, Result strip with NEW,
+ *                    Dragon X2 / Tie X45 / Tiger X2 betting cards, bottom bean balance + 4 chips + Repeat
+ */
 @Composable
 fun DragonTigerScreen(
   userId: String?,
   repository: LivoRepository? = null,
   onBackClick: () -> Unit
 ) {
+  BackHandler { onBackClick() }
+
   val scope = rememberCoroutineScope()
   val gameId = LivoCentralGameId.TIGER_DRAGON.key
   val engine = repository?.gameWalletEngine
@@ -65,10 +123,10 @@ fun DragonTigerScreen(
   val walletBalance = wallet?.balance ?: 0L
 
   val historyMap by remember(engine) {
-    engine?.betHistoryByGame ?: kotlinx.coroutines.flow.MutableStateFlow(emptyMap())
+    engine?.betHistoryByGame ?: MutableStateFlow(emptyMap())
   }.collectAsStateWithLifecycle()
   val dtHistory = remember(historyMap, effectiveUserId, engine) {
-    engine?.getHistory(gameId, effectiveUserId)?.take(8).orEmpty()
+    engine?.getHistory(gameId, effectiveUserId)?.take(12).orEmpty()
   }
 
   LaunchedEffect(engine, effectiveUserId) {
@@ -77,563 +135,581 @@ fun DragonTigerScreen(
     }
   }
 
-  BackHandler { onBackClick() }
-
-  var selectedChip by remember { mutableLongStateOf(LivoGameBettingChips.AMOUNTS.first()) }
-  var pendingBets by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
+  var stage by remember { mutableStateOf(DtStage.LOADING) }
+  var roundState by remember { mutableStateOf(DtRoundState.BETTING) }
   var roundNumber by remember { mutableIntStateOf(1) }
-  var phase by remember { mutableStateOf(DragonTigerPhase.BETTING) }
-  var isSubmitting by remember { mutableStateOf(false) }
+  var countdownSec by remember { mutableIntStateOf(16) }
+  var selectedChip by remember { mutableLongStateOf(DT_CHIPS.first().first) }
+  var myBets by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
+  var lastRoundBets by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
+  var txList by remember { mutableStateOf<List<Pair<String, Map<String, Long>>>>(emptyList()) }
   var dragonCard by remember { mutableStateOf<PlayingCard?>(null) }
   var tigerCard by remember { mutableStateOf<PlayingCard?>(null) }
-  var dragonFaceUp by remember { mutableStateOf(false) }
-  var tigerFaceUp by remember { mutableStateOf(false) }
-  var outcome by remember { mutableStateOf<DragonTigerBet?>(null) }
-  var lastStake by remember { mutableLongStateOf(0L) }
-  var payoutWon by remember { mutableLongStateOf(0L) }
-  var outcomeSummary by remember { mutableStateOf<String?>(null) }
-  var roadHistory by remember { mutableStateOf(listOf<DragonTigerBet>()) }
-  var errorBanner by remember { mutableStateOf<String?>(null) }
-
-  val pulseAnim = rememberInfiniteTransition(label = "dt_pulse")
-  val vsGlow by pulseAnim.animateFloat(
-    initialValue = 0.92f,
-    targetValue = 1.08f,
-    animationSpec = infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-    label = "vs_glow"
-  )
-
-  fun addChipTo(side: DragonTigerBet) {
-    if (phase == DragonTigerPhase.DEALING || isSubmitting) return
-    if (phase == DragonTigerPhase.RESULT) {
-      phase = DragonTigerPhase.BETTING
-      outcome = null
-      outcomeSummary = null
-      dragonCard = null
-      tigerCard = null
-      dragonFaceUp = false
-      tigerFaceUp = false
-    }
-    errorBanner = null
-    val key = side.name
-    val nextTotal = pendingBets.values.sum() + selectedChip
-    if (nextTotal > walletBalance) {
-      errorBanner = "Insufficient balance. Available: ${LivoGameBettingChips.formatFull(walletBalance)} Coins."
-      return
-    }
-    pendingBets = pendingBets + (key to ((pendingBets[key] ?: 0L) + selectedChip))
-  }
-
-  fun confirmBetAndDeal() {
-    if (phase == DragonTigerPhase.DEALING || isSubmitting) return
-    if (engine == null || effectiveUserId.isBlank()) {
-      errorBanner = "Sign in to place real-coin bets."
-      return
-    }
-    val snapshot = pendingBets.filterValues { it > 0L }
-    if (snapshot.isEmpty()) {
-      errorBanner = "Tap Dragon, Tie, or Tiger to add your bet chip."
-      return
-    }
-    val totalStake = snapshot.values.sum()
-    if (walletBalance < totalStake) {
-      errorBanner = "Insufficient balance. Need ${LivoGameBettingChips.formatFull(totalStake)} Coins."
-      return
-    }
-    val roundId = "DT-R$roundNumber-${System.currentTimeMillis().toString().takeLast(6)}"
-    isSubmitting = true
-    errorBanner = null
-
-    scope.launch {
-      val debitRes = engine.placeGameBet(
-        userId = effectiveUserId,
-        gameId = gameId,
-        roundId = roundId,
-        selections = snapshot
+  var revealCards by remember { mutableStateOf(false) }
+  var lastWinner by remember { mutableStateOf<DragonTigerBet?>(null) }
+  var roadHistory by remember {
+    mutableStateOf(
+      listOf(
+        DragonTigerBet.TIGER, DragonTigerBet.DRAGON, DragonTigerBet.DRAGON,
+        DragonTigerBet.DRAGON, DragonTigerBet.DRAGON, DragonTigerBet.TIGER,
+        DragonTigerBet.DRAGON, DragonTigerBet.DRAGON, DragonTigerBet.TIGER
       )
-      isSubmitting = false
-      val receipt = debitRes.getOrElse { err ->
-        errorBanner = err.message ?: "Unable to place bet."
-        return@launch
-      }
-
-      lastStake = receipt.totalAmount
-      phase = DragonTigerPhase.DEALING
-      dragonFaceUp = false
-      tigerFaceUp = false
-      outcome = null
-      payoutWon = 0L
-      outcomeSummary = null
-
-      val deck = createShuffledDeck()
-      val dCard = deck[0]
-      val tCard = deck[1]
-      dragonCard = dCard
-      tigerCard = tCard
-
-      delay(360L)
-      dragonFaceUp = true
-      delay(480L)
-      tigerFaceUp = true
-      delay(420L)
-
-      val result = evaluateDragonTiger(dCard, tCard)
-      var totalPayout = 0L
-      snapshot.forEach { (key, stake) ->
-        val betSide = runCatching { DragonTigerBet.valueOf(key) }.getOrNull() ?: return@forEach
-        totalPayout += calculateDragonTigerPayout(betSide, stake, result)
-      }
-
-      val isWin = totalPayout >= totalStake && totalPayout > 0L
-      val summary = "${dCard.displayLabel} vs ${tCard.displayLabel} • ${result.label}"
-      engine.settleGamePayout(
-        userId = effectiveUserId,
-        betTxId = receipt.txId,
-        gameId = gameId,
-        roundId = roundId,
-        stakeAmount = receipt.totalAmount,
-        wonAmount = totalPayout,
-        isWin = isWin,
-        summary = summary
-      )
-
-      outcome = result
-      payoutWon = totalPayout
-      outcomeSummary = summary
-      roadHistory = (listOf(result) + roadHistory).take(24)
-      pendingBets = emptyMap()
-      roundNumber++
-      phase = DragonTigerPhase.RESULT
-    }
+    )
   }
+  var isSubmitting by remember { mutableStateOf(false) }
+  var statusToast by remember { mutableStateOf<String?>(null) }
+  var showHistoryDialog by remember { mutableStateOf(false) }
+  var showRulesDialog by remember { mutableStateOf(false) }
 
-  CasinoTableBackdrop {
-    Column(
-      modifier = Modifier
-        .fillMaxSize()
-        .navigationBarsPadding()
-        .verticalScroll(rememberScrollState()),
-      horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-      // Top Bar with real CoinWalletEntity balance
-      Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-        modifier = Modifier
-          .fillMaxWidth()
-          .statusBarsPadding()
-          .padding(horizontal = 10.dp, vertical = 8.dp)
-      ) {
-        IconButton(
-          onClick = onBackClick,
-          modifier = Modifier
-            .clip(CircleShape)
-            .background(Color(0xAA1A0B31))
-            .border(1.dp, CasinoColors.GoldPrimary.copy(alpha = 0.55f), CircleShape)
-            .testTag("casino_game_back_button")
-        ) {
-          Icon(
-            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-            contentDescription = "Back",
-            tint = CasinoColors.GoldBright
-          )
+  LaunchedEffect(stage, roundNumber) {
+    if (stage != DtStage.GAME) return@LaunchedEffect
+    if (myBets.isNotEmpty()) lastRoundBets = myBets
+    roundState = DtRoundState.BETTING
+    revealCards = false
+    dragonCard = null
+    tigerCard = null
+    lastWinner = null
+    myBets = emptyMap()
+    txList = emptyList()
+
+    for (s in 16 downTo 1) {
+      countdownSec = s
+      delay(1000L)
+    }
+    countdownSec = 0
+    roundState = DtRoundState.DEALING
+    val deck = createShuffledDeck()
+    val d = deck[0]
+    val t = deck[1]
+    dragonCard = d
+    tigerCard = t
+    revealCards = true
+    val winner = evaluateDragonTiger(d, t)
+    lastWinner = winner
+    roadHistory = (listOf(winner) + roadHistory).take(12)
+
+    // Settle real wallet (X2 Dragon/Tiger, X45 Tie matching Pick 10)
+    val snapshotTx = txList
+    if (engine != null && effectiveUserId.isNotBlank() && snapshotTx.isNotEmpty()) {
+      var totalWin = 0L
+      val rId = "DT-$roundNumber"
+      snapshotTx.forEach { (txId, slip) ->
+        val stake = slip.values.sum()
+        val won = when (winner) {
+          DragonTigerBet.DRAGON -> (slip["DRAGON"] ?: 0L) * 2L
+          DragonTigerBet.TIGER -> (slip["TIGER"] ?: 0L) * 2L
+          DragonTigerBet.TIE -> (slip["TIE"] ?: 0L) * 45L
         }
-        Text(
-          text = "TIGER DRAGON",
-          fontFamily = CinzelDisplayFont,
-          color = CasinoColors.GoldBright,
-          fontSize = 15.sp,
-          fontWeight = FontWeight.Bold,
-          letterSpacing = 1.1.sp,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-          modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
+        totalWin += won
+        engine.settleGamePayout(
+          userId = effectiveUserId,
+          betTxId = txId,
+          gameId = gameId,
+          roundId = rId,
+          stakeAmount = stake,
+          wonAmount = won,
+          isWin = won > 0L,
+          summary = "${d.displayLabel} vs ${t.displayLabel} • ${winner.label}"
         )
-        RealWalletBalancePill(balance = walletBalance)
       }
+      statusToast = if (totalWin > 0L) "WON +${LivoGameBettingChips.formatShort(totalWin)} on ${winner.label}!" else "${winner.label} wins!"
+    } else {
+      statusToast = "${winner.label} wins (${d.displayLabel} vs ${t.displayLabel})"
+    }
 
-      Spacer(modifier = Modifier.height(6.dp))
+    delay(4200L)
+    roundNumber++
+  }
 
-      // History Bead Road
-      Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = Color(0xBB140726),
-        border = BorderStroke(1.dp, CasinoColors.GoldPrimary.copy(alpha = 0.45f)),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp)
-      ) {
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
-        ) {
-          Text(
-            text = "ROAD • R$roundNumber",
-            color = CasinoColors.GoldBright,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 0.8.sp
-          )
-          Spacer(modifier = Modifier.width(8.dp))
-          if (roadHistory.isEmpty()) {
-            Text(
-              text = "Ace low (1) to King high (13) • Tie 8:1",
-              color = CasinoColors.MutedText.copy(alpha = 0.85f),
-              fontSize = 10.5.sp
+  if (statusToast != null) {
+    LaunchedEffect(statusToast) {
+      delay(2200L)
+      statusToast = null
+    }
+  }
+
+  fun placeBet(slip: Map<String, Long>) {
+    if (roundState != DtRoundState.BETTING || isSubmitting) return
+    if (engine == null || effectiveUserId.isBlank()) {
+      statusToast = "Sign in to bet with real coins"
+      return
+    }
+    val total = slip.values.sum()
+    if (walletBalance < total) {
+      statusToast = "Insufficient balance"
+      return
+    }
+    isSubmitting = true
+    val rId = "DT-$roundNumber"
+    scope.launch {
+      val res = engine.placeGameBet(effectiveUserId, gameId, rId, slip)
+      isSubmitting = false
+      res.onSuccess { receipt ->
+        val merged = myBets.toMutableMap()
+        slip.forEach { (k, v) -> merged[k] = (merged[k] ?: 0L) + v }
+        myBets = merged
+        lastRoundBets = merged
+        txList = txList + (receipt.txId to slip)
+      }.onFailure { err ->
+        statusToast = err.message ?: "Unable to bet"
+      }
+    }
+  }
+
+  when (stage) {
+    DtStage.LOADING -> {
+      GameStageImageLoading(
+        drawableRes = R.drawable.dragontiger_stage1_splash,
+        contentDescription = "Dragon and Tiger Loading",
+        backgroundColor = Color(0xFF1B0A16),
+        trackColor = Color(0xFF450A0A),
+        trackBorderColor = Color(0xFFEF4444),
+        fillBrush = Brush.horizontalGradient(listOf(Color(0xFFFFF176), Color(0xFFF59E0B))),
+        labelColor = Color.White,
+        labelFormat = { "Loading... $it%" },
+        bottomOffsetDp = 110.dp,
+        bottomMaskHeightDp = 190.dp,
+        bottomMaskBrush = Brush.verticalGradient(listOf(Color.Transparent, Color(0x99000000), Color(0x55000000))),
+        testTag = "dragon_tiger_stage_one",
+        onComplete = { stage = DtStage.GAME }
+      )
+    }
+
+    DtStage.GAME -> {
+      val goldOuter = Brush.verticalGradient(listOf(Color(0xFFFFE082), Color(0xFFB45309)))
+      val warmBrown = Brush.verticalGradient(listOf(Color(0xFF7C2D12), Color(0xFF431407)))
+
+      Box(modifier = Modifier.fillMaxSize().testTag("dragon_tiger_screen")) {
+        // Split fiery red Dragon / icy blue Tiger backdrop from exact user art
+        Image(
+          painter = painterResource(id = R.drawable.dragontiger_lower_creatures),
+          contentDescription = null,
+          contentScale = ContentScale.Crop,
+          modifier = Modifier.fillMaxSize().alpha(0.62f)
+        )
+        Box(
+          modifier = Modifier
+            .fillMaxSize()
+            .background(
+              Brush.horizontalGradient(
+                listOf(Color(0xAA7F1D1D), Color(0x66450A0A), Color(0xAA0C4A6E))
+              )
             )
-          } else {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-              items(roadHistory) { item ->
-                val bg = when (item) {
-                  DragonTigerBet.DRAGON -> CasinoColors.CrimsonRed
-                  DragonTigerBet.TIGER -> CasinoColors.SapphireBlue
-                  DragonTigerBet.TIE -> CasinoColors.GoldDark
+        )
+
+        Column(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+          // TOP BAR matching Pick 10
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp)
+          ) {
+            GameRoundHudButton(
+              icon = Icons.AutoMirrored.Filled.Reply,
+              contentDescription = "Back",
+              outerBrush = goldOuter,
+              innerBrush = warmBrown,
+              iconTint = Color(0xFFFFD166),
+              visualSize = 36.dp,
+              testTag = "dt_back_button",
+              onClick = onBackClick
+            )
+            GameRoundHudButton(
+              icon = Icons.Default.Group,
+              contentDescription = "Players",
+              outerBrush = goldOuter,
+              innerBrush = warmBrown,
+              iconTint = Color(0xFFFFD166),
+              visualSize = 36.dp,
+              onClick = { showRulesDialog = true }
+            )
+            Spacer(modifier = Modifier.weight(1f))
+            // TOP5 pill bar
+            Surface(
+              shape = RoundedCornerShape(14.dp),
+              color = Color(0x88000000),
+              border = BorderStroke(1.dp, Color(0x88FFD166))
+            ) {
+              Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+              ) {
+                Text("TOP5", color = Color(0xFFFFD166), fontSize = 9.sp, fontWeight = FontWeight.Black)
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                  repeat(5) {
+                    Box(
+                      modifier = Modifier
+                        .size(22.dp)
+                        .clip(CircleShape)
+                        .background(Color(0x55FFFFFF))
+                        .border(1.dp, Color(0xFFFFD166), CircleShape)
+                    )
+                  }
                 }
-                val ch = when (item) {
-                  DragonTigerBet.DRAGON -> "D"
-                  DragonTigerBet.TIGER -> "T"
-                  DragonTigerBet.TIE -> "="
-                }
-                Box(
-                  contentAlignment = Alignment.Center,
-                  modifier = Modifier
-                    .size(24.dp)
-                    .clip(CircleShape)
-                    .background(bg)
-                    .border(1.dp, Color.White.copy(alpha = 0.6f), CircleShape)
-                ) {
-                  Text(ch, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+              }
+            }
+            Spacer(modifier = Modifier.weight(1f))
+            GameRoundHudButton(
+              icon = Icons.Default.Assignment,
+              contentDescription = "History",
+              outerBrush = goldOuter,
+              innerBrush = warmBrown,
+              iconTint = Color(0xFFFFD166),
+              visualSize = 36.dp,
+              onClick = { showHistoryDialog = true }
+            )
+            GameRoundHudButton(
+              icon = Icons.Default.QuestionMark,
+              contentDescription = "Help",
+              outerBrush = goldOuter,
+              innerBrush = warmBrown,
+              iconTint = Color(0xFFFFD166),
+              visualSize = 36.dp,
+              onClick = { showRulesDialog = true }
+            )
+          }
+
+          // CARD DUEL AREA: Dragon Card | Golden Alarm Clock | Tiger Card
+          Box(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 18.dp, vertical = 8.dp)
+          ) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceEvenly,
+              modifier = Modifier.fillMaxWidth()
+            ) {
+              DtCardSlot(
+                card = dragonCard,
+                faceUp = revealCards,
+                backDrawable = R.drawable.dt_card_back_dragon,
+                accentColor = Color(0xFFEF4444)
+              )
+              GoldenAlarmClockTimer(
+                seconds = countdownSec,
+                isLocked = roundState == DtRoundState.DEALING
+              )
+              DtCardSlot(
+                card = tigerCard,
+                faceUp = revealCards,
+                backDrawable = R.drawable.dt_card_back_tiger,
+                accentColor = Color(0xFF38BDF8)
+              )
+            }
+            // Ping corner
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              modifier = Modifier.align(Alignment.CenterEnd).offset(y = (-34).dp)
+            ) {
+              Icon(Icons.Default.Wifi, contentDescription = "Ping", tint = Color(0xFF4ADE80), modifier = Modifier.size(13.dp))
+              Text("48ms", color = Color(0xFF86EFAC), fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+            }
+          }
+
+          // Horizontal Result: Strip with NEW medallion
+          Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = Color(0xAA2A0A0A),
+            border = BorderStroke(1.dp, Color(0x55FFD166)),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp)
+          ) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+            ) {
+              Text("Result:", color = Color(0xFFFFE082), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+              Spacer(modifier = Modifier.width(6.dp))
+              LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                itemsIndexed(roadHistory) { idx, item ->
+                  Box(contentAlignment = Alignment.BottomCenter) {
+                    Box(
+                      contentAlignment = Alignment.Center,
+                      modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(
+                          when (item) {
+                            DragonTigerBet.DRAGON -> Color(0xFFDC2626)
+                            DragonTigerBet.TIGER -> Color(0xFF0284C7)
+                            DragonTigerBet.TIE -> Color(0xFFB45309)
+                          }
+                        )
+                        .border(1.4.dp, Color(0xFFFFD166), CircleShape)
+                    ) {
+                      Text(
+                        text = when (item) {
+                          DragonTigerBet.DRAGON -> "🐉"
+                          DragonTigerBet.TIGER -> "🐯"
+                          DragonTigerBet.TIE -> "T"
+                        },
+                        fontSize = 13.sp,
+                        color = Color.White,
+                        fontWeight = FontWeight.Black
+                      )
+                    }
+                    if (idx == 0) {
+                      Box(
+                        modifier = Modifier
+                          .offset(y = 3.dp)
+                          .clip(RoundedCornerShape(4.dp))
+                          .background(Color(0xFF111827))
+                          .padding(horizontal = 2.dp)
+                      ) {
+                        Text("NEW", color = Color.White, fontSize = 6.sp, fontWeight = FontWeight.Black)
+                      }
+                    }
+                  }
                 }
               }
             }
           }
-        }
-      }
 
-      Spacer(modifier = Modifier.height(12.dp))
-
-      // Arena Card Table
-      Surface(
-        shape = RoundedCornerShape(24.dp),
-        color = Color(0xAA160829),
-        border = BorderStroke(1.6.dp, CasinoColors.GoldVerticalGradient),
-        shadowElevation = 14.dp,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp)
-      ) {
-        Column(
-          horizontalAlignment = Alignment.CenterHorizontally,
-          modifier = Modifier.padding(vertical = 18.dp, horizontal = 12.dp)
-        ) {
+          // 3 ORNATE BETTING CARDS: Dragon X2 | Tie X45 | Tiger X2
           Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            modifier = Modifier.fillMaxWidth()
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+              .weight(1f)
+              .fillMaxWidth()
+              .padding(horizontal = 10.dp, vertical = 10.dp)
           ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
-              Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = CasinoColors.DeepRuby,
-                border = BorderStroke(1.2.dp, CasinoColors.RubyGlow)
+            listOf(
+              Triple(DragonTigerBet.DRAGON, "X2", Color(0xFF7F1D1D)),
+              Triple(DragonTigerBet.TIE, "X45", Color(0xFF78350F)),
+              Triple(DragonTigerBet.TIGER, "X2", Color(0xFF1E3A8A))
+            ).forEach { (side, mult, bgColor) ->
+              val myAmt = myBets[side.name] ?: 0L
+              val isWin = lastWinner == side && revealCards
+              Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.weight(1f)
               ) {
-                Text(
-                  text = "DRAGON",
-                  fontFamily = CinzelDisplayFont,
-                  color = Color.White,
-                  fontSize = 12.sp,
-                  fontWeight = FontWeight.ExtraBold,
-                  modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                )
+                Box(
+                  contentAlignment = Alignment.TopCenter,
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .clickable(enabled = roundState == DtRoundState.BETTING && !isSubmitting) {
+                      placeBet(mapOf(side.name to selectedChip))
+                    }
+                    .testTag("dt_bet_${side.name.lowercase()}")
+                ) {
+                  Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = bgColor.copy(alpha = 0.88f),
+                    border = BorderStroke(if (isWin || myAmt > 0L) 2.5.dp else 1.5.dp, if (isWin) Color(0xFF4ADE80) else Color(0xFFFFD166)),
+                    modifier = Modifier.fillMaxSize().padding(top = 12.dp)
+                  ) {
+                    Column(
+                      horizontalAlignment = Alignment.CenterHorizontally,
+                      verticalArrangement = Arrangement.SpaceBetween,
+                      modifier = Modifier.fillMaxSize().padding(top = 22.dp, bottom = 8.dp)
+                    ) {
+                      Text(
+                        text = when (side) {
+                          DragonTigerBet.DRAGON -> "🐉"
+                          DragonTigerBet.TIE -> "Tie"
+                          DragonTigerBet.TIGER -> "🐯"
+                        },
+                        color = Color(0x66FFE082),
+                        fontSize = if (side == DragonTigerBet.TIE) 36.sp else 44.sp,
+                        fontWeight = FontWeight.Black
+                      )
+                      Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                          .clip(RoundedCornerShape(6.dp))
+                          .background(
+                            when (side) {
+                              DragonTigerBet.DRAGON -> Color(0xFFB91C1C)
+                              DragonTigerBet.TIE -> Color(0xFFB45309)
+                              DragonTigerBet.TIGER -> Color(0xFF1D4ED8)
+                            }
+                          )
+                          .padding(horizontal = 16.dp, vertical = 3.dp)
+                      ) {
+                        Text(mult, color = Color(0xFFFFF59D), fontSize = 14.sp, fontWeight = FontWeight.Black)
+                      }
+                    }
+                  }
+                  // Header circle badge overlapping top edge
+                  Surface(
+                    shape = CircleShape,
+                    color = bgColor,
+                    border = BorderStroke(1.8.dp, Color(0xFFFFD166)),
+                    modifier = Modifier.size(width = 62.dp, height = 30.dp)
+                  ) {
+                    Box(contentAlignment = Alignment.Center) {
+                      Text(side.label, color = Color(0xFFFFE082), fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+                    }
+                  }
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+                Text("Pot: ${LivoGameBettingChips.formatShort(myAmt)}", color = Color.White.copy(alpha = 0.8f), fontSize = 10.sp)
+                Text("Me: ${LivoGameBettingChips.formatShort(myAmt)}", color = Color(0xFFFFE082), fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
               }
-              Spacer(modifier = Modifier.height(10.dp))
-              CasinoPlayingCard(
-                card = dragonCard,
-                isFaceUp = dragonFaceUp,
-                width = 88.dp,
-                height = 126.dp,
-                highlightColor = if (outcome == DragonTigerBet.DRAGON) CasinoColors.RubyGlow else null
-              )
-              Spacer(modifier = Modifier.height(6.dp))
-              Text(
-                text = if (dragonFaceUp && dragonCard != null) "Value: ${dragonCard!!.rank.dragonTigerValue}" else "—",
-                color = if (outcome == DragonTigerBet.DRAGON) CasinoColors.GoldBright else CasinoColors.MutedText,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold
-              )
-            }
-
-            Box(
-              contentAlignment = Alignment.Center,
-              modifier = Modifier
-                .scale(if (phase == DragonTigerPhase.DEALING) vsGlow else 1f)
-                .size(48.dp)
-                .clip(CircleShape)
-                .background(Brush.radialGradient(listOf(CasinoColors.GoldBright, CasinoColors.GoldDark)))
-                .border(2.dp, Color.White.copy(alpha = 0.8f), CircleShape)
-            ) {
-              Text(
-                text = "VS",
-                fontFamily = CinzelDisplayFont,
-                color = Color(0xFF281200),
-                fontSize = 15.sp,
-                fontWeight = FontWeight.ExtraBold
-              )
-            }
-
-            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
-              Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = Color(0xFF0E2A6E),
-                border = BorderStroke(1.2.dp, CasinoColors.ElectricBlue)
-              ) {
-                Text(
-                  text = "TIGER",
-                  fontFamily = CinzelDisplayFont,
-                  color = Color.White,
-                  fontSize = 12.sp,
-                  fontWeight = FontWeight.ExtraBold,
-                  modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                )
-              }
-              Spacer(modifier = Modifier.height(10.dp))
-              CasinoPlayingCard(
-                card = tigerCard,
-                isFaceUp = tigerFaceUp,
-                width = 88.dp,
-                height = 126.dp,
-                highlightColor = if (outcome == DragonTigerBet.TIGER) CasinoColors.ElectricBlue else null
-              )
-              Spacer(modifier = Modifier.height(6.dp))
-              Text(
-                text = if (tigerFaceUp && tigerCard != null) "Value: ${tigerCard!!.rank.dragonTigerValue}" else "—",
-                color = if (outcome == DragonTigerBet.TIGER) CasinoColors.GoldBright else CasinoColors.MutedText,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold
-              )
             }
           }
 
           AnimatedVisibility(
-            visible = phase == DragonTigerPhase.RESULT && outcomeSummary != null,
-            enter = fadeIn() + scaleIn(initialScale = 0.92f)
+            visible = statusToast != null,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.CenterHorizontally).padding(bottom = 2.dp)
           ) {
-            val isWin = payoutWon > 0L
-            GameOutcomeBanner(
-              isWin = isWin,
-              title = if (payoutWon >= lastStake && lastStake > 0L) "YOU WIN!" else if (payoutWon > 0L) "TIE REFUND" else "ROUND LOST",
-              subtitle = outcomeSummary.orEmpty(),
-              amountText = if (payoutWon > 0L) "+${LivoGameBettingChips.formatShort(payoutWon)}" else "-${LivoGameBettingChips.formatShort(lastStake)}",
-              modifier = Modifier.padding(top = 12.dp).testTag("dt_result_banner")
+            Surface(shape = RoundedCornerShape(999.dp), color = Color(0xEE1F1209), border = BorderStroke(1.dp, Color(0xFFFFD166))) {
+              Text(statusToast.orEmpty(), color = Color(0xFFFFE58F), fontSize = 11.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp))
+            }
+          }
+
+          Text(
+            text = "Round:$roundNumber",
+            color = Color.White.copy(alpha = 0.85f),
+            fontSize = 10.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(start = 10.dp, bottom = 2.dp)
+          )
+
+          // BOTTOM BAR: Bean balance + 4 Glossy Chips (100, 1K, 5K, 20K) + Repeat
+          Column(
+            modifier = Modifier
+              .fillMaxWidth()
+              .background(Color(0xEE220C06))
+              .border(1.dp, Color(0xFFFFD166).copy(alpha = 0.5f))
+              .padding(horizontal = 8.dp, vertical = 6.dp)
+          ) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(5.dp),
+              modifier = Modifier.fillMaxWidth()
+            ) {
+              Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = Color(0xFF3E190C),
+                border = BorderStroke(1.dp, Color(0xFFFFD166)),
+                modifier = Modifier.width(86.dp)
+              ) {
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                ) {
+                  Text("🫘", fontSize = 13.sp)
+                  Spacer(modifier = Modifier.width(4.dp))
+                  Text(LivoGameBettingChips.formatShort(walletBalance), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                }
+              }
+              DT_CHIPS.forEach { (amt, label, color) ->
+                GameGlossyChipCircle(
+                  amount = amt,
+                  label = label,
+                  rimColor = Color(0xFFFFFFFF),
+                  centerColor = color,
+                  selected = selectedChip == amt,
+                  visualSize = 42.dp,
+                  testTag = "dt_chip_$label",
+                  onClick = { selectedChip = amt }
+                )
+              }
+              Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = if (lastRoundBets.isNotEmpty()) Color(0xFF374151) else Color(0xFF1F2937),
+                border = BorderStroke(1.dp, Color(0xFFFFD166)),
+                modifier = Modifier
+                  .weight(1f)
+                  .height(40.dp)
+                  .clickable(enabled = roundState == DtRoundState.BETTING && lastRoundBets.isNotEmpty() && !isSubmitting) {
+                    placeBet(lastRoundBets)
+                  }
+                  .testTag("dt_repeat_button")
+              ) {
+                Box(contentAlignment = Alignment.Center) {
+                  Text("Repeat", color = Color(0xFFFFE082), fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                }
+              }
+            }
+            Text(
+              text = "Steps: Select Amount → Click the Betting Area",
+              color = Color.White.copy(alpha = 0.55f),
+              fontSize = 10.sp,
+              textAlign = TextAlign.Center,
+              modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
             )
           }
         }
       }
+    }
+  }
 
-      Spacer(modifier = Modifier.height(12.dp))
-
-      // Multi-bet zones
-      Text(
-        text = "TAP ZONES TO STACK BETS",
-        color = CasinoColors.GoldBright,
-        fontSize = 10.5.sp,
-        fontWeight = FontWeight.Bold,
-        letterSpacing = 1.4.sp
-      )
-      Spacer(modifier = Modifier.height(8.dp))
-      Row(
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp)
-      ) {
-        BetZoneCard(
-          label = "DRAGON",
-          payout = "1:1 PAYOUT",
-          stakedAmount = pendingBets[DragonTigerBet.DRAGON.name] ?: 0L,
-          accentColor = CasinoColors.CrimsonRed,
-          gradient = CasinoColors.CrimsonGradient,
-          enabled = phase != DragonTigerPhase.DEALING && !isSubmitting,
-          testTag = "dt_bet_dragon",
-          onClick = { addChipTo(DragonTigerBet.DRAGON) },
-          modifier = Modifier.weight(1.1f)
-        )
-        BetZoneCard(
-          label = "TIE",
-          payout = "8:1 PAYOUT",
-          stakedAmount = pendingBets[DragonTigerBet.TIE.name] ?: 0L,
-          accentColor = CasinoColors.GoldPrimary,
-          gradient = Brush.verticalGradient(listOf(Color(0xFF4B3005), Color(0xFF281902))),
-          enabled = phase != DragonTigerPhase.DEALING && !isSubmitting,
-          testTag = "dt_bet_tie",
-          onClick = { addChipTo(DragonTigerBet.TIE) },
-          modifier = Modifier.weight(0.9f)
-        )
-        BetZoneCard(
-          label = "TIGER",
-          payout = "1:1 PAYOUT",
-          stakedAmount = pendingBets[DragonTigerBet.TIGER.name] ?: 0L,
-          accentColor = CasinoColors.ElectricBlue,
-          gradient = CasinoColors.SapphireGradient,
-          enabled = phase != DragonTigerPhase.DEALING && !isSubmitting,
-          testTag = "dt_bet_tiger",
-          onClick = { addChipTo(DragonTigerBet.TIGER) },
-          modifier = Modifier.weight(1.1f)
-        )
-      }
-
-      Spacer(modifier = Modifier.height(12.dp))
-
-      Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = Color(0xCC170929),
-        border = BorderStroke(1.dp, CasinoColors.GoldPrimary.copy(alpha = 0.45f)),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp)
-      ) {
-        Column(
-          verticalArrangement = Arrangement.spacedBy(10.dp),
-          modifier = Modifier.padding(12.dp)
-        ) {
-          CoinChipSelectorBar(
-            selectedChip = selectedChip,
-            onSelectChip = { selectedChip = it }
-          )
-          BetSlipAndConfirmBar(
-            bets = pendingBets,
-            labelResolver = { key -> key },
-            walletBalance = walletBalance,
-            isConfirmed = phase == DragonTigerPhase.DEALING,
-            isSubmitting = isSubmitting,
-            enabled = phase != DragonTigerPhase.DEALING,
-            errorText = errorBanner,
-            onRemoveBet = { key -> pendingBets = pendingBets - key },
-            onClearBets = { pendingBets = emptyMap(); errorBanner = null },
-            onConfirmBet = { confirmBetAndDeal() }
-          )
-        }
-      }
-
-      if (phase == DragonTigerPhase.RESULT && pendingBets.isEmpty()) {
-        Spacer(modifier = Modifier.height(8.dp))
-        TextButton(
-          onClick = {
-            phase = DragonTigerPhase.BETTING
-            dragonCard = null
-            tigerCard = null
-            dragonFaceUp = false
-            tigerFaceUp = false
-            outcome = null
-            outcomeSummary = null
-          },
-          modifier = Modifier.testTag("dt_replay_button")
-        ) {
-          Icon(Icons.Default.Refresh, contentDescription = null, tint = CasinoColors.GoldBright, modifier = Modifier.size(16.dp))
-          Spacer(modifier = Modifier.width(6.dp))
-          Text("Reset Table", color = CasinoColors.GoldBright, fontWeight = FontWeight.Bold)
-        }
-      }
-
-      Spacer(modifier = Modifier.height(12.dp))
-
-      if (dtHistory.isNotEmpty()) {
-        Surface(
-          shape = RoundedCornerShape(16.dp),
-          color = Color(0xAA140724),
-          border = BorderStroke(1.dp, Color(0x44F5B727)),
-          modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp)
-        ) {
-          Column(modifier = Modifier.padding(12.dp)) {
-            Text(
-              text = "RECENT BET HISTORY",
-              color = CasinoColors.GoldBright,
-              fontSize = 11.sp,
-              fontWeight = FontWeight.Bold,
-              letterSpacing = 1.2.sp
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            dtHistory.forEach { h ->
-              Row(
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)
-              ) {
-                Text(
-                  text = "${h.selectionsSummary} • ${h.status}",
-                  color = CasinoColors.IvoryText,
-                  fontSize = 11.5.sp,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis,
-                  modifier = Modifier.weight(1f).padding(end = 8.dp)
-                )
-                Text(
-                  text = if (h.wonAmount > 0) "+${LivoGameBettingChips.formatShort(h.wonAmount)}" else "-${LivoGameBettingChips.formatShort(h.stakeAmount)}",
-                  color = if (h.status == "WIN") CasinoColors.EmeraldWin else if (h.status == "REFUNDED") CasinoColors.GoldBright else CasinoColors.RubyGlow,
-                  fontSize = 11.5.sp,
-                  fontWeight = FontWeight.Bold
-                )
-              }
+  if (showHistoryDialog) {
+    AlertDialog(
+      onDismissRequest = { showHistoryDialog = false },
+      containerColor = Color(0xFF230A0E),
+      title = { Text("Dragon & Tiger History", color = Color(0xFFFFD166), fontWeight = FontWeight.Bold) },
+      text = {
+        if (dtHistory.isEmpty()) {
+          Text("No bets placed yet.", color = Color.White.copy(alpha = 0.75f))
+        } else {
+          LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.height(220.dp)) {
+            items(dtHistory) { rec ->
+              Text(
+                text = "${rec.roundId}: ${rec.selectionsSummary} • ${rec.status} (${LivoGameBettingChips.formatShort(rec.wonAmount)})",
+                color = if (rec.status == "WIN") Color(0xFF4ADE80) else Color.White,
+                fontSize = 12.sp
+              )
             }
           }
         }
-      }
+      },
+      confirmButton = { TextButton(onClick = { showHistoryDialog = false }) { Text("Close", color = Color(0xFFFFD166)) } }
+    )
+  }
 
-      Spacer(modifier = Modifier.height(22.dp))
-    }
+  if (showRulesDialog) {
+    AlertDialog(
+      onDismissRequest = { showRulesDialog = false },
+      containerColor = Color(0xFF230A0E),
+      title = { Text("Dragon & Tiger Rules", color = Color(0xFFFFD166), fontWeight = FontWeight.Bold) },
+      text = {
+        Text(
+          "Select a chip (100–20K) and tap Dragon (X2), Tie (X45), or Tiger (X2) before the alarm clock reaches 0. Higher card wins! Real MILO coin wallet settles payouts automatically.",
+          color = Color.White.copy(alpha = 0.85f),
+          fontSize = 13.sp
+        )
+      },
+      confirmButton = { TextButton(onClick = { showRulesDialog = false }) { Text("Got it", color = Color(0xFFFFD166)) } }
+    )
   }
 }
 
 @Composable
-private fun BetZoneCard(
-  label: String,
-  payout: String,
-  stakedAmount: Long,
-  accentColor: Color,
-  gradient: Brush,
-  enabled: Boolean,
-  testTag: String,
-  onClick: () -> Unit,
-  modifier: Modifier = Modifier
+private fun DtCardSlot(
+  card: PlayingCard?,
+  faceUp: Boolean,
+  backDrawable: Int,
+  accentColor: Color
 ) {
-  val selected = stakedAmount > 0L
   Surface(
-    shape = RoundedCornerShape(16.dp),
-    color = Color.Transparent,
-    border = BorderStroke(
-      width = if (selected) 2.4.dp else 1.1.dp,
-      color = if (selected) CasinoColors.GoldBright else accentColor.copy(alpha = 0.7f)
-    ),
-    modifier = modifier
-      .height(86.dp)
-      .shadow(if (selected) 10.dp else 2.dp, RoundedCornerShape(16.dp), ambientColor = accentColor)
-      .clip(RoundedCornerShape(16.dp))
-      .background(gradient)
-      .clickable(enabled = enabled, onClick = onClick)
-      .testTag(testTag)
+    shape = RoundedCornerShape(10.dp),
+    color = Color.White,
+    border = BorderStroke(2.dp, accentColor),
+    modifier = Modifier.size(width = 76.dp, height = 112.dp).shadow(8.dp, RoundedCornerShape(10.dp))
   ) {
-    Column(
-      horizontalAlignment = Alignment.CenterHorizontally,
-      verticalArrangement = Arrangement.Center,
-      modifier = Modifier.fillMaxSize().padding(6.dp)
-    ) {
-      Text(
-        text = label,
-        fontFamily = CinzelDisplayFont,
-        color = if (selected) CasinoColors.GoldBright else Color.White,
-        fontSize = 13.sp,
-        fontWeight = FontWeight.ExtraBold
-      )
-      Spacer(modifier = Modifier.height(3.dp))
-      Text(
-        text = payout,
-        color = Color.White.copy(alpha = 0.85f),
-        fontSize = 9.5.sp,
-        fontWeight = FontWeight.Bold
-      )
-      if (selected) {
-        Spacer(modifier = Modifier.height(4.dp))
-        Surface(shape = RoundedCornerShape(999.dp), color = CasinoColors.GoldBright) {
-          Text(
-            text = LivoGameBettingChips.formatShort(stakedAmount),
-            color = Color.Black,
-            fontSize = 9.5.sp,
-            fontWeight = FontWeight.Black,
-            modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp)
-          )
-        }
+    if (faceUp && card != null) {
+      val isRed = card.suit.name == "HEARTS" || card.suit.name == "DIAMONDS"
+      Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize().background(Color.White)) {
+        Text(
+          text = card.displayLabel,
+          color = if (isRed) Color(0xFFDC2626) else Color(0xFF0F172A),
+          fontSize = 24.sp,
+          fontWeight = FontWeight.Black
+        )
       }
+    } else {
+      Image(
+        painter = painterResource(id = backDrawable),
+        contentDescription = "Card Back",
+        contentScale = ContentScale.Crop,
+        modifier = Modifier.fillMaxSize()
+      )
     }
   }
 }

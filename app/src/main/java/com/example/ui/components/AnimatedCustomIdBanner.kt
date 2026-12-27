@@ -233,11 +233,32 @@ fun AnimatedUserIdBanner(
   maxFontSizeSp: Float = MiloCustomIdBannerSpec.DEFAULT_MAX_FONT_SP,
   textColor: Color = Color(0xFFFFF8DC),
   enableCopyOnTap: Boolean = true,
+  requireOwnership: Boolean = true,
   onComputedFontSize: ((Float) -> Unit)? = null,
   testTagValue: String = "animated_custom_id_banner"
 ) {
   val context = LocalContext.current
+  val cleanUid = userId.orEmpty().trim()
   val liveId = rememberLiveMiloDisplayId(userId = userId, fallbackNumericId = fallbackNumericId)
+
+  DisposableEffect(cleanUid, requireOwnership) {
+    if (requireOwnership && cleanUid.isNotBlank()) {
+      com.example.data.repository.CuteIdFrameOwnershipStore.retainListener(context, cleanUid)
+    }
+    onDispose {
+      if (requireOwnership && cleanUid.isNotBlank()) {
+        com.example.data.repository.CuteIdFrameOwnershipStore.releaseListener(cleanUid)
+      }
+    }
+  }
+  val cuteStates by com.example.data.repository.CuteIdFrameOwnershipStore.states.collectAsState()
+  val hasCuteFrame = !requireOwnership || (
+    cleanUid.isNotBlank() && (
+      cuteStates[cleanUid]?.shouldDisplayCuteFrame
+        ?: com.example.data.repository.CuteIdFrameOwnershipStore.currentState(context, cleanUid).shouldDisplayCuteFrame
+      )
+    )
+
   val clickableMod = if (enableCopyOnTap && liveId.isNotBlank()) {
     Modifier.clickable {
       val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -246,6 +267,18 @@ fun AnimatedUserIdBanner(
     }
   } else {
     Modifier
+  }
+
+  if (!hasCuteFrame) {
+    Text(
+      text = "ID: ${liveId.ifBlank { "—" }}",
+      color = Color(0xFFE2E8F0),
+      fontSize = 11.5.sp,
+      fontWeight = FontWeight.Bold,
+      maxLines = 1,
+      modifier = modifier.then(clickableMod).testTag(testTagValue)
+    )
+    return
   }
 
   AnimatedCustomIdBanner(

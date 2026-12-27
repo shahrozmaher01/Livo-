@@ -517,9 +517,9 @@ fun UserProfileSheet(
           AnimatedUserIdBanner(
             userId = targetUser.id,
             fallbackNumericId = targetUser.livoId,
-            bannerWidth = 196.dp,
+            bannerWidth = 112.dp,
             minFontSizeSp = 6.5f,
-            maxFontSizeSp = 20f,
+            maxFontSizeSp = 13f,
             testTagValue = "user_profile_sheet_id_banner"
           )
           if (countryLabel.isNotBlank()) {

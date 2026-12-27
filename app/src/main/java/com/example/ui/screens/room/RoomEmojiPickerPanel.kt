@@ -42,6 +42,7 @@ import androidx.compose.ui.zIndex
 import com.example.data.model.*
 import com.example.ui.components.AnimatedCosmeticImage
 import com.example.ui.components.LivoMediaImage
+import com.example.ui.components.TransparentEmojiImage
 import com.example.ui.theme.*
 import kotlinx.coroutines.delay
 
@@ -280,7 +281,7 @@ fun RoomEmojiPickerPanel(
 
               Surface(
                 shape = RoundedCornerShape(14.dp),
-                color = if (lockedVip) Color(0xFF1D1A30) else Color(0xFF1D2235),
+                color = Color.Transparent,
                 border = if (lockedVip || isPaid) {
                   BorderStroke(0.8.dp, LivoGold.copy(alpha = 0.6f))
                 } else null,
@@ -298,12 +299,13 @@ fun RoomEmojiPickerPanel(
                   modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
                 ) {
                   if (entity.mediaUrl.isNotBlank()) {
-                    AnimatedCosmeticImage(
+                    TransparentEmojiImage(
                       mediaUrl = entity.mediaUrl,
                       contentDescription = entity.name,
+                      isAnimatedHint = entity.isAnimated,
                       contentScale = ContentScale.Fit,
                       modifier = Modifier
-                        .size(40.dp)
+                        .size(44.dp)
                         .alpha(if (lockedVip) 0.55f else 1f)
                     )
                   } else if (entity.fallbackUnicode.isNotBlank()) {
@@ -407,7 +409,7 @@ fun LargeAnimatedEmojiReactionView(
       .testTag("large_animated_emoji_${event.emojiId}")
   ) {
     if (remoteMediaUrl.isNotBlank()) {
-      AnimatedCosmeticImage(
+      TransparentEmojiImage(
         mediaUrl = remoteMediaUrl,
         contentDescription = event.emojiName,
         contentScale = ContentScale.Fit,

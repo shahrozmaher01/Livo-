@@ -512,49 +512,40 @@ object VipCatalog {
 }
 
 object CpCatalog {
-  const val MAX_LEVEL: Int = 3
+  const val MAX_LEVEL: Int = 10
   const val MIN_CP_GIFT_COINS: Long = 10_000L
 
   val defaultThresholds: List<Long> = listOf(
-    10_000L,     // Lv 1: 10,000 - 199,999 (Simple Love)
-    200_000L,    // Lv 2: 200,000 - 999,999 (Sweet Love)
-    1_000_000L   // Lv 3: 1,000,000 - 9,999,999 (Torrid Love)
+    10_000L,       // Lv 1: Simple Love
+    50_000L,       // Lv 2: Sweet Love
+    150_000L,      // Lv 3: Torrid Love
+    350_000L,      // Lv 4: Devoted Hearts
+    700_000L,      // Lv 5: Eternal Promise
+    1_200_000L,    // Lv 6: Starlight Bond
+    2_000_000L,    // Lv 7: Royal Romance
+    3_500_000L,    // Lv 8: Celestial Pair
+    6_000_000L,    // Lv 9: Imperial Soulmates
+    10_000_000L    // Lv 10: Immortal Love
   )
 
   val tiers: List<CpTierStyle> = listOf(
-    CpTierStyle(
-      level = 1,
-      title = "Simple Love",
-      minThreshold = 10_000L,
-      primaryHex = 0xFFFF4D94L,
-      secondaryHex = 0xFF38BDF8L,
-      badgeEmoji = "💗",
-      perksSummary = "CP title (Simple Love CP) • Wide Heart-Pulse Frame & Sky-Blue Dual Avatar Frame"
-    ),
-    CpTierStyle(
-      level = 2,
-      title = "Sweet Love",
-      minThreshold = 200_000L,
-      primaryHex = 0xFFD946EFL,
-      secondaryHex = 0xFF8B5CF6L,
-      badgeEmoji = "💞",
-      perksSummary = "CP title (Sweet Love CP) • Winged Magenta Banner & Purple Starry Dual Avatar Frame"
-    ),
-    CpTierStyle(
-      level = 3,
-      title = "Torrid Love",
-      minThreshold = 1_000_000L,
-      primaryHex = 0xFFF43F5EL,
-      secondaryHex = 0xFFF59E0BL,
-      badgeEmoji = "💖",
-      perksSummary = "CP title (Torrid Love CP) • Golden Crowned Winged Banner & Orange-Gold Dual Avatar Frame"
-    )
+    CpTierStyle(1, "Simple Love", 10_000L, 0xFFFF4D94L, 0xFF38BDF8L, "💗", "CP title (Simple Love CP) • Heart-Pulse Banner & Sky-Blue Dual Avatar Frame"),
+    CpTierStyle(2, "Sweet Love", 50_000L, 0xFFD946EFL, 0xFF8B5CF6L, "💞", "CP title (Sweet Love CP) • Winged Magenta Banner & Purple Dual Avatar Frame"),
+    CpTierStyle(3, "Torrid Love", 150_000L, 0xFFF43F5EL, 0xFFF59E0BL, "💖", "CP title (Torrid Love CP) • Golden Crowned Winged Banner & Gold Dual Frame"),
+    CpTierStyle(4, "Devoted Hearts", 350_000L, 0xFFEC4899L, 0xFF6366F1L, "💕", "CP Lv.4 Badge • Devoted Hearts Frame & Entry Sparkle"),
+    CpTierStyle(5, "Eternal Promise", 700_000L, 0xFFA855F7L, 0xFF06B6D4L, "💜", "CP Lv.5 Badge • Eternal Promise Ring & Chat Glow"),
+    CpTierStyle(6, "Starlight Bond", 1_200_000L, 0xFF3B82F6L, 0xFF22D3EEL, "🌟", "CP Lv.6 Badge • Starlight Dual Frame & Room Spotlight"),
+    CpTierStyle(7, "Royal Romance", 2_000_000L, 0xFFF59E0BL, 0xFFEF4444L, "👑", "CP Lv.7 Badge • Royal Romance Banner & Golden Heart"),
+    CpTierStyle(8, "Celestial Pair", 3_500_000L, 0xFF8B5CF6L, 0xFFFACC15L, "✨", "CP Lv.8 Badge • Celestial Wings & Couple Profile Card"),
+    CpTierStyle(9, "Imperial Soulmates", 6_000_000L, 0xFFDC2626L, 0xFFFDE047L, "🔥", "CP Lv.9 Badge • Imperial Soulmates Entry Effect"),
+    CpTierStyle(10, "Immortal Love", 10_000_000L, 0xFFF43F5EL, 0xFFFFE082L, "💎", "CP Lv.10 Max Badge • Immortal Love Crown, Banner & Room Announcement")
   )
 
-  fun thresholdRangeLabel(level: Int): String = when (level.coerceIn(1, MAX_LEVEL)) {
-    1 -> "10,000–199,999"
-    2 -> "200,000–999,999"
-    else -> "1,000,000–9,999,999"
+  fun thresholdRangeLabel(level: Int): String {
+    val safe = level.coerceIn(1, MAX_LEVEL)
+    val start = defaultThresholds[safe - 1]
+    val end = if (safe < MAX_LEVEL) defaultThresholds[safe] - 1L else 99_999_999L
+    return "${String.format("%,d", start)}–${String.format("%,d", end)}"
   }
 
   fun styleFor(level: Int): CpTierStyle =

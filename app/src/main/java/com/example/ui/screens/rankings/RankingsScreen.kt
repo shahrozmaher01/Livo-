@@ -1,6 +1,7 @@
 package com.example.ui.screens.rankings
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -8,17 +9,19 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.data.model.RankingPeriod
 import com.example.data.model.RankingType
 import com.example.data.model.UserEntity
@@ -27,6 +30,7 @@ import com.example.data.repository.TopRoomLeaderboardRepository
 import com.example.data.repository.TopRoomPeriod
 import com.example.ui.components.LivoBrandLogo
 import com.example.ui.components.LivoTopBar
+import com.example.ui.components.MiloPullToRefreshBox
 import com.example.ui.components.PremiumPeriodTabsBar
 import com.example.ui.components.PremiumRankDisplayEntry
 import com.example.ui.components.PremiumRankingContent
@@ -313,7 +317,24 @@ fun RankingsScreen(
           onOpenUserProfile = onOpenUserProfile
         )
       } else {
-        PullToRefreshBox(
+        // Exact Image 2 Golden Royal Hall Throne Room Backdrop for Wealth, Charm, and Room
+        Image(
+          painter = painterResource(id = R.drawable.bg_ranking_golden_hall),
+          contentDescription = null,
+          contentScale = ContentScale.Crop,
+          modifier = Modifier.fillMaxSize()
+        )
+        Box(
+          modifier = Modifier
+            .fillMaxSize()
+            .background(
+              Brush.verticalGradient(
+                listOf(Color(0x551B0F02), Color(0x22100802), Color(0xAA0C0602), Color(0xDD0A0501))
+              )
+            )
+        )
+
+        MiloPullToRefreshBox(
           isRefreshing = isRefreshing,
           onRefresh = {
             if (!isRefreshing) {

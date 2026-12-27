@@ -263,6 +263,20 @@ fun VoiceRoomScreen(
   val roomRocketRatio = if (currentRocketLvlCfg.requiredCoins > 0L) {
     (roomRocketProgress.currentCoins.toFloat() / currentRocketLvlCfg.requiredCoins.toFloat()).coerceIn(0f, 1f)
   } else 0f
+  LaunchedEffect(roomId, roomRocketProgress.currentCoins, roomRocketProgress.currentLevel, roomRocketProgress.lastLaunchAt, rocketSettings.autoLaunchOnThreshold, rocketSettings.systemEnabled) {
+    val activeRoom = currentRoom ?: return@LaunchedEffect
+    if (rocketSettings.systemEnabled && rocketSettings.autoLaunchOnThreshold && roomRocketProgress.currentCoins >= currentRocketLvlCfg.requiredCoins) {
+      val cooldownRemaining = (roomRocketProgress.lastLaunchAt + rocketSettings.launchCooldownSec * 1000L) - System.currentTimeMillis()
+      if (cooldownRemaining > 0L) kotlinx.coroutines.delay(cooldownRemaining + 100L)
+      repository.rocketLaunch.tryCompleteReadyRocket(repository, activeRoom, fallbackUser = currentUser)
+    }
+  }
+  LaunchedEffect(latestRocketLaunchEvent?.launchId, rocketSettings.animationEnabled) {
+    val evt = latestRocketLaunchEvent ?: return@LaunchedEffect
+    if (evt.roomId == roomId && !rocketSettings.animationEnabled) {
+      repository.rocketLaunch.dismissLaunchEvent(evt.launchId)
+    }
+  }
   var showLuckyBagCreateSheet by remember { mutableStateOf(false) }
   var isCreatingLuckyBag by remember { mutableStateOf(false) }
   var luckyBagCreateError by remember { mutableStateOf<String?>(null) }

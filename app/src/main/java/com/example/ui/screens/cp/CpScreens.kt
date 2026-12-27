@@ -139,8 +139,8 @@ fun CpOverviewAndHistoryScreen(
           containerColor = if (selectedTab == 1) Color(0xFFFCE7EC) else themeState.topBarContainerColor,
           contentColor = if (selectedTab == 1) Color(0xFFBE3455) else LivoRose
         ) {
-          Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("CP Bind & Requests", fontSize = 11.5.sp) }, modifier = Modifier.testTag("cp_tab_partner"))
-          Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("CP Lv.1–3", fontSize = 11.5.sp) }, modifier = Modifier.testTag("cp_tab_levels"))
+          Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("Bind Requests", fontSize = 11.5.sp) }, modifier = Modifier.testTag("cp_tab_partner"))
+          Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("CP Lv.1–10", fontSize = 11.5.sp) }, modifier = Modifier.testTag("cp_tab_levels"))
           Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text("Top & Privacy", fontSize = 11.5.sp) }, modifier = Modifier.testTag("cp_tab_privacy"))
         }
       }
@@ -167,7 +167,10 @@ fun CpOverviewAndHistoryScreen(
               FullCpRelationshipCard(
                 relationship = rel,
                 levelDesign = cpLevelDesign,
-                customHeart = activeCpHeart
+                customHeart = activeCpHeart,
+                currentUserId = userId,
+                currentUserName = currentUser?.nickname,
+                currentUserAvatar = currentUser?.avatarUrl
               )
               Spacer(modifier = Modifier.height(10.dp))
               Card(
@@ -187,15 +190,26 @@ fun CpOverviewAndHistoryScreen(
                   }
                   Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     CpLevelBadge(cpLevel = rel.coupleLevel)
-                    Text("${String.format("%,d", rel.couplePoints)} Shared Gift Points", color = LivoGold, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Text("${String.format("%,d", rel.couplePoints)} Shared Intimacy • Lv.${rel.coupleLevel}/${CpCatalog.MAX_LEVEL}", color = LivoGold, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
                   }
+                  val relCurMin = sortedConfigs.firstOrNull { it.level == rel.coupleLevel }?.minCpThreshold ?: 0L
+                  val relNext = sortedConfigs.firstOrNull { it.level == rel.coupleLevel + 1 }
+                  val relProgress = if (relNext != null && relNext.minCpThreshold > relCurMin) {
+                    ((rel.couplePoints - relCurMin).toFloat() / (relNext.minCpThreshold - relCurMin).toFloat()).coerceIn(0f, 1f)
+                  } else 1f
+                  LinearProgressIndicator(
+                    progress = { relProgress },
+                    color = LivoRose,
+                    trackColor = Color.White.copy(alpha = 0.16f),
+                    modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(999.dp))
+                  )
                   OutlinedButton(
                     onClick = { confirmEndCouple = true },
                     border = BorderStroke(1.dp, LivoRose),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = LivoRose),
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("cp_unbind_button")
                   ) {
-                    Text("End CP Relationship", fontWeight = FontWeight.Bold)
+                    Text("Unbind CP Partner", fontWeight = FontWeight.Bold)
                   }
                 }
               }
@@ -500,7 +514,8 @@ fun CpOverviewAndHistoryScreen(
           currentLevel = currentLevel,
           levelConfigs = sortedConfigs,
           history = history,
-          contentPadding = innerPadding
+          contentPadding = innerPadding,
+          onOpenBindRequests = { selectedTab = 0 }
         )
       }
 
@@ -605,8 +620,8 @@ fun CpOverviewAndHistoryScreen(
     AlertDialog(
       onDismissRequest = { confirmEndCouple = false },
       containerColor = themeState.elevatedCardColor,
-      title = { Text("End CP Relationship?", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold) },
-      text = { Text("Ending this relationship preserves history but unbinds both partners.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp) },
+      title = { Text("Unbind CP Partner?", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold) },
+      text = { Text("Confirming unbind deactivates your active CP relationship and notifies your partner. All past relationship history stays safely saved.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp) },
       confirmButton = {
         Button(
           onClick = {
@@ -617,7 +632,7 @@ fun CpOverviewAndHistoryScreen(
             }
           },
           colors = ButtonDefaults.buttonColors(containerColor = LivoRose)
-        ) { Text("End Relationship", color = Color.White) }
+        ) { Text("Confirm Unbind", color = Color.White) }
       },
       dismissButton = {
         TextButton(onClick = { confirmEndCouple = false }) { Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant) }
