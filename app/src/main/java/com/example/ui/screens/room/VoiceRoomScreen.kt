@@ -456,12 +456,36 @@ fun VoiceRoomScreen(
     }
   }
 
-  // Trigger VIP & Equipped Entry Effect banner on join + for joining participants (skip small strip if effect has full-screen video)
+  // Trigger VIP & Equipped Entry Effect banner + audio once on join (respecting room sound settings)
+  val vipStudioRepo = remember(context) { com.example.data.repository.VipStudioAssetsRepository.get(context) }
+  var playedVipEntryAudioForJoin by remember(roomId) { mutableStateOf(false) }
+  DisposableEffect(roomId) {
+    onDispose {
+      com.example.data.repository.VipAudioPreviewPlayer.stop()
+    }
+  }
   LaunchedEffect(hasJoinedRoom, myVip, currentUser?.equippedEntryEffectId, entryEffectsById) {
     if (hasJoinedRoom && currentUser != null) {
       val vipLvl = myVip?.let { if (it.status == "ACTIVE" && it.expiresAt > System.currentTimeMillis()) it.vipLevel else 0 } ?: 0
       if (vipLvl > 0 && (myVip?.showEntryAnimation != false)) {
         showEntryBanner = true
+        if (!playedVipEntryAudioForJoin) {
+          playedVipEntryAudioForJoin = true
+          val entryCfg = vipStudioRepo.assetFor(vipLvl, com.example.data.repository.VipStudioAssetType.ENTRY_EFFECT)
+          val canPlayAudio = !isSpeakerMuted &&
+            effectAudioSettings.masterSoundEnabled &&
+            effectAudioSettings.entrySoundEnabled &&
+            entryCfg.enabled && entryCfg.hasAudio && entryCfg.audioAutoPlay
+          if (canPlayAudio) {
+            com.example.data.repository.VipAudioPreviewPlayer.play(
+              context = context,
+              url = entryCfg.audioUrl,
+              key = "room_vip_entry_${roomId}_$vipLvl",
+              volume = entryCfg.audioVolume,
+              loop = false
+            )
+          }
+        }
       }
       val effId = currentUser?.equippedEntryEffectId
       val effect = effId?.let { entryEffectsById[it] }
@@ -1063,59 +1087,33 @@ fun VoiceRoomScreen(
           }
         }
 
-        // Room Lucky Bag (LP) Pill — tap to open popup or send a new Lucky Bag
-        Row(
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-          verticalAlignment = Alignment.CenterVertically,
-          modifier = Modifier.padding(top = 6.dp)
-        ) {
-          roomActiveLuckyBag?.let { lp ->
-            Surface(
-              shape = RoundedCornerShape(999.dp),
-              color = Color(0xE6B31243),
-              border = BorderStroke(1.3.dp, Color(0xFFFFD666)),
-              modifier = Modifier
-                .defaultMinSize(minHeight = 48.dp)
-                .clickable {
-                  activeLuckyBagPopup = lp
-                  luckyBagStatusMsg = null
-                }
-                .testTag("room_active_lucky_bag_pill")
-            ) {
-              Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-              ) {
-                Text("🧧", fontSize = 15.sp)
-                Text(
-                  text = "LP ${com.example.data.arcade.LivoGameBettingChips.formatShort(lp.totalAmount)} • ${lp.participantCount}/${lp.participantLimit}",
-                  color = Color(0xFFFFF3B0),
-                  fontSize = 11.sp,
-                  fontWeight = FontWeight.Black
-                )
-              }
-            }
-          }
+        // Active Lucky Bag event pill (only shown when a drop is live; static upper LP Bag button removed)
+        roomActiveLuckyBag?.let { lp ->
           Surface(
             shape = RoundedCornerShape(999.dp),
-            color = Color(0xCC2A0B2E),
-            border = BorderStroke(1.dp, Color(0xFFFFD666).copy(alpha = 0.8f)),
+            color = Color(0xE6B31243),
+            border = BorderStroke(1.3.dp, Color(0xFFFFD666)),
             modifier = Modifier
+              .padding(top = 6.dp)
               .defaultMinSize(minHeight = 48.dp)
               .clickable {
-                luckyBagCreateError = null
-                showLuckyBagCreateSheet = true
+                activeLuckyBagPopup = lp
+                luckyBagStatusMsg = null
               }
-              .testTag("room_open_lucky_bag_create_button")
+              .testTag("room_active_lucky_bag_pill")
           ) {
             Row(
               verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(5.dp),
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
               modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
             ) {
-              Text("LP", color = Color(0xFFFFD666), fontSize = 11.sp, fontWeight = FontWeight.Black)
-              Text("Bag", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+              Text("🧧", fontSize = 15.sp)
+              Text(
+                text = "LP ${com.example.data.arcade.LivoGameBettingChips.formatShort(lp.totalAmount)} • ${lp.participantCount}/${lp.participantLimit}",
+                color = Color(0xFFFFF3B0),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Black
+              )
             }
           }
         }
@@ -1135,6 +1133,69 @@ fun VoiceRoomScreen(
             event = bannerEvent,
             onFinished = { activeRoomEntryBanner = null }
           )
+        }
+      }
+
+      // Live Half-Screen Bottom Game Panels (upper voice room, seats, speaker & controls stay live & visible!)
+      val gameRoom = currentRoom
+      if (showGreedyCatOverlay && gameRoom != null) {
+        VoiceRoomHalfScreenGamePanel(
+          gameTitle = "Greedy Cat",
+          onCloseRequest = { pendingGameCloseConfirm = { showGreedyCatOverlay = false } }
+        ) {
+          com.example.ui.screens.games.GreedyCatPlayableView(
+            repository = repository,
+            room = gameRoom,
+            roomSessionId = activeGreedyCatSessionId ?: liveGreedyCatSession?.sessionId,
+            onClose = { pendingGameCloseConfirm = { showGreedyCatOverlay = false } }
+          )
+        }
+      } else if (activeArcadeGame != null) {
+        val arcadeId = activeArcadeGame!!
+        VoiceRoomHalfScreenGamePanel(
+          gameTitle = arcadeId.defaultTitle,
+          onCloseRequest = { pendingGameCloseConfirm = { activeArcadeGame = null } }
+        ) {
+          com.example.ui.screens.arcade.LivoArcadeGameOverlay(
+            gameId = arcadeId,
+            currentUser = currentUser,
+            repository = repository,
+            roomId = gameRoom?.id ?: roomId,
+            onBack = { pendingGameCloseConfirm = { activeArcadeGame = null } }
+          )
+        }
+      } else if (activeCentralGame != null) {
+        val centralId = activeCentralGame!!
+        VoiceRoomHalfScreenGamePanel(
+          gameTitle = centralId.displayName,
+          onCloseRequest = { pendingGameCloseConfirm = { activeCentralGame = null } }
+        ) {
+          when (centralId) {
+            com.example.data.arcade.LivoCentralGameId.TIGER_DRAGON -> {
+              com.example.ui.screens.gaming.DragonTigerScreen(
+                userId = userId,
+                repository = repository,
+                onBackClick = { pendingGameCloseConfirm = { activeCentralGame = null } }
+              )
+            }
+            com.example.data.arcade.LivoCentralGameId.TEEN_PATTI -> {
+              com.example.ui.screens.gaming.TeenPattiScreen(
+                userId = userId,
+                repository = repository,
+                onBackClick = { pendingGameCloseConfirm = { activeCentralGame = null } }
+              )
+            }
+            else -> {
+              val mapped = centralId.arcadeGameId ?: com.example.data.arcade.ArcadeGameId.ROULETTE
+              com.example.ui.screens.arcade.LivoArcadeGameOverlay(
+                gameId = mapped,
+                currentUser = currentUser,
+                repository = repository,
+                roomId = gameRoom?.id ?: roomId,
+                onBack = { pendingGameCloseConfirm = { activeCentralGame = null } }
+              )
+            }
+          }
         }
       }
     }
@@ -1677,106 +1738,7 @@ fun VoiceRoomScreen(
     )
   }
 
-  // Live Greedy Cat Full-Screen Dialog inside Voice Room (Voice & Mic remain connected continuously!)
-  if (showGreedyCatOverlay) {
-    androidx.compose.ui.window.Dialog(
-      onDismissRequest = {
-        pendingGameCloseConfirm = { showGreedyCatOverlay = false }
-      },
-      properties = androidx.compose.ui.window.DialogProperties(
-        usePlatformDefaultWidth = false,
-        decorFitsSystemWindows = false,
-        dismissOnBackPress = false,
-        dismissOnClickOutside = false
-      )
-    ) {
-      BackHandler(enabled = true) {
-        pendingGameCloseConfirm = { showGreedyCatOverlay = false }
-      }
-      Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-        com.example.ui.screens.games.GreedyCatPlayableView(
-          repository = repository,
-          room = room,
-          roomSessionId = activeGreedyCatSessionId ?: liveGreedyCatSession?.sessionId,
-          onClose = { pendingGameCloseConfirm = { showGreedyCatOverlay = false } }
-        )
-      }
-    }
-  }
-
-  // Live 8-Game Full-Screen Edge-to-Edge Dialogs inside Voice Room (Mic & Voice stay connected + return cleanly to same room!)
-  activeArcadeGame?.let { arcadeId ->
-    androidx.compose.ui.window.Dialog(
-      onDismissRequest = {
-        pendingGameCloseConfirm = { activeArcadeGame = null }
-      },
-      properties = androidx.compose.ui.window.DialogProperties(
-        usePlatformDefaultWidth = false,
-        decorFitsSystemWindows = false,
-        dismissOnBackPress = false,
-        dismissOnClickOutside = false
-      )
-    ) {
-      BackHandler(enabled = true) {
-        pendingGameCloseConfirm = { activeArcadeGame = null }
-      }
-      Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-        com.example.ui.screens.arcade.LivoArcadeGameOverlay(
-          gameId = arcadeId,
-          currentUser = currentUser,
-          repository = repository,
-          roomId = room.id,
-          onBack = { pendingGameCloseConfirm = { activeArcadeGame = null } }
-        )
-      }
-    }
-  }
-
-  activeCentralGame?.let { centralId ->
-    androidx.compose.ui.window.Dialog(
-      onDismissRequest = {
-        pendingGameCloseConfirm = { activeCentralGame = null }
-      },
-      properties = androidx.compose.ui.window.DialogProperties(
-        usePlatformDefaultWidth = false,
-        decorFitsSystemWindows = false,
-        dismissOnBackPress = false,
-        dismissOnClickOutside = false
-      )
-    ) {
-      BackHandler(enabled = true) {
-        pendingGameCloseConfirm = { activeCentralGame = null }
-      }
-      Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-        when (centralId) {
-          com.example.data.arcade.LivoCentralGameId.TIGER_DRAGON -> {
-            com.example.ui.screens.gaming.DragonTigerScreen(
-              userId = userId,
-              repository = repository,
-              onBackClick = { pendingGameCloseConfirm = { activeCentralGame = null } }
-            )
-          }
-          com.example.data.arcade.LivoCentralGameId.TEEN_PATTI -> {
-            com.example.ui.screens.gaming.TeenPattiScreen(
-              userId = userId,
-              repository = repository,
-              onBackClick = { pendingGameCloseConfirm = { activeCentralGame = null } }
-            )
-          }
-          else -> {
-            val mapped = centralId.arcadeGameId ?: com.example.data.arcade.ArcadeGameId.ROULETTE
-            com.example.ui.screens.arcade.LivoArcadeGameOverlay(
-              gameId = mapped,
-              currentUser = currentUser,
-              repository = repository,
-              roomId = room.id,
-              onBack = { pendingGameCloseConfirm = { activeCentralGame = null } }
-            )
-          }
-        }
-      }
-    }
-  }
+  // Half-screen in-room games now render directly inside the VoiceRoomScreen Box so the upper voice room stays live and visible.
 
   // Accidental-exit guard for full-screen in-room games (keeps voice room connected)
   pendingGameCloseConfirm?.let { confirmClose ->

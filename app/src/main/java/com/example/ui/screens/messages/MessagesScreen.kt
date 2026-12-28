@@ -171,30 +171,36 @@ fun MessagesScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)
           ) {
-            // Ornate Unread button (Image 6)
-            Box(
-              contentAlignment = Alignment.Center,
+            // Clean Royal Purple & Gold Unread button (no baked fake "1" badge)
+            Surface(
+              shape = RoundedCornerShape(999.dp),
+              color = if (filterUnreadOnly) Color(0xFF5B21B6) else Color(0xFF280B4D),
+              border = BorderStroke(
+                width = if (filterUnreadOnly) 1.6.dp else 1.1.dp,
+                color = if (filterUnreadOnly) Color(0xFFFDE047) else Color(0xFFD4A036)
+              ),
               modifier = Modifier
-                .height(48.dp)
-                .width(88.dp)
-                .clip(RoundedCornerShape(14.dp))
+                .heightIn(min = 48.dp)
+                .clip(RoundedCornerShape(999.dp))
                 .clickable { filterUnreadOnly = !filterUnreadOnly }
                 .testTag("messages_unread_filter_button")
             ) {
-              Image(
-                painter = painterResource(id = R.drawable.msg_btn_unread),
-                contentDescription = if (filterUnreadOnly) "Show All Messages" else "Filter Unread Messages",
-                contentScale = ContentScale.Fit,
-                modifier = Modifier
-                  .fillMaxSize()
-                  .alpha(if (filterUnreadOnly) 1f else 0.88f)
-              )
-              if (filterUnreadOnly) {
-                Box(
-                  modifier = Modifier
-                    .matchParentSize()
-                    .padding(horizontal = 4.dp, vertical = 5.dp)
-                    .border(1.5.dp, Color(0xFFFFD54F), RoundedCornerShape(14.dp))
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+              ) {
+                Icon(
+                  imageVector = Icons.Default.MarkEmailUnread,
+                  contentDescription = if (filterUnreadOnly) "Show All Messages" else "Filter Unread Messages",
+                  tint = Color(0xFFFDE047),
+                  modifier = Modifier.size(16.dp)
+                )
+                Text(
+                  text = "Unread",
+                  color = Color.White,
+                  fontSize = 11.5.sp,
+                  fontWeight = FontWeight.ExtraBold
                 )
               }
             }

@@ -427,31 +427,60 @@ class CpRankingRepository private constructor(
         }
       }
 
-      return uniqueCouples.entries.mapNotNull { (pairKey, rel) ->
+      val windowRanked = uniqueCouples.entries.mapNotNull { (pairKey, rel) ->
         val score = scoresByPair[pairKey] ?: 0L
         if (score < settings.minEligibleScore) return@mapNotNull null
-        val u1 = usersById[rel.partnerOneId]
-        val u2 = usersById[rel.partnerTwoId]
-        CpRankedPair(
-          rank = 0,
-          pairId = pairKey,
-          relationshipId = rel.relationshipId,
-          relationshipTitle = rel.relationshipTitle.ifBlank { "Soulmate" },
-          partner1Id = rel.partnerOneId,
-          partner1MiloId = u1?.livoId ?: rel.partnerOneLivoId,
-          partner1Name = u1?.nickname?.ifBlank { rel.partnerOneName } ?: rel.partnerOneName.ifBlank { "Partner 1" },
-          partner1Avatar = u1?.photoBase64?.ifBlank { u1.avatarUrl }.orEmpty().ifBlank { rel.partnerOneAvatar },
-          partner2Id = rel.partnerTwoId,
-          partner2MiloId = u2?.livoId ?: rel.partnerTwoLivoId,
-          partner2Name = u2?.nickname?.ifBlank { rel.partnerTwoName } ?: rel.partnerTwoName.ifBlank { "Partner 2" },
-          partner2Avatar = u2?.photoBase64?.ifBlank { u2.avatarUrl }.orEmpty().ifBlank { rel.partnerTwoAvatar },
-          combinedScore = score,
-          coupleLevel = rel.coupleLevel.coerceAtLeast(1),
-          isEnded = !rel.status.equals("ACTIVE", ignoreCase = true),
-          periodKey = pKey
-        )
-      }.sortedByDescending { it.combinedScore }
-        .mapIndexed { idx, pair -> pair.copy(rank = idx + 1) }
+        buildRankedPair(pairKey, rel, usersById, score, pKey)
+      }.sortedWith(
+        compareByDescending<CpRankedPair> { it.combinedScore }
+          .thenByDescending { it.coupleLevel }
+      ).mapIndexed { idx, pair -> pair.copy(rank = idx + 1) }
+
+      if (windowRanked.isNotEmpty() || isYesterday) {
+        return windowRanked
+      }
+
+      // On TODAY tab only: if no local today-window gift rows exist yet (e.g., cross-device sync
+      // or gifts sent before UTC rollover), rank real ACTIVE couples by their real accumulated
+      // couplePoints & coupleLevel so genuine in-app couples still appear with zero demo data.
+      return uniqueCouples.entries.mapNotNull { (pairKey, rel) ->
+        if (!rel.status.equals("ACTIVE", ignoreCase = true)) return@mapNotNull null
+        val realScore = rel.couplePoints.coerceAtLeast(0L)
+        if (realScore < settings.minEligibleScore) return@mapNotNull null
+        buildRankedPair(pairKey, rel, usersById, realScore, pKey)
+      }.sortedWith(
+        compareByDescending<CpRankedPair> { it.combinedScore }
+          .thenByDescending { it.coupleLevel }
+      ).mapIndexed { idx, pair -> pair.copy(rank = idx + 1) }
+    }
+
+    private fun buildRankedPair(
+      pairKey: String,
+      rel: CoupleRelationshipEntity,
+      usersById: Map<String, UserEntity>,
+      score: Long,
+      periodKey: String
+    ): CpRankedPair {
+      val u1 = usersById[rel.partnerOneId]
+      val u2 = usersById[rel.partnerTwoId]
+      return CpRankedPair(
+        rank = 0,
+        pairId = pairKey,
+        relationshipId = rel.relationshipId,
+        relationshipTitle = rel.relationshipTitle.ifBlank { "Soulmate" },
+        partner1Id = rel.partnerOneId,
+        partner1MiloId = u1?.livoId ?: rel.partnerOneLivoId,
+        partner1Name = u1?.nickname?.ifBlank { rel.partnerOneName } ?: rel.partnerOneName.ifBlank { "Partner 1" },
+        partner1Avatar = u1?.photoBase64?.ifBlank { u1.avatarUrl }.orEmpty().ifBlank { rel.partnerOneAvatar },
+        partner2Id = rel.partnerTwoId,
+        partner2MiloId = u2?.livoId ?: rel.partnerTwoLivoId,
+        partner2Name = u2?.nickname?.ifBlank { rel.partnerTwoName } ?: rel.partnerTwoName.ifBlank { "Partner 2" },
+        partner2Avatar = u2?.photoBase64?.ifBlank { u2.avatarUrl }.orEmpty().ifBlank { rel.partnerTwoAvatar },
+        combinedScore = score,
+        coupleLevel = rel.coupleLevel.coerceAtLeast(1),
+        isEnded = !rel.status.equals("ACTIVE", ignoreCase = true),
+        periodKey = periodKey
+      )
     }
   }
 

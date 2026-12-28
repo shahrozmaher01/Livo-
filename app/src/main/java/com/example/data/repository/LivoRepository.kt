@@ -807,14 +807,19 @@ class LivoRepository(
       )
     } else {
       val generatedLivoId = 10000000L + Random.nextInt(90000000)
+      val isOfficialUser = email.equals("shahrozmaher01@gmail.com", ignoreCase = true)
       UserEntity(
         id = UUID.randomUUID().toString(),
         livoId = generatedLivoId,
         email = email,
         nickname = displayName.trim().ifBlank { email.substringBefore("@").ifBlank { "User" } },
         avatarUrl = avatarUrl ?: "",
+        countryCode = "",
+        countryName = "",
+        countryFlag = "",
+        profileCompleted = isOfficialUser,
         googleSubId = googleSubId,
-        role = if (email.equals("shahrozmaher01@gmail.com", ignoreCase = true)) {
+        role = if (isOfficialUser) {
           UserRole.OFFICIAL
         } else {
           UserRole.USER
@@ -920,7 +925,11 @@ class LivoRepository(
     avatarUri: Uri?,
     phoneCountry: LivoCountry? = null,
     verifiedPhoneE164: String? = null,
-    initialPassword: String? = null
+    initialPassword: String? = null,
+    gender: String = "unspecified",
+    dateOfBirth: String = "",
+    inviteCode: String = "",
+    allowEmptyAvatar: Boolean = false
   ): Result<UserEntity> = withContext(Dispatchers.IO) {
     val user = _currentUser.value ?: return@withContext Result.failure(IllegalStateException("Authentication required."))
     val cleanName = fullName.trim()
@@ -937,6 +946,8 @@ class LivoRepository(
         .dataUri
     } else if (isValidImageSource(user.avatarUrl) || isValidImageSource(user.photoBase64)) {
       user.avatarUrl.ifBlank { user.photoBase64 }
+    } else if (allowEmptyAvatar) {
+      user.avatarUrl
     } else {
       return@withContext Result.failure(IllegalArgumentException("Please select and crop a profile picture."))
     }
@@ -951,10 +962,26 @@ class LivoRepository(
       ?: user.phoneCountryCode.takeIf { it.isNotBlank() }
       ?: if (effectivePhone.isNotBlank()) country.code else ""
 
+    val cleanGender = when (gender.trim().lowercase()) {
+      "male" -> "male"
+      "female" -> "female"
+      else -> user.gender.ifBlank { "unspecified" }
+    }
+    val cleanDob = dateOfBirth.trim().ifBlank { user.dateOfBirth }
+    val cleanInvite = inviteCode.trim().take(24)
+    if (cleanInvite.isNotBlank()) {
+      context.getSharedPreferences("livo_onboarding_prefs", Context.MODE_PRIVATE)
+        .edit()
+        .putString("invite_code_${user.id}", cleanInvite)
+        .apply()
+    }
+
     val updated = user.copy(
       nickname = cleanName,
       avatarUrl = finalAvatarUrl,
       photoBase64 = if (finalAvatarUrl.startsWith("data:image/", ignoreCase = true)) finalAvatarUrl else user.photoBase64,
+      gender = cleanGender,
+      dateOfBirth = cleanDob,
       countryCode = country.code,
       countryName = country.name,
       countryFlag = country.flag,

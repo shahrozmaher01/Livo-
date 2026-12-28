@@ -317,9 +317,9 @@ fun RankingsScreen(
           onOpenUserProfile = onOpenUserProfile
         )
       } else {
-        // Exact Image 2 Golden Royal Hall Throne Room Backdrop for Wealth, Charm, and Room
+        // Sharp, demo-free dark golden candlelit palace hall backdrop for Wealth, Charm, and Room
         Image(
-          painter = painterResource(id = R.drawable.bg_ranking_golden_hall),
+          painter = painterResource(id = R.drawable.img_rankings_hall_bg),
           contentDescription = null,
           contentScale = ContentScale.Crop,
           modifier = Modifier.fillMaxSize()
@@ -329,7 +329,7 @@ fun RankingsScreen(
             .fillMaxSize()
             .background(
               Brush.verticalGradient(
-                listOf(Color(0x551B0F02), Color(0x22100802), Color(0xAA0C0602), Color(0xDD0A0501))
+                listOf(Color(0x281B0F02), Color.Transparent, Color(0x660C0602), Color(0xBB0A0501))
               )
             )
         )

@@ -1,13 +1,7 @@
 package com.example.ui.components
 
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -15,39 +9,46 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.data.model.RankingPeriod
 import com.example.data.model.RankingType
 import com.example.data.repository.RankingSystemConfig
 
+/** Exact cropped aspect ratio of R.drawable.img_rankings_throne_empty (896 x 948). */
+private const val THRONE_PODIUM_ASPECT_RATIO = 896f / 948f
+
+private val OvalPortraitShape = GenericShape { size, _ ->
+  addOval(Rect(Offset.Zero, size))
+}
+
 /**
  * Unified row/podium model shared across main RankingsScreen AND in-room TopRoomLeaderboardDialog
- * so both surfaces render the exact same royal golden podium, wings, lions, throne, and cards.
+ * so both surfaces render the exact same sharp golden throne podium, roaring lions, teal/bronze shields, and cards.
  */
 data class PremiumRankDisplayEntry(
   val rank: Int,
@@ -93,7 +94,7 @@ fun PremiumPeriodTabsBar(
         shape = RoundedCornerShape(999.dp),
         color = Color.Transparent,
         border = BorderStroke(
-          width = if (isSelected) 1.4.dp else 0.dp,
+          width = if (isSelected) 1.5.dp else 0.dp,
           color = if (isSelected) Color(0xFFFFF59D) else Color.Transparent
         ),
         shadowElevation = if (isSelected) 6.dp else 0.dp,
@@ -104,7 +105,7 @@ fun PremiumPeriodTabsBar(
           .background(
             if (isSelected) {
               Brush.verticalGradient(
-                listOf(Color(0xFFB48628), Color(0xFF7B5714), Color(0xFF563B0A))
+                listOf(Color(0xFFC8962E), Color(0xFF8A6114), Color(0xFF563B0A))
               )
             } else {
               Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent))
@@ -129,8 +130,10 @@ fun PremiumPeriodTabsBar(
 }
 
 /**
- * Shared Premium Ranking View (Top 3 Royal Golden Throne Podium with Wings & Heraldic Lions + Rank 4+ Cards).
- * Strictly displays real data; shows an empty state when [entries] is empty.
+ * Shared Premium Ranking View:
+ * - Sharp unblurred Royal Golden Winged Throne (#1), roaring lions, teal shield (#2), and bronze shield (#3)
+ * - Populates strictly real in-app users' DPs, usernames, real level badges, and real scores (zero demo data)
+ * - Sleek dark-bronze gold-trimmed Rank 4+ rectangular cards displaying real user ID, VIP, and level badges
  */
 @Composable
 fun PremiumRankingContent(
@@ -156,371 +159,310 @@ fun PremiumRankingContent(
     RankingType.CP -> "💞"
   }
 
-  if (entries.isEmpty()) {
-    Box(
-      contentAlignment = Alignment.Center,
-      modifier = modifier
-        .fillMaxSize()
-        .padding(32.dp)
-    ) {
-      Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Icon(
-          imageVector = Icons.Default.EmojiEvents,
-          contentDescription = null,
-          tint = accentColor.copy(alpha = 0.7f),
-          modifier = Modifier.size(64.dp)
-        )
-        Spacer(modifier = Modifier.height(12.dp))
-        Text(
-          text = emptyTitle,
-          color = Color.White,
-          fontWeight = FontWeight.ExtraBold,
-          fontSize = 16.sp,
-          textAlign = TextAlign.Center
-        )
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-          text = emptyDescription,
-          color = Color(0xFFCBD5E1),
-          fontSize = 12.5.sp,
-          textAlign = TextAlign.Center
-        )
-      }
-    }
-    return
-  }
-
   val top1 = entries.getOrNull(0)
   val top2 = entries.getOrNull(1)
   val top3 = entries.getOrNull(2)
   val rest = entries.drop(3)
 
   LazyColumn(
-    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+    contentPadding = PaddingValues(bottom = 24.dp),
     verticalArrangement = Arrangement.spacedBy(8.dp),
     modifier = modifier
       .fillMaxSize()
       .testTag("premium_ranking_list")
   ) {
-    // ROYAL TOP 3 PODIUM (Center #1 Largest w/ Throne, Wings & Lions; Left #2 Silver/Gold; Right #3 Bronze/Gold)
+    // ALWAYS render the exact sharp ornate golden throne + lions + teal/bronze shields
     item(key = "royal_top3_podium") {
-      RoyalTopThreePodium(
+      RoyalThronePodiumScene(
         top1 = top1,
         top2 = top2,
         top3 = top3,
         rankingType = rankingType,
         config = config,
         categoryEmoji = categoryEmoji,
-        accentColor = accentColor,
         isRoom = isRoom,
         onEntryClick = onEntryClick
       )
     }
 
-    // RANK 4+ GOLD-BORDERED RECTANGULAR CARDS
-    items(rest, key = { "${rankingType.name}_${it.rank}_${it.entityId}" }) { entry ->
-      PremiumRankListCard(
-        entry = entry,
-        rankingType = rankingType,
-        config = config,
-        accentColor = accentColor,
-        categoryEmoji = categoryEmoji,
-        isRoom = isRoom,
-        onClick = { onEntryClick(entry) }
-      )
+    if (entries.isEmpty()) {
+      item(key = "ranking_empty_banner") {
+        Surface(
+          shape = RoundedCornerShape(12.dp),
+          color = Color(0xDD281607),
+          border = BorderStroke(
+            1.4.dp,
+            Brush.horizontalGradient(listOf(Color(0xFFFDE047), Color(0xFFB45309), Color(0xFFFDE047)))
+          ),
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 4.dp)
+        ) {
+          Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp)
+          ) {
+            Text(
+              text = emptyTitle,
+              color = accentColor,
+              fontWeight = FontWeight.ExtraBold,
+              fontSize = 14.sp,
+              textAlign = TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+              text = emptyDescription,
+              color = Color(0xFFE7D8B6),
+              fontSize = 12.sp,
+              textAlign = TextAlign.Center
+            )
+          }
+        }
+      }
+    } else {
+      // RANK 4+ GOLD-BORDERED RECTANGULAR CARDS (real users + IDs + VIP + Level + Score)
+      items(rest, key = { "${rankingType.name}_${it.rank}_${it.entityId}" }) { entry ->
+        Box(modifier = Modifier.padding(horizontal = 10.dp)) {
+          PremiumRankListCard(
+            entry = entry,
+            rankingType = rankingType,
+            config = config,
+            categoryEmoji = categoryEmoji,
+            isRoom = isRoom,
+            onClick = { onEntryClick(entry) }
+          )
+        }
+      }
     }
   }
 }
 
 @Composable
-private fun RoyalTopThreePodium(
+private fun RoyalThronePodiumScene(
   top1: PremiumRankDisplayEntry?,
   top2: PremiumRankDisplayEntry?,
   top3: PremiumRankDisplayEntry?,
   rankingType: RankingType,
   config: RankingSystemConfig,
   categoryEmoji: String,
-  accentColor: Color,
   isRoom: Boolean,
   onEntryClick: (PremiumRankDisplayEntry) -> Unit
 ) {
-  val infinite = rememberInfiniteTransition(label = "royal_podium_glow")
-  val glowAlpha by infinite.animateFloat(
-    initialValue = 0.25f,
-    targetValue = 0.55f,
-    animationSpec = infiniteRepeatable(tween(1800, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-    label = "glow_pulse"
-  )
-
-  Box(
+  BoxWithConstraints(
     modifier = Modifier
       .fillMaxWidth()
-      .padding(top = 2.dp, bottom = 10.dp, start = 4.dp, end = 4.dp)
+      .aspectRatio(THRONE_PODIUM_ASPECT_RATIO)
   ) {
-    // Optional Admin Podium Background Image
-    if (config.podiumBgUrl.isNotBlank()) {
-      AnimatedCosmeticImage(
-        mediaUrl = config.podiumBgUrl,
-        contentDescription = "Podium Background",
-        contentScale = ContentScale.Crop,
-        modifier = Modifier.matchParentSize()
+    val boxW = maxWidth
+    val boxH = maxHeight
+
+    // Exact sharp, demo-free golden throne + wings + roaring lions + teal/bronze shields
+    Image(
+      painter = painterResource(id = R.drawable.img_rankings_throne_empty),
+      contentDescription = "Royal Ranking Podium",
+      contentScale = ContentScale.FillBounds,
+      modifier = Modifier.fillMaxSize()
+    )
+
+    // ─── #1 TOP CENTER (Red-Velvet Golden Throne) ───
+    val r1W = boxW * 0.194f
+    val r1H = boxH * 0.150f
+    PodiumAvatarSlot(
+      entry = top1,
+      cx = 0.4989f,
+      cy = 0.278f,
+      slotW = r1W,
+      slotH = r1H,
+      boxW = boxW,
+      boxH = boxH,
+      bgColor = Color(0xFF2B2219),
+      testTag = "premium_podium_rank_1",
+      onEntryClick = onEntryClick
+    )
+
+    // #1 Real Name on red cushion
+    val r1TextW = boxW * 0.44f
+    Box(
+      contentAlignment = Alignment.Center,
+      modifier = Modifier
+        .width(r1TextW)
+        .offset(x = boxW * 0.50f - r1TextW / 2f, y = boxH * 0.415f)
+        .then(if (top1 != null) Modifier.clickable { onEntryClick(top1) } else Modifier)
+    ) {
+      Text(
+        text = top1?.title ?: "—",
+        color = Color.White,
+        fontWeight = FontWeight.ExtraBold,
+        fontSize = 13.5.sp,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        textAlign = TextAlign.Center,
+        style = TextStyle(
+          shadow = Shadow(color = Color(0xEE2B0303), offset = Offset(0f, 1.5f), blurRadius = 4f)
+        )
       )
     }
 
-    // Sweeping golden wings & heraldic lion crests behind #1 throne (Image 2)
-    Canvas(modifier = Modifier.matchParentSize()) {
-      val cx = size.width / 2f
-      if (config.glowEffectsEnabled) {
-        drawCircle(
-          brush = Brush.radialGradient(
-            colors = listOf(Color(0xFFFFD54F).copy(alpha = glowAlpha), Color.Transparent),
-            center = Offset(cx, size.height * 0.24f),
-            radius = size.minDimension * 0.65f
-          ),
-          radius = size.minDimension * 0.65f,
-          center = Offset(cx, size.height * 0.24f)
-        )
-      }
-      drawRoyalThroneWingsAndLions(centerX = cx, topY = size.height * 0.04f, spanWidth = size.width * 0.88f)
-    }
-
-    Column(
-      horizontalAlignment = Alignment.CenterHorizontally,
-      verticalArrangement = Arrangement.spacedBy(6.dp),
-      modifier = Modifier.fillMaxWidth()
-    ) {
-      // TOP 1 — Winged Red-Velvet Golden Royal Throne (Image 2)
-      top1?.let { entry ->
-        Column(
-          horizontalAlignment = Alignment.CenterHorizontally,
-          modifier = Modifier
-            .fillMaxWidth(0.72f)
-            .clickable { onEntryClick(entry) }
-            .testTag("premium_podium_rank_1")
-        ) {
-          Box(contentAlignment = Alignment.BottomCenter) {
-            // Red Velvet Royal Throne Cushion Base behind avatar
-            Box(
-              modifier = Modifier
-                .width(156.dp)
-                .height(64.dp)
-                .align(Alignment.BottomCenter)
-                .offset(y = 14.dp)
-                .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp, bottomStart = 18.dp, bottomEnd = 18.dp))
-                .background(
-                  Brush.verticalGradient(listOf(Color(0xFFB91C1C), Color(0xFF7F1D1D), Color(0xFF450A0A)))
-                )
-                .border(
-                  2.5.dp,
-                  Brush.linearGradient(listOf(Color(0xFFFFF59D), Color(0xFFF59E0B), Color(0xFFD97706))),
-                  RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp, bottomStart = 18.dp, bottomEnd = 18.dp)
-                )
-            )
-            // Gold Circular Throne Avatar Frame
-            Box(
-              contentAlignment = Alignment.Center,
-              modifier = Modifier
-                .size(106.dp)
-                .clip(CircleShape)
-                .background(
-                  Brush.sweepGradient(listOf(Color(0xFFFFF59D), Color(0xFFD97706), Color(0xFFFDE047), Color(0xFFB45309), Color(0xFFFFF59D)))
-                )
-                .border(3.dp, Color(0xFFFFF59D), CircleShape)
-                .padding(5.dp)
-            ) {
-              UserAvatar(
-                photoUrl = entry.avatarUrl,
-                frameUrl = config.top1FrameUrl.ifBlank { entry.frameUrl },
-                equippedFrameId = entry.equippedFrameId,
-                size = 94.dp,
-                onClick = { onEntryClick(entry) }
-              )
-            }
-            // Gold "1" Medallion at Bottom Rim
-            Box(
-              contentAlignment = Alignment.Center,
-              modifier = Modifier
-                .offset(y = 6.dp)
-                .size(28.dp)
-                .clip(CircleShape)
-                .background(Brush.verticalGradient(listOf(Color(0xFFFFF59D), Color(0xFFD97706))))
-                .border(1.5.dp, Color(0xFF451A03), CircleShape)
-            ) {
-              Text("1", color = Color(0xFF3E1B00), fontWeight = FontWeight.Black, fontSize = 14.sp)
-            }
-          }
-
-          Spacer(modifier = Modifier.height(14.dp))
-
-          Text(
-            text = entry.title,
-            color = Color.White,
-            fontWeight = FontWeight.ExtraBold,
-            fontSize = 14.5.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center
-          )
-
-          if (isRoom) {
-            Text(
-              text = "ID ${entry.numericId} • 👥${entry.liveParticipantCount}",
-              color = Color(0xFFFEF08A),
-              fontSize = 10.sp,
-              maxLines = 1
-            )
-          } else if (config.showLevelBadge) {
-            Spacer(modifier = Modifier.height(2.dp))
-            when (rankingType) {
-              RankingType.WEALTH -> WealthLevelBadge(level = entry.level, compact = true)
-              RankingType.CHARM -> CharmLevelBadge(level = entry.level, compact = true)
-              else -> LevelBadge(level = entry.level)
-            }
-          }
-
-          Spacer(modifier = Modifier.height(4.dp))
-          Surface(
-            shape = RoundedCornerShape(999.dp),
-            color = Color(0xDD5C0A0A),
-            border = BorderStroke(1.3.dp, Color(0xFFFFD54F))
-          ) {
-            Text(
-              text = "${formatScoreCompact(entry.score)} $categoryEmoji",
-              color = Color(0xFFFFF59D),
-              fontWeight = FontWeight.Black,
-              fontSize = 13.sp,
-              modifier = Modifier.padding(horizontal = 16.dp, vertical = 3.dp)
-            )
-          }
-        }
-      }
-
-      Spacer(modifier = Modifier.height(4.dp))
-
-      // TOP 2 (Left — Teal Gold Shield) & TOP 3 (Right — Burgundy/Bronze Gold Shield) (Image 2)
-      Row(
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    // #1 Real Level Badge (or Room ID) right below name
+    if (top1 != null) {
+      Box(
+        contentAlignment = Alignment.Center,
         modifier = Modifier
-          .fillMaxWidth()
-          .padding(horizontal = 4.dp)
+          .width(r1TextW)
+          .offset(x = boxW * 0.50f - r1TextW / 2f, y = boxH * 0.464f)
       ) {
-        Box(modifier = Modifier.weight(1f)) {
-          top2?.let {
-            Image2ShieldCard(
-              entry = it,
-              rank = 2,
-              rankingType = rankingType,
-              config = config,
-              categoryEmoji = categoryEmoji,
-              isRoom = isRoom,
-              shieldColors = listOf(Color(0xFF0F5060), Color(0xFF0A3744), Color(0xFF061E26)),
-              customFrameUrl = config.top2FrameUrl,
-              onClick = { onEntryClick(it) }
-            )
-          }
-        }
-        Box(modifier = Modifier.weight(1f)) {
-          top3?.let {
-            Image2ShieldCard(
-              entry = it,
-              rank = 3,
-              rankingType = rankingType,
-              config = config,
-              categoryEmoji = categoryEmoji,
-              isRoom = isRoom,
-              shieldColors = listOf(Color(0xFF6B2810), Color(0xFF471A0A), Color(0xFF280D04)),
-              customFrameUrl = config.top3FrameUrl,
-              onClick = { onEntryClick(it) }
-            )
+        if (isRoom) {
+          Text(
+            text = "ID ${top1.numericId} • 👥${top1.liveParticipantCount}",
+            color = Color(0xFFFFF59D),
+            fontWeight = FontWeight.Bold,
+            fontSize = 9.5.sp,
+            maxLines = 1
+          )
+        } else if (config.showLevelBadge) {
+          when (rankingType) {
+            RankingType.WEALTH -> WealthLevelBadge(level = top1.level, compact = true)
+            RankingType.CHARM -> CharmLevelBadge(level = top1.level, compact = true)
+            else -> LevelBadge(level = top1.level)
           }
         }
       }
     }
+
+    // #1 Real Score inside the blank dark crimson gold-rimmed pill
+    val p1W = boxW * 0.180f
+    val p1H = boxH * 0.048f
+    Box(
+      contentAlignment = Alignment.Center,
+      modifier = Modifier
+        .size(width = p1W, height = p1H)
+        .offset(x = boxW * 0.500f - p1W / 2f, y = boxH * 0.545f - p1H / 2f)
+    ) {
+      Text(
+        text = if (top1 != null) "${formatScoreCompact(top1.score)} $categoryEmoji" else "—",
+        color = Color(0xFFFFF59D),
+        fontWeight = FontWeight.Black,
+        fontSize = 11.5.sp,
+        maxLines = 1,
+        textAlign = TextAlign.Center
+      )
+    }
+
+    // ─── #2 LEFT (Teal-Gold Shield) ───
+    val shieldAvW = boxW * 0.164f
+    val shieldAvH = boxH * 0.123f
+    PodiumShieldContent(
+      entry = top2,
+      cx = 0.2640f,
+      avatarCy = 0.6751f,
+      slotW = shieldAvW,
+      slotH = shieldAvH,
+      boxW = boxW,
+      boxH = boxH,
+      avatarBg = Color(0xFF0A2A2D),
+      rankingType = rankingType,
+      config = config,
+      categoryEmoji = categoryEmoji,
+      isRoom = isRoom,
+      testTag = "premium_podium_rank_2",
+      onEntryClick = onEntryClick
+    )
+
+    // ─── #3 RIGHT (Bronze-Gold Shield) ───
+    PodiumShieldContent(
+      entry = top3,
+      cx = 0.7494f,
+      avatarCy = 0.6751f,
+      slotW = shieldAvW,
+      slotH = shieldAvH,
+      boxW = boxW,
+      boxH = boxH,
+      avatarBg = Color(0xFF2E170A),
+      rankingType = rankingType,
+      config = config,
+      categoryEmoji = categoryEmoji,
+      isRoom = isRoom,
+      testTag = "premium_podium_rank_3",
+      onEntryClick = onEntryClick
+    )
+
+    // Soft bottom feather strip so podium blends seamlessly into the hall background
+    Box(
+      modifier = Modifier
+        .fillMaxWidth()
+        .height(14.dp)
+        .align(Alignment.BottomCenter)
+        .background(
+          Brush.verticalGradient(
+            listOf(Color.Transparent, Color(0x88100802))
+          )
+        )
+    )
   }
 }
 
 @Composable
-private fun Image2ShieldCard(
-  entry: PremiumRankDisplayEntry,
-  rank: Int,
+private fun BoxScope.PodiumShieldContent(
+  entry: PremiumRankDisplayEntry?,
+  cx: Float,
+  avatarCy: Float,
+  slotW: Dp,
+  slotH: Dp,
+  boxW: Dp,
+  boxH: Dp,
+  avatarBg: Color,
   rankingType: RankingType,
   config: RankingSystemConfig,
   categoryEmoji: String,
   isRoom: Boolean,
-  shieldColors: List<Color>,
-  customFrameUrl: String,
-  onClick: () -> Unit
+  testTag: String,
+  onEntryClick: (PremiumRankDisplayEntry) -> Unit
 ) {
-  val goldBorder = Brush.linearGradient(listOf(Color(0xFFFFF59D), Color(0xFFD97706), Color(0xFFFDE047)))
-  Surface(
-    shape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp, bottomStart = 28.dp, bottomEnd = 28.dp),
-    color = Color.Transparent,
-    border = BorderStroke(2.2.dp, goldBorder),
-    shadowElevation = 6.dp,
-    modifier = Modifier
-      .fillMaxWidth()
-      .clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp, bottomStart = 28.dp, bottomEnd = 28.dp))
-      .background(Brush.verticalGradient(shieldColors))
-      .clickable(onClick = onClick)
-      .testTag("premium_podium_rank_$rank")
+  PodiumAvatarSlot(
+    entry = entry,
+    cx = cx,
+    cy = avatarCy,
+    slotW = slotW,
+    slotH = slotH,
+    boxW = boxW,
+    boxH = boxH,
+    bgColor = avatarBg,
+    testTag = testTag,
+    onEntryClick = onEntryClick
+  )
+
+  val panelW = boxW * 0.29f
+  val baseModifier = Modifier
+    .width(panelW)
+    .offset(x = boxW * cx - panelW / 2f, y = boxH * 0.790f)
+    .then(if (entry != null) Modifier.clickable { onEntryClick(entry) } else Modifier)
+
+  Column(
+    horizontalAlignment = Alignment.CenterHorizontally,
+    verticalArrangement = Arrangement.spacedBy(3.dp),
+    modifier = baseModifier
   ) {
-    Column(
-      horizontalAlignment = Alignment.CenterHorizontally,
-      modifier = Modifier
-        .fillMaxWidth()
-        .padding(horizontal = 8.dp, vertical = 12.dp)
-    ) {
-      Box(contentAlignment = Alignment.BottomCenter) {
-        Box(
-          contentAlignment = Alignment.Center,
-          modifier = Modifier
-            .size(72.dp)
-            .clip(CircleShape)
-            .background(goldBorder)
-            .padding(3.5.dp)
-        ) {
-          UserAvatar(
-            photoUrl = entry.avatarUrl,
-            frameUrl = customFrameUrl.ifBlank { entry.frameUrl },
-            equippedFrameId = entry.equippedFrameId,
-            size = 64.dp,
-            onClick = onClick
-          )
-        }
-        Box(
-          contentAlignment = Alignment.Center,
-          modifier = Modifier
-            .offset(y = 5.dp)
-            .size(24.dp)
-            .clip(CircleShape)
-            .background(Brush.verticalGradient(listOf(Color(0xFFFFF59D), Color(0xFFD97706))))
-            .border(1.2.dp, Color(0xFF3E1B00), CircleShape)
-        ) {
-          Text("$rank", color = Color(0xFF3E1B00), fontWeight = FontWeight.Black, fontSize = 12.sp)
-        }
-      }
-
-      Spacer(modifier = Modifier.height(10.dp))
-
-      Text(
-        text = entry.title,
-        color = Color.White,
-        fontWeight = FontWeight.ExtraBold,
-        fontSize = 12.5.sp,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        textAlign = TextAlign.Center
+    Text(
+      text = entry?.title ?: "—",
+      color = Color.White,
+      fontWeight = FontWeight.ExtraBold,
+      fontSize = 11.5.sp,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+      textAlign = TextAlign.Center,
+      style = TextStyle(
+        shadow = Shadow(color = Color(0xDD000000), offset = Offset(0f, 1.5f), blurRadius = 3f)
       )
+    )
 
-      Spacer(modifier = Modifier.height(3.dp))
-
+    if (entry != null) {
       if (isRoom) {
         Text(
-          text = "ID ${entry.numericId} • 👥${entry.liveParticipantCount}",
+          text = "ID ${entry.numericId}",
           color = Color(0xFFFEF08A),
-          fontSize = 9.sp,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis
+          fontWeight = FontWeight.Bold,
+          fontSize = 8.5.sp,
+          maxLines = 1
         )
       } else if (config.showLevelBadge) {
         when (rankingType) {
@@ -529,15 +471,61 @@ private fun Image2ShieldCard(
           else -> LevelBadge(level = entry.level)
         }
       }
+    }
 
-      Spacer(modifier = Modifier.height(5.dp))
+    Text(
+      text = if (entry != null) "${formatScoreCompact(entry.score)} $categoryEmoji" else "—",
+      color = Color(0xFFFFF59D),
+      fontWeight = FontWeight.Black,
+      fontSize = 11.sp,
+      maxLines = 1,
+      textAlign = TextAlign.Center
+    )
+  }
+}
 
-      Text(
-        text = "${formatScoreCompact(entry.score)} $categoryEmoji",
-        color = Color(0xFFFFF59D),
-        fontWeight = FontWeight.Black,
-        fontSize = 12.5.sp,
-        maxLines = 1
+@Composable
+private fun BoxScope.PodiumAvatarSlot(
+  entry: PremiumRankDisplayEntry?,
+  cx: Float,
+  cy: Float,
+  slotW: Dp,
+  slotH: Dp,
+  boxW: Dp,
+  boxH: Dp,
+  bgColor: Color,
+  testTag: String,
+  onEntryClick: (PremiumRankDisplayEntry) -> Unit
+) {
+  Box(
+    contentAlignment = Alignment.Center,
+    modifier = Modifier
+      .size(width = slotW, height = slotH)
+      .offset(
+        x = boxW * cx - slotW / 2f,
+        y = boxH * cy - slotH / 2f
+      )
+      .clip(OvalPortraitShape)
+      .background(bgColor)
+      .then(if (entry != null) Modifier.clickable { onEntryClick(entry) } else Modifier)
+      .testTag(testTag)
+  ) {
+    if (entry != null) {
+      LivoMediaImage(
+        model = entry.avatarUrl,
+        contentDescription = entry.title,
+        contentScale = ContentScale.Crop,
+        placeholderIcon = Icons.Default.Person,
+        modifier = Modifier
+          .fillMaxSize()
+          .clip(OvalPortraitShape)
+      )
+    } else {
+      Icon(
+        imageVector = Icons.Default.Person,
+        contentDescription = "Empty Rank Slot",
+        tint = Color(0x66FDE68A),
+        modifier = Modifier.size(slotW * 0.48f)
       )
     }
   }
@@ -548,24 +536,23 @@ private fun PremiumRankListCard(
   entry: PremiumRankDisplayEntry,
   rankingType: RankingType,
   config: RankingSystemConfig,
-  accentColor: Color,
   categoryEmoji: String,
   isRoom: Boolean,
   onClick: () -> Unit
 ) {
-  // Exact Image 2 Dark Bronze / Gold-Bordered Horizontal Card
+  // Exact Reference Image 1 Dark Bronze / Gold-Bordered Horizontal Card
   Surface(
-    shape = RoundedCornerShape(10.dp),
+    shape = RoundedCornerShape(8.dp),
     color = Color.Transparent,
     border = BorderStroke(
-      1.5.dp,
+      1.6.dp,
       Brush.horizontalGradient(listOf(Color(0xFFFDE047), Color(0xFFB45309), Color(0xFFFDE047)))
     ),
     modifier = Modifier
       .fillMaxWidth()
-      .clip(RoundedCornerShape(10.dp))
+      .clip(RoundedCornerShape(8.dp))
       .background(
-        Brush.verticalGradient(listOf(Color(0xEE36210C), Color(0xEE221407), Color(0xEE180D04)))
+        Brush.verticalGradient(listOf(Color(0xF038210C), Color(0xF0241508), Color(0xF0170C03)))
       )
       .clickable(onClick = onClick)
       .testTag("premium_rank_row_${entry.rank}")
@@ -578,26 +565,30 @@ private fun PremiumRankListCard(
       // Rank Number
       Text(
         text = "${entry.rank}",
-        color = Color(0xFFFEF08A),
+        color = Color(0xFFFFF59D),
         fontWeight = FontWeight.Black,
-        fontSize = 15.sp,
+        fontSize = 16.sp,
         textAlign = TextAlign.Center,
         modifier = Modifier.widthIn(min = 24.dp)
       )
 
+      // Circular Real DP (fallback to clean Person icon — zero letter badges)
       Box(
+        contentAlignment = Alignment.Center,
         modifier = Modifier
           .size(48.dp)
           .clip(CircleShape)
-          .border(1.5.dp, Color(0xFFFDE047), CircleShape)
+          .border(1.6.dp, Color(0xFFFDE047), CircleShape)
           .padding(2.dp)
+          .clip(CircleShape)
+          .background(Color(0xFF281608))
       ) {
-        UserAvatar(
-          photoUrl = entry.avatarUrl,
-          frameUrl = entry.frameUrl,
-          equippedFrameId = entry.equippedFrameId,
-          size = 44.dp,
-          onClick = onClick
+        LivoMediaImage(
+          model = entry.avatarUrl,
+          contentDescription = entry.title,
+          contentScale = ContentScale.Crop,
+          placeholderIcon = Icons.Default.Person,
+          modifier = Modifier.fillMaxSize().clip(CircleShape)
         )
       }
 
@@ -620,7 +611,7 @@ private fun PremiumRankListCard(
           if (isRoom) {
             Icon(Icons.Default.Groups, contentDescription = null, tint = Color(0xFFFEF08A), modifier = Modifier.size(13.dp))
             Text(
-              text = "${entry.liveParticipantCount} live • Room ${entry.numericId}",
+              text = "${entry.liveParticipantCount} live • ID ${entry.numericId}",
               color = Color(0xFFFDE68A),
               fontSize = 10.5.sp,
               maxLines = 1,
@@ -637,6 +628,15 @@ private fun PremiumRankListCard(
                 else -> LevelBadge(level = entry.level)
               }
             }
+            if (entry.numericId > 0L) {
+              Text(
+                text = "ID ${entry.numericId}",
+                color = Color(0xFFD6B98C),
+                fontSize = 9.5.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1
+              )
+            }
           }
         }
       }
@@ -646,7 +646,7 @@ private fun PremiumRankListCard(
           text = "${formatScoreCompact(entry.score)} $categoryEmoji",
           color = Color(0xFFFFE082),
           fontWeight = FontWeight.Black,
-          fontSize = 13.sp,
+          fontSize = 13.5.sp,
           maxLines = 1
         )
         if (entry.subtitle.isNotBlank()) {
@@ -660,72 +660,6 @@ private fun PremiumRankListCard(
       }
     }
   }
-}
-
-private fun DrawScope.drawRoyalThroneWingsAndLions(centerX: Float, topY: Float, spanWidth: Float) {
-  val gold = Color(0xFFFFD54F)
-  val amber = Color(0xFFF59E0B)
-  val wingSpan = spanWidth * 0.48f
-  val wingY = topY + 62f
-
-  // Sweeping Golden Wings (Left & Right) around Top 1 Throne
-  listOf(-1f, 1f).forEach { side ->
-    for (feather in 0 until 4) {
-      val fOffset = feather * 14f
-      val path = Path().apply {
-        moveTo(centerX + side * 44f, wingY + fOffset * 0.6f)
-        quadraticBezierTo(
-          centerX + side * (wingSpan * 0.62f),
-          wingY - 38f + fOffset * 1.1f,
-          centerX + side * (wingSpan - feather * 20f),
-          wingY - 10f + fOffset * 1.4f
-        )
-        quadraticBezierTo(
-          centerX + side * (wingSpan * 0.55f),
-          wingY + 14f + fOffset * 1.0f,
-          centerX + side * 46f,
-          wingY + 12f + fOffset * 0.7f
-        )
-        close()
-      }
-      drawPath(
-        path = path,
-        brush = Brush.horizontalGradient(
-          listOf(gold.copy(alpha = 0.55f - feather * 0.08f), amber.copy(alpha = 0.22f))
-        )
-      )
-      drawPath(
-        path = path,
-        color = gold.copy(alpha = 0.45f),
-        style = Stroke(width = 1.2f)
-      )
-    }
-
-    // Heraldic Golden Lion Crest silhouettes flanking the throne base
-    val lionX = centerX + side * (spanWidth * 0.31f)
-    val lionY = topY + 150f
-    drawCircle(color = amber.copy(alpha = 0.30f), radius = 17f, center = Offset(lionX, lionY))
-    drawCircle(color = gold.copy(alpha = 0.55f), radius = 10f, center = Offset(lionX, lionY))
-    drawRoundRect(
-      color = gold.copy(alpha = 0.35f),
-      topLeft = Offset(lionX - 8f, lionY + 10f),
-      size = Size(16f, 22f),
-      cornerRadius = CornerRadius(6f, 6f)
-    )
-  }
-
-  // Royal Golden Throne Arch framing Top 1
-  val archPath = Path().apply {
-    moveTo(centerX - 68f, topY + 135f)
-    lineTo(centerX - 62f, topY + 26f)
-    quadraticBezierTo(centerX, topY - 22f, centerX + 62f, topY + 26f)
-    lineTo(centerX + 68f, topY + 135f)
-  }
-  drawPath(
-    path = archPath,
-    color = gold.copy(alpha = 0.42f),
-    style = Stroke(width = 3.2f)
-  )
 }
 
 fun formatScoreCompact(score: Long): String = when {

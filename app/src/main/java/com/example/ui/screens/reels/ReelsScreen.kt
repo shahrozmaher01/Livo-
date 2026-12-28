@@ -291,7 +291,7 @@ fun ReelsScreen(
               .testTag("milo_notifications_button")
           ) {
             Image(
-              painter = painterResource(id = R.drawable.milo_btn_bell),
+              painter = painterResource(id = R.drawable.msg_btn_bell),
               contentDescription = "Notifications",
               contentScale = ContentScale.Fit,
               modifier = Modifier.size(46.dp)

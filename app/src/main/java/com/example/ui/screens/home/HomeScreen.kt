@@ -133,66 +133,28 @@ fun HomeScreen(
         contentPadding = PaddingValues(bottom = 24.dp),
         modifier = Modifier.fillMaxSize()
       ) {
-      // 1. Top Search Bar (compact mobile sizing)
-      item {
-        Column(
-          modifier = Modifier
-            .fillMaxWidth()
-            .statusBarsPadding()
-            .padding(horizontal = 14.dp, vertical = 4.dp)
-        ) {
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-              .fillMaxWidth()
-              .height(42.dp)
-              .clip(RoundedCornerShape(22.dp))
-              .background(themeState.elevatedCardColor)
-              .border(BorderStroke(1.dp, BorderSubtle), RoundedCornerShape(22.dp))
-              .clickable { onOpenSearch() }
-              .padding(horizontal = 14.dp)
-          ) {
-            Icon(
-              imageVector = Icons.Default.Search,
-              contentDescription = "Search",
-              tint = MaterialTheme.colorScheme.onSurfaceVariant,
-              modifier = Modifier.size(18.dp)
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-              text = "Search...",
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-              fontSize = 13.sp
-            )
-          }
-        }
-      }
-
-      // 2. Clean Brand Header + Room Shortcut Pill (My Room • Recent • Followed)
+      // 1. Clean Brand Header (logo icon only — search bar & MILO wordmark removed) + My Room Shortcut
       item {
         Row(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.SpaceBetween,
           modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 4.dp)
+            .statusBarsPadding()
+            .padding(horizontal = 14.dp, vertical = 6.dp)
         ) {
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.clickable { onOpenVipCenter() }
+          Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+              .size(48.dp)
+              .clip(CircleShape)
+              .clickable { onOpenVipCenter() }
+              .testTag("home_brand_logo_button")
           ) {
             LivoBrandLogo(
-              size = 40.dp,
+              size = 42.dp,
               showGlow = true,
               variant = com.example.ui.components.MiloLogoVariant.COMPACT
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-              text = "MILO",
-              color = Color(0xFFFFFFFF),
-              fontSize = 22.sp,
-              fontWeight = FontWeight.ExtraBold,
-              letterSpacing = 1.6.sp
             )
           }
 
@@ -277,13 +239,14 @@ fun HomeScreen(
         }
       }
 
-      // 4. Real-Time Ranking Widget Banner: Exact Image 4 purple/gold crowned frame + REAL #1 and #2 users (zero demo IDs)
+      // 4. Real-Time Ranking Widget Banner: Integrated inside Home layout with real #1 and #2 users
       item {
         Box(
           modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 10.dp, vertical = 4.dp)
-            .aspectRatio(3f)
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .aspectRatio(3.15f)
+            .clip(RoundedCornerShape(16.dp))
             .testTag("home_ranking_card")
             .clickable { onOpenRankings() }
         ) {
@@ -293,14 +256,13 @@ fun HomeScreen(
             contentScale = ContentScale.FillBounds,
             modifier = Modifier.fillMaxSize()
           )
-          // Left hit-target area already displays exact golden Trophy + "Ranking >" from Image 4 artwork.
-          // Right side overlays REAL #1 and #2 ranked users inside the clean masked royal purple interior.
+          // Overlay REAL #1 and #2 ranked users cleanly aligned inside the right royal purple window
           Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceEvenly,
             modifier = Modifier
               .fillMaxSize()
-              .padding(start = 136.dp, end = 24.dp, top = 26.dp, bottom = 18.dp)
+              .padding(start = 132.dp, end = 22.dp, top = 20.dp, bottom = 14.dp)
           ) {
             if (topRankedUsers.isEmpty()) {
               Text(
@@ -414,20 +376,20 @@ fun HomeScreen(
           horizontalArrangement = Arrangement.SpaceBetween,
           modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, top = 22.dp, bottom = 8.dp)
+            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp)
         ) {
           Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
             Icon(
               imageVector = Icons.Default.GraphicEq,
               contentDescription = null,
-              tint = GoldAccent,
+              tint = Color(0xFFFDE047),
               modifier = Modifier.size(18.dp)
             )
             Spacer(modifier = Modifier.width(6.dp))
             Text(
-              text = livoStr("home_live_rooms", "Live Voice Chat Rooms"),
+              text = livoStr("home_live_rooms", "Rooms"),
               color = MaterialTheme.colorScheme.onBackground,
-              fontWeight = FontWeight.Bold,
+              fontWeight = FontWeight.ExtraBold,
               fontSize = 16.sp,
               maxLines = 1,
               overflow = TextOverflow.Ellipsis
@@ -435,12 +397,12 @@ fun HomeScreen(
           }
           Spacer(modifier = Modifier.width(8.dp))
           Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = LivoViolet.copy(alpha = 0.22f),
-            border = BorderStroke(0.9.dp, LivoCyan.copy(alpha = 0.55f)),
+            shape = RoundedCornerShape(999.dp),
+            color = Color(0xFF2D0D57),
+            border = BorderStroke(1.dp, Color(0xFFFDE047).copy(alpha = 0.8f)),
             modifier = Modifier
               .minimumInteractiveComponentSize()
-              .clip(RoundedCornerShape(14.dp))
+              .clip(RoundedCornerShape(999.dp))
               .clickable(onClick = onOpenRoomsHub)
               .testTag("home_mine_rooms_button")
           ) {
@@ -452,14 +414,14 @@ fun HomeScreen(
               Icon(
                 imageVector = Icons.Default.MeetingRoom,
                 contentDescription = "Mine",
-                tint = LivoCyanLight,
+                tint = Color(0xFFFDE047),
                 modifier = Modifier.size(14.dp)
               )
               Text(
                 text = "Mine",
-                color = Color.White,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold
+                color = Color(0xFFFDE047),
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.ExtraBold
               )
             }
           }

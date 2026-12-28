@@ -128,14 +128,14 @@ internal fun VipStudioAssetsTabContent(
         val isGif = mime.contains("gif", ignoreCase = true) || url.lowercase().contains(".gif")
         val updated = current.copy(mediaUrl = url, mediaMimeType = mime, isAnimatedGif = isGif)
         val saveRes = assetsRepo.saveSingleAsset(updated)
-        if (targetType == VipStudioAssetType.VIP_BADGE) {
-          onSyncBadgeUrlToTier(url)
+        if (saveRes.isSuccess) {
+          if (targetType == VipStudioAssetType.VIP_BADGE) {
+            onSyncBadgeUrlToTier(url)
+          }
+          Toast.makeText(context, "VIP $vipLevel ${targetType.label} uploaded & verified", Toast.LENGTH_SHORT).show()
+        } else {
+          Toast.makeText(context, saveRes.exceptionOrNull()?.message ?: "Save failed", Toast.LENGTH_LONG).show()
         }
-        Toast.makeText(
-          context,
-          saveRes.fold({ "VIP $vipLevel ${targetType.label} uploaded & synced" }, { it.message ?: "Saved" }),
-          Toast.LENGTH_SHORT
-        ).show()
       }.onFailure { err ->
         Toast.makeText(context, err.message ?: "Upload failed", Toast.LENGTH_LONG).show()
       }
@@ -575,14 +575,24 @@ internal fun VipStudioSoundAndEffectsTabContent(
     uploadingType = target
     scope.launch {
       val res = assetsRepo.uploadAssetAudio(uri, vipLevel, target)
-      res.onSuccess { (url, fileName) ->
+      res.onSuccess { uploaded ->
         val curr = assetsRepo.assetFor(vipLevel, target)
-        val saveRes = assetsRepo.saveSingleAsset(curr.copy(audioUrl = url, audioFileName = fileName))
-        Toast.makeText(
-          context,
-          saveRes.fold({ "Uploaded audio for VIP $vipLevel ${target.label}" }, { it.message ?: "Saved" }),
-          Toast.LENGTH_SHORT
-        ).show()
+        val saveRes = assetsRepo.saveSingleAsset(
+          curr.copy(
+            audioUrl = uploaded.url,
+            audioFileName = uploaded.fileName,
+            audioDurationSec = uploaded.durationSec
+          )
+        )
+        if (saveRes.isSuccess) {
+          Toast.makeText(
+            context,
+            "Uploaded audio (${uploaded.durationSec}s) for VIP $vipLevel ${target.label}",
+            Toast.LENGTH_SHORT
+          ).show()
+        } else {
+          Toast.makeText(context, saveRes.exceptionOrNull()?.message ?: "Audio save failed", Toast.LENGTH_LONG).show()
+        }
       }.onFailure { err ->
         Toast.makeText(context, err.message ?: "Audio upload failed", Toast.LENGTH_LONG).show()
       }
@@ -600,7 +610,7 @@ internal fun VipStudioSoundAndEffectsTabContent(
       fontSize = 13.sp
     )
     Text(
-      text = "Upload MP3, WAV, M4A, or OGG per asset. Single-track guard prevents overlapping audio.",
+      text = "Upload MP3, WAV, AAC, M4A, or OGG per asset. Single-track guard prevents overlapping audio.",
       color = EnterpriseColors.TextMuted,
       fontSize = 10.sp
     )
@@ -628,8 +638,9 @@ internal fun VipStudioSoundAndEffectsTabContent(
               Icon(Icons.Default.Audiotrack, contentDescription = null, tint = if (cfg.hasAudio) Color(0xFF38BDF8) else EnterpriseColors.TextMuted, modifier = Modifier.size(20.dp))
               Column {
                 Text("${assetType.emoji} ${assetType.label} Audio", color = EnterpriseColors.TextMain, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                val durLabel = "${cfg.audioDurationSec / 60}:${(cfg.audioDurationSec % 60).toString().padStart(2, '0')}"
                 Text(
-                  text = if (cfg.hasAudio) cfg.audioFileName.ifBlank { "Uploaded audio ready" } else "No audio attached",
+                  text = if (cfg.hasAudio) "${cfg.audioFileName.ifBlank { "Uploaded audio" }} • $durLabel" else "No audio attached",
                   color = if (cfg.hasAudio) Color(0xFF4ADE80) else Color(0xFFFBBF24),
                   fontSize = 9.5.sp,
                   maxLines = 1,
@@ -664,7 +675,9 @@ internal fun VipStudioSoundAndEffectsTabContent(
             Button(
               onClick = {
                 activeAudioType = assetType
-                audioPickerLauncher.launch(arrayOf("audio/mpeg", "audio/wav", "audio/x-wav", "audio/mp4", "audio/ogg", "audio/*"))
+                audioPickerLauncher.launch(
+                  arrayOf("audio/mpeg", "audio/wav", "audio/x-wav", "audio/aac", "audio/x-aac", "audio/mp4", "audio/ogg", "audio/*")
+                )
               },
               enabled = !isUploading,
               colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7), contentColor = Color.White),

@@ -83,7 +83,7 @@ object LivoLanguageRegistry {
     "nav_reel" to "Reel",
     "nav_chat" to "Chat",
     "nav_me" to "Me",
-    "home_live_rooms" to "Live Voice Rooms",
+    "home_live_rooms" to "Rooms",
     "home_create_room" to "Create Room",
     "home_refreshing" to "Refreshing rooms...",
     "home_no_rooms" to "No Live Rooms Available",

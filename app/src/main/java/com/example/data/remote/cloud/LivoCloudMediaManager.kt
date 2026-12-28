@@ -107,7 +107,7 @@ class LivoCloudMediaManager(
         val assetId = mediaUrl.removePrefix("livo-media://").trim()
         if (assetId.isBlank()) return@withContext null
         val dir = File(context.cacheDir, "livo_media").apply { mkdirs() }
-        val exts = listOf("gif", "webp", "png", "jpg", "mp4")
+        val exts = listOf("gif", "webp", "png", "jpg", "mp4", "mp3", "wav", "m4a", "aac", "ogg")
         for (ext in exts) {
           val f = File(dir, "$assetId.$ext")
           if (f.exists() && f.length() > 0L) return@withContext f
@@ -132,7 +132,13 @@ class LivoCloudMediaManager(
           val assetType = assetSnap.getString("mediaType").orEmpty()
           val assetMime = assetSnap.getString("mimeType").orEmpty().lowercase()
           val resolvedExt = when {
-            assetType.equals("AUDIO", ignoreCase = true) -> assetMime.substringAfterLast('/', "mp3").ifBlank { "mp3" }
+            assetType.equals("AUDIO", ignoreCase = true) -> when {
+              assetMime.contains("wav") -> "wav"
+              assetMime.contains("ogg") -> "ogg"
+              assetMime.contains("aac") -> "aac"
+              assetMime.contains("m4a") || assetMime.contains("mp4") -> "m4a"
+              else -> "mp3"
+            }
             assetType.equals("VIDEO", ignoreCase = true) -> "mp4"
             assetMime == "image/gif" -> "gif"
             assetMime == "image/webp" -> "webp"

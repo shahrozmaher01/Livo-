@@ -3,29 +3,39 @@ package com.example.data.repository
 import android.content.Context
 import android.content.SharedPreferences
 import android.media.AudioAttributes
+import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.util.Base64
 import android.util.Log
 import com.example.R
 import com.example.data.remote.cloud.FirestoreAuthManager
+import com.example.data.remote.cloud.LivoCloudMediaManager
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.storage.FirebaseStorage
 import com.google.firebase.storage.StorageMetadata
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * The 8 independent customizable VIP assets per level (VIP 1..VIP 7).
@@ -230,9 +240,22 @@ data class VipStudioAssetConfig(
 }
 
 /**
- * Singleton audio preview engine enforcing zero overlapping/duplicate playback across the VIP Studio.
+ * Verified metadata returned after uploading an audio track for a VIP asset slot.
+ */
+data class UploadedVipAudio(
+  val url: String,
+  val fileName: String,
+  val mimeType: String,
+  val durationSec: Int
+)
+
+/**
+ * Singleton audio preview & room entry audio engine enforcing zero overlapping/duplicate playback.
+ * Supports HTTP(S) Firebase Storage URLs and permanent `livo-media://` Firestore cloud assets.
  */
 object VipAudioPreviewPlayer {
+  private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+  private val requestToken = AtomicLong(0L)
   private var player: MediaPlayer? = null
   private val _playingKey = MutableStateFlow<String?>(null)
   val playingKey: StateFlow<String?> = _playingKey.asStateFlow()
@@ -255,39 +278,72 @@ object VipAudioPreviewPlayer {
       return
     }
     stop()
-    runCatching {
-      val mp = MediaPlayer().apply {
-        setAudioAttributes(
-          AudioAttributes.Builder()
-            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-            .setUsage(AudioAttributes.USAGE_MEDIA)
-            .build()
-        )
-        setVolume(volume.coerceIn(0f, 1f), volume.coerceIn(0f, 1f))
-        isLooping = loop
-        setDataSource(context, Uri.parse(cleanUrl))
-        setOnPreparedListener {
-          _playingKey.value = key
-          it.start()
+    val myToken = requestToken.incrementAndGet()
+    val appContext = context.applicationContext ?: context
+    scope.launch {
+      try {
+        val localFilePath: String? = if (cleanUrl.startsWith("livo-media://", ignoreCase = true)) {
+          val resolved = LivoCloudMediaManager.resolveCachedOrDownloadMediaFile(appContext, cleanUrl)
+          if (resolved == null || !resolved.exists() || resolved.length() <= 0L) {
+            if (requestToken.get() == myToken) {
+              onError("Uploaded audio could not be retrieved from cloud storage.")
+            }
+            return@launch
+          }
+          resolved.absolutePath
+        } else {
+          null
         }
-        setOnCompletionListener {
-          if (!isLooping) stop()
+        if (requestToken.get() != myToken) return@launch
+
+        val mp = MediaPlayer().apply {
+          setAudioAttributes(
+            AudioAttributes.Builder()
+              .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+              .setUsage(AudioAttributes.USAGE_MEDIA)
+              .build()
+          )
+          setVolume(volume.coerceIn(0f, 1f), volume.coerceIn(0f, 1f))
+          isLooping = loop
+          if (localFilePath != null) {
+            setDataSource(localFilePath)
+          } else {
+            setDataSource(appContext, Uri.parse(cleanUrl))
+          }
+          setOnPreparedListener {
+            if (requestToken.get() != myToken) {
+              runCatching { it.release() }
+              return@setOnPreparedListener
+            }
+            _playingKey.value = key
+            it.start()
+          }
+          setOnCompletionListener {
+            if (requestToken.get() == myToken && !isLooping) stop()
+          }
+          setOnErrorListener { _, _, _ ->
+            if (requestToken.get() == myToken) {
+              stop()
+              onError("Unable to play uploaded audio.")
+            }
+            true
+          }
+          prepareAsync()
         }
-        setOnErrorListener { _, _, _ ->
+        player = mp
+      } catch (e: CancellationException) {
+        throw e
+      } catch (err: Exception) {
+        if (requestToken.get() == myToken) {
           stop()
-          onError("Unable to play uploaded audio.")
-          true
+          onError(err.message ?: "Audio playback failed.")
         }
-        prepareAsync()
       }
-      player = mp
-    }.onFailure { err ->
-      stop()
-      onError(err.message ?: "Audio playback failed.")
     }
   }
 
   fun stop() {
+    requestToken.incrementAndGet()
     runCatching {
       player?.let {
         if (it.isPlaying) it.stop()
@@ -311,6 +367,8 @@ class VipStudioAssetsRepository private constructor(private val context: Context
     private const val COLLECTION = "vip_level_assets"
     private const val MAX_MEDIA_BYTES = 18L * 1024L * 1024L
     private const val MAX_AUDIO_BYTES = 12L * 1024L * 1024L
+    private const val CHUNK_RAW_BYTES = 420 * 1024
+    private const val MAX_CHUNKS = 45
 
     @Volatile
     private var instance: VipStudioAssetsRepository? = null
@@ -403,7 +461,9 @@ class VipStudioAssetsRepository private constructor(private val context: Context
     assetsForLevel(level)[type] ?: VipStudioAssetConfig.defaultFor(level, type)
 
   /**
-   * Uploads PNG, WebP, GIF, or MP4 directly to permanent Firebase Storage under `vip_assets/vip_{level}/{type}`.
+   * Uploads PNG, WebP, GIF, or MP4 permanently to Firebase Storage (3-segment rule-compliant path)
+   * with object verification, and automatically falls back to permanent chunked Firestore cloud
+   * storage (`livo-media://`) if the Storage bucket is unavailable.
    */
   suspend fun uploadAssetMedia(
     uri: Uri,
@@ -411,33 +471,38 @@ class VipStudioAssetsRepository private constructor(private val context: Context
     type: VipStudioAssetType
   ): Result<Pair<String, String>> = withContext(Dispatchers.IO) {
     try {
-      if (!FirestoreAuthManager.isFirebaseInitialized(context) ||
-        runCatching { FirebaseAuth.getInstance().currentUser?.uid }.getOrNull().isNullOrBlank()
-      ) {
+      val uid = runCatching { FirebaseAuth.getInstance().currentUser?.uid }.getOrNull()
+      if (!FirestoreAuthManager.isFirebaseInitialized(context) || uid.isNullOrBlank()) {
         return@withContext Result.failure(IllegalStateException("Sign in to Firebase to upload permanent VIP assets."))
       }
       val resolver = context.contentResolver
-      val mime = resolver.getType(uri).orEmpty().ifBlank { "image/png" }
+      val rawMime = resolver.getType(uri).orEmpty().lowercase()
       val fileName = resolveFileName(uri).lowercase()
-      val ext = when {
-        mime.contains("gif") || fileName.endsWith(".gif") -> "gif"
-        mime.contains("webp") || fileName.endsWith(".webp") -> "webp"
-        mime.contains("mp4") || fileName.endsWith(".mp4") -> "mp4"
-        mime.contains("jpeg") || mime.contains("jpg") || fileName.endsWith(".jpg") -> "jpg"
-        else -> "png"
+      val (ext, normalizedMime) = when {
+        rawMime.contains("gif") || fileName.endsWith(".gif") -> "gif" to "image/gif"
+        rawMime.contains("webp") || fileName.endsWith(".webp") -> "webp" to "image/webp"
+        rawMime.contains("mp4") || fileName.endsWith(".mp4") -> "mp4" to "video/mp4"
+        rawMime.contains("jpeg") || rawMime.contains("jpg") || fileName.endsWith(".jpg") || fileName.endsWith(".jpeg") -> "jpg" to "image/jpeg"
+        else -> "png" to "image/png"
       }
+      val mediaType = if (ext == "mp4") "VIDEO" else "IMAGE"
       val rawBytes = resolver.openInputStream(uri)?.use { it.readBytes() }
         ?: return@withContext Result.failure(IllegalStateException("Could not read selected file."))
       if (rawBytes.isEmpty()) return@withContext Result.failure(IllegalArgumentException("Selected file is empty."))
       if (rawBytes.size > MAX_MEDIA_BYTES) {
         return@withContext Result.failure(IllegalArgumentException("Asset exceeds 18 MB limit."))
       }
-      val path = "vip_assets/vip_$vipLevel/${type.key}/${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}.$ext"
-      val ref = FirebaseStorage.getInstance().reference.child(path)
-      val meta = StorageMetadata.Builder().setContentType(mime).build()
-      ref.putBytes(rawBytes, meta).await()
-      val url = ref.downloadUrl.await().toString()
-      Result.success(url to mime)
+      val assetId = "vip_l${vipLevel}_${type.key}_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}"
+      val permanentUrl = uploadAndVerifyCloudBytes(
+        uid = uid,
+        assetId = assetId,
+        ext = ext,
+        mimeType = normalizedMime,
+        mediaType = mediaType,
+        bytes = rawBytes,
+        durationSec = 0
+      ).getOrElse { return@withContext Result.failure(it) }
+      Result.success(permanentUrl to normalizedMime)
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
@@ -447,27 +512,29 @@ class VipStudioAssetsRepository private constructor(private val context: Context
   }
 
   /**
-   * Uploads MP3, WAV, M4A, or OGG audio directly to permanent Firebase Storage.
+   * Uploads MP3, WAV, AAC, M4A, or OGG audio permanently to cloud storage, verifies object existence,
+   * and returns the real audio playback duration extracted from the media header.
    */
   suspend fun uploadAssetAudio(
     uri: Uri,
     vipLevel: Int,
     type: VipStudioAssetType
-  ): Result<Pair<String, String>> = withContext(Dispatchers.IO) {
+  ): Result<UploadedVipAudio> = withContext(Dispatchers.IO) {
     try {
-      if (!FirestoreAuthManager.isFirebaseInitialized(context) ||
-        runCatching { FirebaseAuth.getInstance().currentUser?.uid }.getOrNull().isNullOrBlank()
-      ) {
+      val uid = runCatching { FirebaseAuth.getInstance().currentUser?.uid }.getOrNull()
+      if (!FirestoreAuthManager.isFirebaseInitialized(context) || uid.isNullOrBlank()) {
         return@withContext Result.failure(IllegalStateException("Sign in to Firebase to upload VIP audio."))
       }
       val resolver = context.contentResolver
-      val mime = resolver.getType(uri).orEmpty().ifBlank { "audio/mpeg" }
+      val rawMime = resolver.getType(uri).orEmpty().lowercase()
       val displayName = resolveFileName(uri).ifBlank { "vip_${vipLevel}_${type.key}.mp3" }
-      val ext = when {
-        mime.contains("wav") || displayName.lowercase().endsWith(".wav") -> "wav"
-        mime.contains("ogg") || displayName.lowercase().endsWith(".ogg") -> "ogg"
-        mime.contains("m4a") || mime.contains("mp4") || displayName.lowercase().endsWith(".m4a") -> "m4a"
-        else -> "mp3"
+      val lowerName = displayName.lowercase()
+      val (ext, normalizedMime) = when {
+        rawMime.contains("wav") || lowerName.endsWith(".wav") -> "wav" to "audio/wav"
+        rawMime.contains("ogg") || lowerName.endsWith(".ogg") -> "ogg" to "audio/ogg"
+        rawMime.contains("aac") || lowerName.endsWith(".aac") -> "aac" to "audio/aac"
+        rawMime.contains("m4a") || rawMime.contains("mp4") || lowerName.endsWith(".m4a") -> "m4a" to "audio/mp4"
+        else -> "mp3" to "audio/mpeg"
       }
       val rawBytes = resolver.openInputStream(uri)?.use { it.readBytes() }
         ?: return@withContext Result.failure(IllegalStateException("Could not read selected audio file."))
@@ -475,12 +542,18 @@ class VipStudioAssetsRepository private constructor(private val context: Context
       if (rawBytes.size > MAX_AUDIO_BYTES) {
         return@withContext Result.failure(IllegalArgumentException("Audio exceeds 12 MB limit."))
       }
-      val path = "vip_assets/vip_$vipLevel/${type.key}/audio_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}.$ext"
-      val ref = FirebaseStorage.getInstance().reference.child(path)
-      val meta = StorageMetadata.Builder().setContentType(mime).build()
-      ref.putBytes(rawBytes, meta).await()
-      val url = ref.downloadUrl.await().toString()
-      Result.success(url to displayName)
+      val durationSec = extractAudioDurationSec(rawBytes, ext)
+      val assetId = "vip_aud_l${vipLevel}_${type.key}_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}"
+      val permanentUrl = uploadAndVerifyCloudBytes(
+        uid = uid,
+        assetId = assetId,
+        ext = ext,
+        mimeType = normalizedMime,
+        mediaType = "AUDIO",
+        bytes = rawBytes,
+        durationSec = durationSec
+      ).getOrElse { return@withContext Result.failure(it) }
+      Result.success(UploadedVipAudio(permanentUrl, displayName, normalizedMime, durationSec))
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
@@ -490,29 +563,161 @@ class VipStudioAssetsRepository private constructor(private val context: Context
   }
 
   /**
+   * 1) Attempts Firebase Storage using a valid 3-segment path (`assets/{uid}/{assetId}.{ext}`),
+   *    verifying both object metadata existence and download URL.
+   * 2) Falls back to permanent Firestore chunked storage (`media_assets/{assetId}/chunks/{i}`),
+   *    verifying the document reads back `status == "READY"` before returning `livo-media://{assetId}`.
+   * Never returns a temporary device URI or fake success.
+   */
+  private suspend fun uploadAndVerifyCloudBytes(
+    uid: String,
+    assetId: String,
+    ext: String,
+    mimeType: String,
+    mediaType: String,
+    bytes: ByteArray,
+    durationSec: Int
+  ): Result<String> {
+    var storageError: String? = null
+    val storageUrl = runCatching {
+      val path = "vip_assets/$uid/$assetId.$ext"
+      val ref = FirebaseStorage.getInstance().reference.child(path)
+      val meta = StorageMetadata.Builder().setContentType(mimeType).build()
+      ref.putBytes(bytes, meta).await()
+      // Verify the object truly exists in the bucket before obtaining its download URL
+      val verifiedMeta = ref.metadata.await()
+      if (verifiedMeta.sizeBytes <= 0L) {
+        throw IllegalStateException("Uploaded file size verified as 0 bytes.")
+      }
+      ref.downloadUrl.await().toString()
+    }.onFailure { err ->
+      storageError = err.message
+      Log.w(TAG, "Firebase Storage upload failed (${pathOrHint(ext)}): ${err.message}; trying Firestore cloud storage.")
+    }.getOrNull()
+
+    if (!storageUrl.isNullOrBlank()) {
+      seedLocalMediaCache(assetId, ext, bytes)
+      return Result.success(storageUrl)
+    }
+
+    val fs = firestoreOrNull()
+      ?: return Result.failure(IllegalStateException("Cloud upload failed: ${storageError ?: "Database unavailable"}"))
+
+    return try {
+      val totalChunks = ((bytes.size + CHUNK_RAW_BYTES - 1) / CHUNK_RAW_BYTES).coerceAtLeast(1)
+      if (totalChunks > MAX_CHUNKS) {
+        return Result.failure(IllegalArgumentException("File exceeds cloud upload limit ($totalChunks/$MAX_CHUNKS chunks)."))
+      }
+      val assetRef = fs.collection("media_assets").document(assetId)
+      assetRef.set(
+        mapOf(
+          "assetId" to assetId,
+          "ownerId" to uid,
+          "mediaType" to mediaType,
+          "mimeType" to mimeType,
+          "totalChunks" to totalChunks,
+          "totalBytes" to bytes.size.toLong(),
+          "durationSec" to durationSec,
+          "thumbnailBase64" to "",
+          "status" to "UPLOADING",
+          "createdAt" to FieldValue.serverTimestamp(),
+          "updatedAt" to FieldValue.serverTimestamp()
+        )
+      ).await()
+
+      for (chunkIndex in 0 until totalChunks) {
+        val start = chunkIndex * CHUNK_RAW_BYTES
+        val end = minOf(bytes.size, start + CHUNK_RAW_BYTES)
+        val encoded = Base64.encodeToString(bytes.copyOfRange(start, end), Base64.NO_WRAP)
+        assetRef.collection("chunks").document(chunkIndex.toString())
+          .set(
+            mapOf(
+              "assetId" to assetId,
+              "index" to chunkIndex,
+              "data" to encoded
+            )
+          ).await()
+      }
+
+      assetRef.update(
+        mapOf(
+          "status" to "READY",
+          "updatedAt" to FieldValue.serverTimestamp()
+        )
+      ).await()
+
+      // Verify uploaded record actually exists and is marked READY before returning success
+      val verifySnap = assetRef.get().await()
+      if (!verifySnap.exists() || verifySnap.getString("status") != "READY") {
+        return Result.failure(IllegalStateException("Cloud upload verification failed. Please retry."))
+      }
+
+      seedLocalMediaCache(assetId, ext, bytes)
+      Result.success("livo-media://$assetId")
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      Log.e(TAG, "Firestore chunked cloud upload failed: ${e.message}", e)
+      Result.failure(
+        IllegalStateException(
+          "Upload failed: ${e.message ?: storageError ?: "Unable to persist asset to cloud storage."}"
+        )
+      )
+    }
+  }
+
+  private fun pathOrHint(ext: String): String = "vip_assets.$ext"
+
+  private fun seedLocalMediaCache(assetId: String, ext: String, bytes: ByteArray) {
+    runCatching {
+      val dir = File(context.cacheDir, "livo_media").apply { mkdirs() }
+      val target = File(dir, "$assetId.$ext")
+      FileOutputStream(target).use { it.write(bytes) }
+    }
+  }
+
+  private fun extractAudioDurationSec(bytes: ByteArray, ext: String): Int {
+    val tmp = File(context.cacheDir, "vip_aud_probe_${System.currentTimeMillis()}.$ext")
+    return try {
+      FileOutputStream(tmp).use { it.write(bytes) }
+      val mmr = MediaMetadataRetriever()
+      mmr.setDataSource(tmp.absolutePath)
+      val ms = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+      runCatching { mmr.release() }
+      if (ms > 0L) ((ms + 500L) / 1000L).toInt().coerceIn(1, 600) else 4
+    } catch (_: Exception) {
+      4
+    } finally {
+      runCatching { tmp.delete() }
+    }
+  }
+
+  /**
    * Saves a single asset slot independently for [vipLevel] without touching any other VIP level.
+   * Only commits the local cache after verifying cloud save when Firebase is active.
    */
   suspend fun saveSingleAsset(config: VipStudioAssetConfig): Result<VipStudioAssetConfig> = withContext(Dispatchers.IO) {
     val level = config.vipLevel.coerceIn(1, 7)
     val stamped = config.copy(updatedAt = System.currentTimeMillis())
-    val levelMap = assetsForLevel(level).toMutableMap()
-    levelMap[stamped.type] = stamped
-    persistCache(level, levelMap)
-    _allAssets.value = _allAssets.value.toMutableMap().apply { put(level, levelMap) }
 
     val db = firestoreOrNull()
     if (db != null) {
       runCatching {
         val payload = mapOf(
           "level" to level,
-          "updatedAt" to System.currentTimeMillis(),
+          "updatedAt" to stamped.updatedAt,
           "assets" to mapOf(stamped.type.key to stamped.toMap())
         )
         db.collection(COLLECTION).document("vip_$level").set(payload, SetOptions.merge()).await()
       }.onFailure { err ->
-        return@withContext Result.failure(IllegalStateException("Saved locally; cloud sync failed: ${err.message}"))
+        return@withContext Result.failure(IllegalStateException("Cloud sync failed: ${err.message}"))
       }
     }
+
+    val levelMap = assetsForLevel(level).toMutableMap()
+    levelMap[stamped.type] = stamped
+    persistCache(level, levelMap)
+    _allAssets.value = _allAssets.value.toMutableMap().apply { put(level, levelMap) }
     Result.success(stamped)
   }
 
@@ -521,8 +726,6 @@ class VipStudioAssetsRepository private constructor(private val context: Context
       val safeLevel = level.coerceIn(1, 7)
       val now = System.currentTimeMillis()
       val stampedMap = map.mapValues { (_, v) -> v.copy(vipLevel = safeLevel, updatedAt = now) }
-      persistCache(safeLevel, stampedMap)
-      _allAssets.value = _allAssets.value.toMutableMap().apply { put(safeLevel, stampedMap) }
 
       val db = firestoreOrNull()
       if (db != null) {
@@ -537,6 +740,9 @@ class VipStudioAssetsRepository private constructor(private val context: Context
           return@withContext Result.failure(IllegalStateException("Cloud sync failed: ${err.message}"))
         }
       }
+
+      persistCache(safeLevel, stampedMap)
+      _allAssets.value = _allAssets.value.toMutableMap().apply { put(safeLevel, stampedMap) }
       Result.success(Unit)
     }
 

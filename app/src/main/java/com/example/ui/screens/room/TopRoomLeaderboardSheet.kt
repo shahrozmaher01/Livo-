@@ -149,7 +149,7 @@ fun TopRoomLeaderboardDialog(
         .testTag("top_room_leaderboard_dialog")
     ) {
       Image(
-        painter = painterResource(id = R.drawable.bg_ranking_golden_hall),
+        painter = painterResource(id = R.drawable.img_rankings_hall_bg),
         contentDescription = null,
         contentScale = ContentScale.Crop,
         modifier = Modifier.fillMaxSize()
@@ -159,7 +159,7 @@ fun TopRoomLeaderboardDialog(
           .fillMaxSize()
           .background(
             Brush.verticalGradient(
-              listOf(Color(0x661B0F02), Color(0x33100802), Color(0xB30C0602), Color(0xE00A0501))
+              listOf(Color(0x331B0F02), Color.Transparent, Color(0x770C0602), Color(0xCC0A0501))
             )
           )
       )

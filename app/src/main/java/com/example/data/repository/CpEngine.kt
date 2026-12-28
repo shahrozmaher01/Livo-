@@ -214,7 +214,7 @@ class CpEngine(
       val style = CpCatalog.styleFor(levelAfter)
       val notif = NotificationEntity(
         userId = receiver.id,
-        title = if (levelAfter >= CpCatalog.MAX_LEVEL) "💎 Immortal Love CP (Lv.10) Reached!" else "CP Level Up: ${style.title} (Lv.$levelAfter)!",
+        title = if (levelAfter >= CpCatalog.MAX_LEVEL) "💖 Torrid Love CP (Lv.3) Reached!" else "CP Level Up: ${style.title} (Lv.$levelAfter)!",
         content = "You reached CP Level $levelAfter (${style.title}) with ${String.format("%,d", newTotalCp)} Intimacy!",
         type = "SYSTEM"
       )

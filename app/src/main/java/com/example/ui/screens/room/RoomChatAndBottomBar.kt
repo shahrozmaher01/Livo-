@@ -706,85 +706,104 @@ fun RoomBottomControlBar(
       onDismiss = { showEmojiTray = false }
     )
 
-    // Bottom Control Row (Mic, Speaker, Multiline Chat Input + Send, Gift, Games)
+    // Bottom Control Row (Royal Crowned Mic, Speaker, "Say some..." Chat Pill + Send, Gift, Games)
     Row(
       verticalAlignment = Alignment.Bottom,
-      horizontalArrangement = Arrangement.spacedBy(4.dp),
+      horizontalArrangement = Arrangement.spacedBy(2.dp),
       modifier = Modifier
         .fillMaxWidth()
-        .padding(horizontal = 6.dp, vertical = 6.dp)
+        .padding(start = 4.dp, end = 4.dp, top = 2.dp, bottom = 6.dp)
     ) {
-      // Mic Toggle (compact 38dp visual inside 48dp accessible touch target)
-      IconButton(
-        onClick = onToggleMic,
+      // Royal Crowned Mic Toggle (muted shows slash line; unmuted shows clean mic with NO line!)
+      Box(
+        contentAlignment = Alignment.Center,
         modifier = Modifier
-          .size(48.dp)
+          .size(width = 56.dp, height = 64.dp)
+          .clip(RoundedCornerShape(16.dp))
+          .clickable(onClick = onToggleMic)
           .testTag("room_mic_button")
       ) {
-        Box(
-          contentAlignment = Alignment.Center,
-          modifier = Modifier
-            .size(38.dp)
-            .clip(CircleShape)
-            .background(if (isMuted) DarkSurfaceElevated else SpeakingGreen)
-        ) {
-          Icon(
-            imageVector = if (isMuted) Icons.Default.MicOff else Icons.Default.Mic,
-            contentDescription = if (isMuted) "Unmute Mic" else "Mute Mic",
-            tint = Color.White,
-            modifier = Modifier.size(18.dp)
+        Image(
+          painter = painterResource(id = R.drawable.ic_room_royal_circle_btn),
+          contentDescription = null,
+          contentScale = ContentScale.Fit,
+          modifier = Modifier.fillMaxSize()
+        )
+        // Subtle green live aura when unmuted
+        if (!isMuted) {
+          Box(
+            modifier = Modifier
+              .offset(y = 5.dp)
+              .size(28.dp)
+              .clip(CircleShape)
+              .background(SpeakingGreen.copy(alpha = 0.28f))
           )
         }
+        Icon(
+          imageVector = if (isMuted) Icons.Default.MicOff else Icons.Default.Mic,
+          contentDescription = if (isMuted) "Unmute Mic" else "Mute Mic",
+          tint = if (isMuted) Color(0xFFF3E8FF) else Color(0xFF86EFAC),
+          modifier = Modifier
+            .offset(y = 5.dp)
+            .size(19.dp)
+        )
       }
 
-      // Speaker Mute Toggle (compact 38dp visual inside 48dp accessible touch target)
-      IconButton(
-        onClick = onToggleSpeakerMute,
+      // Royal Crowned Speaker Mute Toggle
+      Box(
+        contentAlignment = Alignment.Center,
         modifier = Modifier
-          .size(48.dp)
+          .size(width = 56.dp, height = 64.dp)
+          .clip(RoundedCornerShape(16.dp))
+          .clickable(onClick = onToggleSpeakerMute)
           .testTag("room_speaker_button")
       ) {
-        Box(
-          contentAlignment = Alignment.Center,
+        Image(
+          painter = painterResource(id = R.drawable.ic_room_royal_circle_btn),
+          contentDescription = null,
+          contentScale = ContentScale.Fit,
+          modifier = Modifier.fillMaxSize()
+        )
+        Icon(
+          imageVector = if (isSpeakerMuted) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
+          contentDescription = if (isSpeakerMuted) "Unmute Speaker" else "Mute Speaker",
+          tint = if (isSpeakerMuted) Color(0xFFFDA4AF) else Color(0xFFF3E8FF),
           modifier = Modifier
-            .size(38.dp)
-            .clip(CircleShape)
-            .background(if (isSpeakerMuted) LivoRose.copy(alpha = 0.85f) else DarkSurfaceElevated)
-        ) {
-          Icon(
-            imageVector = if (isSpeakerMuted) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
-            contentDescription = if (isSpeakerMuted) "Unmute Speaker" else "Mute Speaker",
-            tint = Color.White,
-            modifier = Modifier.size(18.dp)
-          )
-        }
+            .offset(y = 5.dp)
+            .size(19.dp)
+        )
       }
 
-      // Multiline Auto-Growing Chat Input (1 -> 4 lines, scrolls inside after 4 lines, zero vertical clipping)
-      Surface(
-        shape = RoundedCornerShape(22.dp),
-        color = if (canChat) DarkSurfaceElevated else DarkSurfaceCard,
-        border = BorderStroke(1.dp, if (isInputFocused && canChat) LivoViolet else Color.Transparent),
+      // Royal Crowned Winged "Say some..." Chat Input Pill with Golden Send Arrow
+      Box(
+        contentAlignment = Alignment.Center,
         modifier = Modifier
           .weight(1f)
-          .padding(vertical = 2.dp)
+          .height(74.dp)
       ) {
+        Image(
+          painter = painterResource(id = R.drawable.bg_room_royal_chat_pill),
+          contentDescription = null,
+          contentScale = ContentScale.FillBounds,
+          modifier = Modifier.fillMaxSize()
+        )
+
         Row(
-          verticalAlignment = Alignment.Bottom,
-          modifier = Modifier.fillMaxWidth()
+          verticalAlignment = Alignment.CenterVertically,
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 18.dp, end = 6.dp, top = 16.dp, bottom = 6.dp)
         ) {
           BasicTextField(
             value = messageInput,
             onValueChange = onMessageInputChange,
             enabled = canChat,
-            singleLine = false,
-            minLines = 1,
-            maxLines = 4,
-            cursorBrush = SolidColor(LivoCyanLight),
+            singleLine = true,
+            cursorBrush = SolidColor(Color(0xFFFDE047)),
             textStyle = TextStyle(
               color = if (canChat) Color.White else TextSecondary,
-              fontSize = 14.sp,
-              lineHeight = 20.sp
+              fontSize = 13.sp,
+              lineHeight = 16.sp
             ),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
             keyboardActions = KeyboardActions(
@@ -801,16 +820,13 @@ fun RoomBottomControlBar(
             decorationBox = { innerTextField ->
               Box(
                 contentAlignment = Alignment.CenterStart,
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .padding(start = 14.dp, end = 4.dp, top = 11.dp, bottom = 11.dp)
+                modifier = Modifier.fillMaxWidth()
               ) {
                 if (messageInput.isEmpty()) {
                   Text(
-                    text = if (canChat) "Say something..." else (chatDisabledHint ?: "Chat restricted"),
-                    color = TextSecondary,
-                    fontSize = 13.5.sp,
-                    lineHeight = 20.sp,
+                    text = if (canChat) "Say some..." else (chatDisabledHint ?: "Chat restricted"),
+                    color = Color(0xFFE9D5FF).copy(alpha = 0.85f),
+                    fontSize = 12.5.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                   )
@@ -819,22 +835,17 @@ fun RoomBottomControlBar(
               }
             }
           )
-          IconButton(
-            onClick = {
-              if (messageInput.isNotBlank() && canChat) onSendMessage()
-            },
-            enabled = messageInput.isNotBlank() && canChat,
+
+          // Invisible accessible hit target aligned over the baked golden Send arrow
+          Box(
             modifier = Modifier
-              .size(48.dp)
+              .size(width = 48.dp, height = 48.dp)
+              .clip(CircleShape)
+              .clickable(enabled = messageInput.isNotBlank() && canChat) {
+                if (messageInput.isNotBlank() && canChat) onSendMessage()
+              }
               .testTag("room_send_button")
-          ) {
-            Icon(
-              imageVector = Icons.AutoMirrored.Filled.Send,
-              contentDescription = "Send Message",
-              tint = if (messageInput.isNotBlank() && canChat) LivoCyan else TextSecondary.copy(alpha = 0.5f),
-              modifier = Modifier.size(20.dp)
-            )
-          }
+          )
         }
       }
 
@@ -842,6 +853,7 @@ fun RoomBottomControlBar(
       IconButton(
         onClick = onOpenGiftSheet,
         modifier = Modifier
+          .padding(bottom = 6.dp)
           .size(48.dp)
           .testTag("room_gift_button")
       ) {
@@ -849,7 +861,7 @@ fun RoomBottomControlBar(
           painter = painterResource(id = R.drawable.ic_room_action_gift),
           contentDescription = "Gift",
           contentScale = ContentScale.Fit,
-          modifier = Modifier.size(44.dp)
+          modifier = Modifier.size(42.dp)
         )
       }
 
@@ -857,6 +869,7 @@ fun RoomBottomControlBar(
       IconButton(
         onClick = onOpenGamesSheet,
         modifier = Modifier
+          .padding(bottom = 6.dp)
           .size(48.dp)
           .testTag("room_games_button")
       ) {
@@ -864,7 +877,7 @@ fun RoomBottomControlBar(
           painter = painterResource(id = R.drawable.ic_room_action_game),
           contentDescription = "Game",
           contentScale = ContentScale.Fit,
-          modifier = Modifier.size(44.dp)
+          modifier = Modifier.size(42.dp)
         )
       }
     }

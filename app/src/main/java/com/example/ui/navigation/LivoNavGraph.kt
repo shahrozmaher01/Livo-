@@ -893,157 +893,153 @@ fun MainTabContainer(
 
   Scaffold(
     bottomBar = {
-      // Exact Image 5 Ornate Winged-Heart 5-Tab Bottom Bar (Home | Search | MILO | Chat | Me)
-      Box(
-        modifier = Modifier
-          .fillMaxWidth()
-          .background(
-            Brush.verticalGradient(
-              listOf(Color(0x00130529), Color(0xCC130529), Color(0xFF0E041E))
-            )
-          )
-          .windowInsetsPadding(WindowInsets.navigationBars)
+      // Crisp, responsive Royal Purple & Gold 5-Tab Bottom Bar (zero baked patch/badge artifacts)
+      Surface(
+        color = Color(0xFF140529),
+        shadowElevation = 12.dp,
+        modifier = Modifier.fillMaxWidth()
       ) {
-        Box(
+        Column(
           modifier = Modifier
             .fillMaxWidth()
-            .height(82.dp)
+            .windowInsetsPadding(WindowInsets.navigationBars)
         ) {
-          Image(
-            painter = painterResource(id = R.drawable.nav_bar_ornate_frame),
-            contentDescription = null,
-            contentScale = ContentScale.FillBounds,
-            modifier = Modifier.fillMaxSize()
+          Box(
+            modifier = Modifier
+              .fillMaxWidth()
+              .height(1.5.dp)
+              .background(
+                Brush.horizontalGradient(
+                  listOf(Color(0x66D4A036), Color(0xFFFDE047), Color(0xFFFFE999), Color(0xFFFDE047), Color(0x66D4A036))
+                )
+              )
           )
-
           Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
-              .fillMaxSize()
-              .padding(top = 8.dp, bottom = 2.dp, start = 4.dp, end = 4.dp)
+              .fillMaxWidth()
+              .height(66.dp)
+              .background(
+                Brush.verticalGradient(
+                  listOf(Color(0xFF280B4D), Color(0xFF190633), Color(0xFF110324))
+                )
+              )
+              .padding(horizontal = 6.dp)
           ) {
-            // 1. Home
-            Box(
-              contentAlignment = Alignment.Center,
-              modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight()
-                .clip(RoundedCornerShape(16.dp))
-                .clickable { selectedTab = BottomTab.HOME }
-                .testTag("nav_tab_home")
+            @Composable
+            fun RowScope.OrnateNavTab(
+              label: String,
+              icon: androidx.compose.ui.graphics.vector.ImageVector,
+              selected: Boolean,
+              testTag: String,
+              badgeCount: Int = 0,
+              onClick: () -> Unit
             ) {
-              if (selectedTab == BottomTab.HOME) {
-                Box(
+              Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                  .weight(1f)
+                  .fillMaxHeight()
+                  .clip(RoundedCornerShape(14.dp))
+                  .clickable(onClick = onClick)
+                  .testTag(testTag)
+              ) {
+                Column(
+                  horizontalAlignment = Alignment.CenterHorizontally,
+                  verticalArrangement = Arrangement.Center,
                   modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 2.dp)
-                    .width(34.dp)
-                    .height(3.dp)
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(Color(0xFFFFD54F))
-                )
-              }
-            }
-
-            // 2. Search
-            Box(
-              contentAlignment = Alignment.Center,
-              modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight()
-                .clip(RoundedCornerShape(16.dp))
-                .clickable { onOpenSearch() }
-                .testTag("nav_tab_search")
-            ) {}
-
-            // 3. MILO
-            Box(
-              contentAlignment = Alignment.Center,
-              modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight()
-                .clip(RoundedCornerShape(16.dp))
-                .clickable { selectedTab = BottomTab.MOMENT }
-                .testTag("nav_tab_milo")
-            ) {
-              if (selectedTab == BottomTab.MOMENT) {
-                Box(
-                  modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 2.dp)
-                    .width(34.dp)
-                    .height(3.dp)
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(Color(0xFFFFD54F))
-                )
-              }
-            }
-
-            // 4. Chat (with live dynamic unread badge!)
-            Box(
-              contentAlignment = Alignment.Center,
-              modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight()
-                .clip(RoundedCornerShape(16.dp))
-                .clickable { selectedTab = BottomTab.CHAT }
-                .testTag("nav_tab_chat")
-            ) {
-              if (unreadMessages > 0) {
-                Box(
-                  contentAlignment = Alignment.Center,
-                  modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = 6.dp, end = 12.dp)
-                    .defaultMinSize(minWidth = 17.dp, minHeight = 17.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xFFEF4444))
-                    .border(1.dp, Color(0xFFFFD54F), CircleShape)
-                    .padding(horizontal = 4.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(
+                      if (selected) {
+                        Brush.verticalGradient(
+                          listOf(Color(0xFF5B21B6), Color(0xFF3B0764))
+                        )
+                      } else {
+                        Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent))
+                      }
+                    )
+                    .then(
+                      if (selected) {
+                        Modifier.border(1.dp, Color(0xFFFDE047).copy(alpha = 0.85f), RoundedCornerShape(14.dp))
+                      } else Modifier
+                    )
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
                 ) {
+                  Icon(
+                    imageVector = icon,
+                    contentDescription = label,
+                    tint = if (selected) Color(0xFFFDE047) else Color(0xFFE5D4FF).copy(alpha = 0.78f),
+                    modifier = Modifier.size(22.dp)
+                  )
+                  Spacer(modifier = Modifier.height(2.dp))
                   Text(
-                    text = if (unreadMessages > 99) "99+" else "$unreadMessages",
-                    color = Color.White,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.ExtraBold
+                    text = label,
+                    color = if (selected) Color(0xFFFDE047) else Color(0xFFE5D4FF).copy(alpha = 0.82f),
+                    fontSize = 10.sp,
+                    fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                   )
                 }
-              }
-              if (selectedTab == BottomTab.CHAT) {
-                Box(
-                  modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 2.dp)
-                    .width(34.dp)
-                    .height(3.dp)
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(Color(0xFFFFD54F))
-                )
+                if (badgeCount > 0) {
+                  Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                      .align(Alignment.TopEnd)
+                      .padding(top = 6.dp, end = 10.dp)
+                      .defaultMinSize(minWidth = 17.dp, minHeight = 17.dp)
+                      .clip(CircleShape)
+                      .background(Color(0xFFEF4444))
+                      .border(1.dp, Color(0xFFFDE047), CircleShape)
+                      .padding(horizontal = 4.dp)
+                  ) {
+                    Text(
+                      text = if (badgeCount > 99) "99+" else "$badgeCount",
+                      color = Color.White,
+                      fontSize = 9.sp,
+                      fontWeight = FontWeight.ExtraBold
+                    )
+                  }
+                }
               }
             }
 
-            // 5. Me
-            Box(
-              contentAlignment = Alignment.Center,
-              modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight()
-                .clip(RoundedCornerShape(16.dp))
-                .clickable { selectedTab = BottomTab.ME }
-                .testTag("nav_tab_me")
-            ) {
-              if (selectedTab == BottomTab.ME) {
-                Box(
-                  modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 2.dp)
-                    .width(34.dp)
-                    .height(3.dp)
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(Color(0xFFFFD54F))
-                )
-              }
-            }
+            OrnateNavTab(
+              label = "Home",
+              icon = Icons.Default.Home,
+              selected = selectedTab == BottomTab.HOME,
+              testTag = "nav_tab_home",
+              onClick = { selectedTab = BottomTab.HOME }
+            )
+            OrnateNavTab(
+              label = "Search",
+              icon = Icons.Default.Search,
+              selected = false,
+              testTag = "nav_tab_search",
+              onClick = { onOpenSearch() }
+            )
+            OrnateNavTab(
+              label = "MILO",
+              icon = Icons.Default.AutoAwesome,
+              selected = selectedTab == BottomTab.MOMENT,
+              testTag = "nav_tab_milo",
+              onClick = { selectedTab = BottomTab.MOMENT }
+            )
+            OrnateNavTab(
+              label = "Chat",
+              icon = Icons.Default.ChatBubble,
+              selected = selectedTab == BottomTab.CHAT,
+              testTag = "nav_tab_chat",
+              badgeCount = unreadMessages,
+              onClick = { selectedTab = BottomTab.CHAT }
+            )
+            OrnateNavTab(
+              label = "Me",
+              icon = Icons.Default.Person,
+              selected = selectedTab == BottomTab.ME,
+              testTag = "nav_tab_me",
+              onClick = { selectedTab = BottomTab.ME }
+            )
           }
         }
       }
