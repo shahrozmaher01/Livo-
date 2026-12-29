@@ -328,7 +328,7 @@ fun RoyalSpinGameScreen(
           .background(Brush.verticalGradient(listOf(Color(0xFF0288A7), Color(0xFF00B4D8), Color(0xFF06B6D4))))
           .testTag("arcade_wheel_${ArcadeGameId.ROYAL_SPIN.id}")
       ) {
-        Column(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+        Column(modifier = Modifier.fillMaxSize()) {
           // TOP BAR matching Pick 13
           Row(
             verticalAlignment = Alignment.CenterVertically,

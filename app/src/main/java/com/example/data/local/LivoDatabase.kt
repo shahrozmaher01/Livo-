@@ -169,9 +169,16 @@ class Converters {
     AssetDeliveryRecordEntity::class,
     AssetDraftEntity::class,
     RoleAssetCategoryEntity::class,
-    RoleActivityLogEntity::class
+    RoleActivityLogEntity::class,
+    CoinProfitRecordEntity::class,
+    LuckyGiftTransactionEntity::class,
+    GameProfitTransactionEntity::class,
+    VipPurchaseEntity::class,
+    StorePurchaseEntity::class,
+    OfficialRewardHistoryEntity::class,
+    RocketLaunchTransactionEntity::class
   ],
-  version = 24,
+  version = 25,
   exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -196,6 +203,7 @@ abstract class LivoDatabase : RoomDatabase() {
   abstract fun enterpriseUpgradeDao(): EnterpriseUpgradeDao
   abstract fun emojiDao(): EmojiDao
   abstract fun roleBasedAssetDao(): RoleBasedAssetDao
+  abstract fun coinEconomyDao(): CoinEconomyDao
 
   companion object {
     @Volatile
@@ -2154,6 +2162,34 @@ abstract class LivoDatabase : RoomDatabase() {
       }
     }
 
+    val MIGRATION_24_25 = object : Migration(24, 25) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("""CREATE TABLE IF NOT EXISTS `coin_profit_records` (`profitId` TEXT NOT NULL, `sourceTxId` TEXT NOT NULL, `userId` TEXT NOT NULL, `userLivoId` INTEGER NOT NULL, `username` TEXT NOT NULL, `profitSource` TEXT NOT NULL, `itemCategory` TEXT NOT NULL, `itemName` TEXT NOT NULL, `originalTransactionAmount` INTEGER NOT NULL, `eligibleFeeAmount` INTEGER NOT NULL, `profitPercentage` INTEGER NOT NULL, `officialProfitAmount` INTEGER NOT NULL, `status` TEXT NOT NULL, `isReversal` INTEGER NOT NULL, `reversalOfProfitId` TEXT NOT NULL, `note` TEXT NOT NULL, `timestamp` INTEGER NOT NULL, PRIMARY KEY(`profitId`))""")
+        db.execSQL("""CREATE UNIQUE INDEX IF NOT EXISTS `index_coin_profit_records_sourceTxId` ON `coin_profit_records` (`sourceTxId`)""")
+        db.execSQL("""CREATE INDEX IF NOT EXISTS `index_coin_profit_records_profitSource_timestamp` ON `coin_profit_records` (`profitSource`, `timestamp`)""")
+        db.execSQL("""CREATE INDEX IF NOT EXISTS `index_coin_profit_records_userId_timestamp` ON `coin_profit_records` (`userId`, `timestamp`)""")
+
+        db.execSQL("""CREATE TABLE IF NOT EXISTS `lucky_gift_transactions` (`id` TEXT NOT NULL, `sourceTxId` TEXT NOT NULL, `rewardTxId` TEXT NOT NULL, `senderUserId` TEXT NOT NULL, `senderLivoId` INTEGER NOT NULL, `senderName` TEXT NOT NULL, `receiverUserId` TEXT NOT NULL, `receiverName` TEXT NOT NULL, `roomId` TEXT NOT NULL, `giftId` TEXT NOT NULL, `giftName` TEXT NOT NULL, `quantity` INTEGER NOT NULL, `totalCoinsSpent` INTEGER NOT NULL, `multiplier` INTEGER NOT NULL, `rewardCoins` INTEGER NOT NULL, `prizePoolAfterCoins` INTEGER NOT NULL, `officialProfitCoins` INTEGER NOT NULL, `status` TEXT NOT NULL, `timestamp` INTEGER NOT NULL, PRIMARY KEY(`id`))""")
+        db.execSQL("""CREATE UNIQUE INDEX IF NOT EXISTS `index_lucky_gift_transactions_sourceTxId` ON `lucky_gift_transactions` (`sourceTxId`)""")
+        db.execSQL("""CREATE INDEX IF NOT EXISTS `index_lucky_gift_transactions_senderUserId_timestamp` ON `lucky_gift_transactions` (`senderUserId`, `timestamp`)""")
+
+        db.execSQL("""CREATE TABLE IF NOT EXISTS `game_profit_transactions` (`id` TEXT NOT NULL, `betTxId` TEXT NOT NULL, `settleTxId` TEXT NOT NULL, `gameId` TEXT NOT NULL, `roundId` TEXT NOT NULL, `userId` TEXT NOT NULL, `userLivoId` INTEGER NOT NULL, `username` TEXT NOT NULL, `stakeAmount` INTEGER NOT NULL, `payoutAmount` INTEGER NOT NULL, `officialProfitCoins` INTEGER NOT NULL, `status` TEXT NOT NULL, `timestamp` INTEGER NOT NULL, PRIMARY KEY(`id`))""")
+        db.execSQL("""CREATE UNIQUE INDEX IF NOT EXISTS `index_game_profit_transactions_betTxId` ON `game_profit_transactions` (`betTxId`)""")
+        db.execSQL("""CREATE INDEX IF NOT EXISTS `index_game_profit_transactions_userId_timestamp` ON `game_profit_transactions` (`userId`, `timestamp`)""")
+
+        db.execSQL("""CREATE TABLE IF NOT EXISTS `vip_purchases` (`purchaseId` TEXT NOT NULL, `sourceTxId` TEXT NOT NULL, `buyerUserId` TEXT NOT NULL, `buyerLivoId` INTEGER NOT NULL, `buyerName` TEXT NOT NULL, `recipientUserId` TEXT NOT NULL, `recipientLivoId` INTEGER NOT NULL, `recipientName` TEXT NOT NULL, `isGift` INTEGER NOT NULL, `vipLevel` INTEGER NOT NULL, `durationDays` INTEGER NOT NULL, `configuredPriceCoins` INTEGER NOT NULL, `netCoinsCharged` INTEGER NOT NULL, `officialProfitCoins` INTEGER NOT NULL, `isPaidPurchase` INTEGER NOT NULL, `startsAt` INTEGER NOT NULL, `expiresAt` INTEGER NOT NULL, `status` TEXT NOT NULL, `timestamp` INTEGER NOT NULL, PRIMARY KEY(`purchaseId`))""")
+        db.execSQL("""CREATE UNIQUE INDEX IF NOT EXISTS `index_vip_purchases_sourceTxId` ON `vip_purchases` (`sourceTxId`)""")
+
+        db.execSQL("""CREATE TABLE IF NOT EXISTS `store_purchases` (`purchaseId` TEXT NOT NULL, `sourceTxId` TEXT NOT NULL, `userId` TEXT NOT NULL, `userLivoId` INTEGER NOT NULL, `username` TEXT NOT NULL, `itemId` TEXT NOT NULL, `itemName` TEXT NOT NULL, `itemCategory` TEXT NOT NULL, `durationDays` INTEGER NOT NULL, `configuredPriceCoins` INTEGER NOT NULL, `officialProfitCoins` INTEGER NOT NULL, `isPaidPurchase` INTEGER NOT NULL, `status` TEXT NOT NULL, `timestamp` INTEGER NOT NULL, PRIMARY KEY(`purchaseId`))""")
+        db.execSQL("""CREATE UNIQUE INDEX IF NOT EXISTS `index_store_purchases_sourceTxId` ON `store_purchases` (`sourceTxId`)""")
+
+        db.execSQL("""CREATE TABLE IF NOT EXISTS `official_reward_history` (`rewardId` TEXT NOT NULL, `senderAdminId` TEXT NOT NULL, `senderAdminLivoId` INTEGER NOT NULL, `senderAdminName` TEXT NOT NULL, `receiverUserId` TEXT NOT NULL, `receiverLivoId` INTEGER NOT NULL, `receiverName` TEXT NOT NULL, `receiverAvatar` TEXT NOT NULL, `category` TEXT NOT NULL, `itemId` TEXT NOT NULL, `itemName` TEXT NOT NULL, `coinAmount` INTEGER NOT NULL, `vipLevel` INTEGER NOT NULL, `durationDays` INTEGER NOT NULL, `expiresAt` INTEGER NOT NULL, `isPaidRevenue` INTEGER NOT NULL, `note` TEXT NOT NULL, `status` TEXT NOT NULL, `timestamp` INTEGER NOT NULL, PRIMARY KEY(`rewardId`))""")
+        db.execSQL("""CREATE INDEX IF NOT EXISTS `index_official_reward_history_receiverUserId_timestamp` ON `official_reward_history` (`receiverUserId`, `timestamp`)""")
+
+        db.execSQL("""CREATE TABLE IF NOT EXISTS `rocket_launch_transactions` (`txId` TEXT NOT NULL, `roomId` TEXT NOT NULL, `roomName` TEXT NOT NULL, `senderUserId` TEXT NOT NULL, `senderName` TEXT NOT NULL, `giftTxId` TEXT NOT NULL, `coinsContributed` INTEGER NOT NULL, `rocketLevelBefore` INTEGER NOT NULL, `rocketLevelAfter` INTEGER NOT NULL, `totalCoinsAfter` INTEGER NOT NULL, `launched` INTEGER NOT NULL, `timestamp` INTEGER NOT NULL, PRIMARY KEY(`txId`))""")
+      }
+    }
+
     fun getDatabase(context: Context): LivoDatabase {
       return INSTANCE ?: synchronized(this) {
         val instance = Room.databaseBuilder(
@@ -2181,7 +2217,8 @@ abstract class LivoDatabase : RoomDatabase() {
             MIGRATION_20_21,
             MIGRATION_21_22,
             MIGRATION_22_23,
-            MIGRATION_23_24
+            MIGRATION_23_24,
+            MIGRATION_24_25
           )
           .fallbackToDestructiveMigration()
           .build()

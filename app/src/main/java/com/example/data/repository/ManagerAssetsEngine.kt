@@ -38,7 +38,8 @@ class ManagerAssetsEngine(
   private val onUserMutated: suspend (String) -> Unit,
   private val cloudWriters: () -> LivoCloudWriters,
   private val appContext: Context? = null,
-  private val aiService: OfficialAiAssetStudioService = OfficialAiAssetStudioService()
+  private val aiService: OfficialAiAssetStudioService = OfficialAiAssetStudioService(),
+  private val coinEconomyProvider: () -> CoinEconomyEngine? = { null }
 ) {
   private val dao = database.platformUpgradeDao()
 
@@ -672,6 +673,17 @@ class ManagerAssetsEngine(
       database.walletDao().insertTransaction(tx)
       cloudWriters().syncWallet(updatedWallet)
       cloudWriters().syncCoinTransaction(tx)
+      coinEconomyProvider()?.recordStorePurchaseAndProfit(
+        sourceTxId = tx.transactionId,
+        user = user,
+        itemId = item.id,
+        itemName = item.name,
+        rawItemType = item.category.assetType,
+        durationDays = item.durationDays,
+        configuredPriceCoins = item.coinPrice,
+        isPaidPurchase = true,
+        timestamp = now
+      )
     }
     assignDecorationToUser(
       targetUserId = user.id,

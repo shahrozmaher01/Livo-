@@ -48,41 +48,19 @@ class RoomGamesEngine(
     if (dao.getGameSettings() == null) {
       dao.upsertGameSettings(GameSystemSettingsEntity())
     }
-    if (dao.getGameById(GreedyCatEngine.GAME_ID) == null) {
-      dao.upsertGame(
-        RoomGameCatalogEntity(
-          gameId = GreedyCatEngine.GAME_ID,
-          name = "Greedy Cat",
-          description = "Feed the hungry cartoon cat its exact craving fruits & treats around the spinning wheel before time runs out!",
-          category = "POPULAR",
-          iconEmoji = "🐱",
-          minPlayers = 1,
-          maxPlayers = 12,
-          isEnabledByOfficial = true,
-          isFreePlay = true,
-          entryCostCoins = 0L,
-          rewardEnabled = true,
-          rewardCoinsPerWin = 0L,
-          rewardXpPerPlay = 35L,
-          dailyPlayLimit = 100,
-          sortOrder = 0,
-          isAvailableInLobby = true,
-          isAvailableInVoiceRoom = true,
-          freeRewardLabel = "XP + Free Achievement Badges"
-        )
-      )
-    }
-    if (dao.getGameCatalog().size <= 1) {
-      val defaults = listOf(
-        RoomGameCatalogEntity("lucky_number", "Lucky Number", "Pick 1–20 & beat the live draw!", "POPULAR", "🔢", 1, 12, true, true, 0L, true, 300L, 20L, 50, 1),
-        RoomGameCatalogEntity("dice_showdown", "Dice Showdown", "Roll twin dice; highest score wins.", "MULTIPLAYER", "🎲", 1, 8, true, true, 0L, true, 250L, 15L, 60, 2),
-        RoomGameCatalogEntity("spin_wheel", "Cosmic Spin", "Spin the galaxy wheel for multipliers!", "POPULAR", "🎡", 1, 10, true, true, 0L, true, 350L, 20L, 40, 3),
-        RoomGameCatalogEntity("tic_tac_toe", "Tic-Tac-Toe", "Classic 3×3 head-to-head duel.", "TWO_PLAYER", "⭕", 2, 2, true, true, 0L, true, 400L, 25L, 50, 4),
-        RoomGameCatalogEntity("ludo_party", "Ludo Sprint", "2–4 player fast sprint to tile 24!", "MULTIPLAYER", "♟️", 2, 4, true, true, 0L, true, 500L, 30L, 35, 5),
-        RoomGameCatalogEntity("quiz_arena", "Quiz Trivia", "Answer voice trivia fastest to win.", "ROOM_CHALLENGES", "🧠", 1, 12, true, true, 0L, true, 450L, 25L, 40, 6),
-        RoomGameCatalogEntity("team_challenge", "Team Clash", "Blue vs Red live room team battle!", "TEAM", "⚔️", 2, 16, true, true, 0L, true, 600L, 30L, 30, 7)
-      ).filter { dao.getGameById(it.gameId) == null }
-      if (defaults.isNotEmpty()) dao.insertGames(defaults)
+    // Purge all removed legacy room games so only the 6 core Milo games remain
+    val removedIds = setOf(
+      GreedyCatEngine.GAME_ID,
+      "lucky_number",
+      "dice_showdown",
+      "spin_wheel",
+      "tic_tac_toe",
+      "ludo_party",
+      "quiz_arena",
+      "team_challenge"
+    )
+    dao.getGameCatalog().filter { it.gameId in removedIds }.forEach { old ->
+      runCatching { dao.deleteGame(old.gameId) }
     }
 
     val missing = PanelType.values().mapNotNull { pt ->

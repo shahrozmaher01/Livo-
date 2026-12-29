@@ -591,7 +591,7 @@ private fun GamingHomeTabContent(
         subtitle = "Red Dragon vs Blue Tiger • High Card Wins",
         tag = "HOT • 8:1 TIE",
         accentColor = CasinoColors.RubyGlow,
-        imageRes = R.drawable.img_game_dragon_tiger,
+        imageRes = R.drawable.game_icon_dragon_tiger,
         testTag = "game_card_dragon_tiger",
         onClick = onOpenDragonTiger
       )
@@ -604,7 +604,7 @@ private fun GamingHomeTabContent(
         subtitle = "Classic 3-Card Table • Call, Raise & Show",
         tag = "ROYAL TABLE",
         accentColor = CasinoColors.GoldPrimary,
-        imageRes = R.drawable.img_game_teen_patti,
+        imageRes = R.drawable.game_icon_teen_patti,
         testTag = "game_card_teen_patti",
         onClick = onOpenTeenPatti
       )
@@ -633,7 +633,7 @@ private fun GamingHomeTabContent(
           border = BorderStroke(0.8.dp, CasinoColors.EmeraldWin.copy(alpha = 0.65f))
         ) {
           Text(
-            text = "6 GAMES • REAL WALLET",
+            text = "4 WHEEL & SPORTS • REAL WALLET",
             color = CasinoColors.EmeraldWin,
             fontSize = 9.5.sp,
             fontWeight = FontWeight.Bold,
@@ -643,7 +643,13 @@ private fun GamingHomeTabContent(
       }
     }
 
-    items(ArcadeGameId.entries, key = { "arcade_${it.id}" }) { gameId ->
+    val activeSixArcade = listOf(
+      ArcadeGameId.GLORY_CUP,
+      ArcadeGameId.FRUIT_WHEEL,
+      ArcadeGameId.ROYAL_SPIN,
+      ArcadeGameId.ANIMAL_WHEEL
+    )
+    items(activeSixArcade, key = { "arcade_${it.id}" }) { gameId ->
       val cfg = arcadeConfigs[gameId.id]
       val enabled = cfg?.isEnabled ?: true
       val maint = cfg?.maintenanceMode ?: false

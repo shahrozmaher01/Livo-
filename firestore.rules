@@ -3398,5 +3398,76 @@ service cloud.firestore {
         incoming().summary is string && incoming().summary.size() <= 500;
       allow update, delete: if false;
     }
+
+    // ========================================================================
+    // Coin Economy, Official Coin Profit & Free Official Rewards (Strict RBAC)
+    // ========================================================================
+    match /coin_profit_records/{profitId} {
+      allow get, list: if isSignedIn() && (isAdmin() || isSuperOfficialRoot());
+      allow create: if isSignedIn() && (isAdmin() || isSuperOfficialRoot()) &&
+        isValidId(profitId) &&
+        incoming().profitId == profitId &&
+        incoming().sourceTxId is string && incoming().sourceTxId.size() >= 1 && incoming().sourceTxId.size() <= 160 &&
+        incoming().profitSource in ['GAME', 'LUCKY_GIFT', 'EXCHANGE', 'VIP', 'STORE'] &&
+        incoming().officialProfitAmount is int &&
+        incoming().status in ['CONFIRMED', 'PENDING', 'CANCELLED', 'REFUNDED', 'REVERSED'];
+      allow update: if isSignedIn() && (isAdmin() || isSuperOfficialRoot()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'note', 'timestamp']);
+      allow delete: if false;
+    }
+
+    match /official_reward_history/{rewardId} {
+      allow get, list: if isSignedIn() && (
+        isAdmin() ||
+        isSuperOfficialRoot() ||
+        resource.data.receiverUserId == request.auth.uid
+      );
+      allow create: if isSignedIn() && (isAdmin() || isSuperOfficialRoot()) &&
+        isValidId(rewardId) &&
+        incoming().rewardId == rewardId &&
+        incoming().senderAdminId == request.auth.uid &&
+        incoming().isPaidRevenue == false &&
+        incoming().category in ['COINS', 'VIP', 'FRAMES', 'BADGES', 'PROFILE_CARDS', 'CHAT_BUBBLES', 'ENTRY_EFFECTS', 'SOUND_WAVES', 'RIDES'];
+      allow update, delete: if false;
+    }
+
+    match /lucky_gift_transactions/{txId} {
+      allow get, list: if isSignedIn() && (isAdmin() || isSuperOfficialRoot());
+      allow create, update: if isSignedIn() && (isAdmin() || isSuperOfficialRoot()) && isValidId(txId);
+      allow delete: if false;
+    }
+
+    match /game_profit_transactions/{txId} {
+      allow get, list: if isSignedIn() && (isAdmin() || isSuperOfficialRoot());
+      allow create, update: if isSignedIn() && (isAdmin() || isSuperOfficialRoot()) && isValidId(txId);
+      allow delete: if false;
+    }
+
+    match /vip_purchases/{purchaseId} {
+      allow get, list: if isSignedIn() && (
+        isAdmin() ||
+        isSuperOfficialRoot() ||
+        resource.data.buyerUserId == request.auth.uid ||
+        resource.data.recipientUserId == request.auth.uid
+      );
+      allow create, update: if isSignedIn() && (isAdmin() || isSuperOfficialRoot()) && isValidId(purchaseId);
+      allow delete: if false;
+    }
+
+    match /store_purchases/{purchaseId} {
+      allow get, list: if isSignedIn() && (
+        isAdmin() ||
+        isSuperOfficialRoot() ||
+        resource.data.userId == request.auth.uid
+      );
+      allow create, update: if isSignedIn() && (isAdmin() || isSuperOfficialRoot()) && isValidId(purchaseId);
+      allow delete: if false;
+    }
+
+    match /rocket_launch_transactions/{txId} {
+      allow get, list: if isSignedIn() && (isAdmin() || isSuperOfficialRoot());
+      allow create: if isSignedIn() && (isAdmin() || isSuperOfficialRoot()) && isValidId(txId);
+      allow update, delete: if false;
+    }
   }
 }

@@ -351,6 +351,16 @@ fun LivoNavGraph(
 
   val startDestination = if (currentUser != null) Screen.Main.route else Screen.Login.route
 
+  LaunchedEffect(currentUser?.id) {
+    val activeRoomId = repository.currentRoom.value?.id
+    if (currentUser != null && !activeRoomId.isNullOrBlank()) {
+      val curRoute = navController.currentDestination?.route
+      if (curRoute == null || curRoute == Screen.Main.route) {
+        navController.navigateSingleTop(Screen.VoiceRoom.createRoute(activeRoomId))
+      }
+    }
+  }
+
   key(firebaseUser?.uid ?: localMultiAuthId ?: currentUser?.id ?: "unauthenticated") {
   Box(modifier = modifier.fillMaxSize()) {
     val navBackStackEntry by navController.currentBackStackEntryAsState()
@@ -846,6 +856,34 @@ fun LivoNavGraph(
         }
       )
     }
+
+    // Global 5-second announcement strips ("pati") shown over ALL rooms and ALL pages
+    Column(
+      horizontalAlignment = Alignment.CenterHorizontally,
+      modifier = Modifier
+        .fillMaxWidth()
+        .align(Alignment.TopCenter)
+    ) {
+      com.example.ui.components.GlobalAnnouncementBannerHost(
+        onOpenUserById = { uid ->
+          coroutineScope.launch {
+            repository.getUserById(uid)?.let { inspectedUser = it }
+          }
+        },
+        onOpenRoomById = { rid ->
+          if (rid.isNotBlank()) {
+            navController.navigateSingleTop(Screen.VoiceRoom.createRoute(rid))
+          }
+        }
+      )
+      com.example.ui.screens.room.LuckyBagGlobalTopBanner(
+        luckyBagEngine = repository.luckyBagEngine,
+        onClickEvent = { ev ->
+          repository.luckyBagEngine.requestOpenPopup(ev.eventId)
+          navController.navigateSingleTop(Screen.VoiceRoom.createRoute(ev.roomId))
+        }
+      )
+    }
   }
   }
 }
@@ -881,166 +919,205 @@ fun MainTabContainer(
   }
   val unreadMessages by repository.totalUnreadMessages.collectAsState(initial = 0)
 
-  val GoldActive = Color(0xFFF5BA42)
-  val InactiveTab = Color(0xFF9E9EA7)
-
   val themeState = LocalLivoThemeState.current
-  val tabSelectedTint = if (themeState.isLightMode) Color(0xFF6D28D9) else Color.White
-  val tabInactiveTint = if (themeState.isLightMode) Color(0xFF64748B) else Color(0xFF718096)
 
   val sysSettings by repository.superAdmin.observeSystemSettings()
     .collectAsState(initial = com.example.data.model.SystemSettingsEntity())
 
   Scaffold(
     bottomBar = {
-      // Crisp, responsive Royal Purple & Gold 5-Tab Bottom Bar (zero baked patch/badge artifacts)
-      Surface(
-        color = Color(0xFF140529),
-        shadowElevation = 12.dp,
-        modifier = Modifier.fillMaxWidth()
+      // Pic 8: Ornate Royal Purple & Gold 5-Tab Bottom Navigation Bar
+      Box(
+        modifier = Modifier
+          .fillMaxWidth()
+          .background(Color(0xFF0E0220))
+          .windowInsetsPadding(WindowInsets.navigationBars)
       ) {
-        Column(
-          modifier = Modifier
-            .fillMaxWidth()
-            .windowInsetsPadding(WindowInsets.navigationBars)
-        ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+          // Subtle upper glow rim with purple crystal accents
           Box(
             modifier = Modifier
               .fillMaxWidth()
-              .height(1.5.dp)
-              .background(
-                Brush.horizontalGradient(
-                  listOf(Color(0x66D4A036), Color(0xFFFDE047), Color(0xFFFFE999), Color(0xFFFDE047), Color(0x66D4A036))
-                )
-              )
-          )
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-              .fillMaxWidth()
-              .height(66.dp)
+              .padding(top = 6.dp)
               .background(
                 Brush.verticalGradient(
-                  listOf(Color(0xFF280B4D), Color(0xFF190633), Color(0xFF110324))
+                  listOf(Color(0xFF320C60), Color(0xFF1B0539), Color(0xFF100224))
                 )
               )
-              .padding(horizontal = 6.dp)
+              .border(
+                width = 1.4.dp,
+                brush = Brush.horizontalGradient(
+                  listOf(
+                    Color(0x99C0842A),
+                    Color(0xFFFDE047),
+                    Color(0xFFFFF3B0),
+                    Color(0xFFFDE047),
+                    Color(0x99C0842A)
+                  )
+                ),
+                shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
+              )
+              .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
           ) {
-            @Composable
-            fun RowScope.OrnateNavTab(
-              label: String,
-              icon: androidx.compose.ui.graphics.vector.ImageVector,
-              selected: Boolean,
-              testTag: String,
-              badgeCount: Int = 0,
-              onClick: () -> Unit
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              modifier = Modifier
+                .fillMaxWidth()
+                .height(68.dp)
+                .padding(horizontal = 6.dp)
             ) {
-              Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                  .weight(1f)
-                  .fillMaxHeight()
-                  .clip(RoundedCornerShape(14.dp))
-                  .clickable(onClick = onClick)
-                  .testTag(testTag)
+              @Composable
+              fun RowScope.OrnateNavTab(
+                label: String,
+                icon: androidx.compose.ui.graphics.vector.ImageVector,
+                selected: Boolean,
+                testTag: String,
+                badgeCount: Int = 0,
+                onClick: () -> Unit
               ) {
-                Column(
-                  horizontalAlignment = Alignment.CenterHorizontally,
-                  verticalArrangement = Arrangement.Center,
+                Box(
+                  contentAlignment = Alignment.Center,
                   modifier = Modifier
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(
-                      if (selected) {
-                        Brush.verticalGradient(
-                          listOf(Color(0xFF5B21B6), Color(0xFF3B0764))
-                        )
-                      } else {
-                        Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent))
-                      }
-                    )
-                    .then(
-                      if (selected) {
-                        Modifier.border(1.dp, Color(0xFFFDE047).copy(alpha = 0.85f), RoundedCornerShape(14.dp))
-                      } else Modifier
-                    )
-                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clickable(onClick = onClick)
+                    .testTag(testTag)
                 ) {
-                  Icon(
-                    imageVector = icon,
-                    contentDescription = label,
-                    tint = if (selected) Color(0xFFFDE047) else Color(0xFFE5D4FF).copy(alpha = 0.78f),
-                    modifier = Modifier.size(22.dp)
-                  )
-                  Spacer(modifier = Modifier.height(2.dp))
-                  Text(
-                    text = label,
-                    color = if (selected) Color(0xFFFDE047) else Color(0xFFE5D4FF).copy(alpha = 0.82f),
-                    fontSize = 10.sp,
-                    fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                  )
-                }
-                if (badgeCount > 0) {
-                  Box(
-                    contentAlignment = Alignment.Center,
+                  Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
                     modifier = Modifier
-                      .align(Alignment.TopEnd)
-                      .padding(top = 6.dp, end = 10.dp)
-                      .defaultMinSize(minWidth = 17.dp, minHeight = 17.dp)
-                      .clip(CircleShape)
-                      .background(Color(0xFFEF4444))
-                      .border(1.dp, Color(0xFFFDE047), CircleShape)
-                      .padding(horizontal = 4.dp)
+                      .clip(RoundedCornerShape(16.dp))
+                      .background(
+                        if (selected) {
+                          Brush.verticalGradient(
+                            listOf(Color(0xFF7E22CE), Color(0xFF4C1D95), Color(0xFF2E1065))
+                          )
+                        } else {
+                          Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent))
+                        }
+                      )
+                      .then(
+                        if (selected) {
+                          Modifier.border(
+                            width = 1.3.dp,
+                            brush = Brush.verticalGradient(
+                              listOf(Color(0xFFFFF099), Color(0xFFF59E0B), Color(0xFFB45309))
+                            ),
+                            shape = RoundedCornerShape(16.dp)
+                          )
+                        } else Modifier
+                      )
+                      .padding(horizontal = 10.dp, vertical = 5.dp)
                   ) {
-                    Text(
-                      text = if (badgeCount > 99) "99+" else "$badgeCount",
-                      color = Color.White,
-                      fontSize = 9.sp,
-                      fontWeight = FontWeight.ExtraBold
+                    if (selected) {
+                      Icon(
+                        imageVector = Icons.Default.WorkspacePremium,
+                        contentDescription = null,
+                        tint = Color(0xFFFDE047),
+                        modifier = Modifier.size(11.dp)
+                      )
+                    }
+                    Icon(
+                      imageVector = icon,
+                      contentDescription = label,
+                      tint = if (selected) Color(0xFFFDE047) else Color(0xFFE9D5FF).copy(alpha = 0.80f),
+                      modifier = Modifier.size(if (selected) 21.dp else 22.dp)
                     )
+                    Spacer(modifier = Modifier.height(1.dp))
+                    Text(
+                      text = label,
+                      color = if (selected) Color(0xFFFFF099) else Color(0xFFE9D5FF).copy(alpha = 0.84f),
+                      fontSize = 9.5.sp,
+                      fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis
+                    )
+                  }
+                  if (badgeCount > 0) {
+                    Box(
+                      contentAlignment = Alignment.Center,
+                      modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 6.dp, end = 8.dp)
+                        .defaultMinSize(minWidth = 17.dp, minHeight = 17.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFFEF4444))
+                        .border(1.dp, Color(0xFFFDE047), CircleShape)
+                        .padding(horizontal = 4.dp)
+                    ) {
+                      Text(
+                        text = if (badgeCount > 99) "99+" else "$badgeCount",
+                        color = Color.White,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.ExtraBold
+                      )
+                    }
                   }
                 }
               }
-            }
 
-            OrnateNavTab(
-              label = "Home",
-              icon = Icons.Default.Home,
-              selected = selectedTab == BottomTab.HOME,
-              testTag = "nav_tab_home",
-              onClick = { selectedTab = BottomTab.HOME }
-            )
-            OrnateNavTab(
-              label = "Search",
-              icon = Icons.Default.Search,
-              selected = false,
-              testTag = "nav_tab_search",
-              onClick = { onOpenSearch() }
-            )
-            OrnateNavTab(
-              label = "MILO",
-              icon = Icons.Default.AutoAwesome,
-              selected = selectedTab == BottomTab.MOMENT,
-              testTag = "nav_tab_milo",
-              onClick = { selectedTab = BottomTab.MOMENT }
-            )
-            OrnateNavTab(
-              label = "Chat",
-              icon = Icons.Default.ChatBubble,
-              selected = selectedTab == BottomTab.CHAT,
-              testTag = "nav_tab_chat",
-              badgeCount = unreadMessages,
-              onClick = { selectedTab = BottomTab.CHAT }
-            )
-            OrnateNavTab(
-              label = "Me",
-              icon = Icons.Default.Person,
-              selected = selectedTab == BottomTab.ME,
-              testTag = "nav_tab_me",
-              onClick = { selectedTab = BottomTab.ME }
-            )
+              OrnateNavTab(
+                label = "Home",
+                icon = Icons.Default.Home,
+                selected = selectedTab == BottomTab.HOME,
+                testTag = "nav_tab_home",
+                onClick = { selectedTab = BottomTab.HOME }
+              )
+              OrnateNavTab(
+                label = "Search",
+                icon = Icons.Default.Search,
+                selected = false,
+                testTag = "nav_tab_search",
+                onClick = { onOpenSearch() }
+              )
+              OrnateNavTab(
+                label = "Milo",
+                icon = Icons.Default.AutoAwesome,
+                selected = selectedTab == BottomTab.MOMENT,
+                testTag = "nav_tab_milo",
+                onClick = { selectedTab = BottomTab.MOMENT }
+              )
+              OrnateNavTab(
+                label = "Chat",
+                icon = Icons.Default.ChatBubble,
+                selected = selectedTab == BottomTab.CHAT,
+                testTag = "nav_tab_chat",
+                badgeCount = unreadMessages,
+                onClick = { selectedTab = BottomTab.CHAT }
+              )
+              OrnateNavTab(
+                label = "Me",
+                icon = Icons.Default.Person,
+                selected = selectedTab == BottomTab.ME,
+                testTag = "nav_tab_me",
+                onClick = { selectedTab = BottomTab.ME }
+              )
+            }
           }
+        }
+
+        // Corner purple crystals & winged purple heart center gem (Pic 8)
+        Box(
+          contentAlignment = Alignment.Center,
+          modifier = Modifier
+            .align(Alignment.TopCenter)
+            .offset(y = (-2).dp)
+            .size(width = 46.dp, height = 16.dp)
+            .clip(RoundedCornerShape(999.dp))
+            .background(
+              Brush.horizontalGradient(
+                listOf(Color(0x00FDE047), Color(0xFF9333EA), Color(0xFFC084FC), Color(0xFF9333EA), Color(0x00FDE047))
+              )
+            )
+            .border(1.dp, Color(0xFFFDE047).copy(alpha = 0.85f), RoundedCornerShape(999.dp))
+        ) {
+          Icon(
+            imageVector = Icons.Default.Favorite,
+            contentDescription = null,
+            tint = Color(0xFFF5D0FE),
+            modifier = Modifier.size(11.dp)
+          )
         }
       }
     },

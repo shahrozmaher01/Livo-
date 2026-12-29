@@ -19,7 +19,8 @@ class RoleBasedAssetEngine(
   private val database: LivoDatabase,
   private val getCurrentUser: () -> UserEntity?,
   private val onUserMutated: suspend (String) -> Unit,
-  private val cloudWriters: () -> LivoCloudWriters
+  private val cloudWriters: () -> LivoCloudWriters,
+  private val coinEconomyProvider: () -> CoinEconomyEngine? = { null }
 ) {
   private val dao = database.roleBasedAssetDao()
 
@@ -724,6 +725,7 @@ class RoleBasedAssetEngine(
         deliveredAt = now
       )
 
+      val storeTxId = "TX-RSTORE-${UUID.randomUUID().toString().take(8)}"
       val txErr = database.withTransaction {
         if (asset.coinPrice > 0L) {
           val wallet = database.walletDao().getWallet(buyer.id)
@@ -739,7 +741,7 @@ class RoleBasedAssetEngine(
           database.walletDao().insertOrUpdateWallet(updatedWallet)
           database.walletDao().insertTransaction(
             CoinTransactionEntity(
-              transactionId = "TX-RSTORE-${UUID.randomUUID().toString().take(8)}",
+              transactionId = storeTxId,
               userId = buyer.id,
               amount = -asset.coinPrice,
               balanceBefore = wallet.balance,
@@ -755,6 +757,20 @@ class RoleBasedAssetEngine(
         null
       }
       if (txErr != null) return@withContext Result.failure(txErr)
+
+      if (asset.coinPrice > 0L) {
+        coinEconomyProvider()?.recordStorePurchaseAndProfit(
+          sourceTxId = storeTxId,
+          user = buyer,
+          itemId = asset.assetId,
+          itemName = asset.assetName,
+          rawItemType = asset.assetType,
+          durationDays = asset.durationDays,
+          configuredPriceCoins = asset.coinPrice,
+          isPaidPurchase = true,
+          timestamp = now
+        )
+      }
 
       cloudWriters().syncRoleAssetInventory(invItem)
       cloudWriters().syncAssetDeliveryRecord(delivery)

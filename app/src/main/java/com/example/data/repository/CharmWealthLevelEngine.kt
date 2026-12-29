@@ -10,7 +10,6 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import kotlin.math.pow
 
 class CharmWealthLevelEngine(
   private val database: LivoDatabase,
@@ -40,10 +39,13 @@ class CharmWealthLevelEngine(
     if (dao.getLevelSystemSettings() == null) {
       dao.upsertLevelSystemSettings(LevelSystemSettingsEntity())
     }
-    if (dao.countLevelTierConfigs("CHARM") < 100) {
+    val expectedLv100 = CoinEconomyRules.cumulativeCoinsForLevel(100)
+    val charmConfigs = dao.observeLevelTierConfigs("CHARM").firstOrNull().orEmpty()
+    if (charmConfigs.size < 100 || charmConfigs.firstOrNull { it.level == 100 }?.requiredPoints != expectedLv100) {
       dao.upsertLevelTierConfigs(generate100LevelConfigs("CHARM"))
     }
-    if (dao.countLevelTierConfigs("WEALTH") < 100) {
+    val wealthConfigs = dao.observeLevelTierConfigs("WEALTH").firstOrNull().orEmpty()
+    if (wealthConfigs.size < 100 || wealthConfigs.firstOrNull { it.level == 100 }?.requiredPoints != expectedLv100) {
       dao.upsertLevelTierConfigs(generate100LevelConfigs("WEALTH"))
     }
     if (dao.observeAllLevelRewards().firstOrNull().isNullOrEmpty()) {
@@ -61,7 +63,7 @@ class CharmWealthLevelEngine(
 
   private fun generate100LevelConfigs(systemType: String): List<LevelTierConfigEntity> {
     return (1..100).map { lvl ->
-      val req = if (lvl == 1) 0L else (100.0 * (lvl - 1).toDouble().pow(1.65)).toLong()
+      val req = CoinEconomyRules.cumulativeCoinsForLevel(lvl)
       val (tierName, icon, primary, secondary) = tierPaletteForLevel(lvl, systemType)
       LevelTierConfigEntity(
         configId = "${systemType}_$lvl",

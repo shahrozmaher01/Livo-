@@ -67,13 +67,13 @@ fun RoomMoreOptionsSheet(
       add(QuickOptionItem("AUDIO", "Audio", Icons.Default.GraphicEq, LivoCyan))
       add(QuickOptionItem("GAMES", "Games", Icons.Default.SportsEsports, LivoGold))
       if (canEditSettings) {
-        add(QuickOptionItem("SETTINGS", "Edit & Settings", Icons.Default.Tune, LivoViolet))
+        add(QuickOptionItem("SETTINGS", "Edit Room", Icons.Default.Tune, LivoViolet))
       }
       if (isOwner) {
         add(QuickOptionItem("ROLES", "Staff / Roles", Icons.Default.AdminPanelSettings, LivoGold))
       }
-      if (canEditSettings || canManageNotices) {
-        add(QuickOptionItem("THEMES", "Room Themes", Icons.Default.Palette, LivoVioletLight))
+      if (canEditSettings) {
+        add(QuickOptionItem("THEMES", "Room Theme", Icons.Default.Palette, LivoVioletLight))
       }
       if (canMuteAll) {
         add(QuickOptionItem("MUTE_ALL", "Mute All", Icons.Default.MicOff, LivoRose))
@@ -84,24 +84,24 @@ fun RoomMoreOptionsSheet(
         add(QuickOptionItem("UNLOCK_ALL", "Unlock Seats", Icons.Default.LockOpen, LivoCyan))
       }
       add(QuickOptionItem("ANNOUNCEMENTS", "Notices", Icons.Default.Campaign, LivoGold))
-      add(QuickOptionItem("CHAT_HISTORY", "Chat & Rules", Icons.Default.Forum, LivoVioletLight))
+      add(QuickOptionItem("CHAT_HISTORY", "Chat Rules", Icons.Default.Forum, LivoVioletLight))
       if (canDeleteMessages) {
         add(QuickOptionItem("CLEAR_CHAT", "Clear Chat", Icons.Default.DeleteSweep, LivoRose))
       }
       add(QuickOptionItem("RANKINGS", "Rankings", Icons.Default.EmojiEvents, LivoGold))
-      add(QuickOptionItem("GIFT_HISTORY", "Gift History", Icons.Default.CardGiftcard, LivoRose))
+      add(QuickOptionItem("GIFT_HISTORY", "Gift Log", Icons.Default.CardGiftcard, LivoRose))
       add(QuickOptionItem("BACKPACK", "Backpack", Icons.Default.Backpack, Color(0xFF10B981)))
-      add(QuickOptionItem("EVENTS", "Room Events", Icons.Default.Event, LivoGold))
+      add(QuickOptionItem("EVENTS", "Events", Icons.Default.Event, LivoGold))
       if (isOwner) {
         add(QuickOptionItem("STATS", "Statistics", Icons.Default.Analytics, SpeakingGreen))
       }
-      add(QuickOptionItem("INVITE", "Invite Friends", Icons.Default.PersonAdd, LivoViolet))
-      add(QuickOptionItem("SHARE", "Share Room", Icons.Default.Share, LivoCyan))
+      add(QuickOptionItem("INVITE", "Invite", Icons.Default.PersonAdd, LivoViolet))
+      add(QuickOptionItem("SHARE", "Share", Icons.Default.Share, LivoCyan))
       if (isCurrentUserSeated) {
         add(QuickOptionItem("LEAVE_SEAT", "Leave Seat", Icons.Default.ExitToApp, LivoRose))
       }
       add(QuickOptionItem("MINIMIZE", "Minimize", Icons.Default.PictureInPictureAlt, LivoCyan))
-      add(QuickOptionItem("SAFETY", "Report/Safety", Icons.Default.Shield, LivoRose))
+      add(QuickOptionItem("SAFETY", "Safety", Icons.Default.Shield, LivoRose))
     }
   }
 

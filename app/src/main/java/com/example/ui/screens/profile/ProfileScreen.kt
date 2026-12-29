@@ -468,7 +468,8 @@ fun ProfileScreen(
               icon = Icons.Default.Home,
               onClick = {
                 coroutineScope.launch {
-                  val res = repository.openOrCreateMyRoom()
+                  val defaultTitle = "${currentUser?.nickname?.takeIf { it.isNotBlank() } ?: "My"}'s Room"
+                  val res = repository.openOrCreateMyRoom(fallbackTitle = defaultTitle)
                   res.onSuccess { room ->
                     onOpenRoom(room.id)
                   }.onFailure { err ->
@@ -1431,19 +1432,6 @@ fun ProfileScreen(
             Spacer(modifier = Modifier.width(8.dp))
             Text("Management Control Panel", color = Color.White, fontWeight = FontWeight.Bold)
           }
-        }
-
-        OutlinedButton(
-          onClick = {
-            showSettingsSheet = false
-            onOpenThemeSettings()
-          },
-          border = BorderStroke(1.dp, borderColor),
-          modifier = Modifier.fillMaxWidth()
-        ) {
-          Icon(Icons.Default.Palette, contentDescription = "Themes & Appearance", tint = Color(0xFFF472B6))
-          Spacer(modifier = Modifier.width(8.dp))
-          Text(livoStr("profile_themes", "Themes & Appearance"), color = textPrimaryColor)
         }
 
         OutlinedButton(

@@ -42,11 +42,13 @@ import com.example.ui.components.EntryBannerOverlay
 import com.example.ui.components.ImageCropDialog
 import com.example.ui.components.RoomFullScreenEntryVideoOverlay
 import com.example.ui.components.VipEntryBannerOverlay
+import com.example.ui.components.prewarmRoomEmojiAssets
 import com.example.ui.theme.DarkBackground
 import com.example.ui.theme.LivoRose
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.util.UUID
 
 private enum class RoomModalSheet {
   NONE,
@@ -286,7 +288,7 @@ fun VoiceRoomScreen(
   val allActiveLuckyBags by repository.luckyBagEngine.activeEvents.collectAsState()
   val pendingLuckyBagPopupId by repository.luckyBagEngine.pendingPopupEventId.collectAsState()
   val roomActiveLuckyBag = remember(allActiveLuckyBags, roomId) {
-    allActiveLuckyBags.firstOrNull { it.roomId == roomId && it.isCurrentlyActive() }
+    allActiveLuckyBags.firstOrNull { it.roomId == roomId && it.isVisibleInRoom() }
   }
   LaunchedEffect(pendingLuckyBagPopupId, allActiveLuckyBags, roomId) {
     val requested = repository.luckyBagEngine.consumePendingPopup(roomId)
@@ -299,20 +301,6 @@ fun VoiceRoomScreen(
     val openId = activeLuckyBagPopup?.eventId ?: return@LaunchedEffect
     val latest = repository.luckyBagEngine.latestEventForId(openId)
     if (latest != null) activeLuckyBagPopup = latest
-  }
-  LaunchedEffect(roomActiveLuckyBag?.eventId, roomActiveLuckyBag?.endTimeMs, userId) {
-    val lp = roomActiveLuckyBag ?: return@LaunchedEffect
-    val waitMs = (lp.endTimeMs - System.currentTimeMillis()).coerceAtLeast(0L) + 250L
-    delay(waitMs)
-    val res = repository.luckyBagEngine.finalizeAndDistributeRewards(lp.eventId, userId)
-    res.onSuccess { share ->
-      if (share > 0L) {
-        Toast.makeText(context, "Lucky Bag ended! You received +${com.example.data.arcade.LivoGameBettingChips.formatFull(share)} ${lp.currencyType.lowercase()}", Toast.LENGTH_LONG).show()
-      }
-      repository.luckyBagEngine.latestEventForId(lp.eventId)?.let { updated ->
-        if (activeLuckyBagPopup?.eventId == lp.eventId) activeLuckyBagPopup = updated
-      }
-    }
   }
   var showClearChatConfirmDialog by remember { mutableStateOf(false) }
   var pendingRoomAvatarCropUri by remember { mutableStateOf<Uri?>(null) }
@@ -370,6 +358,9 @@ fun VoiceRoomScreen(
   var dismissedLevelUp by remember { mutableStateOf<CpLevelUpEvent?>(null) }
   val giftAnimationQueue = remember(roomId) { mutableStateListOf<RoomGiftAnimationEvent>() }
   val activeGiftAnimation = giftAnimationQueue.firstOrNull()
+  var latestLuckyGiftFxEvent by remember(roomId) { mutableStateOf<RoomGiftAnimationEvent?>(null) }
+  var activeLuckyCombo by remember(roomId) { mutableStateOf<LuckyComboSession?>(null) }
+  var isSendingComboTap by remember(roomId) { mutableStateOf(false) }
   val allGiftsForIcons by repository.giftEngine.observeAllGifts().collectAsState(initial = emptyList())
   val giftIconUrlsByName = remember(allGiftsForIcons) {
     allGiftsForIcons
@@ -389,6 +380,13 @@ fun VoiceRoomScreen(
       launch(Dispatchers.IO) {
         CloudinaryUploader.downloadFileToCache(context, url, "video_overlay_cache")
       }
+    }
+  }
+
+  // Prewarm custom emoji files, animation flags, and transparent caches so opening the emoji tray is instant.
+  LaunchedEffect(roomId, customEmojis) {
+    if (customEmojis.isNotEmpty()) {
+      prewarmRoomEmojiAssets(context, customEmojis)
     }
   }
 
@@ -416,7 +414,14 @@ fun VoiceRoomScreen(
           eventTimestampMs = evt.timestamp,
           maxDurationSec = evt.durationSec
         )
-        if (evt.animationEnabled && giftAnimationQueue.none { it.eventId == evt.eventId }) {
+        if (evt.isLucky) {
+          latestLuckyGiftFxEvent = evt
+          if (evt.videoUrl.isNotBlank() || evt.animationBase64.isNotBlank()) {
+            if (evt.animationEnabled && giftAnimationQueue.none { it.eventId == evt.eventId }) {
+              giftAnimationQueue.add(evt)
+            }
+          }
+        } else if (evt.animationEnabled && giftAnimationQueue.none { it.eventId == evt.eventId }) {
           giftAnimationQueue.add(evt)
         }
       }
@@ -790,8 +795,14 @@ fun VoiceRoomScreen(
     }
   }
 
-  val canEditSettings = isOwner || isPlatformAdmin
-  val canManageNotices = isOwner || RoomPermission.MANAGE_ANNOUNCEMENTS in myPermissions
+  LaunchedEffect(roomId) {
+    repository.roomMusic.attachToRoom(roomId)
+  }
+
+  val isRoomAdmin = staffRecord?.roomRole == RoomRoleType.ADMIN.name ||
+    staffRecord?.roomRole == RoomRoleType.SUPER_ADMIN.name
+  val canEditSettings = isOwner || isPlatformAdmin || isRoomAdmin
+  val canManageNotices = isOwner || isRoomAdmin || RoomPermission.MANAGE_ANNOUNCEMENTS in myPermissions
   val canManageChat = isOwner || RoomPermission.RESTRICT_CHAT in myPermissions
   val canMuteAll = isOwner || RoomPermission.MUTE_USERS in myPermissions
   val canLockSeats = isOwner || RoomPermission.LOCK_SEATS in myPermissions || RoomPermission.UNLOCK_SEATS in myPermissions
@@ -1051,42 +1062,6 @@ fun VoiceRoomScreen(
         RoomGiftAnimationBanner(bannerText = latestGiftBanner)
         FloatingAudienceEmojiReactionsRow(reactions = unseatedAudienceReactions)
 
-        liveGreedyCatSession?.takeIf { !showGreedyCatOverlay }?.let { activeCat ->
-          val activePlayers = remember(activeCat.playersJson) {
-            repository.gamesEngine.decodePlayers(activeCat.playersJson)
-          }
-          Surface(
-            shape = RoundedCornerShape(999.dp),
-            color = Color(0xFF1B143D).copy(alpha = 0.92f),
-            border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.75f)),
-            modifier = Modifier
-              .padding(top = 6.dp)
-              .defaultMinSize(minHeight = 48.dp)
-              .clickable {
-                scope.launch {
-                  repository.gamesEngine.joinSession(activeCat.sessionId)
-                  activeGreedyCatSessionId = activeCat.sessionId
-                  showGreedyCatOverlay = true
-                }
-              }
-              .testTag("room_live_greedy_cat_pill")
-          ) {
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
-              modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-            ) {
-              Text("🐱", fontSize = 16.sp)
-              Text(
-                "Greedy Cat Live (${activePlayers.size.coerceAtLeast(1)} playing) • Tap to Play",
-                color = Color(0xFFFDE68A),
-                fontSize = 11.5.sp,
-                fontWeight = FontWeight.Bold
-              )
-            }
-          }
-        }
-
         // Active Lucky Bag event pill (only shown when a drop is live; static upper LP Bag button removed)
         roomActiveLuckyBag?.let { lp ->
           Surface(
@@ -1108,8 +1083,13 @@ fun VoiceRoomScreen(
               modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
             ) {
               Text("🧧", fontSize = 15.sp)
+              val isOpenReady = lp.isOpenReady()
               Text(
-                text = "LP ${com.example.data.arcade.LivoGameBettingChips.formatShort(lp.totalAmount)} • ${lp.participantCount}/${lp.participantLimit}",
+                text = if (isOpenReady) {
+                  "LP ${com.example.data.arcade.LivoGameBettingChips.formatShort(lp.totalAmount)} • OPEN"
+                } else {
+                  "LP ${com.example.data.arcade.LivoGameBettingChips.formatShort(lp.totalAmount)} • ${lp.participantCount}/${lp.participantLimit}"
+                },
                 color = Color(0xFFFFF3B0),
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Black
@@ -1198,6 +1178,58 @@ fun VoiceRoomScreen(
           }
         }
       }
+
+      // Live non-blocking Lucky Gift FX overlay (Video 2: fan spray, multiplier orb, top win banner, combo ribbon)
+      LuckyGiftLiveFxOverlay(
+        event = latestLuckyGiftFxEvent,
+        comboSession = activeLuckyCombo
+      )
+
+      // Floating circular orange Combo button (Pic 1: rapid repeatable Lucky Gift resending)
+      LuckyGiftComboButton(
+        session = activeLuckyCombo,
+        isSending = isSendingComboTap,
+        onComboTap = {
+          val s = activeLuckyCombo ?: return@LuckyGiftComboButton
+          val nextCount = s.comboCount + 1
+          val nowMs = System.currentTimeMillis()
+          activeLuckyCombo = s.copy(comboCount = nextCount, lastTapAtMs = nowMs)
+          isSendingComboTap = true
+          val txId = "TX-COMBO-${UUID.randomUUID().toString().replace("-", "").take(14)}"
+          scope.launch {
+            val res = repository.sendDynamicGiftToRecipients(
+              receiverIds = s.recipientIds,
+              giftId = s.gift.id,
+              count = s.countPerTap,
+              location = GiftLocation.ROOM,
+              idempotencyKey = txId,
+              comboCount = nextCount
+            )
+            isSendingComboTap = false
+            res.onSuccess { resp ->
+              latestGiftBanner = "${currentUser?.nickname ?: "You"} sent ${s.countPerTap}x ${s.gift.name} (x$nextCount)"
+              val cur = activeLuckyCombo
+              if (cur != null && cur.gift.id == s.gift.id) {
+                activeLuckyCombo = cur.copy(
+                  lastWinMultiplier = if (resp.luckyWinMultiplier > 0) resp.luckyWinMultiplier else cur.lastWinMultiplier,
+                  lastWinCoins = if (resp.luckyWinCoins > 0L) resp.luckyWinCoins else cur.lastWinCoins
+                )
+              }
+            }.onFailure { err ->
+              val msg = err.message ?: "Unable to send Lucky Gift"
+              Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+              if (msg.contains("Insufficient", ignoreCase = true) || msg.contains("balance", ignoreCase = true)) {
+                activeLuckyCombo = null
+              }
+            }
+          }
+        },
+        onExpired = { activeLuckyCombo = null },
+        modifier = Modifier
+          .align(Alignment.BottomEnd)
+          .navigationBarsPadding()
+          .padding(end = 14.dp, bottom = 78.dp)
+      )
     }
   }
 
@@ -1447,6 +1479,44 @@ fun VoiceRoomScreen(
         onOpenWallet()
       },
       onGiftSentSuccess = { banner -> latestGiftBanner = banner },
+      onStartLuckyCombo = { gift, targetIds, label, qty ->
+        val initialSession = LuckyComboSession(
+          gift = gift,
+          recipientIds = targetIds,
+          recipientLabel = label,
+          countPerTap = qty,
+          comboCount = 1,
+          lastTapAtMs = System.currentTimeMillis()
+        )
+        activeLuckyCombo = initialSession
+        isSendingComboTap = true
+        val txId = "TX-COMBO-${UUID.randomUUID().toString().replace("-", "").take(14)}"
+        scope.launch {
+          val res = repository.sendDynamicGiftToRecipients(
+            receiverIds = targetIds,
+            giftId = gift.id,
+            count = qty,
+            location = GiftLocation.ROOM,
+            idempotencyKey = txId,
+            comboCount = 1
+          )
+          isSendingComboTap = false
+          res.onSuccess { resp ->
+            latestGiftBanner = "${currentUser?.nickname ?: "You"} sent ${qty}x ${gift.name} (x1)"
+            val cur = activeLuckyCombo
+            if (cur != null && cur.gift.id == gift.id) {
+              activeLuckyCombo = cur.copy(
+                lastWinMultiplier = resp.luckyWinMultiplier,
+                lastWinCoins = resp.luckyWinCoins
+              )
+            }
+          }.onFailure { err ->
+            val msg = err.message ?: "Unable to send Lucky Gift"
+            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            activeLuckyCombo = null
+          }
+        }
+      },
       onDismiss = { activeSheet = RoomModalSheet.NONE }
     )
     RoomModalSheet.OWNER_SETTINGS -> RoomOwnerControlPanelSheet(
@@ -1864,13 +1934,13 @@ fun VoiceRoomScreen(
         isJoiningLuckyBag = true
         luckyBagStatusMsg = null
         scope.launch {
-          val res = repository.luckyBagEngine.participateInLuckyBag(lpEvent.eventId, u)
+          val res = repository.luckyBagEngine.openAndClaimLuckyBag(lpEvent.eventId, u)
           isJoiningLuckyBag = false
-          res.onSuccess { updated ->
+          res.onSuccess { (updated, share) ->
             activeLuckyBagPopup = updated
-            luckyBagStatusMsg = "Joined! Rewards split when countdown ends."
+            luckyBagStatusMsg = "Opened! +${com.example.data.arcade.LivoGameBettingChips.formatFull(share)} Coins"
           }.onFailure { err ->
-            luckyBagStatusMsg = err.message ?: "Could not join Lucky Bag."
+            luckyBagStatusMsg = err.message ?: "Could not open Lucky Bag."
           }
         }
       },
@@ -1893,7 +1963,7 @@ fun VoiceRoomScreen(
     } else null
   }
   RoomFullScreenGiftAnimationOverlay(
-    event = activeGiftAnimation,
+    event = activeGiftAnimation?.takeIf { !it.isLucky || it.videoUrl.isNotBlank() || it.animationBase64.isNotBlank() },
     floatingScreen = activeGiftFloatingScreen,
     isMutedExternally = muteGiftVideoTrack,
     luckyGiftConfig = activeLuckyGiftCfg,

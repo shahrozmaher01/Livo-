@@ -73,6 +73,7 @@ fun RoomGiftAndBackpackSheet(
   repository: LivoRepository,
   onOpenWallet: () -> Unit,
   onGiftSentSuccess: (bannerText: String) -> Unit,
+  onStartLuckyCombo: ((gift: DynamicGiftEntity, recipientIds: List<String>, recipientLabel: String, qty: Int) -> Unit)? = null,
   onDismiss: () -> Unit
 ) {
   val context = LocalContext.current
@@ -573,7 +574,12 @@ fun RoomGiftAndBackpackSheet(
             onClick = {
               val g = activeGiftObj ?: return@Button
               if (mainTab == 1 || effectiveSection(g) == GiftSection.LUCKY) {
-                luckyPlayGift = g
+                if (onStartLuckyCombo != null) {
+                  onStartLuckyCombo(g, targetIds, targetLabel, selectedMultiplier)
+                  onDismiss()
+                } else {
+                  luckyPlayGift = g
+                }
                 return@Button
               }
               if (isSending) return@Button
@@ -594,7 +600,7 @@ fun RoomGiftAndBackpackSheet(
                 }
               }
             },
-            enabled = !isSending && activeGiftObj != null && (mainTab == 1 || walletBalance >= totalCost),
+            enabled = !isSending && activeGiftObj != null && walletBalance >= totalCost,
             colors = ButtonDefaults.buttonColors(containerColor = if (mainTab == 1) SpeakingGreen else LivoRose),
             modifier = Modifier
               .height(48.dp)

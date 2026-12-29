@@ -121,7 +121,9 @@ enum class OfficialControlModule(val number: Int, val title: String, val subtitl
   AUDIT_LOGS(18, "Audit Logs", "Immutable Super Official audit trail"),
   FINANCIAL_ANALYTICS(19, "Financial Analytics", "Real revenue, coin & diamond metrics"),
   SYSTEM_MONITORING(20, "System Monitoring", "Live health, rooms, sync & backups"),
-  EFFECT_MANAGEMENT(21, "Effect Management", "Gift/Entry effects, VIP 0–7 & Audio Library")
+  EFFECT_MANAGEMENT(21, "Effect Management", "Gift/Entry effects, VIP 0–7 & Audio Library"),
+  COIN_PROFIT(22, "Coin Profit", "10%/30%/100% revenue, refunds & history"),
+  OFFICIAL_REWARDS(23, "Rewards", "Send free Coins, VIP & cosmetics")
 }
 
 // ============================================================================

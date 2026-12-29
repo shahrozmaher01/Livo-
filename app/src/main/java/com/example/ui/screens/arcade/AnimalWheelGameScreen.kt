@@ -354,7 +354,7 @@ fun AnimalWheelGameScreen(
           )
           .testTag("arcade_wheel_${ArcadeGameId.ANIMAL_WHEEL.id}")
       ) {
-        Column(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+        Column(modifier = Modifier.fillMaxSize()) {
           // TOP BAR matching Pick 3
           Row(
             verticalAlignment = Alignment.CenterVertically,

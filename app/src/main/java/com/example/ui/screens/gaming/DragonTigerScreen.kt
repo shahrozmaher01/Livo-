@@ -297,7 +297,7 @@ fun DragonTigerScreen(
             )
         )
 
-        Column(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+        Column(modifier = Modifier.fillMaxSize()) {
           // TOP BAR matching Pick 10
           Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -368,11 +368,11 @@ fun DragonTigerScreen(
             )
           }
 
-          // CARD DUEL AREA: Dragon Card | Golden Alarm Clock | Tiger Card
+          // CARD DUEL AREA: Dragon Card | Golden Alarm Clock | Tiger Card (compact for half-screen)
           Box(
             modifier = Modifier
               .fillMaxWidth()
-              .padding(horizontal = 18.dp, vertical = 8.dp)
+              .padding(horizontal = 14.dp, vertical = 2.dp)
           ) {
             Row(
               verticalAlignment = Alignment.CenterVertically,
@@ -470,7 +470,7 @@ fun DragonTigerScreen(
             modifier = Modifier
               .weight(1f)
               .fillMaxWidth()
-              .padding(horizontal = 10.dp, vertical = 10.dp)
+              .padding(horizontal = 10.dp, vertical = 4.dp)
           ) {
             listOf(
               Triple(DragonTigerBet.DRAGON, "X2", Color(0xFF7F1D1D)),
@@ -494,15 +494,15 @@ fun DragonTigerScreen(
                     .testTag("dt_bet_${side.name.lowercase()}")
                 ) {
                   Surface(
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(12.dp),
                     color = bgColor.copy(alpha = 0.88f),
-                    border = BorderStroke(if (isWin || myAmt > 0L) 2.5.dp else 1.5.dp, if (isWin) Color(0xFF4ADE80) else Color(0xFFFFD166)),
-                    modifier = Modifier.fillMaxSize().padding(top = 12.dp)
+                    border = BorderStroke(if (isWin || myAmt > 0L) 2.2.dp else 1.4.dp, if (isWin) Color(0xFF4ADE80) else Color(0xFFFFD166)),
+                    modifier = Modifier.fillMaxSize().padding(top = 10.dp)
                   ) {
                     Column(
                       horizontalAlignment = Alignment.CenterHorizontally,
                       verticalArrangement = Arrangement.SpaceBetween,
-                      modifier = Modifier.fillMaxSize().padding(top = 22.dp, bottom = 8.dp)
+                      modifier = Modifier.fillMaxSize().padding(top = 14.dp, bottom = 4.dp)
                     ) {
                       Text(
                         text = when (side) {
@@ -510,8 +510,8 @@ fun DragonTigerScreen(
                           DragonTigerBet.TIE -> "Tie"
                           DragonTigerBet.TIGER -> "🐯"
                         },
-                        color = Color(0x66FFE082),
-                        fontSize = if (side == DragonTigerBet.TIE) 36.sp else 44.sp,
+                        color = Color(0xCCFFE082),
+                        fontSize = if (side == DragonTigerBet.TIE) 22.sp else 26.sp,
                         fontWeight = FontWeight.Black
                       )
                       Box(
@@ -525,9 +525,9 @@ fun DragonTigerScreen(
                               DragonTigerBet.TIGER -> Color(0xFF1D4ED8)
                             }
                           )
-                          .padding(horizontal = 16.dp, vertical = 3.dp)
+                          .padding(horizontal = 12.dp, vertical = 2.dp)
                       ) {
-                        Text(mult, color = Color(0xFFFFF59D), fontSize = 14.sp, fontWeight = FontWeight.Black)
+                        Text(mult, color = Color(0xFFFFF59D), fontSize = 11.5.sp, fontWeight = FontWeight.Black)
                       }
                     }
                   }
@@ -535,17 +535,16 @@ fun DragonTigerScreen(
                   Surface(
                     shape = CircleShape,
                     color = bgColor,
-                    border = BorderStroke(1.8.dp, Color(0xFFFFD166)),
-                    modifier = Modifier.size(width = 62.dp, height = 30.dp)
+                    border = BorderStroke(1.5.dp, Color(0xFFFFD166)),
+                    modifier = Modifier.size(width = 58.dp, height = 22.dp)
                   ) {
                     Box(contentAlignment = Alignment.Center) {
-                      Text(side.label, color = Color(0xFFFFE082), fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+                      Text(side.label, color = Color(0xFFFFE082), fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
                     }
                   }
                 }
-                Spacer(modifier = Modifier.height(4.dp))
-                Text("Pot: ${LivoGameBettingChips.formatShort(myAmt)}", color = Color.White.copy(alpha = 0.8f), fontSize = 10.sp)
-                Text("Me: ${LivoGameBettingChips.formatShort(myAmt)}", color = Color(0xFFFFE082), fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                Spacer(modifier = Modifier.height(2.dp))
+                Text("Me: ${LivoGameBettingChips.formatShort(myAmt)}", color = Color(0xFFFFE082), fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
               }
             }
           }
@@ -627,11 +626,11 @@ fun DragonTigerScreen(
               }
             }
             Text(
-              text = "Steps: Select Amount → Click the Betting Area",
+              text = "Select Amount → Tap Dragon / Tie / Tiger",
               color = Color.White.copy(alpha = 0.55f),
-              fontSize = 10.sp,
+              fontSize = 9.sp,
               textAlign = TextAlign.Center,
-              modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
+              modifier = Modifier.fillMaxWidth().padding(top = 2.dp)
             )
           }
         }
@@ -688,10 +687,10 @@ private fun DtCardSlot(
   accentColor: Color
 ) {
   Surface(
-    shape = RoundedCornerShape(10.dp),
+    shape = RoundedCornerShape(8.dp),
     color = Color.White,
-    border = BorderStroke(2.dp, accentColor),
-    modifier = Modifier.size(width = 76.dp, height = 112.dp).shadow(8.dp, RoundedCornerShape(10.dp))
+    border = BorderStroke(1.8.dp, accentColor),
+    modifier = Modifier.size(width = 58.dp, height = 82.dp).shadow(6.dp, RoundedCornerShape(8.dp))
   ) {
     if (faceUp && card != null) {
       val isRed = card.suit.name == "HEARTS" || card.suit.name == "DIAMONDS"
@@ -699,7 +698,7 @@ private fun DtCardSlot(
         Text(
           text = card.displayLabel,
           color = if (isRed) Color(0xFFDC2626) else Color(0xFF0F172A),
-          fontSize = 24.sp,
+          fontSize = 18.sp,
           fontWeight = FontWeight.Black
         )
       }

@@ -315,7 +315,7 @@ fun FruitWheelGameScreen(
           )
           .testTag("arcade_wheel_${ArcadeGameId.FRUIT_WHEEL.id}")
       ) {
-        Column(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+        Column(modifier = Modifier.fillMaxSize()) {
           // TOP BAR matching Pick 6
           Row(
             verticalAlignment = Alignment.CenterVertically,

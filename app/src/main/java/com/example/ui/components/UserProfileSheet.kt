@@ -1,5 +1,8 @@
 package com.example.ui.components
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
@@ -187,11 +190,27 @@ fun UserProfileSheet(
   val targetRoom by remember(targetUser.id) {
     repository.observeMyRoom(targetUser.id)
   }.collectAsState(initial = null)
-  val wallpaperUrl = remember(targetRoom) {
+  val allGiftTxs by repository.observeAllGiftTransactions().collectAsState(initial = emptyList())
+  val giftWallItems = remember(allGiftTxs, targetUser.id) {
+    val catalogEmojiById = repository.giftCatalog.associate { it.id to it.iconEmoji }
+    allGiftTxs
+      .filter { it.receiverId == targetUser.id && it.status.equals("COMPLETED", true) && it.count > 0 }
+      .groupBy { it.giftId.ifBlank { it.giftName } }
+      .map { (_, txs) ->
+        val first = txs.first()
+        val emoji = catalogEmojiById[first.giftId].orEmpty().ifBlank { "🎁" }
+        Triple(first.giftName.ifBlank { "Gift" }, emoji, txs.sumOf { it.count })
+      }
+      .sortedByDescending { it.third }
+  }
+  var selectedProfileTab by remember(targetUser.id) { mutableIntStateOf(0) } // 0 = Information, 1 = Moments
+  var showMoreActionsSheet by remember { mutableStateOf(false) }
+
+  val wallpaperUrl = remember(targetRoom, targetUser) {
     targetRoom?.backgroundUrl?.takeIf { it.isNotBlank() }
       ?: targetRoom?.coverBase64?.takeIf { it.isNotBlank() }
       ?: targetRoom?.coverUrl?.takeIf { it.isNotBlank() }
-      ?: ""
+      ?: targetUser.photoBase64.ifBlank { targetUser.avatarUrl }
   }
 
   Dialog(
@@ -202,489 +221,651 @@ fun UserProfileSheet(
     )
   ) {
     BackHandler(onBack = onDismiss)
+    val resolvedCountry = com.example.data.model.LivoCountries.findByCodeOrName(
+      targetUser.countryCode.ifBlank { targetUser.countryName }
+    )
+    val cFlag = targetUser.countryFlag.ifBlank { resolvedCountry?.flag.orEmpty() }
+    val cName = targetUser.countryName.ifBlank { resolvedCountry?.name ?: targetUser.countryCode }
+    val displayId = if (targetUser.livoId > 0L) targetUser.livoId.toString() else targetUser.id.take(8)
+    val targetHighlightLvl = com.example.ui.screens.vip.VipTierThemes.levelFromVipItemId(
+      targetVipExtras.equippedHighlightNameId,
+      "vip_highlight_name"
+    )
+    val resolvedNameColor = targetHighlightLvl?.let {
+      com.example.ui.screens.vip.VipTierThemes.forLevel(it).accentBright
+    } ?: vipNameColor(targetVipLevel, Color.White)
+    val badgeMap = remember(allCustomBadges) { allCustomBadges.associateBy { it.badgeId } }
+    val darkBg = Color(0xFF0E0E14)
+    val cardBg = Color(0xFF1A1923)
+    val subtleBorder = Color(0x28FFFFFF)
+
     Box(
       modifier = Modifier
         .fillMaxSize()
-        .background(themeState.screenContainerColor)
+        .background(darkBg)
         .testTag("full_screen_user_profile")
     ) {
-      // Top Profile Wallpaper Backdrop (never forces automatic red profile card)
-      Box(
+      Column(
         modifier = Modifier
-          .fillMaxWidth()
-          .height(230.dp)
-          .align(Alignment.TopCenter)
+          .fillMaxSize()
+          .verticalScroll(rememberScrollState())
+          .padding(bottom = 86.dp)
       ) {
-        if (wallpaperUrl.isNotBlank()) {
-          LivoMediaImage(
-            model = wallpaperUrl,
-            contentDescription = "${targetUser.nickname} Wallpaper",
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
-          )
-        } else {
+        // Video 3: Large Full-Bleed Cover Banner Photo at Top
+        Box(
+          modifier = Modifier
+            .fillMaxWidth()
+            .height(240.dp)
+        ) {
+          if (wallpaperUrl.isNotBlank()) {
+            LivoMediaImage(
+              model = wallpaperUrl,
+              contentDescription = "${targetUser.nickname} Cover",
+              contentScale = ContentScale.Crop,
+              modifier = Modifier.fillMaxSize()
+            )
+          } else {
+            Box(
+              modifier = Modifier
+                .fillMaxSize()
+                .background(
+                  Brush.verticalGradient(listOf(Color(0xFF3B0764), Color(0xFF1E1B4B), darkBg))
+                )
+            )
+          }
           Box(
             modifier = Modifier
               .fillMaxSize()
               .background(
                 Brush.verticalGradient(
-                  listOf(
-                    LivoViolet.copy(alpha = 0.45f),
-                    Color(0xFF141B38),
-                    themeState.screenContainerColor
-                  )
+                  listOf(Color(0x55000000), Color.Transparent, Color(0xAA0E0E14), darkBg)
                 )
               )
           )
         }
-        Box(
-          modifier = Modifier
-            .fillMaxSize()
-            .background(
-              Brush.verticalGradient(
-                listOf(
-                  Color(0x99050712),
-                  Color(0x66050712),
-                  themeState.screenContainerColor
-                )
-              )
-            )
-        )
-      }
 
-      Column(
-        modifier = Modifier
-          .fillMaxSize()
-          .statusBarsPadding()
-          .navigationBarsPadding()
-      ) {
-        // Full-screen Top Bar with Back Button
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.SpaceBetween,
+        // Overlapping Identity Header (DP + Name + Flag/Level/VIP + Image-only Badges + Copyable ID)
+        Column(
           modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 6.dp)
+            .offset(y = (-28).dp)
+            .padding(horizontal = 16.dp)
         ) {
-          IconButton(
-            onClick = onDismiss,
-            modifier = Modifier
-              .clip(CircleShape)
-              .background(Color(0x66000000))
-              .testTag("full_screen_profile_back_button")
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth()
           ) {
-            Icon(
-              imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-              contentDescription = "Back",
-              tint = Color.White
-            )
+            Box(
+              contentAlignment = Alignment.Center,
+              modifier = Modifier
+                .size(84.dp)
+                .then(
+                  if (hasStory) {
+                    Modifier
+                      .clip(RoundedCornerShape(18.dp))
+                      .border(2.dp, Brush.sweepGradient(listOf(LivoGold, LivoRose, LivoGold)), RoundedCornerShape(18.dp))
+                      .clickable { showTargetStoryViewer = true }
+                  } else {
+                    Modifier
+                      .clip(RoundedCornerShape(18.dp))
+                      .border(1.5.dp, Color(0x55FFFFFF), RoundedCornerShape(18.dp))
+                  }
+                )
+            ) {
+              UserAvatar(
+                photoUrl = targetUser.photoBase64.ifBlank { targetUser.avatarUrl },
+                frameUrl = targetUser.activeFrameUrl,
+                equippedFrameId = targetUser.equippedFrameId,
+                size = 76.dp,
+                frameScale = 1.38f,
+                modifier = Modifier.testTag("profile_sheet_avatar")
+              )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+              Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                  text = targetUser.nickname,
+                  color = resolvedNameColor,
+                  fontWeight = FontWeight.ExtraBold,
+                  fontSize = 18.sp,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                  modifier = Modifier.weight(1f, fill = false)
+                )
+                if (adminBadgeCfg.showInProfile) {
+                  AdminBadge(role = targetUser.role, badgeConfig = adminBadgeCfg, size = 18.dp)
+                }
+              }
+              Spacer(modifier = Modifier.height(4.dp))
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                modifier = Modifier.fillMaxWidth()
+              ) {
+                if (cFlag.isNotBlank()) {
+                  Text(text = cFlag, fontSize = 14.sp)
+                }
+                WealthLevelBadge(level = targetLevelProgress.wealthLevel)
+                CharmLevelBadge(level = targetLevelProgress.charmLevel)
+                if (targetVipLevel > 0) {
+                  VipBadgePill(vipLevel = targetVipLevel, compact = true)
+                }
+              }
+              Spacer(modifier = Modifier.height(5.dp))
+              // Copyable ID Row
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier
+                  .clip(RoundedCornerShape(6.dp))
+                  .clickable {
+                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                    cm?.setPrimaryClip(ClipData.newPlainText("MILO ID", displayId))
+                    Toast.makeText(context, "ID copied: $displayId", Toast.LENGTH_SHORT).show()
+                  }
+                  .padding(vertical = 2.dp)
+                  .testTag("user_profile_copy_id")
+              ) {
+                Text(
+                  text = "ID:$displayId",
+                  color = Color(0xFFB4B4C2),
+                  fontSize = 12.sp,
+                  fontWeight = FontWeight.SemiBold
+                )
+                Icon(
+                  imageVector = Icons.Default.ContentCopy,
+                  contentDescription = "Copy ID",
+                  tint = Color(0xFFB4B4C2),
+                  modifier = Modifier.size(13.dp)
+                )
+              }
+            }
           }
-          Text(
-            text = "Profile",
-            color = Color.White,
-            fontSize = 16.sp,
-            fontWeight = FontWeight.Bold
-          )
-          Spacer(modifier = Modifier.size(48.dp))
-        }
 
-        Column(
-          horizontalAlignment = Alignment.CenterHorizontally,
-          modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 8.dp)
-        ) {
-          ProfileCardDecorationOverlay(
-            card = equippedProfileCard,
-            showFrame = hasEquippedCard,
+          Spacer(modifier = Modifier.height(14.dp))
+
+          // Video 3: 3-Column Stats (Fans | Following | Visitors)
+          Row(
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
               .fillMaxWidth()
-              .widthIn(max = 520.dp)
-              .testTag(if (hasEquippedCard) "profile_card_equipped_root" else "profile_card_plain_root")
+              .padding(vertical = 6.dp)
           ) {
-            Surface(
-              shape = RoundedCornerShape(18.dp),
-              color = if (hasEquippedCard) Color.Transparent else themeState.cardColor.copy(alpha = 0.94f),
-              border = if (hasEquippedCard) null else BorderStroke(0.8.dp, themeState.borderColor),
-              modifier = Modifier.fillMaxWidth()
+            Column(
+              horizontalAlignment = Alignment.CenterHorizontally,
+              modifier = Modifier
+                .weight(1f)
+                .minimumInteractiveComponentSize()
+                .clickable { activeSocialListType = SocialListType.FOLLOWERS }
+                .testTag("user_sheet_followers_stat")
             ) {
+              Text("${targetUser.followersCount}", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
+              Text("Fans", color = Color(0xFF9C9CAD), fontSize = 11.5.sp)
+            }
+            Column(
+              horizontalAlignment = Alignment.CenterHorizontally,
+              modifier = Modifier
+                .weight(1f)
+                .minimumInteractiveComponentSize()
+                .clickable { activeSocialListType = SocialListType.FOLLOWING }
+                .testTag("user_sheet_following_stat")
+            ) {
+              Text("${targetUser.followingCount}", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
+              Text("Following", color = Color(0xFF9C9CAD), fontSize = 11.5.sp)
+            }
+            Column(
+              horizontalAlignment = Alignment.CenterHorizontally,
+              modifier = Modifier.weight(1f)
+            ) {
+              Text("${targetUser.visitorsCount}", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
+              Text("Visitors", color = Color(0xFF9C9CAD), fontSize = 11.5.sp)
+            }
+          }
+
+          Spacer(modifier = Modifier.height(10.dp))
+
+          // Video 3: Information | Moments Tabs
+          Row(
+            horizontalArrangement = Arrangement.spacedBy(22.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth()
+          ) {
+            listOf("Information", "Moments").forEachIndexed { idx, label ->
+              val selected = selectedProfileTab == idx
               Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
-                  .fillMaxWidth()
-                  .padding(horizontal = 16.dp, vertical = 16.dp)
+                  .minimumInteractiveComponentSize()
+                  .clickable { selectedProfileTab = idx }
+                  .padding(vertical = 4.dp)
+                  .testTag("profile_tab_${label.lowercase()}")
               ) {
-                // Circular user DP with optional equipped avatar frame & story ring (no default red profile card).
+                Text(
+                  text = label,
+                  color = if (selected) Color.White else Color(0xFF8B8B9E),
+                  fontSize = 16.sp,
+                  fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold
+                )
+                Spacer(modifier = Modifier.height(4.dp))
                 Box(
-                  contentAlignment = Alignment.Center,
                   modifier = Modifier
-                    .size(if (!targetUser.activeFrameUrl.isNullOrBlank() || (!targetUser.equippedFrameId.isNullOrBlank() && targetUser.equippedFrameId != "frame_none")) 108.dp else 92.dp)
-                    .then(
-                      if (hasStory) {
-                        Modifier
-                          .clip(CircleShape)
-                          .border(
-                            width = 2.5.dp,
-                            brush = Brush.sweepGradient(listOf(LivoGold, LivoRose, Color(0xFFFFE082), LivoGold)),
-                            shape = CircleShape
-                          )
-                          .clickable { showTargetStoryViewer = true }
-                          .testTag("user_sheet_story_ring")
-                      } else Modifier
-                    )
-                ) {
-                  UserAvatar(
-                    photoUrl = targetUser.avatarUrl,
-                    frameUrl = targetUser.activeFrameUrl,
-                    equippedFrameId = targetUser.equippedFrameId,
-                    size = 82.dp,
-                    frameScale = 1.45f,
-                    modifier = Modifier.testTag("profile_sheet_avatar")
-                  )
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-          // Name + Admin badge + Level badge + CP level badge
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
-            modifier = Modifier.fillMaxWidth()
-          ) {
-            val targetHighlightLvl = com.example.ui.screens.vip.VipTierThemes.levelFromVipItemId(
-              targetVipExtras.equippedHighlightNameId,
-              "vip_highlight_name"
-            )
-            val resolvedNameColor = targetHighlightLvl?.let {
-              com.example.ui.screens.vip.VipTierThemes.forLevel(it).accentBright
-            } ?: vipNameColor(targetVipLevel, primaryTextColor)
-            Text(
-              text = targetUser.nickname,
-              color = resolvedNameColor,
-              fontWeight = FontWeight.Bold,
-              fontSize = 16.sp,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-              modifier = Modifier.weight(1f, fill = false)
-            )
-            if (adminBadgeCfg.showInProfile) {
-              Spacer(modifier = Modifier.width(5.dp))
-              AdminBadge(
-                role = targetUser.role,
-                badgeConfig = adminBadgeCfg,
-                size = 18.dp
-              )
-            }
-            Spacer(modifier = Modifier.width(5.dp))
-            LevelBadge(level = targetUser.level)
-            if (targetCouple != null) {
-              Spacer(modifier = Modifier.width(4.dp))
-              CpLevelBadge(cpLevel = targetCouple!!.coupleLevel, compact = true)
+                    .width(if (selected) 26.dp else 0.dp)
+                    .height(2.5.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(if (selected) Color(0xFFA855F7) else Color.Transparent)
+                )
+              }
             }
           }
 
-          val targetVipBadgeLvl = com.example.ui.screens.vip.VipTierThemes.levelFromVipItemId(
-            targetVipExtras.equippedBadgeId,
-            "vip_badge"
-          )
-          val targetVipTagLvl = com.example.ui.screens.vip.VipTierThemes.levelFromVipItemId(
-            targetVipExtras.equippedTagId,
-            "vip_tag"
-          )
-          if (targetVipLevel > 0 || targetVipBadgeLvl != null || targetVipTagLvl != null) {
-            Spacer(modifier = Modifier.height(4.dp))
-            Row(
-              horizontalArrangement = Arrangement.spacedBy(6.dp),
-              verticalAlignment = Alignment.CenterVertically
+          Spacer(modifier = Modifier.height(12.dp))
+
+          if (selectedProfileTab == 0) {
+            // Personal Card
+            Surface(
+              shape = RoundedCornerShape(14.dp),
+              color = cardBg,
+              border = BorderStroke(0.7.dp, subtleBorder),
+              modifier = Modifier.fillMaxWidth()
             ) {
-              if (targetVipLevel > 0) {
-                VipBadgePill(vipLevel = targetVipLevel, compact = true)
-              }
-              targetVipBadgeLvl?.let { lvl ->
-                val tTheme = com.example.ui.screens.vip.VipTierThemes.forLevel(lvl)
-                Surface(
-                  shape = RoundedCornerShape(999.dp),
-                  color = tTheme.pillBg,
-                  border = BorderStroke(0.8.dp, tTheme.accentBright)
-                ) {
-                  Text(
-                    text = "🏅 VIP$lvl Crest",
-                    color = tTheme.accentBright,
-                    fontSize = 9.5.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                  )
-                }
-              }
-              targetVipTagLvl?.let { lvl ->
-                val tTheme = com.example.ui.screens.vip.VipTierThemes.forLevel(lvl)
-                Surface(
-                  shape = RoundedCornerShape(999.dp),
-                  color = tTheme.cardTop,
-                  border = BorderStroke(0.8.dp, tTheme.accentPrimary)
-                ) {
-                  Text(
-                    text = "👑 VIP $lvl",
-                    color = tTheme.accentBright,
-                    fontSize = 9.5.sp,
-                    fontWeight = FontWeight.Black,
-                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                  )
+              Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.padding(14.dp)
+              ) {
+                Text("Personal", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.fillMaxWidth()) {
+                  Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
+                    Icon(Icons.Default.Cake, contentDescription = null, tint = Color(0xFFE9D5FF), modifier = Modifier.size(16.dp))
+                    Text(
+                      text = "Birth: ${targetUser.dateOfBirth.ifBlank { "Not set" }}",
+                      color = Color(0xFFD4D4E0),
+                      fontSize = 12.sp,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis
+                    )
+                  }
+                  Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
+                    Icon(Icons.Default.Public, contentDescription = null, tint = Color(0xFF4ADE80), modifier = Modifier.size(16.dp))
+                    Text(
+                      text = "Country: ${cName.ifBlank { "Global" }}",
+                      color = Color(0xFFD4D4E0),
+                      fontSize = 12.sp,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis
+                    )
+                  }
                 }
               }
             }
-          }
 
-          // Wealth Shield & Charm Heart Level Badges (live central progress)
-          Spacer(modifier = Modifier.height(6.dp))
-          Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-          ) {
-            WealthLevelBadge(level = targetLevelProgress.wealthLevel)
-            CharmLevelBadge(level = targetLevelProgress.charmLevel)
-          }
+            Spacer(modifier = Modifier.height(10.dp))
 
-          // Custom Assigned Badges (sharp icons ONLY)
-          if (targetBadges.isNotEmpty()) {
-            val badgeMap = allCustomBadges.associateBy { it.badgeId }
-            Spacer(modifier = Modifier.height(5.dp))
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-              items(targetBadges, key = { it.badgeId }) { assign ->
-                val b = badgeMap[assign.badgeId]
-                if (b != null) {
-                  Surface(
-                    shape = CircleShape,
-                    color = pinkGlass,
-                    border = BorderStroke(0.9.dp, softGold.copy(alpha = 0.8f)),
-                    modifier = Modifier.size(26.dp)
-                  ) {
-                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+            // About Me Card
+            Surface(
+              shape = RoundedCornerShape(14.dp),
+              color = cardBg,
+              border = BorderStroke(0.7.dp, subtleBorder),
+              modifier = Modifier.fillMaxWidth()
+            ) {
+              Column(
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.padding(14.dp)
+              ) {
+                Text("About Me", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Text(
+                  text = targetUser.bio.ifBlank { "No bio added yet." },
+                  color = Color(0xFFF3E8FF),
+                  fontSize = 12.5.sp,
+                  lineHeight = 18.sp
+                )
+              }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Badge Wall (large icon-only badges!)
+            if (targetBadges.isNotEmpty() || targetVipLevel > 0) {
+              Text("Badge Wall", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+              Spacer(modifier = Modifier.height(8.dp))
+              LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (targetVipLevel > 0) {
+                  item {
+                    Box(
+                      contentAlignment = Alignment.Center,
+                      modifier = Modifier
+                        .size(56.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Brush.linearGradient(listOf(Color(0xFF4C1D95), Color(0xFF1E1B4B))))
+                        .border(1.2.dp, Color(0xFFFDE047), RoundedCornerShape(14.dp))
+                    ) {
+                      Icon(Icons.Default.WorkspacePremium, contentDescription = "VIP Badge", tint = Color(0xFFFDE047), modifier = Modifier.size(34.dp))
+                    }
+                  }
+                }
+                items(targetBadges, key = { it.badgeId }) { assign ->
+                  val b = badgeMap[assign.badgeId]
+                  if (b != null) {
+                    Box(
+                      contentAlignment = Alignment.Center,
+                      modifier = Modifier
+                        .size(56.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(cardBg)
+                        .border(1.dp, LivoGold.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
+                    ) {
                       if (b.imageUrl.isNotBlank()) {
-                        LivoMediaImage(model = b.imageUrl, contentDescription = b.name, modifier = Modifier.size(18.dp).clip(CircleShape))
+                        LivoMediaImage(
+                          model = b.imageUrl,
+                          contentDescription = b.name,
+                          contentScale = ContentScale.Fit,
+                          modifier = Modifier.size(46.dp)
+                        )
                       } else {
-                        Text(b.iconEmoji, fontSize = 13.sp)
+                        Text(b.iconEmoji, fontSize = 26.sp)
                       }
                     }
                   }
                 }
               }
+              Spacer(modifier = Modifier.height(14.dp))
             }
-          }
 
-          // Role badge & Online status
-          Spacer(modifier = Modifier.height(5.dp))
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-          ) {
-            RoleBadge(role = targetUser.role)
-            val onlineColor = if (targetUser.isOnline) Color(0xFF69F0AE) else Color.White.copy(alpha = 0.72f)
+            // CP Card (Video 3 royal purple & gold banner with target DP + heart + partner/Nobody)
+            val activeRel = targetCouple?.takeIf { it.status.equals("ACTIVE", true) }
+            val partnerName = when {
+              activeRel == null -> cpPartner?.partnerName ?: "Nobody"
+              activeRel.partnerOneId == targetUser.id -> activeRel.partnerTwoName
+              else -> activeRel.partnerOneName
+            }
+            val partnerAvatar = when {
+              activeRel == null -> ""
+              activeRel.partnerOneId == targetUser.id -> activeRel.partnerTwoAvatar
+              else -> activeRel.partnerOneAvatar
+            }
+            Text("CP", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            Spacer(modifier = Modifier.height(8.dp))
             Surface(
-              shape = RoundedCornerShape(10.dp),
-              color = pinkGlassSoft
+              shape = RoundedCornerShape(16.dp),
+              color = Color.Transparent,
+              border = BorderStroke(1.2.dp, Color(0xAAFFD54F)),
+              modifier = Modifier
+                .fillMaxWidth()
+                .height(112.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(
+                  Brush.horizontalGradient(
+                    listOf(Color(0xFF4C1D95), Color(0xFF6D28D9), Color(0xFF3B0764))
+                  )
+                )
             ) {
               Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)
               ) {
-                Box(
-                  modifier = Modifier
-                    .size(6.dp)
-                    .clip(CircleShape)
-                    .background(onlineColor)
-                )
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(
-                  text = if (targetUser.isOnline) "Online" else "Offline",
-                  color = onlineColor,
-                  fontSize = 10.sp,
-                  fontWeight = FontWeight.SemiBold
-                )
-              }
-            }
-          }
-
-          // ID & Country
-          val resolvedCountry = com.example.data.model.LivoCountries.findByCodeOrName(
-            targetUser.countryCode.ifBlank { targetUser.countryName }
-          )
-          val cFlag = targetUser.countryFlag.ifBlank { resolvedCountry?.flag.orEmpty() }
-          val cName = targetUser.countryName.ifBlank { resolvedCountry?.name ?: targetUser.countryCode }
-          val countryLabel = listOf(cFlag, cName).filter { it.isNotBlank() }.joinToString(" ")
-          Spacer(modifier = Modifier.height(4.dp))
-          AnimatedUserIdBanner(
-            userId = targetUser.id,
-            fallbackNumericId = targetUser.livoId,
-            bannerWidth = 112.dp,
-            minFontSizeSp = 6.5f,
-            maxFontSizeSp = 13f,
-            testTagValue = "user_profile_sheet_id_banner"
-          )
-          if (countryLabel.isNotBlank()) {
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-              text = countryLabel,
-              color = softGold,
-              fontSize = 11.sp,
-              fontWeight = FontWeight.Bold,
-              textAlign = TextAlign.Center,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis
-            )
-          }
-
-          // Bio
-          if (targetUser.bio.isNotBlank()) {
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-              text = targetUser.bio,
-              color = warmWhite,
-              fontSize = 11.5.sp,
-              lineHeight = 15.sp,
-              textAlign = TextAlign.Center
-            )
-          }
-
-          // Follow, Enter Room & Chat buttons
-          if (!isMe) {
-            Spacer(modifier = Modifier.height(12.dp))
-            Row(
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
-              modifier = Modifier.fillMaxWidth()
-            ) {
-              Button(
-                onClick = {
-                  coroutineScope.launch {
-                    repository.toggleFollow(user.id)
-                    isFollowing = !isFollowing
-                  }
-                },
-                shape = RoundedCornerShape(12.dp),
-                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                border = BorderStroke(0.9.dp, softGold.copy(alpha = if (isFollowing) 0.5f else 0.85f)),
-                colors = ButtonDefaults.buttonColors(
-                  containerColor = if (isFollowing) pinkGlass else LivoViolet,
-                  contentColor = Color.White
-                ),
-                modifier = Modifier
-                  .weight(1f)
-                  .heightIn(min = 48.dp)
-                  .testTag("profile_follow_button")
-              ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                  UserAvatar(
+                    photoUrl = targetUser.photoBase64.ifBlank { targetUser.avatarUrl },
+                    size = 54.dp
+                  )
+                  Spacer(modifier = Modifier.height(4.dp))
+                  Text(targetUser.nickname, color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
                 Icon(
-                  imageVector = if (isFollowing) Icons.Default.PersonRemove else Icons.Default.PersonAdd,
-                  contentDescription = null,
-                  modifier = Modifier.size(14.dp)
+                  imageVector = Icons.Default.Favorite,
+                  contentDescription = "CP",
+                  tint = Color(0xFFFF4D6D),
+                  modifier = Modifier.size(34.dp)
                 )
-                Spacer(modifier = Modifier.width(3.dp))
-                Text(
-                  text = if (isFollowing) "Following" else "Follow",
-                  fontSize = 11.5.sp,
-                  fontWeight = FontWeight.Bold,
-                  maxLines = 1,
-                  softWrap = false,
-                  overflow = TextOverflow.Ellipsis
-                )
-              }
-
-              Button(
-                onClick = {
-                  coroutineScope.launch {
-                    val room = targetRoom ?: repository.getRoomForUser(targetUser)
-                    if (room != null && onOpenRoom != null) {
-                      onDismiss()
-                      onOpenRoom(room.id)
-                    } else if (room == null) {
-                      Toast.makeText(
-                        context,
-                        "${targetUser.nickname} hasn't opened a room yet.",
-                        Toast.LENGTH_SHORT
-                      ).show()
-                    } else {
-                      Toast.makeText(
-                        context,
-                        "Room ID: ${targetUser.livoId}",
-                        Toast.LENGTH_SHORT
-                      ).show()
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                  if (partnerAvatar.isNotBlank()) {
+                    UserAvatar(photoUrl = partnerAvatar, size = 54.dp)
+                  } else {
+                    Box(
+                      contentAlignment = Alignment.Center,
+                      modifier = Modifier
+                        .size(54.dp)
+                        .clip(CircleShape)
+                        .background(Color(0x44FFFFFF))
+                        .border(1.2.dp, Color(0x88FFFFFF), CircleShape)
+                    ) {
+                      Icon(Icons.Default.Person, contentDescription = null, tint = Color(0xCCFFFFFF), modifier = Modifier.size(30.dp))
                     }
                   }
-                },
-                shape = RoundedCornerShape(12.dp),
-                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                border = BorderStroke(0.9.dp, SpeakingGreen.copy(alpha = 0.65f)),
-                colors = ButtonDefaults.buttonColors(
-                  containerColor = Color(0xFF065F46),
-                  contentColor = Color.White
-                ),
-                modifier = Modifier
-                  .weight(1.1f)
-                  .heightIn(min = 48.dp)
-                  .testTag("profile_enter_room_button")
-              ) {
-                Icon(
-                  imageVector = Icons.Default.MeetingRoom,
-                  contentDescription = "Enter Room",
-                  tint = SpeakingGreen,
-                  modifier = Modifier.size(14.dp)
-                )
-                Spacer(modifier = Modifier.width(3.dp))
-                Text(
-                  text = "Enter Room",
-                  fontSize = 11.sp,
-                  fontWeight = FontWeight.Bold,
-                  maxLines = 1,
-                  softWrap = false,
-                  overflow = TextOverflow.Ellipsis
-                )
-              }
-
-              Button(
-                onClick = {
-                  if (isMutualFriend) {
-                    onDismiss()
-                    onOpenChat(user.id)
-                  } else {
-                    Toast.makeText(
-                      context,
-                      "Mutual follow required to send private messages.",
-                      Toast.LENGTH_SHORT
-                    ).show()
-                  }
-                },
-                shape = RoundedCornerShape(12.dp),
-                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                border = BorderStroke(0.9.dp, if (isMutualFriend) Color.White.copy(alpha = 0.7f) else softGold.copy(alpha = 0.45f)),
-                colors = ButtonDefaults.buttonColors(
-                  containerColor = if (isMutualFriend) LivoCyan else pinkGlass,
-                  contentColor = if (isMutualFriend) Color.Black else warmWhite
-                ),
-                modifier = Modifier
-                  .weight(0.95f)
-                  .heightIn(min = 48.dp)
-                  .testTag("profile_message_button")
-              ) {
-                Icon(
-                  Icons.Default.Chat,
-                  contentDescription = "Chat",
-                  tint = if (isMutualFriend) Color.Black else warmWhite,
-                  modifier = Modifier.size(14.dp)
-                )
-                Spacer(modifier = Modifier.width(3.dp))
-                Text(
-                  text = "Chat",
-                  color = if (isMutualFriend) Color.Black else warmWhite,
-                  fontWeight = FontWeight.Bold,
-                  fontSize = 11.5.sp,
-                  maxLines = 1,
-                  softWrap = false,
-                  overflow = TextOverflow.Ellipsis
-                )
+                  Spacer(modifier = Modifier.height(4.dp))
+                  Text(partnerName, color = Color(0xFFE9D5FF), fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
               }
             }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Gift Wall (Video 3 4-column grid with xCount)
+            Text("Gift Wall", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            Spacer(modifier = Modifier.height(8.dp))
+            if (giftWallItems.isEmpty()) {
+              Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = cardBg,
+                border = BorderStroke(0.6.dp, subtleBorder),
+                modifier = Modifier.fillMaxWidth()
+              ) {
+                Text(
+                  text = "No gifts received yet.",
+                  color = Color(0xFF9C9CAD),
+                  fontSize = 12.sp,
+                  textAlign = TextAlign.Center,
+                  modifier = Modifier.padding(18.dp)
+                )
+              }
+            } else {
+              Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                giftWallItems.chunked(4).forEach { rowItems ->
+                  Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                  ) {
+                    rowItems.forEach { (gName, gEmoji, gCount) ->
+                      Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = cardBg,
+                        border = BorderStroke(0.6.dp, subtleBorder),
+                        modifier = Modifier.weight(1f)
+                      ) {
+                        Column(
+                          horizontalAlignment = Alignment.CenterHorizontally,
+                          modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp)
+                        ) {
+                          Text(gEmoji, fontSize = 26.sp)
+                          Spacer(modifier = Modifier.height(4.dp))
+                          Text("x$gCount", color = Color(0xFFE5E5F0), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                          Text(gName, color = Color(0xFF9C9CAD), fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                      }
+                    }
+                    repeat(4 - rowItems.size) {
+                      Spacer(modifier = Modifier.weight(1f))
+                    }
+                  }
+                }
+              }
+            }
+          } else {
+            // Moments Tab
+            if (targetLivoPosts.isEmpty()) {
+              Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = cardBg,
+                border = BorderStroke(0.6.dp, subtleBorder),
+                modifier = Modifier.fillMaxWidth()
+              ) {
+                Text(
+                  text = "No moments posted yet.",
+                  color = Color(0xFF9C9CAD),
+                  fontSize = 12.5.sp,
+                  textAlign = TextAlign.Center,
+                  modifier = Modifier.padding(24.dp)
+                )
+              }
+            } else {
+              Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                targetLivoPosts.chunked(3).forEach { rowPosts ->
+                  Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    rowPosts.forEach { post ->
+                      Box(
+                        modifier = Modifier
+                          .weight(1f)
+                          .aspectRatio(0.76f)
+                          .clip(RoundedCornerShape(10.dp))
+                          .background(cardBg)
+                      ) {
+                        LivoMediaThumbnailImage(
+                          thumbnailUrl = post.thumbnailUrl.ifBlank { post.videoUri },
+                          fallbackDrawableName = post.coverDrawableName,
+                          contentDescription = post.caption,
+                          modifier = Modifier.fillMaxSize()
+                        )
+                      }
+                    }
+                    repeat(3 - rowPosts.size) {
+                      Spacer(modifier = Modifier.weight(1f))
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+
+      // Floating Top Bar (Back + More) over cover banner
+      Row(
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+          .fillMaxWidth()
+          .statusBarsPadding()
+          .padding(horizontal = 10.dp, vertical = 8.dp)
+          .align(Alignment.TopCenter)
+      ) {
+        IconButton(
+          onClick = onDismiss,
+          modifier = Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .background(Color(0x77000000))
+            .testTag("full_screen_profile_back_button")
+        ) {
+          Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
+        }
+        if (!isMe) {
+          IconButton(
+            onClick = { showMoreActionsSheet = true },
+            modifier = Modifier
+              .size(48.dp)
+              .clip(CircleShape)
+              .background(Color(0x77000000))
+              .testTag("full_screen_profile_more_button")
+          ) {
+            Icon(Icons.Default.MoreHoriz, contentDescription = "More Actions", tint = Color.White)
+          }
+        }
+      }
+
+      // Pinned Bottom Action Bar (Video 3: Follow / Enter room / Chat)
+      Surface(
+        color = Color(0xF514141D),
+        border = BorderStroke(0.8.dp, subtleBorder),
+        modifier = Modifier
+          .fillMaxWidth()
+          .align(Alignment.BottomCenter)
+      ) {
+        Row(
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 14.dp, vertical = 10.dp)
+        ) {
+          if (!isMe) {
+            Button(
+              onClick = {
+                coroutineScope.launch {
+                  repository.toggleFollow(user.id)
+                  isFollowing = !isFollowing
+                }
+              },
+              shape = RoundedCornerShape(999.dp),
+              colors = ButtonDefaults.buttonColors(
+                containerColor = if (isFollowing) Color(0xFF2B2B39) else Color(0xFF7C3AED),
+                contentColor = Color.White
+              ),
+              modifier = Modifier
+                .weight(1f)
+                .heightIn(min = 48.dp)
+                .testTag("profile_follow_button")
+            ) {
+              Icon(
+                imageVector = if (isFollowing) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                contentDescription = null,
+                tint = if (isFollowing) Color(0xFFFB7185) else Color.White,
+                modifier = Modifier.size(16.dp)
+              )
+              Spacer(modifier = Modifier.width(5.dp))
+              Text(if (isFollowing) "Unfollow" else "Follow", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            }
+
+            Button(
+              onClick = {
+                coroutineScope.launch {
+                  val room = targetRoom ?: repository.getRoomForUser(targetUser)
+                  if (room != null && onOpenRoom != null) {
+                    onDismiss()
+                    onOpenRoom(room.id)
+                  } else {
+                    Toast.makeText(context, "${targetUser.nickname} hasn't opened a room yet.", Toast.LENGTH_SHORT).show()
+                  }
+                }
+              },
+              shape = RoundedCornerShape(999.dp),
+              colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0E7490), contentColor = Color.White),
+              modifier = Modifier
+                .weight(1.1f)
+                .heightIn(min = 48.dp)
+                .testTag("profile_enter_room_button")
+            ) {
+              Icon(Icons.Default.Home, contentDescription = null, modifier = Modifier.size(16.dp))
+              Spacer(modifier = Modifier.width(5.dp))
+              Text("Enter room", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            }
+
+            Button(
+              onClick = {
+                if (isMutualFriend) {
+                  onDismiss()
+                  onOpenChat(user.id)
+                } else {
+                  Toast.makeText(context, "Mutual follow required to send private messages.", Toast.LENGTH_SHORT).show()
+                }
+              },
+              shape = RoundedCornerShape(999.dp),
+              colors = ButtonDefaults.buttonColors(
+                containerColor = if (isMutualFriend) Color(0xFF22C55E) else Color(0xFF2B2B39),
+                contentColor = Color.White
+              ),
+              modifier = Modifier
+                .weight(0.95f)
+                .heightIn(min = 48.dp)
+                .testTag("profile_message_button")
+            ) {
+              Icon(Icons.Default.ChatBubble, contentDescription = null, modifier = Modifier.size(15.dp))
+              Spacer(modifier = Modifier.width(5.dp))
+              Text("Chat", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            }
           } else if (onOpenRoom != null) {
-            Spacer(modifier = Modifier.height(12.dp))
             Button(
               onClick = {
                 coroutineScope.launch {
@@ -697,327 +878,70 @@ fun UserProfileSheet(
                   }
                 }
               },
-              shape = RoundedCornerShape(12.dp),
-              colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF065F46)),
-              modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 48.dp)
-                .testTag("profile_enter_room_button")
+              shape = RoundedCornerShape(999.dp),
+              colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0E7490), contentColor = Color.White),
+              modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("profile_enter_room_button")
             ) {
-              Icon(Icons.Default.MeetingRoom, contentDescription = null, tint = SpeakingGreen, modifier = Modifier.size(16.dp))
+              Icon(Icons.Default.Home, contentDescription = null, modifier = Modifier.size(16.dp))
               Spacer(modifier = Modifier.width(6.dp))
-              Text("Enter My Room (ID: ${targetUser.livoId})", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+              Text("Enter My Room (ID: $displayId)", fontWeight = FontWeight.Bold, fontSize = 13.sp)
             }
           }
-
-          // Active CP Relationship Card / legacy CP badge
-          if (targetCouple != null && targetCouple!!.status.equals("ACTIVE", true)) {
-            Spacer(modifier = Modifier.height(10.dp))
-            FullCpRelationshipCard(
-              relationship = targetCouple,
-              levelDesign = cpLevelDesign,
-              customHeart = targetCpHeart
-            )
-          } else if (cpPartner != null) {
-            Spacer(modifier = Modifier.height(6.dp))
-            Surface(
-              shape = RoundedCornerShape(10.dp),
-              color = pinkGlass,
-              border = BorderStroke(0.7.dp, softGold.copy(alpha = 0.5f))
-            ) {
-              Text(
-                text = "${cpPartner.relationshipType} with ${cpPartner.partnerName}",
-                color = warmWhite,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-              )
-            }
-          }
-
-          // Extra metadata tags (Gender/Age, Mutual Friend, Agency, Decorations)
-          val nowMillis = System.currentTimeMillis()
-          val activeDecorationsCount = remember(targetDecorations, nowMillis) {
-            targetDecorations.count { it.expiresAt <= 0L || it.expiresAt > nowMillis }
-          }
-          val hasGenderOrAge = (!targetUser.gender.isBlank() && !targetUser.gender.equals("unspecified", true)) ||
-            computeAgeFromDob(targetUser.dateOfBirth) != null
-          if (hasGenderOrAge || (!isMe && isMutualFriend) || targetAgency != null || activeDecorationsCount > 0) {
-            Spacer(modifier = Modifier.height(8.dp))
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-              if (hasGenderOrAge) {
-                item {
-                  GenderAgeCompactBadge(
-                    gender = targetUser.gender,
-                    dateOfBirth = targetUser.dateOfBirth
-                  )
-                }
-              }
-              if (!isMe && isMutualFriend) {
-                item {
-                  Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = pinkGlass,
-                    border = BorderStroke(0.7.dp, Color(0xFF69F0AE).copy(alpha = 0.7f))
-                  ) {
-                    Text(
-                      "Mutual Friend",
-                      color = Color(0xFF69F0AE),
-                      fontSize = 10.sp,
-                      fontWeight = FontWeight.SemiBold,
-                      modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                    )
-                  }
-                }
-              }
-              if (targetAgency != null) {
-                item {
-                  Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = pinkGlass,
-                    border = BorderStroke(0.7.dp, softGold.copy(alpha = 0.6f))
-                  ) {
-                    Text(
-                      "Agency: ${targetAgency.name} (#${targetAgency.agencyCode})",
-                      color = softGold,
-                      fontSize = 10.sp,
-                      fontWeight = FontWeight.SemiBold,
-                      modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                    )
-                  }
-                }
-              }
-              if (activeDecorationsCount > 0) {
-                item {
-                  Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = pinkGlass,
-                    border = BorderStroke(0.7.dp, Color(0xFFE9D5FF).copy(alpha = 0.65f))
-                  ) {
-                    Text(
-                      "✨ $activeDecorationsCount Decorations",
-                      color = warmWhite,
-                      fontSize = 10.sp,
-                      fontWeight = FontWeight.SemiBold,
-                      modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                    )
-                  }
-                }
-              }
-            }
-          }
-
-          // Stats row
-          Spacer(modifier = Modifier.height(10.dp))
-          HorizontalDivider(color = softGold.copy(alpha = 0.30f))
-          Spacer(modifier = Modifier.height(8.dp))
-          Surface(
-            shape = RoundedCornerShape(10.dp),
-            color = pinkGlassSoft,
-            border = BorderStroke(0.7.dp, goldBorder),
-            modifier = Modifier.fillMaxWidth()
-          ) {
-            Row(
-              horizontalArrangement = Arrangement.SpaceEvenly,
-              verticalAlignment = Alignment.CenterVertically,
-              modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 6.dp, horizontal = 4.dp)
-            ) {
-              Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier
-                  .minimumInteractiveComponentSize()
-                  .clickable { activeSocialListType = SocialListType.FOLLOWERS }
-                  .testTag("user_sheet_followers_stat")
-              ) {
-                Text(text = "${targetUser.followersCount}", color = primaryTextColor, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                Text(text = "Followers", color = warmWhite.copy(alpha = 0.85f), fontSize = 10.sp)
-              }
-              Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier
-                  .minimumInteractiveComponentSize()
-                  .clickable { activeSocialListType = SocialListType.FOLLOWING }
-                  .testTag("user_sheet_following_stat")
-              ) {
-                Text(text = "${targetUser.followingCount}", color = primaryTextColor, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                Text(text = "Following", color = warmWhite.copy(alpha = 0.85f), fontSize = 10.sp)
-              }
-              Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(text = String.format("%,d", targetLevelProgress.wealthPoints), color = softGold, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                Text(text = "Wealth 🪙", color = warmWhite.copy(alpha = 0.85f), fontSize = 10.sp)
-              }
-              Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(text = String.format("%,d", targetLevelProgress.charmPoints), color = Color(0xFFFFB4C8), fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                Text(text = "Charm ✨", color = warmWhite.copy(alpha = 0.85f), fontSize = 10.sp)
-              }
-            }
-          }
-
-          // LIVO Posts
-          if (targetLivoPosts.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(10.dp))
-            Text(
-              text = "MILO Posts (${targetLivoPosts.size})",
-              color = softGold,
-              fontSize = 11.5.sp,
-              fontWeight = FontWeight.Bold,
-              modifier = Modifier.align(Alignment.Start)
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-              items(targetLivoPosts, key = { it.id }) { post ->
-                Box(
-                  modifier = Modifier
-                    .width(68.dp)
-                    .height(92.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(pinkGlass)
-                ) {
-                  LivoMediaThumbnailImage(
-                    thumbnailUrl = post.thumbnailUrl.ifBlank { post.videoUri },
-                    fallbackDrawableName = post.coverDrawableName,
-                    contentDescription = post.caption,
-                    modifier = Modifier.fillMaxSize()
-                  )
-                }
-              }
-            }
-          }
-
-          // Secondary actions (Gift, Send CP, @Mention, Invite to Seat, Report, Block)
-          if (!isMe) {
-            Spacer(modifier = Modifier.height(10.dp))
-            Row(
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
-              modifier = Modifier.fillMaxWidth()
-            ) {
-              Button(
-                onClick = { showGiftModal = true },
-                shape = RoundedCornerShape(12.dp),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                border = BorderStroke(0.9.dp, softGold.copy(alpha = 0.7f)),
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB91C63)),
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-              ) {
-                Text("🎁", fontSize = 13.sp)
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("Gift", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, softWrap = false)
-              }
-
-              OutlinedButton(
-                onClick = { showCpRequestDialog = true },
-                shape = RoundedCornerShape(12.dp),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                colors = ButtonDefaults.outlinedButtonColors(
-                  containerColor = pinkGlassSoft,
-                  contentColor = warmWhite
-                ),
-                border = BorderStroke(1.dp, softGold.copy(alpha = 0.65f)),
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("profile_send_cp_request_button")
-              ) {
-                Icon(Icons.Default.Favorite, contentDescription = "Send CP Request", tint = Color(0xFFFFB4C8), modifier = Modifier.size(15.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("Send CP", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
-              }
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-            OutlinedButton(
-              onClick = {
-                coroutineScope.launch {
-                  val res = repository.coupleAndMentions.recordMention(
-                    roomId = activeRoom?.id.orEmpty(),
-                    targetUser = targetUser,
-                    messagePreview = "@${targetUser.nickname} was mentioned by ${currentUser?.nickname ?: "User"}"
-                  )
-                  Toast.makeText(
-                    context,
-                    res.fold({ "Mentioned @${targetUser.nickname}" }, { it.message ?: "Cannot mention" }),
-                    Toast.LENGTH_SHORT
-                  ).show()
-                }
-              },
-              shape = RoundedCornerShape(12.dp),
-              colors = ButtonDefaults.outlinedButtonColors(
-                containerColor = pinkGlassSoft,
-                contentColor = LivoCyanLight
-              ),
-              border = BorderStroke(1.dp, LivoCyanLight.copy(alpha = 0.65f)),
-              modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("profile_mention_button")
-            ) {
-              Icon(Icons.Default.AlternateEmail, contentDescription = "Mention User", modifier = Modifier.size(15.dp))
-              Spacer(modifier = Modifier.width(4.dp))
-              Text("@Mention", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            }
-
-            if (activeRoom != null && canInviteToSeat && onInviteToSeat != null) {
-              Spacer(modifier = Modifier.height(8.dp))
-              OutlinedButton(
-                onClick = onInviteToSeat,
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.outlinedButtonColors(
-                  containerColor = pinkGlassSoft,
-                  contentColor = Color(0xFF69F0AE)
-                ),
-                border = BorderStroke(1.dp, Color(0xFF69F0AE).copy(alpha = 0.65f)),
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .heightIn(min = 48.dp)
-                  .testTag("profile_invite_to_seat_button")
-              ) {
-                Icon(Icons.Default.Mic, contentDescription = null, modifier = Modifier.size(15.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                  text = "Invite to Seat in ${activeRoom.title}",
-                  fontWeight = FontWeight.SemiBold,
-                  fontSize = 11.5.sp,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis
-                )
-              }
-            }
-
-            Spacer(modifier = Modifier.height(6.dp))
-            Row(
-              horizontalArrangement = Arrangement.Center,
-              modifier = Modifier.fillMaxWidth()
-            ) {
-              TextButton(
-                onClick = { showReportDialog = true },
-                modifier = Modifier.heightIn(min = 48.dp)
-              ) {
-                Icon(Icons.Default.Flag, contentDescription = null, tint = warmWhite.copy(alpha = 0.85f), modifier = Modifier.size(14.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("Report User", color = warmWhite.copy(alpha = 0.85f), fontSize = 11.sp)
-              }
-
-              Spacer(modifier = Modifier.width(12.dp))
-
-              TextButton(
-                onClick = {
-                  coroutineScope.launch {
-                    repository.blockUser(user.id, user.nickname)
-                    Toast.makeText(context, "User blocked", Toast.LENGTH_SHORT).show()
-                    onDismiss()
-                  }
-                },
-                modifier = Modifier.heightIn(min = 48.dp)
-              ) {
-                Icon(Icons.Default.Block, contentDescription = null, tint = softGold, modifier = Modifier.size(14.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("Block User", color = softGold, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-              }
-            }
-          }
-          Spacer(modifier = Modifier.height(16.dp))
         }
       }
-      }
-    }
     }
   }
+
+  if (showMoreActionsSheet) {
+    ModalBottomSheet(onDismissRequest = { showMoreActionsSheet = false }, containerColor = Color(0xFF1A1923)) {
+      Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().padding(20.dp)) {
+        Text(targetUser.nickname, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        OutlinedButton(
+          onClick = { showMoreActionsSheet = false; showGiftModal = true },
+          modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+        ) { Text("Send Gift", color = Color(0xFFFDE047), fontWeight = FontWeight.Bold) }
+        OutlinedButton(
+          onClick = { showMoreActionsSheet = false; showCpRequestDialog = true },
+          modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+        ) { Text("Send CP Request", color = Color(0xFFFFB4C8), fontWeight = FontWeight.Bold) }
+        OutlinedButton(
+          onClick = {
+            showMoreActionsSheet = false
+            coroutineScope.launch {
+              val res = repository.coupleAndMentions.recordMention(
+                roomId = activeRoom?.id.orEmpty(),
+                targetUser = targetUser,
+                messagePreview = "@${targetUser.nickname} was mentioned by ${currentUser?.nickname ?: "User"}"
+              )
+              Toast.makeText(context, res.fold({ "Mentioned @${targetUser.nickname}" }, { it.message ?: "Cannot mention" }), Toast.LENGTH_SHORT).show()
+            }
+          },
+          modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+        ) { Text("@Mention", color = LivoCyanLight, fontWeight = FontWeight.Bold) }
+        if (activeRoom != null && canInviteToSeat && onInviteToSeat != null) {
+          OutlinedButton(
+            onClick = { showMoreActionsSheet = false; onInviteToSeat() },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+          ) { Text("Invite to Seat in ${activeRoom.title}", color = Color(0xFF69F0AE), fontWeight = FontWeight.Bold) }
+        }
+        OutlinedButton(
+          onClick = { showMoreActionsSheet = false; showReportDialog = true },
+          modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+        ) { Text("Report User", color = Color(0xFFFCA5A5)) }
+        OutlinedButton(
+          onClick = {
+            showMoreActionsSheet = false
+            coroutineScope.launch {
+              repository.blockUser(user.id, user.nickname)
+              Toast.makeText(context, "User blocked", Toast.LENGTH_SHORT).show()
+              onDismiss()
+            }
+          },
+          modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+        ) { Text("Block User", color = LivoGold) }
+        Spacer(modifier = Modifier.height(8.dp))
+      }
+    }
   }
 
   if (showCpRequestDialog) {

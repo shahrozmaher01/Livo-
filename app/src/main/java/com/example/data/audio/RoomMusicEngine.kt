@@ -64,7 +64,7 @@ class RoomMusicEngine(
   private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
   private val engineScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
-  private val _localVolume = MutableStateFlow(0.65f)
+  private val _localVolume = MutableStateFlow(0.92f)
   val localVolume: StateFlow<Float> = _localVolume.asStateFlow()
 
   private val _currentPositionMs = MutableStateFlow(0L)
@@ -224,8 +224,7 @@ class RoomMusicEngine(
 
   private fun effectiveVolume(): Float {
     if (voiceEngine?.isSpeakerMuted?.value == true) return 0f
-    val bgmScale = (voiceEngine?.audioConfig?.value?.bgmVolume ?: 100).coerceIn(0, 100) / 100f
-    return (_localVolume.value * bgmScale).coerceIn(0f, 1f)
+    return _localVolume.value.coerceIn(0f, 1f)
   }
 
   fun setLocalVolume(volume: Float) {
@@ -263,7 +262,17 @@ class RoomMusicEngine(
         currentControllerUid = actor.id,
         queueJson = JSONArray(currentQueue).toString()
       )
-      persistAndBroadcastState(nextState)
+      if (_activeRoomId.value != room.id) {
+        attachToRoom(room.id)
+      }
+      val res = persistAndBroadcastState(nextState)
+      if (res.isSuccess) {
+        latestSyncedState = nextState
+        withContext(Dispatchers.Main) {
+          applySyncedMusicState(nextState)
+        }
+      }
+      res
     }
 
   suspend fun addTrackToQueue(room: RoomEntity, track: RoomMusicTrackEntity): Result<Unit> =
@@ -760,6 +769,7 @@ class RoomMusicEngine(
       }
       runCatching {
         if (targetPos > 250L) mp.seekTo(targetPos.toInt())
+        mp.isLooping = latest.isRepeat
         val vol = effectiveVolume()
         mp.setVolume(vol, vol)
         if (latest.playbackStatus == "PLAYING") {
@@ -908,7 +918,7 @@ class RoomMusicEngine(
   private fun requestMusicAudioFocus() {
     runCatching {
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-        val req = audioFocusRequest ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+        val req = audioFocusRequest ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
           .setAudioAttributes(
             AudioAttributes.Builder()
               .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -921,7 +931,7 @@ class RoomMusicEngine(
         audioManager.requestAudioFocus(req)
       } else {
         @Suppress("DEPRECATION")
-        audioManager.requestAudioFocus(null, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+        audioManager.requestAudioFocus(null, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN)
       }
     }
   }

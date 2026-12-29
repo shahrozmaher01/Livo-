@@ -31,10 +31,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.data.model.CoinEconomyRules
 import com.example.data.model.LevelTierConfigEntity
 import com.example.data.model.UserLevelProgressEntity
 import com.example.data.repository.LivoRepository
-import kotlin.math.pow
 
 enum class LevelBadgeSystem(val key: String) {
   WEALTH("WEALTH"),
@@ -108,10 +108,8 @@ object WealthCharmBadgeCatalog {
   fun tiersFor(system: LevelBadgeSystem): List<LevelBadgeTierSpec> =
     if (system == LevelBadgeSystem.CHARM) CHARM_TIERS else WEALTH_TIERS
 
-  fun requiredExpForLevel(level: Int): Long {
-    val safe = level.coerceIn(1, 100)
-    return if (safe == 1) 0L else (100.0 * (safe - 1).toDouble().pow(1.65)).toLong()
-  }
+  fun requiredExpForLevel(level: Int): Long =
+    CoinEconomyRules.cumulativeCoinsForLevel(level)
 }
 
 /**

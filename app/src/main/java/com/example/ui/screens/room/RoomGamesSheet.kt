@@ -101,9 +101,9 @@ fun RoomGamesSheet(
           Icon(Icons.Default.SportsEsports, contentDescription = null, tint = LivoGold, modifier = Modifier.size(22.dp))
           Spacer(modifier = Modifier.width(8.dp))
           Column {
-            Text("MILO Room Games", color = primaryText, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            Text("Milo Games", color = primaryText, fontWeight = FontWeight.Bold, fontSize = 17.sp)
             Text(
-              text = if (!settings.isGamesMasterEnabled) "Disabled by Official" else if (!room.areGamesEnabled) "Disabled by Room Owner" else "${games.count { it.isEnabledByOfficial }} interactive games live",
+              text = if (!settings.isGamesMasterEnabled) "Disabled by Official" else if (!room.areGamesEnabled) "Disabled by Room Owner" else "6 live games • Real Wallet",
               color = if (settings.isGamesMasterEnabled && room.areGamesEnabled) SpeakingGreen else LivoRose,
               fontSize = 11.sp
             )
@@ -220,7 +220,6 @@ fun RoomGamesSheet(
             }
           }
           else -> {
-            val filteredGames = games.filter { it.isAvailableInVoiceRoom }
             item(key = "central_room_games_header") {
               Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -228,7 +227,7 @@ fun RoomGamesSheet(
                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 2.dp)
               ) {
                 Text(
-                  text = "MILO Games (Voice Stays Live)",
+                  text = "Milo Games (Voice Stays Live)",
                   color = LivoGold,
                   fontWeight = FontWeight.Bold,
                   fontSize = 13.5.sp
@@ -239,7 +238,7 @@ fun RoomGamesSheet(
                   border = BorderStroke(0.8.dp, SpeakingGreen.copy(alpha = 0.6f))
                 ) {
                   Text(
-                    text = "8 Games • Real Wallet",
+                    text = "6 Games • Real Wallet",
                     color = SpeakingGreen,
                     fontSize = 9.5.sp,
                     fontWeight = FontWeight.Bold,
@@ -262,9 +261,13 @@ fun RoomGamesSheet(
                   val isMaint = cfg?.maintenanceMode ?: false
                   val canLaunch = settings.isGamesMasterEnabled && room.areGamesEnabled && isEnabled && isRoomAllowed && !isMaint
                   val iconRes = when (centralGame) {
-                    LivoCentralGameId.TIGER_DRAGON -> R.drawable.img_game_dragon_tiger
-                    LivoCentralGameId.TEEN_PATTI -> R.drawable.img_game_teen_patti
-                    else -> arcadeDrawableRes(centralGame.arcadeGameId ?: ArcadeGameId.ROULETTE)
+                    LivoCentralGameId.FOOTBALL -> R.drawable.game_icon_football
+                    LivoCentralGameId.FRUIT_WHEEL -> R.drawable.game_icon_fruit_wheel
+                    LivoCentralGameId.ROYAL_SPIN -> R.drawable.game_icon_royal_spin
+                    LivoCentralGameId.TIGER_DRAGON -> R.drawable.game_icon_dragon_tiger
+                    LivoCentralGameId.TEEN_PATTI -> R.drawable.game_icon_teen_patti
+                    LivoCentralGameId.ANIMAL -> R.drawable.game_icon_animal_wheel
+                    else -> arcadeDrawableRes(centralGame.arcadeGameId ?: ArcadeGameId.GLORY_CUP)
                   }
                   Surface(
                     shape = RoundedCornerShape(16.dp),
@@ -329,131 +332,6 @@ fun RoomGamesSheet(
                 }
                 repeat(3 - rowGames.size) {
                   Spacer(modifier = Modifier.weight(1f))
-                }
-              }
-            }
-            if (managerModules.isNotEmpty()) {
-              items(managerModules, key = { "mgr_${it.gameId}" }) { mod ->
-                val canLaunch = settings.isGamesMasterEnabled && room.areGamesEnabled && mod.isEnabled
-                Surface(
-                  shape = RoundedCornerShape(14.dp),
-                  color = themeState.cardColor,
-                  border = BorderStroke(0.8.dp, if (mod.isFeatured) LivoGold else themeState.borderColor),
-                  modifier = Modifier.fillMaxWidth()
-                ) {
-                  Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.padding(12.dp)
-                  ) {
-                    if (mod.iconUrl.isNotBlank()) {
-                      LivoMediaImage(model = mod.iconUrl, contentDescription = mod.name, modifier = Modifier.size(34.dp))
-                    } else {
-                      Text(mod.iconEmoji, fontSize = 26.sp)
-                    }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                      Text(mod.name, color = primaryText, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                      if (mod.description.isNotBlank()) {
-                        Text(mod.description, color = secondaryText, fontSize = 11.sp)
-                      }
-                      Text(
-                        text = "Free Casual Play",
-                        color = LivoCyan,
-                        fontSize = 10.sp
-                      )
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Button(
-                      onClick = {
-                        scope.launch {
-                          repository.managerAssets.incrementGamePlays(mod.gameId)
-                          val mappedId = when (mod.gameTypeKey) {
-                            "LUDO_ARENA" -> "ludo_party"
-                            "LUCKY_DICE" -> "dice_showdown"
-                            "QUIZ_DUEL" -> "quiz_arena"
-                            else -> null
-                          }
-                          if (mappedId != null && !mod.html5PackageUrl.startsWith("https://", ignoreCase = true)) {
-                            repository.gamesEngine.startGameSession(room.id, mappedId)
-                          } else {
-                            activeManagerModule = mod
-                          }
-                        }
-                      },
-                      enabled = canLaunch,
-                      colors = ButtonDefaults.buttonColors(containerColor = LivoGold),
-                      contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                      modifier = Modifier.heightIn(min = 42.dp)
-                    ) {
-                      Text(if (canLaunch) "Play" else "Off", color = Color.Black, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    }
-                  }
-                }
-              }
-            }
-            items(filteredGames, key = { it.gameId }) { game ->
-              val isGreedy = game.gameId == com.example.data.repository.GreedyCatEngine.GAME_ID
-              val canLaunch = settings.isGamesMasterEnabled && room.areGamesEnabled && game.isEnabledByOfficial
-              Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = themeState.cardColor,
-                border = BorderStroke(0.8.dp, if (!canLaunch) LivoRose.copy(alpha = 0.4f) else if (isGreedy) LivoGold else themeState.borderColor),
-                modifier = Modifier.fillMaxWidth()
-              ) {
-                Row(
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.SpaceBetween,
-                  modifier = Modifier.padding(12.dp)
-                ) {
-                  if (game.iconUrl.isNotBlank()) {
-                    LivoMediaImage(model = game.iconUrl, contentDescription = game.name, modifier = Modifier.size(34.dp))
-                  } else {
-                    Text(game.iconEmoji, fontSize = 28.sp)
-                  }
-                  Spacer(modifier = Modifier.width(12.dp))
-                  Column(modifier = Modifier.weight(1f)) {
-                    Text(game.name, color = primaryText, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                    Text(game.description, color = secondaryText, fontSize = 11.sp)
-                    Text(
-                      text = if (isGreedy) {
-                        "Free Skill Play • ${game.freeRewardLabel.ifBlank { "XP & Badges" }} • ${game.minPlayers}-${game.maxPlayers} Players"
-                      } else {
-                        "${if (game.isFreePlay) "Free Play" else "${game.entryCostCoins} 🪙 Entry"} • Win +${game.rewardCoinsPerWin} 🪙 • ${game.minPlayers}-${game.maxPlayers} Players"
-                      },
-                      color = LivoGold,
-                      fontSize = 10.sp,
-                      fontWeight = FontWeight.SemiBold
-                    )
-                  }
-                  Spacer(modifier = Modifier.width(8.dp))
-                  Button(
-                    onClick = {
-                      scope.launch {
-                        val res = repository.gamesEngine.startGameSession(room.id, game.gameId)
-                        if (res.isFailure) {
-                          Toast.makeText(context, res.exceptionOrNull()?.message ?: "Cannot start game", Toast.LENGTH_SHORT).show()
-                        } else if (isGreedy) {
-                          val started = res.getOrNull()
-                          if (started != null) {
-                            onDismiss()
-                            onLaunchGreedyCatOverlay(started.sessionId)
-                          }
-                        }
-                      }
-                    },
-                    enabled = canLaunch,
-                    colors = ButtonDefaults.buttonColors(containerColor = if (isGreedy) LivoGold else LivoViolet),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    modifier = Modifier.heightIn(min = 42.dp).testTag("launch_game_${game.gameId}")
-                  ) {
-                    Text(
-                      text = if (canLaunch) "Play" else "Off",
-                      color = if (isGreedy && canLaunch) Color.Black else Color.White,
-                      fontSize = 12.sp,
-                      fontWeight = FontWeight.Bold
-                    )
-                  }
                 }
               }
             }

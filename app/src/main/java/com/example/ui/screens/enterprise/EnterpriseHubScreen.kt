@@ -557,6 +557,8 @@ fun EnterpriseHubScreen(
                   OfficialControlModule.FINANCIAL_ANALYTICS -> SuperAdminFinancialAnalyticsView(repository)
                   OfficialControlModule.SYSTEM_MONITORING -> SuperAdminSystemMonitoringView(repository)
                   OfficialControlModule.EFFECT_MANAGEMENT -> OfficialEffectManagementView(repository)
+                  OfficialControlModule.COIN_PROFIT -> CoinProfitAdminScreen(repository)
+                  OfficialControlModule.OFFICIAL_REWARDS -> OfficialRewardsAdminScreen(repository)
                 }
               }
             }

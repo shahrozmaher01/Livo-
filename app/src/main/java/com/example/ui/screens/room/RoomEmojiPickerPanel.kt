@@ -302,7 +302,7 @@ fun RoomEmojiPickerPanel(
                     TransparentEmojiImage(
                       mediaUrl = entity.mediaUrl,
                       contentDescription = entity.name,
-                      isAnimatedHint = entity.isAnimated,
+                      isAnimatedHint = entity.isAnimated || entity.mimeType.contains("gif", ignoreCase = true),
                       contentScale = ContentScale.Fit,
                       modifier = Modifier
                         .size(44.dp)
@@ -412,6 +412,7 @@ fun LargeAnimatedEmojiReactionView(
       TransparentEmojiImage(
         mediaUrl = remoteMediaUrl,
         contentDescription = event.emojiName,
+        isAnimatedHint = event.isAnimated || event.mimeType.contains("gif", ignoreCase = true),
         contentScale = ContentScale.Fit,
         modifier = Modifier
           .fillMaxSize()

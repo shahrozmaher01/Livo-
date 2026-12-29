@@ -4,9 +4,11 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.room.withTransaction
 import com.example.R
+import com.example.data.model.CoinEconomyRules
 import com.example.data.model.CoinTransactionEntity
 import com.example.data.model.CoinWalletEntity
 import com.example.data.model.NotificationEntity
+import com.example.data.model.RocketLaunchTransactionEntity
 import com.example.data.model.RoomEntity
 import com.example.data.model.RoomMessageEntity
 import com.example.data.model.UserEntity
@@ -101,7 +103,11 @@ data class RocketLaunchRecord(
   val totalRewardedCoins: Long,
   val recipients: List<RocketRewardRecipient>,
   val status: String = "COMPLETED",
-  val timestamp: Long = System.currentTimeMillis()
+  val timestamp: Long = System.currentTimeMillis(),
+  val topContributorId: String = "",
+  val topContributorName: String = "",
+  val topContributorAvatar: String = "",
+  val topContributorCoins: Long = 0L
 )
 
 class RocketLaunchRepository private constructor(
@@ -115,6 +121,8 @@ class RocketLaunchRepository private constructor(
     private const val KEY_CONTRIBUTORS = "rocket_contributors_json"
     private const val KEY_HISTORY = "rocket_history_json"
     private const val KEY_PROCESSED_GIFTS = "rocket_processed_gifts_json"
+    private const val KEY_LEVELS_VERSION = "rocket_levels_version"
+    private const val CURRENT_LEVELS_VERSION = 2
 
     @Volatile private var instance: RocketLaunchRepository? = null
 
@@ -124,14 +132,16 @@ class RocketLaunchRepository private constructor(
       }
     }
 
+    private const val ROCKET_CYCLE_MS = 24L * 60L * 60L * 1000L
+
     val DEFAULT_LEVELS: List<RocketLevelConfig> = listOf(
-      RocketLevelConfig(1, "Bronze Rocket", 10_000L, 1_000L, 150L, 10, "🚀", true),
-      RocketLevelConfig(2, "Silver Rocket", 25_000L, 2_500L, 300L, 12, "✨", true),
-      RocketLevelConfig(3, "Emerald Rocket", 50_000L, 5_000L, 500L, 15, "🔥", true),
-      RocketLevelConfig(4, "Sapphire Rocket", 100_000L, 10_000L, 800L, 18, "💎", true),
-      RocketLevelConfig(5, "Golden Rocket", 200_000L, 20_000L, 1_500L, 20, "👑", true),
-      RocketLevelConfig(6, "Royal Rocket", 400_000L, 40_000L, 2_500L, 25, "🌠", true),
-      RocketLevelConfig(7, "Cosmic Rocket", 800_000L, 80_000L, 4_000L, 30, "🏆", true)
+      RocketLevelConfig(1, "Gray Rocket", CoinEconomyRules.ROCKET_LEVEL_TARGETS[1] ?: 10_000_000L, 50_000L, 5_000L, 20, "🚀", true),
+      RocketLevelConfig(2, "Blue Rocket", CoinEconomyRules.ROCKET_LEVEL_TARGETS[2] ?: 20_000_000L, 120_000L, 10_000L, 20, "✨", true),
+      RocketLevelConfig(3, "Purple Rocket", CoinEconomyRules.ROCKET_LEVEL_TARGETS[3] ?: 50_000_000L, 300_000L, 20_000L, 20, "🔥", true),
+      RocketLevelConfig(4, "Red Rocket", CoinEconomyRules.ROCKET_LEVEL_TARGETS[4] ?: 100_000_000L, 600_000L, 40_000L, 20, "💎", true),
+      RocketLevelConfig(5, "Golden Rocket", CoinEconomyRules.ROCKET_LEVEL_TARGETS[5] ?: 200_000_000L, 1_200_000L, 75_000L, 20, "👑", true),
+      RocketLevelConfig(6, "Diamond Rocket", CoinEconomyRules.ROCKET_LEVEL_TARGETS[6] ?: 500_000_000L, 3_000_000L, 150_000L, 30, "🌠", true),
+      RocketLevelConfig(7, "Super Diamond Rocket", CoinEconomyRules.ROCKET_LEVEL_TARGETS[7] ?: 1_000_000_000L, 6_000_000L, 300_000L, 40, "🏆", true)
     )
   }
 
@@ -241,7 +251,21 @@ class RocketLaunchRepository private constructor(
   }
 
   fun progressForRoom(roomId: String): RocketRoomProgress {
-    return _roomProgressMap.value[roomId] ?: RocketRoomProgress(roomId = roomId)
+    val existing = _roomProgressMap.value[roomId] ?: return RocketRoomProgress(roomId = roomId)
+    val now = System.currentTimeMillis()
+    val cycleAnchor = if (existing.lastLaunchAt > 0L) existing.lastLaunchAt else existing.updatedAt
+    return if (cycleAnchor > 0L && now - cycleAnchor >= ROCKET_CYCLE_MS) {
+      val reset = existing.copy(
+        currentCoins = 0L,
+        currentLevel = 1,
+        countdownEndsAt = 0L,
+        updatedAt = now
+      )
+      saveRoomProgress(reset)
+      reset
+    } else {
+      existing
+    }
   }
 
   fun contributorsForRoom(roomId: String): List<RocketContributor> {
@@ -332,7 +356,33 @@ class RocketLaunchRepository private constructor(
     }
 
     val cooldownPassed = now - prev.lastLaunchAt >= cfg.launchCooldownSec * 1000L
-    if (cfg.autoLaunchOnThreshold && cooldownPassed && newTotal >= activeLvl.requiredCoins) {
+    val willLaunch = cfg.autoLaunchOnThreshold && cooldownPassed && newTotal >= activeLvl.requiredCoins
+    val nextLevelAfter = if (willLaunch) {
+      val activeLevels = _levels.value.filter { it.enabled }.sortedBy { it.level }
+      val curIdx = activeLevels.indexOfFirst { it.level == activeLvl.level }
+      if (curIdx >= 0 && curIdx < activeLevels.lastIndex) activeLevels[curIdx + 1].level else activeLvl.level
+    } else {
+      activeLvl.level
+    }
+    runCatching {
+      repository.database.coinEconomyDao().insertRocketTransaction(
+        RocketLaunchTransactionEntity(
+          roomId = room.id,
+          roomName = room.title,
+          senderUserId = sender.id,
+          senderName = sender.nickname,
+          giftTxId = giftTxId,
+          coinsContributed = giftCoins,
+          rocketLevelBefore = prev.currentLevel,
+          rocketLevelAfter = nextLevelAfter,
+          totalCoinsAfter = newTotal,
+          launched = willLaunch,
+          timestamp = now
+        )
+      )
+    }
+
+    if (willLaunch) {
       executeRocketLaunch(repository, room, activeLvl, newTotal, fallbackUser = sender)
     } else if (cfg.autoLaunchOnThreshold && newTotal >= activeLvl.requiredCoins) {
       // Mark countdown end so UI accurately displays remaining cooldown before auto-completion
@@ -498,6 +548,7 @@ class RocketLaunchRepository private constructor(
       repository.database.roomDao().insertRoomMessage(chatMsg)
     }
 
+    val topContrib = contributorsForRoom(room.id).firstOrNull()
     val record = RocketLaunchRecord(
       launchId = launchId,
       roomId = room.id,
@@ -511,7 +562,11 @@ class RocketLaunchRepository private constructor(
       totalRewardedCoins = totalAwarded,
       recipients = recipients,
       status = "COMPLETED",
-      timestamp = now
+      timestamp = now,
+      topContributorId = topContrib?.userId ?: room.ownerId,
+      topContributorName = topContrib?.userName ?: room.ownerName,
+      topContributorAvatar = topContrib?.userAvatar ?: room.ownerAvatar,
+      topContributorCoins = topContrib?.coinsContributed ?: coinsCollected
     )
 
       // Advance level & cleanly reset completed rocket back to 0% so it finishes immediately
@@ -721,17 +776,24 @@ class RocketLaunchRepository private constructor(
   }
 
   private fun loadLevels(): List<RocketLevelConfig> {
+    val savedVer = prefs.getInt(KEY_LEVELS_VERSION, 1)
+    if (savedVer < CURRENT_LEVELS_VERSION) {
+      saveLevels(DEFAULT_LEVELS)
+      prefs.edit().putInt(KEY_LEVELS_VERSION, CURRENT_LEVELS_VERSION).apply()
+      return DEFAULT_LEVELS
+    }
     val raw = prefs.getString(KEY_LEVELS, null) ?: return DEFAULT_LEVELS
     return runCatching {
       val arr = JSONArray(raw)
       (0 until arr.length()).map { i ->
         val o = arr.getJSONObject(i)
+        val lvl = o.getInt("level")
         RocketLevelConfig(
-          level = o.getInt("level"),
-          name = o.optString("name", "Lv.${o.getInt("level")}"),
-          requiredCoins = o.optLong("requiredCoins", 10_000L),
-          ownerRewardCoins = o.optLong("ownerRewardCoins", 1_000L),
-          memberRewardCoinsEach = o.optLong("memberRewardCoinsEach", 150L),
+          level = lvl,
+          name = o.optString("name", "Lv.$lvl"),
+          requiredCoins = o.optLong("requiredCoins", CoinEconomyRules.ROCKET_LEVEL_TARGETS[lvl] ?: 10_000_000L),
+          ownerRewardCoins = o.optLong("ownerRewardCoins", 50_000L),
+          memberRewardCoinsEach = o.optLong("memberRewardCoinsEach", 5_000L),
           maxRecipients = o.optInt("maxRecipients", 20),
           iconEmoji = o.optString("iconEmoji", "🚀"),
           enabled = o.optBoolean("enabled", true)
@@ -754,7 +816,10 @@ class RocketLaunchRepository private constructor(
         put("enabled", it.enabled)
       })
     }
-    prefs.edit().putString(KEY_LEVELS, arr.toString()).apply()
+    prefs.edit()
+      .putString(KEY_LEVELS, arr.toString())
+      .putInt(KEY_LEVELS_VERSION, CURRENT_LEVELS_VERSION)
+      .apply()
   }
 
   private fun loadProgressMap(): Map<String, RocketRoomProgress> {

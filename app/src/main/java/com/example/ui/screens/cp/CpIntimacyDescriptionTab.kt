@@ -35,6 +35,7 @@ import com.example.data.model.CpHistoryEntity
 import com.example.data.model.CpLevelConfigEntity
 import com.example.data.model.CpLevelDesignEntity
 import com.example.data.model.UserEntity
+import com.example.ui.components.CpLevelArtworkCard
 import com.example.ui.components.FullCpRelationshipCard
 import com.example.ui.components.UserAvatar
 import com.example.ui.theme.LivoRose
@@ -203,18 +204,17 @@ fun CpIntimacyDescriptionContent(
             fontSize = 12.sp,
             lineHeight = 17.sp
           )
-          Spacer(modifier = Modifier.height(12.dp))
-          CpWideAnnouncementBanner(
-            level = clampedLevel,
+          Spacer(modifier = Modifier.height(10.dp))
+          CpLevelArtworkCard(
+            level = 1,
             leftName = partnerOneName,
             rightName = partnerTwoName,
             leftAvatar = partnerOneAvatar,
             rightAvatar = partnerTwoAvatar,
-            caption = if (activeCouple != null) {
-              "$partnerOneName & $partnerTwoName • ${CpCatalog.styleFor(clampedLevel).title} CP"
-            } else {
-              "Send 10,000+ CP gifts to unlock your Couple Card"
-            }
+            customHeartUrl = activeCpHeart?.mediaUrl?.trim().orEmpty(),
+            showCenterLevelPill = false,
+            compact = true,
+            modifier = Modifier.fillMaxWidth()
           )
         }
       }
@@ -315,17 +315,16 @@ fun CpIntimacyDescriptionContent(
               }
             }
             Spacer(modifier = Modifier.height(6.dp))
-            CpWideAnnouncementBanner(
+            CpLevelArtworkCard(
               level = cfg.level,
-              leftName = if (isThisLevelActive) partnerOneName else "Partner",
-              rightName = if (isThisLevelActive) partnerTwoName else "You",
-              leftAvatar = if (isThisLevelActive) partnerOneAvatar else "",
-              rightAvatar = if (isThisLevelActive) partnerTwoAvatar else "",
-              caption = if (isThisLevelActive) {
-                "$partnerOneName & $partnerTwoName • $displayName CP"
-              } else {
-                "Lv.${cfg.level} • $displayName CP"
-              }
+              leftName = partnerOneName,
+              rightName = partnerTwoName,
+              leftAvatar = partnerOneAvatar,
+              rightAvatar = partnerTwoAvatar,
+              customHeartUrl = if (isThisLevelActive) activeCpHeart?.mediaUrl?.trim().orEmpty() else "",
+              showCenterLevelPill = false,
+              compact = true,
+              modifier = Modifier.fillMaxWidth()
             )
             if (cfg.level < CpCatalog.MAX_LEVEL) Spacer(modifier = Modifier.height(14.dp))
           }

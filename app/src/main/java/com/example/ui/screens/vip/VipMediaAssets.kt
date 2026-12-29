@@ -31,10 +31,10 @@ import com.example.R
 
 /**
  * Per-VIP-tier bundled visual & audio/video media resources extracted from the
- * official VIP 1 (Fire Gold Dragon), VIP 2 (Frost Ice Dragon), VIP 3 (Emerald
- * Jade Dragon), and VIP 4 (Royal Lightning Dragon) reference reels. Higher
- * tiers (VIP 5–7) reuse the crisp dragon base assets tinted with their
- * elemental [VipTierVisualTheme.artworkColorFilter].
+ * official reference reels for all 7 tiers:
+ * VIP 1 (Fire Gold Dragon), VIP 2 (Frost Ice Dragon), VIP 3 (Emerald Jade
+ * Dragon), VIP 4 (Royal Lightning Dragon), VIP 5 (Molten Fire Dragon),
+ * VIP 6 (Crimson Flame Dragon), and VIP 7 (Imperial Violet Hydra Dragon).
  */
 data class VipTierMedia(
   val level: Int,
@@ -52,6 +52,48 @@ data class VipTierMedia(
 )
 
 fun vipTierMediaFor(level: Int): VipTierMedia = when (level.coerceIn(1, 7)) {
+  7 -> VipTierMedia(
+    level = 7,
+    hasDedicatedAssets = true,
+    applyColorTint = false,
+    heroBgRes = R.drawable.vip7_hero_bg,
+    rideVideoRes = R.raw.vip7_ride,
+    rideThumbRes = R.drawable.vip7_ride_thumb,
+    badgeRes = R.drawable.vip7_badge,
+    avatarFrameRes = R.drawable.vip7_avatar_frame,
+    profileCardRes = R.drawable.vip7_profile_card,
+    chatBubbleRes = R.drawable.vip7_chat_bubble,
+    tagRes = R.drawable.vip7_tag,
+    voiceWaveRes = R.drawable.vip7_voice_wave
+  )
+  6 -> VipTierMedia(
+    level = 6,
+    hasDedicatedAssets = true,
+    applyColorTint = false,
+    heroBgRes = R.drawable.vip6_hero_bg,
+    rideVideoRes = R.raw.vip6_ride,
+    rideThumbRes = R.drawable.vip6_ride_thumb,
+    badgeRes = R.drawable.vip6_badge,
+    avatarFrameRes = R.drawable.vip6_avatar_frame,
+    profileCardRes = R.drawable.vip6_profile_card,
+    chatBubbleRes = R.drawable.vip6_chat_bubble,
+    tagRes = R.drawable.vip6_tag,
+    voiceWaveRes = R.drawable.vip6_voice_wave
+  )
+  5 -> VipTierMedia(
+    level = 5,
+    hasDedicatedAssets = true,
+    applyColorTint = false,
+    heroBgRes = R.drawable.vip5_hero_bg,
+    rideVideoRes = R.raw.vip5_ride,
+    rideThumbRes = R.drawable.vip5_ride_thumb,
+    badgeRes = R.drawable.vip5_badge,
+    avatarFrameRes = R.drawable.vip5_avatar_frame,
+    profileCardRes = R.drawable.vip5_profile_card,
+    chatBubbleRes = R.drawable.vip5_chat_bubble,
+    tagRes = R.drawable.vip5_tag,
+    voiceWaveRes = R.drawable.vip5_voice_wave
+  )
   4 -> VipTierMedia(
     level = 4,
     hasDedicatedAssets = true,

@@ -417,7 +417,7 @@ object VipCatalog {
       secondaryHex = 0xFF78350FL,
       glowHex = 0xFFF59E0BL,
       nameColorHex = 0xFFFCD34DL,
-      base30dCoins = 50_000L,
+      base30dCoins = CoinEconomyRules.vipPriceFor(1, 30),
       entranceTitle = "Bronze Crest Entrance",
       perks = listOf("VIP 1 Bronze Profile Frame", "Golden Name Tint", "Room Entry Badge", "+5% Gift Combo Sparkle")
     ),
@@ -430,7 +430,7 @@ object VipCatalog {
       secondaryHex = 0xFF334155L,
       glowHex = 0xFFE2E8F0L,
       nameColorHex = 0xFFE2E8F0L,
-      base30dCoins = 120_000L,
+      base30dCoins = CoinEconomyRules.vipPriceFor(2, 30),
       entranceTitle = "Silver Aurora Entrance",
       perks = listOf("VIP 2 Silver Frame", "Exclusive Chat Crest", "Priority Seat Request", "Silver Room Arrival Banner")
     ),
@@ -443,7 +443,7 @@ object VipCatalog {
       secondaryHex = 0xFFB45309L,
       glowHex = 0xFFFDE68AL,
       nameColorHex = 0xFFFDE047L,
-      base30dCoins = 280_000L,
+      base30dCoins = CoinEconomyRules.vipPriceFor(3, 30),
       entranceTitle = "Luxury Gold Carpet",
       perks = listOf("VIP 3 Auric 3D Frame", "Luxury Gold Nameplate", "Special Chat Bubble Accent", "Gift Showcase Priority")
     ),
@@ -456,7 +456,7 @@ object VipCatalog {
       secondaryHex = 0xFF581C87L,
       glowHex = 0xFFD8B4FEL,
       nameColorHex = 0xFFE9D5FFL,
-      base30dCoins = 600_000L,
+      base30dCoins = CoinEconomyRules.vipPriceFor(4, 30),
       entranceTitle = "Royal Amethyst Banner",
       perks = listOf("VIP 4 Royal Crystal Frame", "Amethyst VIP Tag", "Royal Room Entry Effect", "Anti-Kick Seat Shield")
     ),
@@ -469,7 +469,7 @@ object VipCatalog {
       secondaryHex = 0xFF1E3A8AL,
       glowHex = 0xFF67E8F9L,
       nameColorHex = 0xFF67E8F9L,
-      base30dCoins = 1_200_000L,
+      base30dCoins = CoinEconomyRules.vipPriceFor(5, 30),
       entranceTitle = "Prismatic Diamond Portal",
       perks = listOf("VIP 5 Animated Diamond Frame", "Cyan Prism Name Color", "Full Room Entry Spotlight", "Priority Support Queue")
     ),
@@ -482,7 +482,7 @@ object VipCatalog {
       secondaryHex = 0xFF7F1D1DL,
       glowHex = 0xFFFDE68AL,
       nameColorHex = 0xFFFCA5A5L,
-      base30dCoins = 4_025_000L,
+      base30dCoins = CoinEconomyRules.vipPriceFor(6, 30),
       entranceTitle = "Crimson Dragon Inferno",
       perks = listOf("VIP 6 Crimson Flame Frame", "Molten Gold Name Tint", "Crimson Dragon Entry Banner", "All 17 VIP Privileges Unlocked")
     ),
@@ -495,7 +495,7 @@ object VipCatalog {
       secondaryHex = 0xFF581C87L,
       glowHex = 0xFFFDE68AL,
       nameColorHex = 0xFFE9D5FFL,
-      base30dCoins = 5_750_000L,
+      base30dCoins = CoinEconomyRules.vipPriceFor(7, 30),
       entranceTitle = "Twin-Dragon Coronation",
       perks = listOf(
         "VIP 7 Sovereign Amethyst Crown Frame",
@@ -516,15 +516,15 @@ object CpCatalog {
   const val MIN_CP_GIFT_COINS: Long = 10_000L
 
   val defaultThresholds: List<Long> = listOf(
-    10_000L,       // Lv 1: Simple Love
-    50_000L,       // Lv 2: Sweet Love
-    150_000L       // Lv 3: Torrid Love
+    CoinEconomyRules.CP_LEVEL_THRESHOLDS[1] ?: 1_000_000L,   // Lv 1: Simple Love (1M)
+    CoinEconomyRules.CP_LEVEL_THRESHOLDS[2] ?: 20_000_000L,  // Lv 2: Sweet Love (20M)
+    CoinEconomyRules.CP_LEVEL_THRESHOLDS[3] ?: 50_000_000L   // Lv 3: Torrid Love (50M)
   )
 
   val tiers: List<CpTierStyle> = listOf(
-    CpTierStyle(1, "Simple Love", 10_000L, 0xFFFF4D94L, 0xFF38BDF8L, "💗", "CP title (Simple Love CP) • Heart-Pulse Banner & Dual Avatar Frame"),
-    CpTierStyle(2, "Sweet Love", 50_000L, 0xFFD946EFL, 0xFF8B5CF6L, "💞", "CP title (Sweet Love CP) • Winged Magenta Banner & Purple Dual Frame"),
-    CpTierStyle(3, "Torrid Love", 150_000L, 0xFFF43F5EL, 0xFFF59E0BL, "💖", "CP title (Torrid Love CP) • Max Level Crowned Winged Banner & Gold Frame")
+    CpTierStyle(1, "Simple Love", defaultThresholds[0], 0xFFFF4D94L, 0xFF38BDF8L, "💗", "CP title (Simple Love CP) • Heart-Pulse Banner & Dual Avatar Frame"),
+    CpTierStyle(2, "Sweet Love", defaultThresholds[1], 0xFFD946EFL, 0xFF8B5CF6L, "💞", "CP title (Sweet Love CP) • Winged Magenta Banner & Purple Dual Frame"),
+    CpTierStyle(3, "Torrid Love", defaultThresholds[2], 0xFFF43F5EL, 0xFFF59E0BL, "💖", "CP title (Torrid Love CP) • Max Level Crowned Winged Banner & Gold Frame")
   )
 
   fun thresholdRangeLabel(level: Int): String {

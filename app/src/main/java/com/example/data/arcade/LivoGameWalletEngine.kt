@@ -65,7 +65,14 @@ enum class LivoCentralGameId(
   ROYAL_SPIN(8, "livo_royal_spin", "Royal Spin", "Royal Crown Wheel", ArcadeGameId.ROYAL_SPIN);
 
   companion object {
-    val ORDERED: List<LivoCentralGameId> = entries.sortedBy { it.orderIndex }
+    val ORDERED: List<LivoCentralGameId> = listOf(
+      FOOTBALL,
+      FRUIT_WHEEL,
+      ROYAL_SPIN,
+      TIGER_DRAGON,
+      TEEN_PATTI,
+      ANIMAL
+    )
     fun fromKey(key: String?): LivoCentralGameId? = entries.firstOrNull { it.key == key }
   }
 }
@@ -346,6 +353,43 @@ class LivoGameWalletEngine(
       updateHistoryStatus(gameId, userId, betTxId, safeWon, statusLabel)
 
       syncWalletAndTxToFirestore(userId, updatedWallet, settleTx, gameId, roundId, statusLabel, safeWon)
+
+      runCatching {
+        repositoryProvider?.invoke()?.coinEconomy?.recordGameSettlementProfit(
+          betTxId = betTxId,
+          settleTxId = settleTxId,
+          gameId = gameId,
+          roundId = roundId,
+          userId = userId,
+          stakeAmount = stakeAmount,
+          payoutAmount = safeWon,
+          isRefund = isRefund,
+          timestamp = now
+        )
+      }
+
+      if (!isRefund && isWin && safeWon >= com.example.ui.components.GlobalAnnouncementBus.MIN_GAME_WIN_BANNER_COINS) {
+        val repo = repositoryProvider?.invoke()
+        val winner = repo?.getUserById(userId) ?: repo?.currentUser?.value?.takeIf { it.id == userId }
+        val prettyGame = when {
+          gameId.contains("dragon", true) || gameId.contains("tiger", true) -> "Tiger Dragon"
+          gameId.contains("patti", true) -> "Teen Patti"
+          gameId.contains("glory", true) || gameId.contains("football", true) -> "Football"
+          gameId.contains("fruit", true) -> "Fruit Wheel"
+          gameId.contains("royal", true) -> "Royal Spin"
+          gameId.contains("animal", true) -> "Animal"
+          else -> gameId.replace('_', ' ')
+        }
+        com.example.ui.components.GlobalAnnouncementBus.emitGameWinIfBig(
+          userId = userId,
+          userName = winner?.nickname?.ifBlank { "Player" } ?: "Player",
+          userAvatar = winner?.photoBase64?.ifBlank { winner.avatarUrl }.orEmpty(),
+          wonCoins = safeWon,
+          gameId = gameId,
+          gameName = prettyGame,
+          roomId = repo?.currentRoom?.value?.id.orEmpty()
+        )
+      }
 
       Result.success(
         GameSettlementReceipt(

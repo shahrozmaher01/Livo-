@@ -61,10 +61,8 @@ private fun formatCountdown(remainingMs: Long): String {
 }
 
 /**
- * Floating horizontal Global Top LP (Lucky Bag) Banner displayed on Home and Rooms Hub.
- * - Shows sender DP, username, room name, event title, coin/diamond icon, amount, and live countdown.
- * - Auto-rotates and lets users scroll horizontally across multiple active room Lucky Bags.
- * - Auto-hides immediately when events expire.
+ * Global 5-second LP (Lucky Bag) announcement strip ("pati") shown across ALL rooms
+ * and ALL pages whenever a new Lucky Bag is launched, then automatically dismissed.
  */
 @Composable
 fun LuckyBagGlobalTopBanner(
@@ -72,37 +70,38 @@ fun LuckyBagGlobalTopBanner(
   onClickEvent: (LuckyBagEvent) -> Unit,
   modifier: Modifier = Modifier
 ) {
-  val activeEvents by luckyBagEngine.activeEvents.collectAsState()
-  var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+  val bannerEvent by luckyBagEngine.globalBannerEvent.collectAsState()
+  var activeBanner by remember { mutableStateOf<LuckyBagEvent?>(null) }
 
-  LaunchedEffect(activeEvents.size) {
-    while (activeEvents.isNotEmpty()) {
-      nowMs = System.currentTimeMillis()
-      luckyBagEngine.pruneExpiredEvents()
-      delay(1_000L)
+  LaunchedEffect(bannerEvent?.eventId) {
+    val ev = bannerEvent
+    if (ev != null) {
+      activeBanner = ev
+      delay(5_000L)
+      if (activeBanner?.eventId == ev.eventId) {
+        activeBanner = null
+      }
+      luckyBagEngine.dismissGlobalBanner(ev.eventId)
+    } else {
+      activeBanner = null
     }
   }
 
-  val liveList = remember(activeEvents, nowMs) {
-    activeEvents.filter { it.isCurrentlyActive(nowMs) }
-  }
-
   AnimatedVisibility(
-    visible = liveList.isNotEmpty(),
-    enter = fadeIn() + slideInVertically(),
-    exit = fadeOut(),
+    visible = activeBanner != null,
+    enter = fadeIn(tween(220)) + slideInVertically { -it },
+    exit = fadeOut(tween(280)),
     modifier = modifier
   ) {
-    LazyRow(
-      contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-      horizontalArrangement = Arrangement.spacedBy(10.dp),
-      modifier = Modifier
-        .fillMaxWidth()
-        .testTag("lucky_bag_global_banner")
-    ) {
-      items(liveList, key = { it.eventId }) { event ->
-        val remMs = event.remainingMillis(nowMs)
-        val isDiamond = event.currencyType.equals("DIAMONDS", ignoreCase = true)
+    activeBanner?.let { event ->
+      val isInstantOpen = event.endTimeMs <= System.currentTimeMillis()
+      Box(
+        modifier = Modifier
+          .fillMaxWidth()
+          .statusBarsPadding()
+          .padding(horizontal = 12.dp, vertical = 6.dp)
+          .testTag("lucky_bag_global_banner")
+      ) {
         Surface(
           shape = RoundedCornerShape(16.dp),
           color = Color.Transparent,
@@ -110,29 +109,33 @@ fun LuckyBagGlobalTopBanner(
             width = 1.6.dp,
             brush = Brush.horizontalGradient(listOf(LuckyGoldOuter, Color(0xFFFFF3B0), LuckyGoldInner))
           ),
-          shadowElevation = 8.dp,
+          shadowElevation = 10.dp,
           modifier = Modifier
-            .widthIn(min = 278.dp, max = 330.dp)
+            .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .background(
-              Brush.horizontalGradient(listOf(Color(0xE67A0D32), Color(0xE6C81D5A), Color(0xE66D1030)))
+              Brush.horizontalGradient(listOf(Color(0xEE7A0D32), Color(0xEEC81D5A), Color(0xEE6D1030)))
             )
-            .clickable { onClickEvent(event) }
+            .clickable {
+              activeBanner = null
+              luckyBagEngine.dismissGlobalBanner(event.eventId)
+              onClickEvent(event)
+            }
             .testTag("lucky_bag_banner_item_${event.eventId}")
         ) {
           Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
           ) {
             UserAvatar(
               photoUrl = event.senderAvatar,
-              size = 40.dp
+              size = 38.dp
             )
             Column(modifier = Modifier.weight(1f)) {
               Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
               ) {
                 Surface(
                   shape = RoundedCornerShape(6.dp),
@@ -156,17 +159,10 @@ fun LuckyBagGlobalTopBanner(
                 )
               }
               Text(
-                text = event.eventTitle,
+                text = "${event.eventTitle} • Room: ${event.roomName}",
                 color = Color(0xFFFFE4EC),
                 fontSize = 10.5.sp,
                 fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-              )
-              Text(
-                text = "Room: ${event.roomName}",
-                color = LuckyGoldOuter.copy(alpha = 0.9f),
-                fontSize = 9.5.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
               )
@@ -174,37 +170,31 @@ fun LuckyBagGlobalTopBanner(
             Column(horizontalAlignment = Alignment.End) {
               Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                 Icon(
-                  imageVector = if (isDiamond) Icons.Default.Diamond else Icons.Default.MonetizationOn,
-                  contentDescription = event.currencyType,
-                  tint = if (isDiamond) Color(0xFF7DD3FC) else LuckyGoldOuter,
+                  imageVector = Icons.Default.MonetizationOn,
+                  contentDescription = "Coins",
+                  tint = LuckyGoldOuter,
                   modifier = Modifier.size(14.dp)
                 )
                 Text(
                   text = LivoGameBettingChips.formatShort(event.totalAmount),
                   color = LuckyGoldOuter,
-                  fontSize = 12.5.sp,
+                  fontSize = 13.sp,
                   fontWeight = FontWeight.Black
                 )
               }
               Spacer(modifier = Modifier.height(2.dp))
               Surface(
                 shape = RoundedCornerShape(999.dp),
-                color = Color(0x99000000),
-                border = BorderStroke(0.6.dp, LuckyGoldOuter.copy(alpha = 0.65f))
+                color = if (isInstantOpen) LuckyGoldOuter else Color(0x99000000),
+                border = BorderStroke(0.6.dp, LuckyGoldOuter.copy(alpha = 0.75f))
               ) {
-                Row(
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(2.dp),
-                  modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                ) {
-                  Icon(Icons.Default.Timer, contentDescription = null, tint = Color.White, modifier = Modifier.size(10.dp))
-                  Text(
-                    text = formatCountdown(remMs),
-                    color = Color.White,
-                    fontSize = 9.5.sp,
-                    fontWeight = FontWeight.Bold
-                  )
-                }
+                Text(
+                  text = if (isInstantOpen) "OPEN" else "TAP TO GO",
+                  color = if (isInstantOpen) Color(0xFF4A1200) else Color.White,
+                  fontSize = 9.sp,
+                  fontWeight = FontWeight.Black,
+                  modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                )
               }
             }
           }
@@ -245,11 +235,12 @@ fun LuckyBagRoomPopup(
 
   val totalDurationMs = (event.endTimeMs - event.startTimeMs).coerceAtLeast(1_000L)
   val remainingMs = event.remainingMillis(nowMs)
-  val progress = (remainingMs.toFloat() / totalDurationMs.toFloat()).coerceIn(0f, 1f)
-  val alreadyJoined = event.hasUserJoined(currentUserId)
+  val isTimerDone = remainingMs <= 0L
+  val progress = if (isTimerDone) 1f else (remainingMs.toFloat() / totalDurationMs.toFloat()).coerceIn(0f, 1f)
+  val alreadyOpened = event.hasUserJoined(currentUserId)
   val isFull = event.participantCount >= event.participantLimit
-  val isExpired = remainingMs <= 0L || event.status != com.example.data.repository.LuckyBagStatus.ACTIVE
-  val isDiamond = event.currencyType.equals("DIAMONDS", ignoreCase = true)
+  val isCompleted = event.status != com.example.data.repository.LuckyBagStatus.ACTIVE || isFull
+  val canOpenNow = isTimerDone && !alreadyOpened && !isCompleted && !isJoining
 
   val pulse = rememberInfiniteTransition(label = "lp_glow")
   val glowAlpha by pulse.animateFloat(
@@ -332,7 +323,7 @@ fun LuckyBagRoomPopup(
                 )
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // Diamond/Coin Reward Prize Block
+                // Coin Reward Prize Block (Coins only — Diamonds removed)
                 Surface(
                   shape = RoundedCornerShape(18.dp),
                   color = Color(0x554A041E),
@@ -345,9 +336,9 @@ fun LuckyBagRoomPopup(
                     modifier = Modifier.padding(vertical = 12.dp, horizontal = 14.dp)
                   ) {
                     Icon(
-                      imageVector = if (isDiamond) Icons.Default.Diamond else Icons.Default.MonetizationOn,
-                      contentDescription = event.currencyType,
-                      tint = if (isDiamond) Color(0xFF7DD3FC) else LuckyGoldOuter,
+                      imageVector = Icons.Default.MonetizationOn,
+                      contentDescription = "Coins",
+                      tint = LuckyGoldOuter,
                       modifier = Modifier.size(34.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
@@ -359,7 +350,7 @@ fun LuckyBagRoomPopup(
                         fontWeight = FontWeight.Black
                       )
                       Text(
-                        text = "${event.participantCount}/${event.participantLimit} joined • Equal Split",
+                        text = "${event.participantCount}/${event.participantLimit} opened • Equal Split",
                         color = Color(0xFFFFE4EC),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold
@@ -370,20 +361,19 @@ fun LuckyBagRoomPopup(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // Circular Countdown Timer at bottom center
+                // Circular Countdown Timer / Golden OPEN Orb (NO Join button while counting down!)
                 Box(
                   contentAlignment = Alignment.Center,
                   modifier = Modifier
-                    .size(92.dp)
-                    .clickable(enabled = !alreadyJoined && !isFull && !isExpired && !isJoining) {
-                      onParticipate()
-                    }
+                    .size(96.dp)
+                    .clip(CircleShape)
+                    .clickable(enabled = canOpenNow) { onParticipate() }
                     .testTag("lucky_bag_countdown_circle")
                 ) {
                   Canvas(modifier = Modifier.fillMaxSize()) {
                     val stroke = 7.dp.toPx()
                     drawCircle(
-                      color = Color(0x663B0018),
+                      color = if (canOpenNow) Color(0xCCFFB300) else Color(0x663B0018),
                       radius = (size.minDimension - stroke) / 2f
                     )
                     drawArc(
@@ -407,47 +397,55 @@ fun LuckyBagRoomPopup(
                   }
                   Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
-                      text = if (isExpired) "ENDED" else formatCountdown(remainingMs),
-                      color = Color.White,
-                      fontSize = 18.sp,
+                      text = when {
+                        alreadyOpened -> "DONE"
+                        isCompleted -> "FULL"
+                        isTimerDone -> "OPEN"
+                        else -> formatCountdown(remainingMs)
+                      },
+                      color = if (canOpenNow) Color(0xFF4A1200) else Color.White,
+                      fontSize = if (canOpenNow) 22.sp else 19.sp,
                       fontWeight = FontWeight.Black
                     )
-                    Text(
-                      text = if (alreadyJoined) "JOINED" else if (isExpired) "DONE" else "LEFT",
-                      color = LuckyGoldOuter,
-                      fontSize = 9.sp,
-                      fontWeight = FontWeight.ExtraBold
-                    )
+                    if (!isTimerDone) {
+                      Text(
+                        text = "LEFT",
+                        color = LuckyGoldOuter,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.ExtraBold
+                      )
+                    }
                   }
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
-
-                Button(
-                  onClick = onParticipate,
-                  enabled = !alreadyJoined && !isFull && !isExpired && !isJoining,
-                  colors = ButtonDefaults.buttonColors(
-                    containerColor = LuckyGoldOuter,
-                    disabledContainerColor = Color(0x66FFFFFF)
-                  ),
-                  shape = RoundedCornerShape(999.dp),
-                  modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 50.dp)
-                    .testTag("lucky_bag_participate_button")
-                ) {
-                  Text(
-                    text = when {
-                      isJoining -> "JOINING..."
-                      alreadyJoined -> "ALREADY JOINED — WAIT FOR DROP"
-                      isExpired -> "EVENT ENDED"
-                      isFull -> "PARTICIPANTS FULL"
-                      else -> "JOIN LUCKY BAG"
-                    },
-                    color = Color(0xFF4A1200),
-                    fontWeight = FontWeight.Black,
-                    fontSize = 13.5.sp
-                  )
+                // Show OPEN button ONLY when timer has ended (no JOIN LUCKY BAG button!)
+                if (isTimerDone) {
+                  Spacer(modifier = Modifier.height(14.dp))
+                  Button(
+                    onClick = onParticipate,
+                    enabled = canOpenNow,
+                    colors = ButtonDefaults.buttonColors(
+                      containerColor = LuckyGoldOuter,
+                      disabledContainerColor = Color(0x66FFFFFF)
+                    ),
+                    shape = RoundedCornerShape(999.dp),
+                    modifier = Modifier
+                      .fillMaxWidth()
+                      .heightIn(min = 50.dp)
+                      .testTag("lucky_bag_open_button")
+                  ) {
+                    Text(
+                      text = when {
+                        isJoining -> "OPENING..."
+                        alreadyOpened -> "ALREADY OPENED"
+                        isCompleted -> "ALL SHARES CLAIMED"
+                        else -> "OPEN"
+                      },
+                      color = Color(0xFF4A1200),
+                      fontWeight = FontWeight.Black,
+                      fontSize = 15.sp
+                    )
+                  }
                 }
 
                 if (!statusMessage.isNullOrBlank()) {
@@ -523,13 +521,11 @@ fun LuckyBagCreateSheet(
   onDismiss: () -> Unit
 ) {
   var title by remember { mutableStateOf("Lucky Bag Drop in $roomName") }
-  var selectedCurrency by remember { mutableStateOf("COINS") }
   var selectedAmount by remember { mutableLongStateOf(LuckyBagEngine.PRESET_AMOUNTS.first()) }
   var selectedParticipants by remember { mutableIntStateOf(20) }
-  var selectedDurationSec by remember { mutableIntStateOf(60) }
+  var selectedDurationSec by remember { mutableIntStateOf(0) }
 
-  val availableBalance = if (selectedCurrency == "DIAMONDS") diamondBalance else coinBalance
-  val hasEnough = availableBalance >= selectedAmount
+  val hasEnough = coinBalance >= selectedAmount
 
   ModalBottomSheet(
     onDismissRequest = onDismiss,
@@ -551,7 +547,7 @@ fun LuckyBagCreateSheet(
         Column {
           Text("Send Lucky Bag (LP)", color = Color.White, fontWeight = FontWeight.Black, fontSize = 18.sp)
           Text(
-            text = "Available: ${LivoGameBettingChips.formatFull(availableBalance)} ${selectedCurrency.lowercase().replaceFirstChar { it.uppercase() }}",
+            text = "Available: ${LivoGameBettingChips.formatFull(coinBalance)} Coins",
             color = LuckyGoldOuter,
             fontSize = 11.5.sp,
             fontWeight = FontWeight.Bold
@@ -567,18 +563,7 @@ fun LuckyBagCreateSheet(
         modifier = Modifier.fillMaxWidth().testTag("lucky_bag_title_input")
       )
 
-      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf("COINS", "DIAMONDS").forEach { curr ->
-          FilterChip(
-            selected = selectedCurrency == curr,
-            onClick = { selectedCurrency = curr },
-            label = { Text(curr, fontWeight = FontWeight.Bold) },
-            modifier = Modifier.testTag("lucky_bag_currency_$curr")
-          )
-        }
-      }
-
-      Text("Total Reward Amount", color = Color(0xFFFFE4EC), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+      Text("Total Reward Amount (Starts at 100K Coins)", color = Color(0xFFFFE4EC), fontSize = 12.sp, fontWeight = FontWeight.Bold)
       LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(LuckyBagEngine.PRESET_AMOUNTS) { amt ->
           FilterChip(
@@ -607,7 +592,15 @@ fun LuckyBagCreateSheet(
           FilterChip(
             selected = selectedDurationSec == sec,
             onClick = { selectedDurationSec = sec },
-            label = { Text(if (sec >= 60) "${sec / 60}m" else "${sec}s") }
+            label = {
+              Text(
+                when {
+                  sec == 0 -> "0s (Open)"
+                  sec >= 60 -> "${sec / 60}m"
+                  else -> "${sec}s"
+                }
+              )
+            }
           )
         }
       }
@@ -618,7 +611,7 @@ fun LuckyBagCreateSheet(
 
       Button(
         onClick = {
-          onSubmit(title, selectedAmount, selectedCurrency, selectedParticipants, selectedDurationSec)
+          onSubmit(title, selectedAmount, "COINS", selectedParticipants, selectedDurationSec)
         },
         enabled = !isSubmitting && hasEnough,
         colors = ButtonDefaults.buttonColors(
@@ -634,7 +627,7 @@ fun LuckyBagCreateSheet(
         Text(
           text = when {
             isSubmitting -> "SENDING..."
-            !hasEnough -> "INSUFFICIENT $selectedCurrency"
+            !hasEnough -> "INSUFFICIENT COINS"
             else -> "SEND LUCKY BAG (${LivoGameBettingChips.formatShort(selectedAmount)})"
           },
           color = Color.White,

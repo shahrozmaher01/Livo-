@@ -178,5 +178,12 @@ data class RoomGiftAnimationEvent(
   val soundUrl: String = "",
   val soundVolume: Float = 0.85f,
   val soundEnabled: Boolean = true,
-  val animationEnabled: Boolean = true
+  val animationEnabled: Boolean = true,
+  val senderAvatar: String = "",
+  val senderVipLevel: Int = 0,
+  val senderLevel: Int = 1,
+  val recipientCount: Int = 1,
+  val luckyWinMultiplier: Int = 0,
+  val luckyWinCoins: Long = 0L,
+  val comboCount: Int = 1
 )

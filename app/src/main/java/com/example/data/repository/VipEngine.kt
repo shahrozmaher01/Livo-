@@ -17,7 +17,8 @@ class VipEngine(
   private val getCurrentUser: () -> UserEntity?,
   private val onUserMutated: suspend (String) -> Unit,
   private val cloudWriters: () -> LivoCloudWriters? = { null },
-  val entitlements: VipEntitlementRepository = VipEntitlementRepository()
+  val entitlements: VipEntitlementRepository = VipEntitlementRepository(),
+  private val coinEconomyProvider: () -> CoinEconomyEngine? = { null }
 ) {
   private val dao = database.growthAndBannerDao()
   private val transactionMutex = Mutex()
@@ -61,29 +62,38 @@ class VipEngine(
       dao.insertVipBenefits(benefits)
     }
 
-    if (dao.getAllVipPackages().isEmpty()) {
+    val existingPackages = dao.getAllVipPackages()
+    val vip1SevenDay = existingPackages.firstOrNull { it.vipLevel == 1 && it.durationDays == 7 }?.coinPrice
+    val expectedVip1SevenDay = CoinEconomyRules.VIP_BASE_7_DAY_PRICES[1] ?: 500_000L
+    if (existingPackages.isEmpty() || vip1SevenDay != expectedVip1SevenDay) {
       val levels = dao.getVipLevels()
-      val packages = levels.flatMap { buildPackagesForLevel(it.level, it.base30DayCoins) }
+      val refreshedLevels = levels.map { lv ->
+        lv.copy(base30DayCoins = CoinEconomyRules.vipPriceFor(lv.level, 30))
+      }
+      if (refreshedLevels.isNotEmpty()) {
+        dao.insertVipLevels(refreshedLevels)
+      }
+      val packages = (if (refreshedLevels.isNotEmpty()) refreshedLevels else dao.getVipLevels())
+        .flatMap { buildPackagesForLevel(it.level, it.base30DayCoins) }
       dao.insertVipPackages(packages)
     }
   }
 
   private fun buildPackagesForLevel(level: Int, base30DayCoins: Long): List<VipPackageEntity> {
-    val specs = listOf(
-      Triple(7, 0.30, 0),
-      Triple(30, 1.00, 0),
-      Triple(90, 2.70, 10),
-      Triple(180, 5.10, 15),
-      Triple(365, 9.60, 20)
-    )
-    return specs.map { (days, multiplier, discount) ->
+    val defaultBase30 = CoinEconomyRules.vipPriceFor(level, 30)
+    val base7Day = if (base30DayCoins <= 0L || base30DayCoins == defaultBase30) {
+      CoinEconomyRules.VIP_BASE_7_DAY_PRICES[level.coerceIn(1, 7)] ?: 500_000L
+    } else {
+      ((base30DayCoins.toDouble() * 7.0) / 30.0).toLong().coerceAtLeast(1_000L)
+    }
+    return CoinEconomyRules.VIP_DURATIONS_DAYS.map { days ->
       VipPackageEntity(
         id = "vip_${level}_${days}d",
         vipLevel = level,
         durationDays = days,
         label = "$days Days",
-        coinPrice = (base30DayCoins * multiplier).toLong().coerceAtLeast(1000L),
-        discountPercent = discount,
+        coinPrice = CoinEconomyRules.proportionalVipPrice(base7Day, days).coerceAtLeast(1_000L),
+        discountPercent = 0,
         isPopular = days == 30,
         isEnabled = true
       )
@@ -188,6 +198,7 @@ class VipEngine(
     }
 
     val newBalance = wallet.balance - netCoins
+    val coinTxId = "TX-VIP-${UUID.randomUUID().toString().take(12).uppercase()}"
     if (netCoins > 0L) {
       val updatedWallet = wallet.copy(
         balance = newBalance,
@@ -196,7 +207,7 @@ class VipEngine(
       )
       database.walletDao().insertOrUpdateWallet(updatedWallet)
       val coinTx = CoinTransactionEntity(
-        transactionId = "TX-VIP-${UUID.randomUUID().toString().take(12).uppercase()}",
+        transactionId = coinTxId,
         userId = user.id,
         amount = -netCoins,
         balanceBefore = wallet.balance,
@@ -276,6 +287,21 @@ class VipEngine(
     cloudWriters()?.syncVipTransaction(vipTx)
     cloudWriters()?.syncNotification(sysNotif)
 
+    coinEconomyProvider()?.recordVipPurchaseAndProfit(
+      sourceTxId = coinTxId,
+      buyer = user,
+      recipient = user,
+      isGift = false,
+      vipLevel = targetLevel,
+      durationDays = durationDays,
+      configuredPriceCoins = pkg.coinPrice,
+      netCoinsCharged = netCoins,
+      isPaidPurchase = netCoins > 0L,
+      startsAt = membership.startedAt,
+      expiresAt = membership.expiresAt,
+      timestamp = now
+    )
+
       onUserMutated(user.id)
       Result.success(membership)
     } finally {
@@ -330,6 +356,7 @@ class VipEngine(
     }
 
     val newBalance = senderWallet.balance - chargeCoins
+    val giftCoinTxId = "TX-VIPGIFT-${UUID.randomUUID().toString().take(10).uppercase()}"
     if (chargeCoins > 0L) {
       val updatedWallet = senderWallet.copy(
         balance = newBalance,
@@ -338,7 +365,7 @@ class VipEngine(
       )
       database.walletDao().insertOrUpdateWallet(updatedWallet)
       val coinTx = CoinTransactionEntity(
-        transactionId = "TX-VIPGIFT-${UUID.randomUUID().toString().take(10).uppercase()}",
+        transactionId = giftCoinTxId,
         userId = sender.id,
         amount = -chargeCoins,
         balanceBefore = senderWallet.balance,
@@ -438,6 +465,21 @@ class VipEngine(
     cloudWriters()?.syncVipTransaction(senderVipTx)
     cloudWriters()?.syncVipTransaction(recipientVipTx)
     cloudWriters()?.syncNotification(recipientSysNotif)
+
+    coinEconomyProvider()?.recordVipPurchaseAndProfit(
+      sourceTxId = giftCoinTxId,
+      buyer = sender,
+      recipient = recipient,
+      isGift = true,
+      vipLevel = targetLevel,
+      durationDays = durationDays,
+      configuredPriceCoins = pkg.coinPrice,
+      netCoinsCharged = chargeCoins,
+      isPaidPurchase = chargeCoins > 0L,
+      startsAt = membership.startedAt,
+      expiresAt = membership.expiresAt,
+      timestamp = now
+    )
 
       onUserMutated(sender.id)
       onUserMutated(recipient.id)

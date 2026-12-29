@@ -66,6 +66,12 @@ data class LuckyBagEvent(
   fun isCurrentlyActive(nowMs: Long = System.currentTimeMillis()): Boolean =
     status == LuckyBagStatus.ACTIVE && endTimeMs > nowMs
 
+  fun isOpenReady(nowMs: Long = System.currentTimeMillis()): Boolean =
+    status == LuckyBagStatus.ACTIVE && endTimeMs <= nowMs && participantCount < participantLimit
+
+  fun isVisibleInRoom(nowMs: Long = System.currentTimeMillis()): Boolean =
+    status == LuckyBagStatus.ACTIVE && (endTimeMs > nowMs || participantCount < participantLimit)
+
   fun hasUserJoined(userId: String): Boolean =
     userId.isNotBlank() && participants.containsKey(userId)
 }
@@ -85,9 +91,10 @@ class LuckyBagEngine(
     private const val TAG = "LuckyBagEngine"
     const val COL_LUCKY_BAGS = "lucky_bags"
     const val COL_PARTICIPANTS = "participants"
-    val PRESET_AMOUNTS = listOf(10_000L, 50_000L, 100_000L, 500_000L, 1_000_000L)
-    val PRESET_DURATIONS_SEC = listOf(30, 60, 120, 180, 300)
-    val PRESET_PARTICIPANTS = listOf(5, 10, 20, 50, 100)
+    val PRESET_AMOUNTS = listOf(100_000L, 200_000L, 500_000L, 1_000_000L, 2_000_000L)
+    val PRESET_DURATIONS_SEC = listOf(0, 15, 30, 60, 120, 180, 300)
+    val PRESET_PARTICIPANTS = listOf(5, 10, 20, 50)
+    const val MIN_AMOUNT_COINS = 100_000L
     private val bagMutex = Mutex()
   }
 
@@ -96,6 +103,10 @@ class LuckyBagEngine(
 
   private val _activeEvents = MutableStateFlow<List<LuckyBagEvent>>(emptyList())
   val activeEvents: StateFlow<List<LuckyBagEvent>> = _activeEvents.asStateFlow()
+
+  private val _globalBannerEvent = MutableStateFlow<LuckyBagEvent?>(null)
+  val globalBannerEvent: StateFlow<LuckyBagEvent?> = _globalBannerEvent.asStateFlow()
+  private val announcedBannerIds = mutableSetOf<String>()
 
   private var listenerReg: ListenerRegistration? = null
 
@@ -130,22 +141,38 @@ class LuckyBagEngine(
   private fun mergeEvents(incoming: List<LuckyBagEvent>) {
     val now = System.currentTimeMillis()
     val byId = _allEvents.value.associateBy { it.eventId }.toMutableMap()
+    var newestFresh: LuckyBagEvent? = null
     incoming.forEach { ev ->
+      val isNew = !byId.containsKey(ev.eventId)
       byId[ev.eventId] = ev
+      if (isNew && ev.status == LuckyBagStatus.ACTIVE && (now - ev.startTimeMs) in -2_000L..15_000L) {
+        if (announcedBannerIds.add(ev.eventId)) {
+          if (newestFresh == null || ev.startTimeMs > newestFresh!!.startTimeMs) {
+            newestFresh = ev
+          }
+        }
+      }
     }
     val sorted = byId.values.sortedByDescending { it.startTimeMs }
     _allEvents.value = sorted
-    _activeEvents.value = sorted.filter { it.isCurrentlyActive(now) }
+    _activeEvents.value = sorted.filter { it.isVisibleInRoom(now) }
+    newestFresh?.let { _globalBannerEvent.value = it }
+  }
+
+  fun dismissGlobalBanner(eventId: String) {
+    if (_globalBannerEvent.value?.eventId == eventId) {
+      _globalBannerEvent.value = null
+    }
   }
 
   fun pruneExpiredEvents() {
     val now = System.currentTimeMillis()
-    _activeEvents.value = _allEvents.value.filter { it.isCurrentlyActive(now) }
+    _activeEvents.value = _allEvents.value.filter { it.isVisibleInRoom(now) }
   }
 
   fun activeEventsForRoom(roomId: String): List<LuckyBagEvent> {
     val now = System.currentTimeMillis()
-    return _allEvents.value.filter { it.roomId == roomId && it.isCurrentlyActive(now) }
+    return _allEvents.value.filter { it.roomId == roomId && it.isVisibleInRoom(now) }
   }
 
   fun latestEventForId(eventId: String): LuckyBagEvent? =
@@ -181,10 +208,10 @@ class LuckyBagEngine(
     txId: String = "LP-${UUID.randomUUID().toString().replace("-", "").take(12).uppercase()}"
   ): Result<LuckyBagEvent> = withContext(Dispatchers.IO) {
     val safeTitle = eventTitle.trim().ifBlank { "${sender.nickname.ifBlank { "Host" }}'s Lucky Bag" }
-    val safeLimit = participantLimit.coerceIn(2, 500)
-    val safeDurSec = durationSec.coerceIn(15, 3600)
-    if (totalAmount <= 0L) {
-      return@withContext Result.failure(IllegalArgumentException("Lucky Bag amount must be greater than 0."))
+    val safeLimit = participantLimit.coerceIn(2, 50)
+    val safeDurSec = durationSec.coerceIn(0, 3600)
+    if (totalAmount < MIN_AMOUNT_COINS) {
+      return@withContext Result.failure(IllegalArgumentException("Lucky Bag starts from 100,000 coins."))
     }
     if (roomId.isBlank()) {
       return@withContext Result.failure(IllegalArgumentException("A valid voice room is required."))
@@ -199,28 +226,22 @@ class LuckyBagEngine(
       val wallet = database.walletDao().getWallet(sender.id)
         ?: return@withContext Result.failure(IllegalStateException("Wallet not found. Please open Wallet first."))
 
-      val isDiamonds = currencyType.equals("DIAMONDS", ignoreCase = true)
-      val currentAvailable = if (isDiamonds) wallet.diamondBalance else wallet.balance
-      if (currentAvailable < totalAmount) {
+      if (wallet.balance < totalAmount) {
         return@withContext Result.failure(
-          IllegalStateException("Insufficient $currencyType balance to create Lucky Bag.")
+          IllegalStateException("Insufficient Coins balance to create Lucky Bag.")
         )
       }
 
       val now = System.currentTimeMillis()
-      val updatedWallet = if (isDiamonds) {
-        wallet.copy(diamondBalance = wallet.diamondBalance - totalAmount)
-      } else {
-        wallet.copy(
-          balance = wallet.balance - totalAmount,
-          totalSpent = wallet.totalSpent + totalAmount
-        )
-      }
+      val updatedWallet = wallet.copy(
+        balance = wallet.balance - totalAmount,
+        totalSpent = wallet.totalSpent + totalAmount
+      )
 
       val debitTx = CoinTransactionEntity(
         transactionId = txId,
         userId = sender.id,
-        amount = totalAmount,
+        amount = -totalAmount,
         balanceBefore = wallet.balance,
         balanceAfter = updatedWallet.balance,
         type = "LUCKY_BAG_CREATE",
@@ -240,7 +261,7 @@ class LuckyBagEngine(
         senderAvatar = sender.avatarUrl,
         eventTitle = safeTitle,
         totalAmount = totalAmount,
-        currencyType = if (isDiamonds) "DIAMONDS" else "COINS",
+        currencyType = "COINS",
         participantLimit = safeLimit,
         participantCount = 0,
         startTimeMs = now,
@@ -248,9 +269,116 @@ class LuckyBagEngine(
         status = LuckyBagStatus.ACTIVE,
         rewardDistribution = rewardDistribution
       )
+      announcedBannerIds.add(eventId)
       mergeEvents(listOf(event))
+      _globalBannerEvent.value = event
       pushEventToFirestore(event)
       Result.success(event)
+    }
+  }
+
+  /**
+   * Opens a finished Lucky Bag (endTimeMs <= now) when the user explicitly taps OPEN.
+   * Coins are credited ONLY when the user taps OPEN, never automatically.
+   */
+  suspend fun openAndClaimLuckyBag(
+    eventId: String,
+    user: UserEntity
+  ): Result<Pair<LuckyBagEvent, Long>> = withContext(Dispatchers.IO) {
+    bagMutex.withLock {
+      val current = _allEvents.value.firstOrNull { it.eventId == eventId }
+        ?: return@withContext Result.failure(IllegalStateException("Lucky Bag not found."))
+      val now = System.currentTimeMillis()
+      if (current.endTimeMs > now) {
+        return@withContext Result.failure(IllegalStateException("Please wait until the countdown reaches 0s."))
+      }
+      val existingEntry = current.participants[user.id]
+      if (existingEntry != null) {
+        return@withContext Result.failure(IllegalStateException("You already opened this bag (+${existingEntry.rewardAmount} coins)."))
+      }
+      if (current.status != LuckyBagStatus.ACTIVE || current.participants.size >= current.participantLimit) {
+        return@withContext Result.failure(IllegalStateException("All Lucky Bag shares have been opened."))
+      }
+
+      val slotIndex = current.participants.size
+      val limit = current.participantLimit.coerceAtLeast(1)
+      val equalShare = (current.totalAmount / limit).coerceAtLeast(1L)
+      val remainder = (current.totalAmount - equalShare * limit).coerceAtLeast(0L)
+      val share = if (slotIndex == 0) equalShare + remainder else equalShare
+
+      val rwdTxId = "LPRWD-$eventId-${user.id}"
+      if (database.walletDao().getTransactionById(rwdTxId) == null) {
+        val w = database.walletDao().getWallet(user.id)
+          ?: return@withContext Result.failure(IllegalStateException("Wallet not found."))
+        val nw = w.copy(balance = w.balance + share)
+        database.walletDao().insertOrUpdateWallet(nw)
+        database.walletDao().insertTransaction(
+          CoinTransactionEntity(
+            transactionId = rwdTxId,
+            userId = user.id,
+            amount = share,
+            balanceBefore = w.balance,
+            balanceAfter = nw.balance,
+            type = "LUCKY_BAG_REWARD",
+            description = "Opened Lucky Bag • ${current.eventTitle}",
+            timestamp = now
+          )
+        )
+      }
+
+      val entry = LuckyBagParticipant(
+        userId = user.id,
+        livoId = user.livoId,
+        userName = user.nickname.ifBlank { "Player" },
+        avatarUrl = user.avatarUrl,
+        joinedAtMs = now,
+        rewardAmount = share
+      )
+      val updatedParticipants = current.participants + (user.id to entry)
+      val nextStatus = if (updatedParticipants.size >= current.participantLimit) {
+        LuckyBagStatus.COMPLETED
+      } else {
+        LuckyBagStatus.ACTIVE
+      }
+      val updated = current.copy(
+        participants = updatedParticipants,
+        participantCount = updatedParticipants.size,
+        status = nextStatus
+      )
+      mergeEvents(listOf(updated))
+
+      firestore?.let { db ->
+        runCatching {
+          val ref = db.collection(COL_LUCKY_BAGS).document(eventId)
+          ref.collection(COL_PARTICIPANTS).document(user.id).set(
+            hashMapOf(
+              "userId" to entry.userId,
+              "livoId" to entry.livoId,
+              "userName" to entry.userName,
+              "avatarUrl" to entry.avatarUrl,
+              "joinedAtMs" to entry.joinedAtMs,
+              "rewardAmount" to share
+            )
+          ).await()
+          ref.update(
+            mapOf(
+              "participantCount" to updated.participantCount,
+              "status" to updated.status.name,
+              "participants.${user.id}" to hashMapOf(
+                "userId" to entry.userId,
+                "livoId" to entry.livoId,
+                "userName" to entry.userName,
+                "avatarUrl" to entry.avatarUrl,
+                "joinedAtMs" to entry.joinedAtMs,
+                "rewardAmount" to share
+              )
+            )
+          ).await()
+        }.onFailure {
+          Log.w(TAG, "LuckyBag open sync deferred: ${it.message}")
+        }
+      }
+      Result.success(updated to share)
     }
   }
 

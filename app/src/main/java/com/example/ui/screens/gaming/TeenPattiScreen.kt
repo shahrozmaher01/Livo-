@@ -276,7 +276,7 @@ fun TeenPattiScreen(
           .border(2.5.dp, Color(0xFFE0B45A))
           .testTag("teen_patti_screen")
       ) {
-        Column(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+        Column(modifier = Modifier.fillMaxSize()) {
           // TOP BAR matching Pick 8
           Row(
             verticalAlignment = Alignment.CenterVertically,

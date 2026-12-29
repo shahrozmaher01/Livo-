@@ -4,6 +4,7 @@ import android.widget.Toast
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -28,8 +29,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -37,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.R
 import com.example.data.model.RoomEntity
 import com.example.data.model.UserEntity
 import com.example.data.repository.LivoRepository
@@ -183,65 +187,60 @@ fun RocketLaunchDialog(
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.fillMaxSize()
           ) {
-            // Golden Sky Rocket Showcase Card
+            // Exact User-Supplied Rocket Launch Level Card (Pics 10–16: Lv.1 Gray -> Lv.7 Super Diamond)
             item {
+              val cardRes = when (displayedLevel.level.coerceIn(1, 7)) {
+                1 -> R.drawable.rocket_lv1_card
+                2 -> R.drawable.rocket_lv2_card
+                3 -> R.drawable.rocket_lv3_card
+                4 -> R.drawable.rocket_lv4_card
+                5 -> R.drawable.rocket_lv5_card
+                6 -> R.drawable.rocket_lv6_card
+                else -> R.drawable.rocket_lv7_card
+              }
               Box(
                 modifier = Modifier
                   .fillMaxWidth()
                   .clip(RoundedCornerShape(22.dp))
-                  .background(
-                    Brush.verticalGradient(
-                      listOf(Color(0xFFFFB703), Color(0xFFFB8500), Color(0xFF4A1942), Color(0xFF1A0733))
-                    )
-                  )
-                  .border(1.5.dp, Color(0xFFFFE57F), RoundedCornerShape(22.dp))
-                  .padding(18.dp)
+                  .border(1.8.dp, Color(0xFFFFE57F), RoundedCornerShape(22.dp))
+                  .background(Color(0xFF0A0418))
               ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-                  // Decorative stars & animated rocket
-                  Box(contentAlignment = Alignment.Center, modifier = Modifier.height(110.dp).fillMaxWidth()) {
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                      val pts = listOf(0.12f to 0.25f, 0.26f to 0.14f, 0.78f to 0.2f, 0.88f to 0.35f, 0.2f to 0.7f, 0.82f to 0.68f)
-                      pts.forEach { (fx, fy) ->
-                        drawCircle(Color(0xFFFFF8DC).copy(alpha = 0.75f), radius = 4f, center = Offset(size.width * fx, size.height * fy))
-                      }
-                      val flamePath = Path().apply {
-                        moveTo(size.width / 2f - 18f, size.height * 0.72f)
-                        lineTo(size.width / 2f, size.height * 0.98f)
-                        lineTo(size.width / 2f + 18f, size.height * 0.72f)
-                        close()
-                      }
-                      drawPath(flamePath, Color(0xFFFFD166).copy(alpha = 0.8f))
-                    }
-                    Text(
-                      text = displayedLevel.iconEmoji,
-                      fontSize = 62.sp,
-                      modifier = Modifier.graphicsLayer(translationY = floatOffset)
+                Image(
+                  painter = painterResource(cardRes),
+                  contentDescription = "Rocket Launch Level ${displayedLevel.level}",
+                  contentScale = ContentScale.Crop,
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(0.92f)
+                )
+                // Live translucent bottom HUD bar overlaid cleanly without blocking the Rocket art
+                Column(
+                  horizontalAlignment = Alignment.CenterHorizontally,
+                  modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .background(
+                      Brush.verticalGradient(
+                        listOf(Color.Transparent, Color(0xCC090315), Color(0xEE090315))
+                      )
                     )
-                  }
-                  Text(
-                    text = "Lv.${displayedLevel.level} • ${displayedLevel.name}",
-                    color = Color.White,
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 18.sp
-                  )
-                  Spacer(modifier = Modifier.height(4.dp))
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                ) {
                   Text(
                     text = if (countdownSec > 0) "Launch countdown: ${countdownSec}s"
                     else if (isReadyToLaunch) "Ready to launch!"
-                    else "${String.format("%,d", remaining)} more gift coins needed",
+                    else "${String.format("%,d", remaining)} more gift coins • 24h Cycle",
                     color = Color(0xFFFFF3B0),
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Bold
                   )
-                  Spacer(modifier = Modifier.height(12.dp))
-                  // Golden progress bar
+                  Spacer(modifier = Modifier.height(6.dp))
                   Box(
                     modifier = Modifier
                       .fillMaxWidth()
-                      .height(14.dp)
+                      .height(12.dp)
                       .clip(RoundedCornerShape(999.dp))
-                      .background(Color(0x66000000))
+                      .background(Color(0x99000000))
                       .border(1.dp, Color(0xFFFFD54F), RoundedCornerShape(999.dp))
                   ) {
                     Box(
@@ -254,23 +253,23 @@ fun RocketLaunchDialog(
                         )
                     )
                   }
-                  Spacer(modifier = Modifier.height(6.dp))
+                  Spacer(modifier = Modifier.height(4.dp))
                   Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                     Text(
                       "Progress: ${String.format("%,d", progress.currentCoins)}",
                       color = Color.White,
-                      fontSize = 11.5.sp,
+                      fontSize = 11.sp,
                       fontWeight = FontWeight.Bold
                     )
                     Text(
                       "Goal: ${String.format("%,d", displayedLevel.requiredCoins)} 🪙",
                       color = Color(0xFFFFE082),
-                      fontSize = 11.5.sp,
+                      fontSize = 11.sp,
                       fontWeight = FontWeight.Bold
                     )
                   }
                   if (isReadyToLaunch) {
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
                     Button(
                       onClick = {
                         scope.launch {
@@ -469,76 +468,506 @@ fun RocketLaunchDialog(
   }
 }
 
+private data class RocketVisualTheme(
+  val level: Int,
+  val hullLight: Color,
+  val hullMid: Color,
+  val hullDark: Color,
+  val accentGlow: Color,
+  val beamColor: Color,
+  val flameCore: Color,
+  val flameOuter: Color,
+  val wingColor: Color,
+  val sideBoosters: Int
+)
+
+private fun rocketThemeForLevel(level: Int): RocketVisualTheme = when (level.coerceIn(1, 7)) {
+  1 -> RocketVisualTheme(1, Color(0xFFE2E8F0), Color(0xFF64748B), Color(0xFF1E293B), Color(0xFF38BDF8), Color(0xFF0EA5E9), Color(0xFFE0F2FE), Color(0xFF0284C7), Color(0xFF94A3B8), 1)
+  2 -> RocketVisualTheme(2, Color(0xFFA7F3D0), Color(0xFF10B981), Color(0xFF064E3B), Color(0xFF34D399), Color(0xFF059669), Color(0xFFFEF08A), Color(0xFF10B981), Color(0xFF6EE7B7), 2)
+  3 -> RocketVisualTheme(3, Color(0xFFBFDBFE), Color(0xFF2563EB), Color(0xFF1E3A8A), Color(0xFF60A5FA), Color(0xFF3B82F6), Color(0xFFFFF59D), Color(0xFF2563EB), Color(0xFFFFD54F), 2)
+  4 -> RocketVisualTheme(4, Color(0xFFFECACA), Color(0xFFDC2626), Color(0xFF7F1D1D), Color(0xFFFF6E40), Color(0xFFEF4444), Color(0xFFFFF59D), Color(0xFFEA580C), Color(0xFFFFB74D), 3)
+  5 -> RocketVisualTheme(5, Color(0xFFE9D5FF), Color(0xFF9333EA), Color(0xFF3B0764), Color(0xFFE879F9), Color(0xFFD946EF), Color(0xFFFFF59D), Color(0xFFA855F7), Color(0xFFC084FC), 3)
+  6 -> RocketVisualTheme(6, Color(0xFFFCE7F3), Color(0xFFEC4899), Color(0xFF831843), Color(0xFFF472B6), Color(0xFFDB2777), Color(0xFFFFF59D), Color(0xFFF43F5E), Color(0xFFFCD34D), 3)
+  else -> RocketVisualTheme(7, Color(0xFFFFF8E1), Color(0xFFF59E0B), Color(0xFF78350F), Color(0xFFFFE082), Color(0xFFFBBF24), Color(0xFFFFFFFF), Color(0xFFFF6F00), Color(0xFFFFD54F), 3)
+}
+
+/**
+ * Multi-stage metallic rocket silhouette inspired by Video 3, styled distinctively across Levels 1–7.
+ */
+@Composable
+private fun DetailedRocketArtwork(
+  theme: RocketVisualTheme,
+  flamePulse: Float,
+  showBeams: Boolean,
+  modifier: Modifier = Modifier
+) {
+  Canvas(modifier = modifier) {
+    val w = size.width
+    val h = size.height
+    val cx = w / 2f
+
+    if (showBeams) {
+      drawCircle(
+        brush = Brush.radialGradient(
+          colors = listOf(theme.accentGlow.copy(alpha = 0.55f), Color.Transparent),
+          center = Offset(cx, h * 0.45f),
+          radius = w * 0.85f
+        ),
+        radius = w * 0.85f,
+        center = Offset(cx, h * 0.45f)
+      )
+    }
+
+    // Center & side thruster flame plumes
+    val flameLen = h * (0.28f + 0.08f * flamePulse)
+    val nozzleY = h * 0.70f
+    val mainFlame = Path().apply {
+      moveTo(cx - w * 0.11f, nozzleY)
+      lineTo(cx, nozzleY + flameLen)
+      lineTo(cx + w * 0.11f, nozzleY)
+      close()
+    }
+    drawPath(mainFlame, Brush.verticalGradient(listOf(theme.flameCore, theme.flameOuter, Color.Transparent), nozzleY, nozzleY + flameLen))
+
+    if (theme.sideBoosters >= 2) {
+      listOf(-1f, 1f).forEach { dir ->
+        val bx = cx + dir * w * 0.25f
+        val sFlame = Path().apply {
+          moveTo(bx - w * 0.06f, nozzleY - h * 0.04f)
+          lineTo(bx, nozzleY + flameLen * 0.74f)
+          lineTo(bx + w * 0.06f, nozzleY - h * 0.04f)
+          close()
+        }
+        drawPath(sFlame, Brush.verticalGradient(listOf(theme.flameCore, theme.flameOuter, Color.Transparent), nozzleY - h * 0.04f, nozzleY + flameLen * 0.74f))
+      }
+    }
+
+    // Swept outer wings
+    listOf(-1f, 1f).forEach { dir ->
+      val wing = Path().apply {
+        moveTo(cx + dir * w * 0.14f, h * 0.34f)
+        cubicTo(
+          cx + dir * w * 0.46f, h * 0.48f,
+          cx + dir * w * 0.48f, h * 0.66f,
+          cx + dir * w * 0.34f, h * 0.74f
+        )
+        lineTo(cx + dir * w * 0.14f, h * 0.62f)
+        close()
+      }
+      drawPath(wing, Brush.linearGradient(listOf(theme.hullLight, theme.wingColor, theme.hullDark)))
+    }
+
+    // Side boosters for Lv.2+
+    if (theme.sideBoosters >= 2) {
+      listOf(-1f, 1f).forEach { dir ->
+        val bx = cx + dir * w * 0.25f
+        val pod = Path().apply {
+          moveTo(bx, h * 0.28f)
+          cubicTo(bx + dir * w * 0.09f, h * 0.36f, bx + w * 0.07f, h * 0.62f, bx + w * 0.07f, h * 0.67f)
+          lineTo(bx - w * 0.07f, h * 0.67f)
+          cubicTo(bx - w * 0.07f, h * 0.62f, bx - dir * w * 0.09f, h * 0.36f, bx, h * 0.28f)
+          close()
+        }
+        drawPath(pod, Brush.horizontalGradient(listOf(theme.hullDark, theme.hullLight, theme.hullMid)))
+        drawCircle(theme.accentGlow.copy(alpha = 0.85f), radius = w * 0.025f, center = Offset(bx, h * 0.46f))
+      }
+    }
+
+    // Main metallic fuselages (sleek chrome curve like Video 3)
+    val hull = Path().apply {
+      moveTo(cx, h * 0.04f)
+      cubicTo(cx + w * 0.20f, h * 0.20f, cx + w * 0.20f, h * 0.56f, cx + w * 0.14f, h * 0.70f)
+      lineTo(cx - w * 0.14f, h * 0.70f)
+      cubicTo(cx - w * 0.20f, h * 0.56f, cx - w * 0.20f, h * 0.20f, cx, h * 0.04f)
+      close()
+    }
+    drawPath(
+      path = hull,
+      brush = Brush.horizontalGradient(
+        listOf(theme.hullDark, theme.hullLight, theme.hullMid, theme.hullDark),
+        startX = cx - w * 0.20f,
+        endX = cx + w * 0.20f
+      )
+    )
+    // Specular metallic highlight streak
+    val highlight = Path().apply {
+      moveTo(cx - w * 0.04f, h * 0.10f)
+      cubicTo(cx + w * 0.01f, h * 0.26f, cx + w * 0.01f, h * 0.52f, cx - w * 0.03f, h * 0.66f)
+      lineTo(cx - w * 0.08f, h * 0.66f)
+      cubicTo(cx - w * 0.06f, h * 0.52f, cx - w * 0.06f, h * 0.26f, cx - w * 0.04f, h * 0.10f)
+      close()
+    }
+    drawPath(highlight, Color.White.copy(alpha = 0.45f))
+
+    // Glowing cockpit window
+    drawOval(
+      brush = Brush.radialGradient(
+        listOf(Color.White, theme.accentGlow, theme.hullDark),
+        center = Offset(cx, h * 0.30f),
+        radius = w * 0.09f
+      ),
+      topLeft = Offset(cx - w * 0.07f, h * 0.23f),
+      size = androidx.compose.ui.geometry.Size(w * 0.14f, h * 0.16f)
+    )
+    // Tier emblem ring on lower fuselage
+    drawCircle(
+      color = theme.accentGlow,
+      radius = w * 0.07f,
+      center = Offset(cx, h * 0.52f),
+      style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3.dp.toPx())
+    )
+  }
+}
+
 @Composable
 fun FullScreenRocketLaunchOverlay(
   event: RocketLaunchRecord,
   onFinished: () -> Unit
 ) {
-  val riseAnim = remember(event.launchId) { Animatable(240f) }
-  val alphaAnim = remember(event.launchId) { Animatable(0f) }
+  val theme = remember(event.rocketLevel) { rocketThemeForLevel(event.rocketLevel) }
+  var phase by remember(event.launchId) { mutableIntStateOf(3) } // 3, 2, 1 = countdown, 0 = blastoff, -1 = rewards popup
+  val rocketY = remember(event.launchId) { Animatable(0f) }
+  val screenAlpha = remember(event.launchId) { Animatable(0f) }
+  val numScale = remember(event.launchId) { Animatable(0.4f) }
+
+  val infinite = rememberInfiniteTransition(label = "rkt_launch_fx")
+  val flamePulse by infinite.animateFloat(
+    initialValue = 0.6f,
+    targetValue = 1.4f,
+    animationSpec = infiniteRepeatable(tween(120, easing = LinearEasing), RepeatMode.Reverse),
+    label = "flame_pulse"
+  )
+  val beamShift by infinite.animateFloat(
+    initialValue = 0f,
+    targetValue = 1f,
+    animationSpec = infiniteRepeatable(tween(800, easing = LinearEasing)),
+    label = "beam_shift"
+  )
+
   LaunchedEffect(event.launchId) {
-    try {
-      launch { alphaAnim.animateTo(1f, tween(300)) }
-      riseAnim.animateTo(-40f, tween(1400, easing = FastOutSlowInEasing))
-      delay(1800)
-      alphaAnim.animateTo(0f, tween(350))
-    } finally {
-      onFinished()
+    launch { screenAlpha.animateTo(1f, tween(260)) }
+    // Countdown 3 -> 2 -> 1 matching Video 3
+    for (n in listOf(3, 2, 1)) {
+      phase = n
+      numScale.snapTo(1.75f)
+      numScale.animateTo(0.95f, tween(520, easing = FastOutSlowInEasing))
+      delay(140L)
     }
+    // Blast-off straight upward!
+    phase = 0
+    rocketY.animateTo(-1600f, tween(980, easing = FastOutSlowInEasing))
+    delay(250L)
+    // Show Video 3 Rewards Summary Dialog
+    phase = -1
+    delay(6500L)
+    screenAlpha.animateTo(0f, tween(280))
+    onFinished()
   }
 
   Box(
     contentAlignment = Alignment.Center,
     modifier = Modifier
       .fillMaxSize()
-      .background(Color(0x990A0218))
-      .graphicsLayer(alpha = alphaAnim.value)
-      .clickable(onClick = onFinished)
+      .background(Color(0xC8090218))
+      .graphicsLayer(alpha = screenAlpha.value)
+      .testTag("rocket_launch_fullscreen_overlay")
   ) {
-    Column(
-      horizontalAlignment = Alignment.CenterHorizontally,
-      verticalArrangement = Arrangement.spacedBy(10.dp),
-      modifier = Modifier
-        .padding(24.dp)
-        .clip(RoundedCornerShape(24.dp))
-        .background(
-          Brush.verticalGradient(listOf(Color(0xFF4C1D95), Color(0xFF1A0733)))
-        )
-        .border(2.dp, Color(0xFFFFD54F), RoundedCornerShape(24.dp))
-        .padding(22.dp)
-    ) {
-      Text(
-        "🚀",
-        fontSize = 68.sp,
-        modifier = Modifier.graphicsLayer(translationY = riseAnim.value * 0.25f)
-      )
-      Text(
-        "ROCKET LAUNCH Lv.${event.rocketLevel}!",
-        color = Color(0xFFFFE082),
-        fontWeight = FontWeight.ExtraBold,
-        fontSize = 22.sp,
-        textAlign = TextAlign.Center
-      )
-      Text(
-        "Owner ${event.ownerName}: +${String.format("%,d", event.ownerReward)} Coins",
-        color = Color.White,
-        fontWeight = FontWeight.Bold,
-        fontSize = 14.sp
-      )
-      val memberRecips = event.recipients.filter { !it.isOwner }
-      if (memberRecips.isNotEmpty()) {
-        Text(
-          "${memberRecips.size} live room members rewarded!",
-          color = Color(0xFF6EE7B7),
-          fontWeight = FontWeight.SemiBold,
-          fontSize = 13.sp
-        )
+    // Vertical glowing light beams & drifting sparkles framing Video 3 launch
+    if (phase >= 0) {
+      Canvas(modifier = Modifier.fillMaxSize()) {
+        val w = size.width
+        val h = size.height
+        val beamXs = listOf(0.06f, 0.14f, 0.86f, 0.94f)
+        beamXs.forEachIndexed { idx, fx ->
+          val x = w * fx
+          drawRect(
+            brush = Brush.horizontalGradient(
+              listOf(Color.Transparent, theme.beamColor.copy(alpha = if (idx == 0 || idx == 3) 0.55f else 0.35f), Color.Transparent),
+              startX = x - 18f,
+              endX = x + 18f
+            ),
+            topLeft = Offset(x - 18f, 0f),
+            size = androidx.compose.ui.geometry.Size(36f, h)
+          )
+        }
+        // Rising spark streaks
+        for (i in 0 until 26) {
+          val sx = ((i * 73) % 100) / 100f * w
+          val sy = ((1f - ((beamShift + i * 0.13f) % 1f)) * h)
+          drawCircle(
+            color = if (i % 2 == 0) Color(0xFFFFF59D) else theme.accentGlow,
+            radius = if (i % 4 == 0) 6f else 3f,
+            center = Offset(sx, sy)
+          )
+        }
       }
-      Text(
-        "Tap to dismiss • Voice chat remains live",
-        color = Color(0xFFC4B5FD),
-        fontSize = 11.sp
-      )
+    }
+
+    if (phase >= 0) {
+      Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+          .fillMaxSize()
+          .systemBarsPadding()
+          .padding(top = 18.dp, bottom = 28.dp)
+      ) {
+        // TOP 1 Golden Winged Laurel Crest (real top contributor DP!)
+        Box(
+          contentAlignment = Alignment.Center,
+          modifier = Modifier
+            .fillMaxWidth()
+            .height(142.dp)
+        ) {
+          Canvas(modifier = Modifier.fillMaxSize()) {
+            val cx = size.width / 2f
+            val cy = size.height * 0.48f
+            listOf(-1f, 1f).forEach { dir ->
+              val wing = Path().apply {
+                moveTo(cx + dir * 48.dp.toPx(), cy)
+                cubicTo(cx + dir * 135.dp.toPx(), cy - 68.dp.toPx(), cx + dir * 165.dp.toPx(), cy - 10.dp.toPx(), cx + dir * 115.dp.toPx(), cy + 32.dp.toPx())
+                cubicTo(cx + dir * 132.dp.toPx(), cy + 28.dp.toPx(), cx + dir * 95.dp.toPx(), cy + 44.dp.toPx(), cx + dir * 46.dp.toPx(), cy + 26.dp.toPx())
+                close()
+              }
+              drawPath(wing, Brush.verticalGradient(listOf(Color(0xFFFFF59D), Color(0xFFFFB300), Color(0xFFB45309))))
+            }
+          }
+          Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(
+              contentAlignment = Alignment.Center,
+              modifier = Modifier
+                .size(84.dp)
+                .clip(CircleShape)
+                .background(Brush.radialGradient(listOf(Color(0xFFFFF59D), theme.accentGlow, Color(0xFF4A1942))))
+                .border(3.5.dp, Color(0xFFFFD54F), CircleShape)
+            ) {
+              UserAvatar(
+                photoUrl = event.topContributorAvatar.ifBlank { event.ownerName },
+                size = 76.dp
+              )
+            }
+            Surface(
+              shape = RoundedCornerShape(999.dp),
+              color = Color(0xFF78350F),
+              border = BorderStroke(1.5.dp, Color(0xFFFFD54F)),
+              modifier = Modifier.offset(y = (-12).dp)
+            ) {
+              Text(
+                text = "TOP 1 • ${event.topContributorName.ifBlank { event.ownerName }}",
+                color = Color(0xFFFFF59D),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Black,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                  .widthIn(max = 180.dp)
+                  .padding(horizontal = 12.dp, vertical = 3.dp)
+              )
+            }
+          }
+        }
+
+        Spacer(modifier = Modifier.weight(1f))
+
+        // Center Rocket + 3-2-1 Countdown
+        Box(
+          contentAlignment = Alignment.Center,
+          modifier = Modifier
+            .fillMaxWidth()
+            .height(340.dp)
+            .graphicsLayer { translationY = rocketY.value }
+        ) {
+          DetailedRocketArtwork(
+            theme = theme,
+            flamePulse = flamePulse,
+            showBeams = true,
+            modifier = Modifier.size(width = 220.dp, height = 310.dp)
+          )
+
+          if (phase in 1..3) {
+            Box(
+              contentAlignment = Alignment.Center,
+              modifier = Modifier
+                .graphicsLayer {
+                  scaleX = numScale.value
+                  scaleY = numScale.value
+                }
+            ) {
+              Text(
+                text = "$phase",
+                color = Color(0xFFFFF59D),
+                fontSize = 98.sp,
+                fontWeight = FontWeight.Black,
+                style = androidx.compose.ui.text.TextStyle(
+                  shadow = androidx.compose.ui.graphics.Shadow(
+                    color = Color(0xFFFF6F00),
+                    offset = Offset(0f, 4f),
+                    blurRadius = 24f
+                  )
+                )
+              )
+            }
+          }
+        }
+
+        // Level badge at bottom
+        Surface(
+          shape = RoundedCornerShape(999.dp),
+          color = Color(0xAA1F0A38),
+          border = BorderStroke(1.5.dp, theme.accentGlow)
+        ) {
+          Text(
+            text = "🚀 Lv.${event.rocketLevel} LAUNCH",
+            color = Color(0xFFFFF59D),
+            fontWeight = FontWeight.Black,
+            fontSize = 18.sp,
+            modifier = Modifier.padding(horizontal = 22.dp, vertical = 8.dp)
+          )
+        }
+      }
+    } else {
+      // Rewards Summary Popup matching Video 3 (purple-gold dialog)
+      Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+          .fillMaxSize()
+          .padding(horizontal = 22.dp)
+          .clickable(onClick = onFinished)
+      ) {
+        Surface(
+          shape = RoundedCornerShape(22.dp),
+          color = Color.Transparent,
+          border = BorderStroke(2.dp, Brush.verticalGradient(listOf(Color(0xFFFFF59D), Color(0xFF9333EA), Color(0xFFFFD54F)))),
+          shadowElevation = 20.dp,
+          modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .background(Brush.verticalGradient(listOf(Color(0xFF4C1D95), Color(0xFF2E1065), Color(0xFF1A0733))))
+            .clickable(enabled = false) {}
+            .testTag("rocket_rewards_summary_dialog")
+        ) {
+          Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(18.dp)
+          ) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+              modifier = Modifier.fillMaxWidth()
+            ) {
+              Spacer(modifier = Modifier.size(36.dp))
+              Text(
+                text = "✨ Rewards ✨",
+                color = Color(0xFFFFE082),
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Black
+              )
+              IconButton(
+                onClick = onFinished,
+                modifier = Modifier
+                  .size(48.dp)
+                  .testTag("rocket_rewards_close_btn")
+              ) {
+                Icon(Icons.Default.Close, contentDescription = "Close Rewards", tint = Color.White)
+              }
+            }
+            Text(
+              text = "Lv.${event.rocketLevel} • ${event.recipients.size} people received rewards",
+              color = Color(0xFFE9D5FF),
+              fontSize = 12.5.sp,
+              fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Highlighted TOP 1 card
+            Surface(
+              shape = RoundedCornerShape(14.dp),
+              color = Color(0xAA2E104E),
+              border = BorderStroke(1.2.dp, Color(0xFFFFD54F)),
+              modifier = Modifier.fillMaxWidth()
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.padding(10.dp)
+              ) {
+                UserAvatar(photoUrl = event.topContributorAvatar, size = 46.dp)
+                Column(modifier = Modifier.weight(1f)) {
+                  Text(
+                    text = "TOP 1 • ${event.topContributorName.ifBlank { event.ownerName }}",
+                    color = Color(0xFFFFF59D),
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                  )
+                  Text(
+                    text = "Owner Bonus: +${String.format("%,d", event.ownerReward)} Coins",
+                    color = Color(0xFF6EE7B7),
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.5.sp
+                  )
+                }
+                Surface(
+                  shape = RoundedCornerShape(10.dp),
+                  color = Color(0x557C3AED),
+                  border = BorderStroke(1.dp, Color(0xFFFFD54F))
+                ) {
+                  Text(
+                    text = "🪙 ${String.format("%,d", event.totalRewardedCoins)}",
+                    color = Color(0xFFFFE082),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Black,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                  )
+                }
+              }
+            }
+
+            if (event.recipients.size > 1) {
+              Spacer(modifier = Modifier.height(10.dp))
+              event.recipients.take(4).forEach { rec ->
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp, horizontal = 6.dp)
+                ) {
+                  Text(
+                    text = "${if (rec.isOwner) "👑" else "🎁"} ${rec.userName}",
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                  )
+                  Text(
+                    text = "+${String.format("%,d", rec.coinsAwarded)} 🪙",
+                    color = Color(0xFF6EE7B7),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold
+                  )
+                }
+              }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+            Button(
+              onClick = onFinished,
+              colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFD54F)),
+              shape = RoundedCornerShape(999.dp),
+              modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+            ) {
+              Text("Awesome!", color = Color(0xFF2B1300), fontWeight = FontWeight.Black)
+            }
+          }
+        }
+      }
     }
   }
 }

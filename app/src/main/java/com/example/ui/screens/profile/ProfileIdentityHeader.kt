@@ -6,6 +6,7 @@ import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,6 +27,9 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Female
 import androidx.compose.material.icons.filled.Male
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material.icons.filled.WorkspacePremium
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -288,43 +292,51 @@ fun ProfileIdentityHeader(
       }
     }
 
-    // 4. Owned/Equipped User Badges directly below Level Badges (clickable for details)
+    // 4. Owned/Equipped User Badges directly below Level Badges (image-only, sized like Level badge)
     if (ownedBadges.isNotEmpty()) {
       LazyRow(
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
           .fillMaxWidth()
-          .padding(start = 2.dp)
+          .padding(start = 2.dp, top = 2.dp)
           .testTag("profile_owned_badges_row")
       ) {
         items(ownedBadges, key = { it.id }) { badge ->
-          Surface(
-            shape = RoundedCornerShape(999.dp),
-            color = LivoGold.copy(alpha = 0.14f),
-            border = BorderStroke(0.7.dp, LivoGold.copy(alpha = 0.65f)),
+          Box(
+            contentAlignment = Alignment.Center,
             modifier = Modifier
-              .clip(RoundedCornerShape(999.dp))
+              .minimumInteractiveComponentSize()
+              .size(40.dp)
+              .clip(RoundedCornerShape(10.dp))
+              .background(
+                if (badge.imageUrl.isBlank()) LivoGold.copy(alpha = 0.16f) else Color.Transparent
+              )
+              .then(
+                if (badge.imageUrl.isBlank()) {
+                  Modifier.border(1.dp, LivoGold.copy(alpha = 0.7f), RoundedCornerShape(10.dp))
+                } else Modifier
+              )
               .clickable { selectedBadge = badge }
               .testTag("profile_badge_${badge.id}")
           ) {
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(4.dp),
-              modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-            ) {
-              if (badge.imageUrl.isNotBlank()) {
-                LivoMediaImage(
-                  model = badge.imageUrl,
-                  contentDescription = badge.name,
-                  modifier = Modifier.size(14.dp)
-                )
-              }
-              Text(
-                text = badge.name,
-                color = LivoGold,
-                fontSize = 9.5.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1
+            if (badge.imageUrl.isNotBlank()) {
+              LivoMediaImage(
+                model = badge.imageUrl,
+                contentDescription = badge.name,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.size(38.dp)
+              )
+            } else {
+              Icon(
+                imageVector = if (badge.categoryLabel.contains("Tag", true)) {
+                  Icons.Default.WorkspacePremium
+                } else {
+                  Icons.Default.Verified
+                },
+                contentDescription = badge.name,
+                tint = LivoGold,
+                modifier = Modifier.size(28.dp)
               )
             }
           }

@@ -161,15 +161,12 @@ fun HomeScreen(
           IconButton(
             onClick = {
               coroutineScope.launch {
-                val res = repository.openOrCreateMyRoom()
+                val defaultTitle = "${currentUser?.nickname?.takeIf { it.isNotBlank() } ?: "My"}'s Room"
+                val res = repository.openOrCreateMyRoom(fallbackTitle = defaultTitle)
                 res.onSuccess { room ->
                   onOpenRoom(room.id)
                 }.onFailure { err ->
-                  if (err.message == "CREATE_MY_ROOM_REQUIRED") {
-                    showCreateRoomDialog = true
-                  } else {
-                    Toast.makeText(context, err.message ?: "Unable to open My Room", Toast.LENGTH_SHORT).show()
-                  }
+                  Toast.makeText(context, err.message ?: "Unable to open My Room", Toast.LENGTH_SHORT).show()
                 }
               }
             },
@@ -187,16 +184,7 @@ fun HomeScreen(
         }
       }
 
-      // Global Floating Lucky Bag (LP) Banner when any room has an active Lucky Bag event
-      item(key = "home_lucky_bag_global_banner") {
-        com.example.ui.screens.room.LuckyBagGlobalTopBanner(
-          luckyBagEngine = repository.luckyBagEngine,
-          onClickEvent = { ev ->
-            repository.luckyBagEngine.requestOpenPopup(ev.eventId)
-            onOpenRoom(ev.roomId)
-          }
-        )
-      }
+      // Global 5-second LP banner is mounted once in LivoNavGraph across all pages & rooms.
 
       // 3. Dynamic Database-Driven Home Banner Carousel
       if (visibleBanners.isNotEmpty()) {
@@ -228,7 +216,7 @@ fun HomeScreen(
                     "wallet" -> onOpenWallet()
                     "cp_details" -> onOpenCpDetails()
                     "agency" -> onOpenAgency()
-                    "greedy_cat" -> onOpenGreedyCat()
+                    "greedy_cat" -> onOpenGamesHub()
                     else -> selectedBannerDetails = banner
                   }
                   else -> selectedBannerDetails = banner
@@ -239,131 +227,149 @@ fun HomeScreen(
         }
       }
 
-      // 4. Real-Time Ranking Widget Banner: Integrated inside Home layout with real #1 and #2 users
+      // 4. Real-Time Ranking Widget Banner: Pixel-aligned inside transparent golden laurel wreaths (matches Pic 7)
       item {
-        Box(
+        BoxWithConstraints(
           modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 6.dp)
-            .aspectRatio(3.15f)
-            .clip(RoundedCornerShape(16.dp))
+            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .aspectRatio(3.00f)
             .testTag("home_ranking_card")
             .clickable { onOpenRankings() }
         ) {
+          val bannerW = maxWidth
+          val bannerH = maxHeight
+          val avatarDia = bannerH * 0.296f
+
+          // Layer 1 (BEHIND frame): Real #1 and #2 User DPs dead-center inside transparent laurel holes
+          topRankedUsers.getOrNull(0)?.let { user1 ->
+            Box(
+              contentAlignment = Alignment.Center,
+              modifier = Modifier
+                .align(Alignment.TopStart)
+                .offset {
+                  androidx.compose.ui.unit.IntOffset(
+                    x = (bannerW.toPx() * 0.4648f - avatarDia.toPx() / 2f).toInt(),
+                    y = (bannerH.toPx() * 0.4861f - avatarDia.toPx() / 2f).toInt()
+                  )
+                }
+                .size(avatarDia)
+                .clip(CircleShape)
+                .background(Color(0xFF1D0738))
+            ) {
+              UserAvatar(photoUrl = user1.avatarUrl, size = avatarDia)
+            }
+          }
+          topRankedUsers.getOrNull(1)?.let { user2 ->
+            Box(
+              contentAlignment = Alignment.Center,
+              modifier = Modifier
+                .align(Alignment.TopStart)
+                .offset {
+                  androidx.compose.ui.unit.IntOffset(
+                    x = (bannerW.toPx() * 0.7694f - avatarDia.toPx() / 2f).toInt(),
+                    y = (bannerH.toPx() * 0.4861f - avatarDia.toPx() / 2f).toInt()
+                  )
+                }
+                .size(avatarDia)
+                .clip(CircleShape)
+                .background(Color(0xFF1D0738))
+            ) {
+              UserAvatar(photoUrl = user2.avatarUrl, size = avatarDia)
+            }
+          }
+
+          // Layer 2 (FRONT of DPs): Transparent laurel wreath frame with '1'/'2' medallions & golden crowns
           Image(
             painter = painterResource(id = R.drawable.home_ranking_frame),
             contentDescription = "Ranking",
             contentScale = ContentScale.FillBounds,
             modifier = Modifier.fillMaxSize()
           )
-          // Overlay REAL #1 and #2 ranked users cleanly aligned inside the right royal purple window
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            modifier = Modifier
-              .fillMaxSize()
-              .padding(start = 132.dp, end = 22.dp, top = 20.dp, bottom = 14.dp)
-          ) {
-            if (topRankedUsers.isEmpty()) {
+
+          // Layer 3 (FRONT): Clean real user names & flame scores aligned inside right windows
+          if (topRankedUsers.isEmpty()) {
+            Box(
+              contentAlignment = Alignment.Center,
+              modifier = Modifier
+                .align(Alignment.TopStart)
+                .offset(x = bannerW * 0.40f, y = bannerH * 0.30f)
+                .size(width = bannerW * 0.54f, height = bannerH * 0.38f)
+            ) {
               Text(
                 text = "Live rankings appear as users become active",
                 color = Color(0xFFE9D5FF),
-                fontSize = 11.sp,
+                fontSize = 10.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
               )
-            } else {
-              topRankedUsers.getOrNull(0)?.let { user1 ->
-                Row(
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(5.dp),
-                  modifier = Modifier.weight(1f)
-                ) {
-                  Box(contentAlignment = Alignment.Center) {
-                    UserAvatar(photoUrl = user1.avatarUrl, size = 34.dp)
-                    Box(
-                      contentAlignment = Alignment.Center,
-                      modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .offset(x = (-3).dp, y = (-3).dp)
-                        .size(16.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFFF5BA42))
-                        .border(1.dp, Color.White, CircleShape)
-                    ) {
-                      Text("1", color = Color(0xFF281200), fontSize = 9.sp, fontWeight = FontWeight.ExtraBold)
-                    }
-                  }
-                  Column(modifier = Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                      Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(Color(0xFF22C55E)))
-                      Text(
-                        text = user1.name,
-                        color = Color.White,
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                      )
-                    }
-                    Text(
-                      text = "🔥 ${formatReelCount(user1.score)}",
-                      color = Color(0xFFFFD54F),
-                      fontSize = 9.5.sp,
-                      fontWeight = FontWeight.ExtraBold,
-                      maxLines = 1
-                    )
-                  }
-                }
-              }
-              Box(
+            }
+          } else {
+            topRankedUsers.getOrNull(0)?.let { user1 ->
+              Column(
+                verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
+                horizontalAlignment = Alignment.Start,
                 modifier = Modifier
-                  .width(1.dp)
-                  .height(34.dp)
-                  .background(Color(0x99A855F7))
-              )
-              Spacer(modifier = Modifier.width(6.dp))
-              topRankedUsers.getOrNull(1)?.let { user2 ->
+                  .align(Alignment.TopStart)
+                  .offset(x = bannerW * 0.538f, y = bannerH * 0.30f)
+                  .size(width = bannerW * 0.155f, height = bannerH * 0.38f)
+              ) {
                 Row(
                   verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(5.dp),
-                  modifier = Modifier.weight(1f)
+                  horizontalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
-                  Box(contentAlignment = Alignment.Center) {
-                    UserAvatar(photoUrl = user2.avatarUrl, size = 34.dp)
-                    Box(
-                      contentAlignment = Alignment.Center,
-                      modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .offset(x = (-3).dp, y = (-3).dp)
-                        .size(16.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFFE2E8F0))
-                        .border(1.dp, Color(0xFF94A3B8), CircleShape)
-                    ) {
-                      Text("2", color = Color(0xFF1E293B), fontSize = 9.sp, fontWeight = FontWeight.ExtraBold)
-                    }
-                  }
-                  Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                      text = user2.name,
-                      color = Color.White,
-                      fontSize = 10.5.sp,
-                      fontWeight = FontWeight.Bold,
-                      maxLines = 1,
-                      overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                      text = "🔥 ${formatReelCount(user2.score)}",
-                      color = Color(0xFFFFD54F),
-                      fontSize = 9.5.sp,
-                      fontWeight = FontWeight.ExtraBold,
-                      maxLines = 1
-                    )
-                  }
+                  Box(
+                    modifier = Modifier
+                      .size(6.dp)
+                      .clip(CircleShape)
+                      .background(Color(0xFF22C55E))
+                  )
+                  Text(
+                    text = user1.name,
+                    color = Color.White,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                  )
                 }
-              } ?: Spacer(modifier = Modifier.weight(1f))
+                Text(
+                  text = "🔥 ${formatReelCount(user1.score)}",
+                  color = Color(0xFFFFD54F),
+                  fontSize = 9.5.sp,
+                  fontWeight = FontWeight.Black,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis
+                )
+              }
+            }
+            topRankedUsers.getOrNull(1)?.let { user2 ->
+              Column(
+                verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
+                horizontalAlignment = Alignment.Start,
+                modifier = Modifier
+                  .align(Alignment.TopStart)
+                  .offset(x = bannerW * 0.838f, y = bannerH * 0.30f)
+                  .size(width = bannerW * 0.125f, height = bannerH * 0.38f)
+              ) {
+                Text(
+                  text = user2.name,
+                  color = Color.White,
+                  fontSize = 10.5.sp,
+                  fontWeight = FontWeight.ExtraBold,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                  text = "🔥 ${formatReelCount(user2.score)}",
+                  color = Color(0xFFFFD54F),
+                  fontSize = 9.5.sp,
+                  fontWeight = FontWeight.Black,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis
+                )
+              }
             }
           }
         }

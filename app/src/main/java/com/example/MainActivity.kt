@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -127,11 +128,13 @@ class MainActivity : ComponentActivity() {
           LocalLivoStrings provides activeStrings,
           LocalLayoutDirection provides activeStrings.layoutDirection
         ) {
-          var isSplashDone by remember { mutableStateOf(false) }
+          var isSplashDone by rememberSaveable { mutableStateOf(repository.currentRoom.value != null) }
 
           LaunchedEffect(Unit) {
-            delay(750)
-            isSplashDone = true
+            if (!isSplashDone) {
+              delay(750)
+              isSplashDone = true
+            }
           }
 
           LivoThemedBackgroundContainer(modifier = Modifier.fillMaxSize()) {

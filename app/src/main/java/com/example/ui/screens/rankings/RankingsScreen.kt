@@ -89,7 +89,7 @@ fun RankingsScreen(
     selectedType, selectedPeriod, topWealthProgress, topCharmProgress, activeRooms, allGiftTxs, usersById, vipLevelByUserId
   ) {
     val periodStartMs = when (selectedPeriod) {
-      RankingPeriod.DAILY -> TopRoomLeaderboardRepository.periodStartMillis(TopRoomPeriod.DAILY)
+      RankingPeriod.DAILY -> System.currentTimeMillis() - 86_400_000L
       RankingPeriod.WEEKLY -> TopRoomLeaderboardRepository.periodStartMillis(TopRoomPeriod.WEEKLY)
       RankingPeriod.MONTHLY -> TopRoomLeaderboardRepository.periodStartMillis(TopRoomPeriod.MONTHLY)
       RankingPeriod.ALL_TIME -> 0L
@@ -102,20 +102,28 @@ fun RankingsScreen(
           .groupBy { it.senderId }
           .mapValues { (_, txs) -> txs.sumOf { it.totalCoins } }
 
-        val fromProgress = topWealthProgress.mapNotNull { u ->
-          val sc = when (selectedPeriod) {
-            RankingPeriod.DAILY -> u.wealthDailyPoints
-            RankingPeriod.WEEKLY -> u.wealthWeeklyPoints
-            RankingPeriod.MONTHLY -> u.wealthMonthlyPoints
-            RankingPeriod.ALL_TIME -> u.wealthPoints
-          }
-          if (sc <= 0L) null else u.userId to sc
-        }.toMap()
+        val fromProgress = if (selectedPeriod == RankingPeriod.DAILY) {
+          emptyMap()
+        } else {
+          topWealthProgress.mapNotNull { u ->
+            val sc = when (selectedPeriod) {
+              RankingPeriod.DAILY -> 0L
+              RankingPeriod.WEEKLY -> u.wealthWeeklyPoints
+              RankingPeriod.MONTHLY -> u.wealthMonthlyPoints
+              RankingPeriod.ALL_TIME -> u.wealthPoints
+            }
+            if (sc <= 0L) null else u.userId to sc
+          }.toMap()
+        }
 
         val progressByUid = topWealthProgress.associateBy { it.userId }
         val mergedIds = (fromGifts.keys + fromProgress.keys)
         mergedIds.mapNotNull { uid ->
-          val score = maxOf(fromGifts[uid] ?: 0L, fromProgress[uid] ?: 0L)
+          val score = if (selectedPeriod == RankingPeriod.DAILY) {
+            fromGifts[uid] ?: 0L
+          } else {
+            maxOf(fromGifts[uid] ?: 0L, fromProgress[uid] ?: 0L)
+          }
           if (score <= 0L) return@mapNotNull null
           val u = usersById[uid]
           val p = progressByUid[uid]
@@ -147,20 +155,28 @@ fun RankingsScreen(
           .groupBy { it.receiverId }
           .mapValues { (_, txs) -> txs.sumOf { it.totalCoins } }
 
-        val fromProgress = topCharmProgress.mapNotNull { u ->
-          val sc = when (selectedPeriod) {
-            RankingPeriod.DAILY -> u.charmDailyPoints
-            RankingPeriod.WEEKLY -> u.charmWeeklyPoints
-            RankingPeriod.MONTHLY -> u.charmMonthlyPoints
-            RankingPeriod.ALL_TIME -> u.charmPoints
-          }
-          if (sc <= 0L) null else u.userId to sc
-        }.toMap()
+        val fromProgress = if (selectedPeriod == RankingPeriod.DAILY) {
+          emptyMap()
+        } else {
+          topCharmProgress.mapNotNull { u ->
+            val sc = when (selectedPeriod) {
+              RankingPeriod.DAILY -> 0L
+              RankingPeriod.WEEKLY -> u.charmWeeklyPoints
+              RankingPeriod.MONTHLY -> u.charmMonthlyPoints
+              RankingPeriod.ALL_TIME -> u.charmPoints
+            }
+            if (sc <= 0L) null else u.userId to sc
+          }.toMap()
+        }
 
         val progressByUid = topCharmProgress.associateBy { it.userId }
         val mergedIds = (fromGifts.keys + fromProgress.keys)
         mergedIds.mapNotNull { uid ->
-          val score = maxOf(fromGifts[uid] ?: 0L, fromProgress[uid] ?: 0L)
+          val score = if (selectedPeriod == RankingPeriod.DAILY) {
+            fromGifts[uid] ?: 0L
+          } else {
+            maxOf(fromGifts[uid] ?: 0L, fromProgress[uid] ?: 0L)
+          }
           if (score <= 0L) return@mapNotNull null
           val u = usersById[uid]
           val p = progressByUid[uid]

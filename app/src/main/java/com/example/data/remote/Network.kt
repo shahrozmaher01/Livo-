@@ -42,7 +42,9 @@ data class SendGiftResponse(
   val success: Boolean,
   val newBalance: Long,
   val transactionId: String,
-  val message: String
+  val message: String,
+  val luckyWinMultiplier: Int = 0,
+  val luckyWinCoins: Long = 0L
 )
 
 data class RechargeRequest(

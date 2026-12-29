@@ -208,6 +208,97 @@ fun RoomChatStream(
             }
           }
         }
+        "LUCKY_WIN" -> {
+          val senderUser = msg.senderId?.let { usersById[it] }
+          val avatarSrc = msg.senderAvatar.orEmpty().ifBlank { senderUser?.avatarUrl.orEmpty() }
+          val multTag = msg.giftIcon.orEmpty().ifBlank { "x2" }
+          val multValue = multTag.removePrefix("x").removePrefix("×").toIntOrNull() ?: 2
+          Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = Color.Transparent,
+            border = BorderStroke(
+              1.2.dp,
+              Brush.horizontalGradient(
+                if (multValue >= 50) listOf(Color(0xFFFFD54F), Color(0xFFFF6E40), Color(0xFFFFF59D))
+                else listOf(Color(0xFFC084FC), Color(0xFFFFD54F))
+              )
+            ),
+            modifier = Modifier
+              .fillMaxWidth(0.96f)
+              .clip(RoundedCornerShape(14.dp))
+              .background(
+                Brush.horizontalGradient(
+                  if (multValue >= 50) listOf(Color(0xD94A1942), Color(0xD98B1E3F), Color(0xD96D2E00))
+                  else listOf(Color(0xD93B1D6E), Color(0xD9581C87), Color(0xD93B1460))
+                )
+              )
+              .clickable { onMessageClick(msg) }
+              .testTag("room_chat_lucky_win_card")
+          ) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+            ) {
+              UserAvatar(
+                photoUrl = avatarSrc,
+                frameUrl = senderUser?.activeFrameUrl,
+                equippedFrameId = senderUser?.equippedFrameId,
+                size = 34.dp,
+                onClick = { msg.senderId?.let(onSenderClick) }
+              )
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = msg.senderName,
+                  color = Color.White,
+                  fontWeight = FontWeight.ExtraBold,
+                  fontSize = 12.sp,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                  text = msg.content,
+                  color = Color(0xFFFFE082),
+                  fontWeight = FontWeight.SemiBold,
+                  fontSize = 10.5.sp,
+                  maxLines = 2,
+                  overflow = TextOverflow.Ellipsis
+                )
+              }
+              Column(horizontalAlignment = Alignment.End) {
+                Text(
+                  text = "×$multValue",
+                  color = Color(0xFFFFF59D),
+                  fontWeight = FontWeight.Black,
+                  fontSize = 19.sp,
+                  fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
+                  lineHeight = 19.sp
+                )
+                Text(
+                  text = "Times",
+                  color = Color(0xFFFFE4B5),
+                  fontWeight = FontWeight.Bold,
+                  fontSize = 9.sp,
+                  lineHeight = 10.sp
+                )
+                if (multValue >= 50) {
+                  Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = Color(0xFFE65100)
+                  ) {
+                    Text(
+                      text = "Highest",
+                      color = Color(0xFFFFF8E1),
+                      fontSize = 8.sp,
+                      fontWeight = FontWeight.Black,
+                      modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                    )
+                  }
+                }
+              }
+            }
+          }
+        }
         "ANNOUNCEMENT" -> {
           Surface(
             shape = RoundedCornerShape(12.dp),
@@ -853,7 +944,7 @@ fun RoomBottomControlBar(
       IconButton(
         onClick = onOpenGiftSheet,
         modifier = Modifier
-          .padding(bottom = 6.dp)
+          .padding(bottom = 12.dp)
           .size(48.dp)
           .testTag("room_gift_button")
       ) {
@@ -869,7 +960,7 @@ fun RoomBottomControlBar(
       IconButton(
         onClick = onOpenGamesSheet,
         modifier = Modifier
-          .padding(bottom = 6.dp)
+          .padding(bottom = 12.dp)
           .size(48.dp)
           .testTag("room_games_button")
       ) {

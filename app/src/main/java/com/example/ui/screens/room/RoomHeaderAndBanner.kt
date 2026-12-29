@@ -143,35 +143,21 @@ fun RoomTopHeader(
         )
       }
 
-      Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = if (isFollowing) Color(0xAA1E293B) else LivoViolet,
-        border = BorderStroke(1.dp, if (isFollowing) LivoCyan.copy(alpha = 0.6f) else Color.Transparent),
+      IconButton(
+        onClick = onToggleFollowClick,
         modifier = Modifier
-          .padding(top = 6.dp)
-          .heightIn(min = 36.dp)
-          .clip(RoundedCornerShape(16.dp))
-          .clickable(onClick = onToggleFollowClick)
+          .padding(top = 0.dp)
+          .size(48.dp)
+          .clip(CircleShape)
+          .background(if (isFollowing) Color(0x55FB7185) else Color(0x550B0E1D))
           .testTag("room_follow_button")
       ) {
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-        ) {
-          Icon(
-            imageVector = if (isFollowing) Icons.Default.Check else Icons.Default.Add,
-            contentDescription = if (isFollowing) "Following Room" else "Follow Room",
-            tint = Color.White,
-            modifier = Modifier.size(13.dp)
-          )
-          Spacer(modifier = Modifier.width(4.dp))
-          Text(
-            text = if (isFollowing) "Following" else "Follow",
-            color = Color.White,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold
-          )
-        }
+        Icon(
+          imageVector = if (isFollowing) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+          contentDescription = if (isFollowing) "Following Room" else "Follow Room",
+          tint = if (isFollowing) Color(0xFFFB7185) else Color.White,
+          modifier = Modifier.size(22.dp)
+        )
       }
     }
 

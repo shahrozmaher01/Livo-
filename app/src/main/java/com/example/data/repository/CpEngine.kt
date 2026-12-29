@@ -24,7 +24,12 @@ class CpEngine(
   val levelUpEvents: SharedFlow<CpLevelUpEvent> = _levelUpEvents.asSharedFlow()
 
   suspend fun ensureDefaultsSeeded() = withContext(Dispatchers.IO) {
-    if (dao.getCpLevelConfigs().isEmpty()) {
+    val existingConfigs = dao.getCpLevelConfigs().associateBy { it.level }
+    val needsResync = existingConfigs.isEmpty() ||
+      existingConfigs[1]?.minCpThreshold != CpCatalog.defaultThresholds[0] ||
+      existingConfigs[2]?.minCpThreshold != CpCatalog.defaultThresholds[1] ||
+      existingConfigs[3]?.minCpThreshold != CpCatalog.defaultThresholds[2]
+    if (needsResync) {
       val configs = CpCatalog.tiers.map { style ->
         CpLevelConfigEntity(
           level = style.level,

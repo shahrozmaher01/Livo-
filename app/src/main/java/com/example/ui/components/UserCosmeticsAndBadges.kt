@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Rect
@@ -97,6 +98,7 @@ import com.example.data.media.CloudinaryUploader
 import com.example.data.media.LivoImageProcessor
 import com.example.data.model.AdminBadgeConfigEntity
 import com.example.data.model.ChatBubbleEntity
+import com.example.data.model.CustomEmojiEntity
 import com.example.data.model.ProfileCardEntity
 import com.example.data.model.RoomEntryEvent
 import com.example.data.model.UserRole
@@ -107,9 +109,13 @@ import com.example.ui.theme.LivoGold
 import com.example.ui.theme.LivoViolet
 import com.example.ui.theme.SpeakingGreen
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
 
 private val OFFICIAL_ADMIN_BADGE_ROLES = setOf(
@@ -138,6 +144,92 @@ fun rememberAnimatedImageLoader(): ImageLoader {
   }
 }
 
+private val resolvedCosmeticFileCache = ConcurrentHashMap<String, File>()
+private val emojiAnimatedFlagCache = ConcurrentHashMap<String, Boolean>()
+private val emojiNativeTransparentCache = ConcurrentHashMap<String, Boolean>()
+private val emojiTransparentBitmapCache = object : android.util.LruCache<String, Bitmap>(96) {}
+
+private fun emojiCleanCacheFile(context: Context, cacheKey: String): File {
+  val dir = File(context.cacheDir, "emoji_clean")
+  if (!dir.exists()) dir.mkdirs()
+  return File(dir, "$cacheKey.png")
+}
+
+private suspend fun resolveCosmeticSourceFile(
+  context: Context,
+  source: String,
+  cacheKeyPrefix: String = "cos_"
+): File? {
+  resolvedCosmeticFileCache[source]?.takeIf { it.exists() && it.length() > 0L }?.let { return it }
+  val isBase64 = LivoImageProcessor.isBase64ImageSource(source)
+  val isLivoMedia = source.startsWith("livo-media://", ignoreCase = true)
+  val resolved = when {
+    isLivoMedia -> LivoCloudMediaManager.resolveCachedOrDownloadMediaFile(context, source)
+    isBase64 -> LivoImageProcessor.decodeDataUriToCacheFile(
+      context = context,
+      dataUriOrBase64 = source,
+      fileKey = "$cacheKeyPrefix${LivoImageProcessor.sha256Hex(source).take(20)}",
+      fallbackExtension = if (source.contains("image/gif", ignoreCase = true)) "gif"
+      else if (source.contains("image/webp", ignoreCase = true)) "webp"
+      else "png"
+    )
+    else -> null
+  }
+  if (resolved != null && resolved.exists() && resolved.length() > 0L) {
+    resolvedCosmeticFileCache[source] = resolved
+  }
+  return resolved
+}
+
+/**
+ * Inspects file magic bytes to detect both animated GIF (GIF87a/GIF89a) and
+ * animated WebP (RIFF/WEBP with VP8X animation flag bit 0x02 or ANIM/ANMF chunk).
+ */
+fun isAnimatedImageFile(file: File): Boolean {
+  return runCatching {
+    if (!file.exists() || file.length() < 12L) return@runCatching false
+    file.inputStream().use { input ->
+      val header = ByteArray(12)
+      val read = input.read(header)
+      if (read < 6) return@use false
+      val magic6 = String(header, 0, 6, Charsets.US_ASCII)
+      if (magic6.startsWith("GIF8")) return@use true
+      if (read < 12) return@use false
+      val riff = String(header, 0, 4, Charsets.US_ASCII)
+      val webp = String(header, 8, 4, Charsets.US_ASCII)
+      if (riff == "RIFF" && webp == "WEBP") {
+        val chunkHeader = ByteArray(8)
+        var inspected = 0
+        while (inspected < 8) {
+          val n = input.read(chunkHeader)
+          if (n < 8) break
+          inspected++
+          val fourCc = String(chunkHeader, 0, 4, Charsets.US_ASCII)
+          val chunkSize = (chunkHeader[4].toInt() and 0xFF) or
+            ((chunkHeader[5].toInt() and 0xFF) shl 8) or
+            ((chunkHeader[6].toInt() and 0xFF) shl 16) or
+            ((chunkHeader[7].toInt() and 0xFF) shl 24)
+          if (fourCc == "ANIM" || fourCc == "ANMF") return@use true
+          if (fourCc == "VP8X" && chunkSize >= 1) {
+            val flags = input.read()
+            if (flags >= 0 && (flags and 0x02) != 0) return@use true
+            val remaining = (chunkSize - 1).coerceAtLeast(0).toLong() + (chunkSize and 1).toLong()
+            if (remaining > 0L) input.skip(remaining)
+          } else {
+            val toSkip = chunkSize.coerceAtLeast(0).toLong() + (chunkSize and 1).toLong()
+            if (toSkip > 0L && toSkip < 4_000_000L) {
+              input.skip(toSkip)
+            } else {
+              break
+            }
+          }
+        }
+      }
+      false
+    }
+  }.getOrDefault(false)
+}
+
 @Composable
 fun AnimatedCosmeticImage(
   mediaUrl: String?,
@@ -164,19 +256,13 @@ fun AnimatedCosmeticImage(
 
   val isBase64 = remember(source) { LivoImageProcessor.isBase64ImageSource(source) }
   val isLivoMedia = remember(source) { source.startsWith("livo-media://", ignoreCase = true) }
+  val cachedFile = remember(source) { resolvedCosmeticFileCache[source]?.takeIf { it.exists() && it.length() > 0L } }
 
-  val resolvedFile by produceState<File?>(initialValue = null, key1 = source) {
+  val resolvedFile by produceState<File?>(initialValue = cachedFile, key1 = source) {
+    if (value != null && value!!.exists()) return@produceState
+    if (!isBase64 && !isLivoMedia) return@produceState
     value = withContext(Dispatchers.IO) {
-      when {
-        isLivoMedia -> LivoCloudMediaManager.resolveCachedOrDownloadMediaFile(context, source)
-        isBase64 -> LivoImageProcessor.decodeDataUriToCacheFile(
-          context = context,
-          dataUriOrBase64 = source,
-          fileKey = "cos_${LivoImageProcessor.sha256Hex(source).take(20)}",
-          fallbackExtension = "png"
-        )
-        else -> null
-      }
+      resolveCosmeticSourceFile(context, source, "cos_")
     }
   }
 
@@ -203,8 +289,6 @@ fun AnimatedCosmeticImage(
     )
   }
 }
-
-private val emojiTransparentBitmapCache = object : android.util.LruCache<String, Bitmap>(64) {}
 
 /**
  * Strips a solid opaque outer background (white, black, or uniform corner color) from
@@ -300,7 +384,8 @@ private fun removeSolidEmojiBackgroundIfNeeded(src: Bitmap): Bitmap? {
 
 /**
  * Renders an emoji image with automatic transparent background cleanup for static
- * non-transparent PNG/JPG/WebP assets while preserving animated GIF/WebP playback.
+ * opaque-background assets while strictly preserving animated GIF/WebP playback
+ * and caching cleaned bitmaps in memory + disk for instant picker opening.
  */
 @Composable
 fun TransparentEmojiImage(
@@ -315,8 +400,21 @@ fun TransparentEmojiImage(
   if (source.isBlank()) return
 
   val lower = source.lowercase()
-  val isLikelyAnimated = isAnimatedHint || lower.endsWith(".gif") || lower.contains("image/gif")
-  if (isLikelyAnimated) {
+  val cacheKey = remember(source) { "emo_${LivoImageProcessor.sha256Hex(source).take(20)}" }
+  val isBase64 = remember(source) { LivoImageProcessor.isBase64ImageSource(source) }
+  val isLivoMedia = remember(source) { source.startsWith("livo-media://", ignoreCase = true) }
+
+  // Remote URLs (http/https), hinted animations, GIFs, and previously detected animations
+  // always render straight through Coil's GIF/ImageDecoder animated pipeline.
+  val routeDirectlyToAnimated = isAnimatedHint ||
+    lower.endsWith(".gif") ||
+    lower.contains("image/gif") ||
+    lower.contains(".gif?") ||
+    emojiAnimatedFlagCache[cacheKey] == true ||
+    emojiNativeTransparentCache[cacheKey] == true ||
+    (!isBase64 && !isLivoMedia)
+
+  if (routeDirectlyToAnimated) {
     AnimatedCosmeticImage(
       mediaUrl = source,
       contentDescription = contentDescription,
@@ -326,35 +424,44 @@ fun TransparentEmojiImage(
     return
   }
 
-  val cacheKey = remember(source) { "emo_${LivoImageProcessor.sha256Hex(source).take(20)}" }
   val processedBitmap by produceState<Bitmap?>(initialValue = emojiTransparentBitmapCache.get(cacheKey), key1 = cacheKey) {
     if (value != null) return@produceState
     value = withContext(Dispatchers.IO) {
       runCatching {
-        val isBase64 = LivoImageProcessor.isBase64ImageSource(source)
-        val isLivoMedia = source.startsWith("livo-media://", ignoreCase = true)
-        val file: File? = when {
-          isLivoMedia -> LivoCloudMediaManager.resolveCachedOrDownloadMediaFile(context, source)
-          isBase64 -> LivoImageProcessor.decodeDataUriToCacheFile(context, source, cacheKey, "png")
-          else -> null
-        }
-        val decoded: Bitmap? = when {
-          file != null && file.exists() -> {
-            // Quick GIF header check so animated GIFs saved without extension still animate
-            val header = ByteArray(6)
-            val read = file.inputStream().use { it.read(header) }
-            if (read >= 6 && String(header, Charsets.US_ASCII).startsWith("GIF8")) {
-              return@withContext null
-            }
-            BitmapFactory.decodeFile(file.absolutePath)
+        // Fast path: disk-cached cleaned transparent PNG
+        val cleanFile = emojiCleanCacheFile(context, cacheKey)
+        if (cleanFile.exists() && cleanFile.length() > 0L) {
+          val cached = BitmapFactory.decodeFile(cleanFile.absolutePath)
+          if (cached != null) {
+            emojiTransparentBitmapCache.put(cacheKey, cached)
+            return@withContext cached
           }
-          else -> null
         }
-        if (decoded != null) {
-          val cleaned = removeSolidEmojiBackgroundIfNeeded(decoded) ?: decoded
+
+        val file = resolveCosmeticSourceFile(context, source, "emo_") ?: return@withContext null
+        // Never flatten animated GIF or animated WebP files to static Bitmap
+        if (isAnimatedImageFile(file)) {
+          emojiAnimatedFlagCache[cacheKey] = true
+          return@withContext null
+        }
+
+        val decoded = BitmapFactory.decodeFile(file.absolutePath) ?: return@withContext null
+        val cleaned = removeSolidEmojiBackgroundIfNeeded(decoded)
+        if (cleaned == null) {
+          // Already transparent (or unsuitable for floodfill) -> serve natively via Coil
+          emojiNativeTransparentCache[cacheKey] = true
+          emojiTransparentBitmapCache.put(cacheKey, decoded)
+          decoded
+        } else {
+          // Persist cleaned transparent PNG so floodfill runs at most once ever per emoji
+          runCatching {
+            cleanFile.outputStream().use { out ->
+              cleaned.compress(Bitmap.CompressFormat.PNG, 100, out)
+            }
+          }
           emojiTransparentBitmapCache.put(cacheKey, cleaned)
           cleaned
-        } else null
+        }
       }.getOrNull()
     }
   }
@@ -374,6 +481,86 @@ fun TransparentEmojiImage(
       contentScale = contentScale,
       modifier = modifier
     )
+  }
+}
+
+/**
+ * Preloads enabled custom emoji assets into memory/disk caches and Coil's animated
+ * image loader in the background so opening the room emoji picker is near-instant.
+ */
+suspend fun prewarmRoomEmojiAssets(context: Context, emojis: List<CustomEmojiEntity>) = withContext(Dispatchers.IO) {
+  val appCtx = context.applicationContext
+  val loader = appCtx.imageLoader
+  val targets = emojis
+    .filter { it.isEnabled && it.mediaUrl.isNotBlank() }
+    .sortedBy { it.sortOrder }
+    .take(48)
+  if (targets.isEmpty()) return@withContext
+
+  coroutineScope {
+    targets.chunked(6).forEach { batch ->
+      batch.map { entity ->
+        async {
+          runCatching {
+            val source = entity.mediaUrl.trim()
+            val cacheKey = "emo_${LivoImageProcessor.sha256Hex(source).take(20)}"
+            val isBase64 = LivoImageProcessor.isBase64ImageSource(source)
+            val isLivoMedia = source.startsWith("livo-media://", ignoreCase = true)
+            val lower = source.lowercase()
+            val isHintedAnim = entity.isAnimated ||
+              entity.mimeType.contains("gif", ignoreCase = true) ||
+              lower.endsWith(".gif") ||
+              lower.contains("image/gif")
+
+            if (!isBase64 && !isLivoMedia) {
+              loader.enqueue(
+                ImageRequest.Builder(appCtx)
+                  .data(source)
+                  .allowHardware(false)
+                  .build()
+              )
+              return@runCatching
+            }
+
+            val file = resolveCosmeticSourceFile(appCtx, source, "emo_") ?: return@runCatching
+            val animated = isHintedAnim || isAnimatedImageFile(file)
+            if (animated) {
+              emojiAnimatedFlagCache[cacheKey] = true
+              loader.enqueue(
+                ImageRequest.Builder(appCtx)
+                  .data(file)
+                  .allowHardware(false)
+                  .build()
+              )
+              return@runCatching
+            }
+
+            if (emojiTransparentBitmapCache.get(cacheKey) != null) return@runCatching
+            val cleanFile = emojiCleanCacheFile(appCtx, cacheKey)
+            if (cleanFile.exists() && cleanFile.length() > 0L) {
+              BitmapFactory.decodeFile(cleanFile.absolutePath)?.let {
+                emojiTransparentBitmapCache.put(cacheKey, it)
+              }
+              return@runCatching
+            }
+
+            val decoded = BitmapFactory.decodeFile(file.absolutePath) ?: return@runCatching
+            val cleaned = removeSolidEmojiBackgroundIfNeeded(decoded)
+            if (cleaned == null) {
+              emojiNativeTransparentCache[cacheKey] = true
+              emojiTransparentBitmapCache.put(cacheKey, decoded)
+            } else {
+              runCatching {
+                cleanFile.outputStream().use { out ->
+                  cleaned.compress(Bitmap.CompressFormat.PNG, 100, out)
+                }
+              }
+              emojiTransparentBitmapCache.put(cacheKey, cleaned)
+            }
+          }
+        }
+      }.awaitAll()
+    }
   }
 }
 

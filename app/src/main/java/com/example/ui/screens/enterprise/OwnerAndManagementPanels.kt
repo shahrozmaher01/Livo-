@@ -63,7 +63,7 @@ fun OwnerMasterDashboardView(
     // 20-Module Super Official Control Center Grid
     item {
       Text(
-        text = "Super Official Control Center (21 Modules)",
+        text = "Super Official Control Center (23 Modules)",
         color = EnterpriseColors.GoldBright,
         fontWeight = FontWeight.Bold,
         fontSize = 14.sp

@@ -68,8 +68,8 @@ fun VoiceRoomHalfScreenGamePanel(
 ) {
   var heightMode by remember(gameTitle) { mutableStateOf(GamePanelHeightMode.HALF) }
   val targetFraction = when (heightMode) {
-    GamePanelHeightMode.COMPACT -> 0.085f
-    GamePanelHeightMode.HALF -> 0.56f
+    GamePanelHeightMode.COMPACT -> 0.08f
+    GamePanelHeightMode.HALF -> 0.50f
     GamePanelHeightMode.EXPANDED -> 0.80f
   }
   val animatedFraction by animateFloatAsState(

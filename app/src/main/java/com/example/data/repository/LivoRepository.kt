@@ -214,6 +214,22 @@ class LivoRepository(
     VipEntitlementRepository(context)
   }
 
+  val coinEconomy: CoinEconomyEngine by lazy {
+    CoinEconomyEngine(
+      context = context,
+      database = database,
+      getCurrentUser = { _currentUser.value },
+      onUserMutated = { mutatedId ->
+        if (_currentUser.value?.id == mutatedId) {
+          _currentUser.value = database.userDao().getUserById(mutatedId)
+        }
+      },
+      vipEngineProvider = { vip },
+      assetsEngineProvider = { managerAssets },
+      cloudWriters = { cloudSyncEngine.writers }
+    )
+  }
+
   val vip: VipEngine by lazy {
     VipEngine(
       database = database,
@@ -224,7 +240,8 @@ class LivoRepository(
         }
       },
       cloudWriters = { cloudSyncEngine.writers },
-      entitlements = vipEntitlements
+      entitlements = vipEntitlements,
+      coinEconomyProvider = { coinEconomy }
     )
   }
 
@@ -280,7 +297,8 @@ class LivoRepository(
       },
       cloudWriters = { cloudSyncEngine.writers },
       appContext = context,
-      aiService = aiStudioService
+      aiService = aiStudioService,
+      coinEconomyProvider = { coinEconomy }
     )
   }
 
@@ -293,7 +311,8 @@ class LivoRepository(
           _currentUser.value = database.userDao().getUserById(mutatedId)
         }
       },
-      cloudWriters = { cloudSyncEngine.writers }
+      cloudWriters = { cloudSyncEngine.writers },
+      coinEconomyProvider = { coinEconomy }
     )
   }
 
@@ -2838,7 +2857,8 @@ class LivoRepository(
     giftId: String,
     count: Int,
     location: GiftLocation = GiftLocation.ROOM,
-    idempotencyKey: String = "TX-GIFT-${UUID.randomUUID().toString().take(16)}"
+    idempotencyKey: String = "TX-GIFT-${UUID.randomUUID().toString().take(16)}",
+    comboCount: Int = 1
   ): Result<SendGiftResponse> = withContext(Dispatchers.IO) {
     val sender = _currentUser.value ?: return@withContext Result.failure(IllegalStateException("Not logged in"))
     if (count <= 0) return@withContext Result.failure(IllegalArgumentException("Gift quantity must be positive"))
@@ -2912,6 +2932,33 @@ class LivoRepository(
       val totalCost = perRecipientCost * receivers.size
       val now = System.currentTimeMillis()
       val isLucky = gift.giftType == "LUCKY" || gift.id.startsWith("lucky_")
+      // Compute weighted Lucky Gift multiplier strictly from [20, 50, 100, 500] with real prize-pool validation
+      val previousPoolCoins = if (isLucky) {
+        database.coinEconomyDao().getAllLuckyGiftTransactions().firstOrNull()?.prizePoolAfterCoins ?: 0L
+      } else 0L
+      val poolContribution = if (isLucky) {
+        totalCost - CoinEconomyRules.calculateOfficialProfit(CoinEconomyRules.SOURCE_LUCKY_GIFT, totalCost).second
+      } else 0L
+      val availablePrizePool = (previousPoolCoins + poolContribution).coerceAtLeast(0L)
+      val luckyWinMultiplier = if (isLucky) {
+        val roll = kotlin.random.Random.nextInt(1000)
+        val rawMult = when {
+          roll < 2 -> 500
+          roll < 8 -> 100
+          roll < 24 -> 50
+          roll < 64 -> 20
+          else -> 0
+        }
+        // Prize-pool validation: step down to the highest affordable configured multiplier if pool cannot cover it
+        when {
+          rawMult > 0 && (gift.coinPrice * rawMult) <= availablePrizePool -> rawMult
+          rawMult > 0 -> CoinEconomyRules.LUCKY_GIFT_MULTIPLIERS.sortedDescending()
+            .firstOrNull { it <= rawMult && (gift.coinPrice * it) <= availablePrizePool } ?: 0
+          else -> 0
+        }
+      } else 0
+      val luckyWinCoins = if (luckyWinMultiplier > 0) (gift.coinPrice * luckyWinMultiplier).coerceAtLeast(1L) else 0L
+      val prizePoolAfterCoins = (availablePrizePool - luckyWinCoins).coerceAtLeast(0L)
       val recipientDiamondsEach = if (gift.receiverDiamondReward < 0L) perRecipientCost else gift.receiverDiamondReward * count
       val room = _currentRoom.value
 
@@ -2929,20 +2976,37 @@ class LivoRepository(
           if (senderWallet.balance < totalCost) {
             throw IllegalStateException("Insufficient coin balance. Required: $totalCost, Available: ${senderWallet.balance}")
           }
-          val newSenderBalance = senderWallet.balance - totalCost
+          val afterDebitBalance = senderWallet.balance - totalCost
           val receiverNamesLabel = if (receivers.size == 1) receivers.first().nickname else "All Seated (${receivers.size})"
           val senderCoinTx = CoinTransactionEntity(
             transactionId = idempotencyKey,
             userId = sender.id,
             amount = -totalCost,
             balanceBefore = senderWallet.balance,
-            balanceAfter = newSenderBalance,
+            balanceAfter = afterDebitBalance,
             type = "GIFT_SEND",
             referenceId = gift.id,
             description = "Sent ${count}x ${gift.name} (${gift.iconEmoji}) to $receiverNamesLabel",
             timestamp = now
           )
           database.walletDao().insertTransaction(senderCoinTx)
+          var newSenderBalance = afterDebitBalance
+          if (luckyWinCoins > 0L) {
+            val winTxId = "TX-LUCKWIN-${idempotencyKey}"
+            val winTx = CoinTransactionEntity(
+              transactionId = winTxId,
+              userId = sender.id,
+              amount = luckyWinCoins,
+              balanceBefore = afterDebitBalance,
+              balanceAfter = afterDebitBalance + luckyWinCoins,
+              type = "LUCKY_GIFT_WIN",
+              referenceId = gift.id,
+              description = "Won ${luckyWinCoins} coins (x${luckyWinMultiplier}) sending ${gift.name}",
+              timestamp = now
+            )
+            database.walletDao().insertTransaction(winTx)
+            newSenderBalance = afterDebitBalance + luckyWinCoins
+          }
           val updatedSenderWallet = senderWallet.copy(
             balance = newSenderBalance,
             totalSpent = senderWallet.totalSpent + totalCost,
@@ -3023,9 +3087,13 @@ class LivoRepository(
               senderName = sender.nickname,
               senderAvatar = sender.avatarUrl,
               senderLivoId = sender.livoId,
-              messageType = "GIFT",
-              content = "sent ${count}x ${gift.name} (${gift.iconEmoji}) to $receiverNamesLabel",
-              giftIcon = gift.iconEmoji,
+              messageType = if (isLucky && luckyWinMultiplier > 0) "LUCKY_WIN" else "GIFT",
+              content = if (isLucky && luckyWinMultiplier > 0) {
+                "Won $luckyWinCoins by sending ${receivers.size * count}x${gift.coinPrice} coins"
+              } else {
+                "sent ${count}x ${gift.name} (${gift.iconEmoji}) to $receiverNamesLabel"
+              },
+              giftIcon = if (isLucky && luckyWinMultiplier > 0) "x$luckyWinMultiplier" else gift.iconEmoji,
               giftQuantity = count
             )
             database.roomDao().insertRoomMessage(giftMsg)
@@ -3074,10 +3142,28 @@ class LivoRepository(
                 soundUrl = resolvedSoundUrl,
                 soundVolume = (giftCfg?.volume ?: 0.85f).coerceIn(0f, 1f),
                 soundEnabled = resolvedSoundEnabled,
-                animationEnabled = resolvedAnimEnabled && settings.isGiftAnimationsEnabled
+                animationEnabled = resolvedAnimEnabled && settings.isGiftAnimationsEnabled,
+                senderAvatar = sender.avatarUrl,
+                senderVipLevel = sender.vipLevelCompat(),
+                senderLevel = sender.level,
+                recipientCount = receivers.size,
+                luckyWinMultiplier = luckyWinMultiplier,
+                luckyWinCoins = luckyWinCoins,
+                comboCount = comboCount
               )
               giftEngine.emitRoomGiftAnimation(animEvent)
               cloudSyncEngine.writers.publishRoomGiftEvent(animEvent)
+              if (isLucky && luckyWinMultiplier >= com.example.ui.components.GlobalAnnouncementBus.MIN_LUCKY_GIFT_BANNER_MULTIPLIER && luckyWinCoins > 0L) {
+                com.example.ui.components.GlobalAnnouncementBus.emitLuckyGiftWinIfEligible(
+                  senderId = sender.id,
+                  senderName = sender.nickname,
+                  senderAvatar = sender.photoBase64.ifBlank { sender.avatarUrl },
+                  giftName = gift.name,
+                  multiplier = luckyWinMultiplier,
+                  backCoins = luckyWinCoins,
+                  roomId = room?.id.orEmpty()
+                )
+              }
             }
           }
 
@@ -3092,6 +3178,25 @@ class LivoRepository(
               roomId = room?.id,
               platformRevenueCoins = commissionCoins
             )
+            if (isLucky) {
+              val isFirstBundle = b === bundles.first()
+              coinEconomy.recordLuckyGiftTransactionAndProfit(
+                sourceTxId = b.giftTx.transactionId,
+                rewardTxId = if (isFirstBundle && luckyWinCoins > 0L) "TX-LUCKWIN-${idempotencyKey}" else "",
+                sender = updatedSender,
+                receiver = b.receiver,
+                roomId = room?.id.orEmpty(),
+                giftId = gift.id,
+                giftName = gift.name,
+                quantity = count,
+                totalCoinsSpent = perRecipientCost,
+                multiplier = if (isFirstBundle) luckyWinMultiplier else 0,
+                rewardCoins = if (isFirstBundle) luckyWinCoins else 0L,
+                prizePoolAfterCoins = prizePoolAfterCoins,
+                status = CoinEconomyRules.STATUS_CONFIRMED,
+                timestamp = now
+              )
+            }
             cp.recordVerifiedGiftCp(
               receiver = b.receiver,
               senderId = sender.id,
@@ -3157,7 +3262,9 @@ class LivoRepository(
               success = true,
               newBalance = updatedSenderWallet.balance,
               transactionId = idempotencyKey,
-              message = "Successfully sent ${gift.name}"
+              message = if (luckyWinMultiplier > 0) "Won $luckyWinCoins (x$luckyWinMultiplier)!" else "Successfully sent ${gift.name}",
+              luckyWinMultiplier = luckyWinMultiplier,
+              luckyWinCoins = luckyWinCoins
             )
           )
         }
@@ -3333,6 +3440,15 @@ class LivoRepository(
     cloudSyncEngine.writers.syncDiamondTransaction(diaTx)
     cloudSyncEngine.writers.syncCoinTransaction(coinTx)
     cloudSyncEngine.writers.syncNotification(notif)
+
+    coinEconomy.recordExchangeProfit(
+      exchangeTxId = idempotencyKey,
+      user = user,
+      diamondsExchanged = diamondsToExchange,
+      configuredFeeAmount = feeEquivalentDiamonds,
+      coinsUserReceived = coinsToCredit,
+      status = CoinEconomyRules.STATUS_CONFIRMED
+    )
 
     Result.success(exchangeReceipt)
   }
@@ -4074,6 +4190,18 @@ class LivoRepository(
     cloudSyncEngine.writers.syncCoinTransaction(buyTx)
     cloudSyncEngine.writers.syncInventoryItem(invItem)
     cloudSyncEngine.writers.updateUserProfiles(updatedUser)
+
+    coinEconomy.recordStorePurchaseAndProfit(
+      sourceTxId = buyTx.transactionId,
+      user = updatedUser,
+      itemId = itemId,
+      itemName = itemName,
+      rawItemType = "FRAME",
+      durationDays = -1,
+      configuredPriceCoins = price,
+      isPaidPurchase = price > 0L,
+      timestamp = updatedWallet.updatedAt
+    )
 
     Result.success("Purchased and equipped $itemName!")
   }
