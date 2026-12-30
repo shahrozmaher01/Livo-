@@ -18,8 +18,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.*
@@ -365,9 +367,9 @@ fun ProfileScreen(
           charmLevel = levelProgress.charmLevel,
           ownedBadges = ownedBadgesList,
           onAvatarClick = {
-            photoPickerLauncher.launch(
-              PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-            )
+            if (u != null) {
+              selectedSocialUser = u
+            }
           },
           onEditClick = { showEditProfileDialog = true },
           onWealthClick = {
@@ -877,7 +879,68 @@ fun ProfileScreen(
         Text("Edit Profile", color = textPrimaryColor, fontWeight = FontWeight.Bold)
       },
       text = {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(
+          verticalArrangement = Arrangement.spacedBy(10.dp),
+          modifier = Modifier.verticalScroll(rememberScrollState())
+        ) {
+          // Profile Photo Change moved here from Me avatar tap
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier
+              .fillMaxWidth()
+              .clip(RoundedCornerShape(12.dp))
+              .background(cardBg)
+              .border(BorderStroke(1.dp, borderColor), RoundedCornerShape(12.dp))
+              .clickable {
+                photoPickerLauncher.launch(
+                  PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                )
+              }
+              .padding(10.dp)
+              .testTag("edit_profile_change_photo_button")
+          ) {
+            Box(contentAlignment = Alignment.BottomEnd) {
+              UserAvatar(
+                photoUrl = currentUser?.photoBase64?.ifBlank { currentUser?.avatarUrl.orEmpty() }.orEmpty(),
+                size = 54.dp
+              )
+              Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                  .size(20.dp)
+                  .clip(CircleShape)
+                  .background(Color(0xFF38BDF8))
+                  .border(1.5.dp, cardBg, CircleShape)
+              ) {
+                Icon(
+                  imageVector = Icons.Default.PhotoCamera,
+                  contentDescription = "Change photo",
+                  tint = Color.Black,
+                  modifier = Modifier.size(12.dp)
+                )
+              }
+            }
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = "Profile Photo",
+                color = textPrimaryColor,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold
+              )
+              Text(
+                text = "Tap to change your DP",
+                color = textSecondaryColor,
+                fontSize = 11.5.sp
+              )
+            }
+            Icon(
+              imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+              contentDescription = null,
+              tint = textSecondaryColor
+            )
+          }
+
           OutlinedTextField(
             value = editNickname,
             onValueChange = { editNickname = it },

@@ -168,7 +168,7 @@ fun ProfileIdentityHeader(
           .testTag("profile_top_avatar_button")
       ) {
         UserAvatar(
-          photoUrl = user?.avatarUrl.orEmpty(),
+          photoUrl = user?.photoBase64?.ifBlank { user.avatarUrl }.orEmpty(),
           size = 62.dp,
           frameUrl = equippedFrameUrl
         )

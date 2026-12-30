@@ -85,7 +85,8 @@ fun VoiceRoomScreen(
   repository: LivoRepository,
   onLeaveRoom: () -> Unit,
   onOpenWallet: () -> Unit,
-  onOpenUserProfile: (UserEntity) -> Unit
+  onOpenUserProfile: (UserEntity) -> Unit,
+  onOpenChat: (String) -> Unit = {}
 ) {
   val context = LocalContext.current
   val clipboardManager = LocalClipboardManager.current
@@ -237,6 +238,7 @@ fun VoiceRoomScreen(
   var giftRecipientId by remember { mutableStateOf<String?>(null) }
   var replyTarget by remember { mutableStateOf<RoomMessageEntity?>(null) }
   var messageInput by remember { mutableStateOf("") }
+  var miniProfileUser by remember { mutableStateOf<UserEntity?>(null) }
   var latestGiftBanner by remember { mutableStateOf<String?>(null) }
   var showExitConfirmDialog by remember { mutableStateOf(false) }
   var showUnfollowConfirmDialog by remember { mutableStateOf(false) }
@@ -982,7 +984,7 @@ fun VoiceRoomScreen(
           onMessageClick = { selectedMessageMenu = it },
           onSenderClick = { senderId ->
             scope.launch {
-              repository.getUserById(senderId)?.let(onOpenUserProfile)
+              repository.getUserById(senderId)?.let { miniProfileUser = it }
             }
           },
           onMentionClick = { handle ->
@@ -990,7 +992,7 @@ fun VoiceRoomScreen(
               it.nickname.replace(" ", "").equals(handle, ignoreCase = true) ||
                 it.nickname.equals(handle, ignoreCase = true)
             }
-            if (target != null) onOpenUserProfile(target)
+            if (target != null) miniProfileUser = target
           }
         )
 
@@ -1432,7 +1434,7 @@ fun VoiceRoomScreen(
           Toast.makeText(context, res.fold({ it }, { it.message ?: "Failed" }), Toast.LENGTH_SHORT).show()
         }
       },
-      onViewProfile = { uid -> scope.launch { repository.getUserById(uid)?.let(onOpenUserProfile) } },
+      onViewProfile = { uid -> scope.launch { repository.getUserById(uid)?.let { miniProfileUser = it } } },
       onSendGiftToUser = { uid ->
         giftRecipientId = uid
         activeSheet = RoomModalSheet.GIFT_BACKPACK
@@ -1501,7 +1503,7 @@ fun VoiceRoomScreen(
       repository = repository,
       onOpenProfile = { u ->
         activeSheet = RoomModalSheet.NONE
-        onOpenUserProfile(u)
+        miniProfileUser = u
       },
       onDismiss = { activeSheet = RoomModalSheet.NONE }
     )
@@ -1912,7 +1914,7 @@ fun VoiceRoomScreen(
       repository = repository,
       onOpenUserProfile = { user ->
         showRocketDialog = false
-        onOpenUserProfile(user)
+        miniProfileUser = user
       },
       onDismiss = { showRocketDialog = false }
     )
@@ -1927,7 +1929,7 @@ fun VoiceRoomScreen(
       levelProgressByUserId = levelProgressByUserId,
       onOpenUserProfile = { user ->
         showTopRoomDialog = false
-        onOpenUserProfile(user)
+        miniProfileUser = user
       },
       onDismiss = { showTopRoomDialog = false }
     )
@@ -2066,6 +2068,32 @@ fun VoiceRoomScreen(
     CpLevelUpOverlay(
       event = activeLevelUp,
       onDismiss = { dismissedLevelUp = activeLevelUp }
+    )
+  }
+
+  // Room Mini Profile Card (shows equipped Profile Card exclusively inside Voice Room; tap DP opens full-screen profile)
+  miniProfileUser?.let { target ->
+    RoomMiniProfileCard(
+      user = target,
+      repository = repository,
+      onDismiss = { miniProfileUser = null },
+      onOpenFullProfile = { fullTarget ->
+        miniProfileUser = null
+        onOpenUserProfile(fullTarget)
+      },
+      onMentionReminder = { nick ->
+        val prefix = if (messageInput.isNotBlank() && !messageInput.endsWith(" ")) "$messageInput " else messageInput
+        messageInput = "$prefix@$nick "
+      },
+      onOpenChat = { peerId ->
+        miniProfileUser = null
+        onOpenChat(peerId)
+      },
+      onSendGift = { uid ->
+        miniProfileUser = null
+        giftRecipientId = uid
+        activeSheet = RoomModalSheet.GIFT_BACKPACK
+      }
     )
   }
 }

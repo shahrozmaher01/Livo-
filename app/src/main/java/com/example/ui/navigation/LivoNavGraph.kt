@@ -460,7 +460,8 @@ fun LivoNavGraph(
           repository = repository,
           onLeaveRoom = { navController.popBackStack() },
           onOpenWallet = { navController.navigateSingleTop(Screen.Wallet.route) },
-          onOpenUserProfile = { user -> inspectedUser = user }
+          onOpenUserProfile = { user -> inspectedUser = user },
+          onOpenChat = { peerId -> navController.navigateSingleTop(Screen.ChatDetail.createRoute(peerId)) }
         )
       }
 
@@ -829,7 +830,7 @@ fun LivoNavGraph(
         user = target,
         repository = repository,
         activeRoom = activeRoom,
-        showProfileCard = activeRoom != null,
+        showProfileCard = false,
         canInviteToSeat = canInviteInRoom,
         onInviteToSeat = if (activeRoom != null && canInviteInRoom) {
           {
