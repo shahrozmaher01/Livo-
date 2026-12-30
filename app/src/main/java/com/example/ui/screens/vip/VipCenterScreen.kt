@@ -26,10 +26,25 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.Backpack
+import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MicOff
+import androidx.compose.material.icons.filled.Mood
+import androidx.compose.material.icons.filled.MonetizationOn
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.PersonOff
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Sell
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.SlowMotionVideo
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.Wallpaper
 import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -37,6 +52,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
@@ -46,6 +62,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
@@ -251,7 +268,19 @@ fun VipCenterScreen(
       Scaffold(
         containerColor = Color.Transparent,
         topBar = {
-          Column(modifier = Modifier.fillMaxWidth().statusBarsPadding()) {
+          Column(
+            modifier = Modifier
+              .fillMaxWidth()
+              .background(
+                Brush.verticalGradient(
+                  listOf(
+                    tierTheme.bgDark.copy(alpha = 0.98f),
+                    tierTheme.bgDark.copy(alpha = 0.95f)
+                  )
+                )
+              )
+              .statusBarsPadding()
+          ) {
             VipCenterTopBar(
               tierTheme = tierTheme,
               onBackClick = onBackClick,
@@ -264,6 +293,12 @@ fun VipCenterScreen(
               activeVipLevel = activeVipLevel,
               tierTheme = tierTheme,
               onSelectLevel = { selectedLevel = it }
+            )
+            Box(
+              modifier = Modifier
+                .fillMaxWidth()
+                .height(0.8.dp)
+                .background(tierTheme.accentPrimary.copy(alpha = 0.28f))
             )
           }
         },
@@ -303,7 +338,9 @@ fun VipCenterScreen(
             end = 14.dp
           ),
           verticalArrangement = Arrangement.spacedBy(16.dp),
-          modifier = Modifier.fillMaxSize()
+          modifier = Modifier
+            .fillMaxSize()
+            .clipToBounds()
         ) {
           item(key = "hero_stage") {
             AnimatedContent(
@@ -688,7 +725,21 @@ fun VipCenterScreen(
       containerColor = tierTheme.cardMid,
       title = {
         Row(verticalAlignment = Alignment.CenterVertically) {
-          Text(priv.iconEmoji, fontSize = 24.sp)
+          Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+              .size(40.dp)
+              .clip(CircleShape)
+              .background(tierTheme.cardTop)
+              .border(1.dp, tierTheme.accentBright, CircleShape)
+          ) {
+            Icon(
+              imageVector = vipPrivilegeVectorIcon(priv.key),
+              contentDescription = priv.title,
+              tint = tierTheme.accentBright,
+              modifier = Modifier.size(22.dp)
+            )
+          }
           Spacer(modifier = Modifier.width(8.dp))
           Column {
             Text(
@@ -1162,160 +1213,14 @@ private fun VipOutfitGridCard(
         modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 9.dp)
       ) {
         Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth().weight(1f)) {
-          when (category) {
-            VipOutfitCategory.HIGHLIGHT_NAME -> {
-              Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = tierTheme.pillBg.copy(alpha = 0.9f),
-                border = BorderStroke(1.dp, Brush.horizontalGradient(listOf(tierTheme.accentBright, tierTheme.accentPrimary)))
-              ) {
-                Text(
-                  text = "LIVO VIP",
-                  color = tierTheme.accentBright,
-                  fontSize = 10.5.sp,
-                  fontWeight = FontWeight.Black,
-                  letterSpacing = 0.5.sp,
-                  modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
-                )
-              }
-            }
-            VipOutfitCategory.BADGE -> {
-              val customUrl = levelConfig?.badgeIconUrl.orEmpty()
-              if (customUrl.isNotBlank()) {
-                LivoMediaImage(model = customUrl, contentDescription = "VIP Badge", contentScale = ContentScale.Fit, modifier = Modifier.size(58.dp))
-              } else {
-                Image(
-                  painter = painterResource(id = tierMedia.badgeRes),
-                  contentDescription = "VIP $selectedLevel Badge",
-                  contentScale = ContentScale.Fit,
-                  colorFilter = colorFilter,
-                  modifier = Modifier.size(62.dp)
-                )
-              }
-            }
-            VipOutfitCategory.AVATAR_FRAME -> {
-              Box(contentAlignment = Alignment.Center, modifier = Modifier.size(66.dp)) {
-                // Real user DP shines right behind the transparent dragon frame opening
-                UserAvatar(photoUrl = userAvatarUrl, equippedFrameId = null, size = 38.dp)
-                Image(
-                  painter = painterResource(id = tierMedia.avatarFrameRes),
-                  contentDescription = "VIP $selectedLevel Avatar Frame",
-                  contentScale = ContentScale.Fit,
-                  colorFilter = colorFilter,
-                  modifier = Modifier.fillMaxSize()
-                )
-              }
-            }
-            VipOutfitCategory.PROFILE_CARD -> {
-              Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth().height(54.dp)) {
-                UserAvatar(
-                  photoUrl = userAvatarUrl,
-                  equippedFrameId = null,
-                  size = 24.dp,
-                  modifier = Modifier.offset(y = (-1).dp)
-                )
-                Image(
-                  painter = painterResource(id = tierMedia.profileCardRes),
-                  contentDescription = "VIP $selectedLevel Profile Card",
-                  contentScale = ContentScale.Fit,
-                  colorFilter = colorFilter,
-                  modifier = Modifier.fillMaxSize()
-                )
-              }
-            }
-            VipOutfitCategory.CHAT_BUBBLE -> {
-              Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth(0.92f).height(50.dp)) {
-                Image(
-                  painter = painterResource(id = tierMedia.chatBubbleRes),
-                  contentDescription = "VIP $selectedLevel Chat Bubble",
-                  contentScale = ContentScale.Fit,
-                  colorFilter = colorFilter,
-                  modifier = Modifier.fillMaxSize()
-                )
-                Text(
-                  text = "Hi!",
-                  color = Color.White,
-                  fontSize = 10.sp,
-                  fontWeight = FontWeight.ExtraBold
-                )
-              }
-            }
-            VipOutfitCategory.TAG -> {
-              Image(
-                painter = painterResource(id = tierMedia.tagRes),
-                contentDescription = "VIP $selectedLevel Tag",
-                contentScale = ContentScale.Fit,
-                colorFilter = colorFilter,
-                modifier = Modifier.fillMaxWidth(0.90f).height(34.dp)
-              )
-            }
-            VipOutfitCategory.ENTRANCE -> {
-              Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = Color.Transparent,
-                border = BorderStroke(1.dp, tierTheme.accentBright),
-                modifier = Modifier.fillMaxWidth(0.95f)
-              ) {
-                Row(
-                  verticalAlignment = Alignment.CenterVertically,
-                  modifier = Modifier
-                    .background(
-                      Brush.horizontalGradient(
-                        listOf(tierTheme.accentDeep, tierTheme.cardMid, tierTheme.bgDark.copy(alpha = 0.9f))
-                      )
-                    )
-                    .padding(horizontal = 5.dp, vertical = 5.dp)
-                ) {
-                  UserAvatar(photoUrl = userAvatarUrl, equippedFrameId = null, size = 20.dp)
-                  Spacer(modifier = Modifier.width(4.dp))
-                  Text(
-                    text = "Welcome",
-                    color = tierTheme.accentBright,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                  )
-                }
-              }
-            }
-            VipOutfitCategory.VOICE_WAVE -> {
-              Box(contentAlignment = Alignment.Center, modifier = Modifier.size(62.dp)) {
-                Image(
-                  painter = painterResource(id = tierMedia.voiceWaveRes),
-                  contentDescription = "VIP $selectedLevel Voice Wave",
-                  contentScale = ContentScale.Fit,
-                  colorFilter = colorFilter,
-                  modifier = Modifier.fillMaxSize()
-                )
-                UserAvatar(photoUrl = userAvatarUrl, equippedFrameId = null, size = 26.dp)
-              }
-            }
-            VipOutfitCategory.RIDE -> {
-              Box(contentAlignment = Alignment.Center, modifier = Modifier.size(width = 76.dp, height = 52.dp)) {
-                Image(
-                  painter = painterResource(id = tierMedia.rideThumbRes),
-                  contentDescription = "VIP $selectedLevel Ride",
-                  contentScale = ContentScale.Crop,
-                  colorFilter = colorFilter,
-                  modifier = Modifier
-                    .fillMaxSize()
-                    .clip(RoundedCornerShape(8.dp))
-                    .border(1.dp, tierTheme.accentBright, RoundedCornerShape(8.dp))
-                )
-                Surface(
-                  shape = CircleShape,
-                  color = Color.Black.copy(alpha = 0.58f),
-                  border = BorderStroke(0.9.dp, tierTheme.accentBright),
-                  modifier = Modifier.size(22.dp)
-                ) {
-                  Box(contentAlignment = Alignment.Center) {
-                    Icon(Icons.Filled.PlayArrow, contentDescription = "Play ride", tint = tierTheme.accentBright, modifier = Modifier.size(14.dp))
-                  }
-                }
-              }
-            }
-          }
+          VipOutfitItemArtwork(
+            category = category,
+            level = selectedLevel,
+            tierTheme = tierTheme,
+            levelConfig = levelConfig,
+            userAvatarUrl = userAvatarUrl,
+            colorFilter = colorFilter
+          )
         }
         Spacer(modifier = Modifier.height(5.dp))
         Text(
@@ -1327,6 +1232,183 @@ private fun VipOutfitGridCard(
           overflow = TextOverflow.Ellipsis,
           textAlign = TextAlign.Center
         )
+      }
+    }
+  }
+}
+
+/**
+ * Shared VIP outfit artwork renderer used identically in BOTH VIP Center and Backpack
+ * so every owned VIP Frame, Highlight Name, Badge, Profile Card, Chat Bubble, Tag, Entrance,
+ * Voice Wave, and Ride looks 100% consistent across the app.
+ */
+@Composable
+fun VipOutfitItemArtwork(
+  category: VipOutfitCategory,
+  level: Int,
+  tierTheme: VipTierVisualTheme = VipTierThemes.forLevel(level),
+  levelConfig: VipLevelConfigEntity? = null,
+  userAvatarUrl: String? = null,
+  colorFilter: ColorFilter? = null,
+  modifier: Modifier = Modifier
+) {
+  val tierMedia = remember(level) { vipTierMediaFor(level) }
+  val resolvedFilter = colorFilter ?: remember(level, tierMedia.applyColorTint) {
+    if (tierMedia.applyColorTint) tierTheme.artworkColorFilter() else null
+  }
+  Box(contentAlignment = Alignment.Center, modifier = modifier) {
+    when (category) {
+      VipOutfitCategory.HIGHLIGHT_NAME -> {
+        Surface(
+          shape = RoundedCornerShape(12.dp),
+          color = tierTheme.pillBg.copy(alpha = 0.92f),
+          border = BorderStroke(1.dp, Brush.horizontalGradient(listOf(tierTheme.accentBright, tierTheme.accentPrimary)))
+        ) {
+          Text(
+            text = "MILO VIP$level",
+            color = tierTheme.accentBright,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Black,
+            letterSpacing = 0.5.sp,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+          )
+        }
+      }
+      VipOutfitCategory.BADGE -> {
+        val customUrl = levelConfig?.badgeIconUrl.orEmpty()
+        if (customUrl.isNotBlank()) {
+          LivoMediaImage(model = customUrl, contentDescription = "VIP Badge", contentScale = ContentScale.Fit, modifier = Modifier.size(58.dp))
+        } else {
+          Image(
+            painter = painterResource(id = tierMedia.badgeRes),
+            contentDescription = "VIP $level Badge",
+            contentScale = ContentScale.Fit,
+            colorFilter = resolvedFilter,
+            modifier = Modifier.size(62.dp)
+          )
+        }
+      }
+      VipOutfitCategory.AVATAR_FRAME -> {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(66.dp)) {
+          UserAvatar(photoUrl = userAvatarUrl, equippedFrameId = null, size = 38.dp)
+          Image(
+            painter = painterResource(id = tierMedia.avatarFrameRes),
+            contentDescription = "VIP $level Avatar Frame",
+            contentScale = ContentScale.Fit,
+            colorFilter = resolvedFilter,
+            modifier = Modifier.fillMaxSize()
+          )
+        }
+      }
+      VipOutfitCategory.PROFILE_CARD -> {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth().height(54.dp)) {
+          UserAvatar(
+            photoUrl = userAvatarUrl,
+            equippedFrameId = null,
+            size = 24.dp,
+            modifier = Modifier.offset(y = (-1).dp)
+          )
+          Image(
+            painter = painterResource(id = tierMedia.profileCardRes),
+            contentDescription = "VIP $level Profile Card",
+            contentScale = ContentScale.Fit,
+            colorFilter = resolvedFilter,
+            modifier = Modifier.fillMaxSize()
+          )
+        }
+      }
+      VipOutfitCategory.CHAT_BUBBLE -> {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth(0.92f).height(50.dp)) {
+          Image(
+            painter = painterResource(id = tierMedia.chatBubbleRes),
+            contentDescription = "VIP $level Chat Bubble",
+            contentScale = ContentScale.Fit,
+            colorFilter = resolvedFilter,
+            modifier = Modifier.fillMaxSize()
+          )
+          Text(
+            text = "Hi!",
+            color = Color.White,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.ExtraBold
+          )
+        }
+      }
+      VipOutfitCategory.TAG -> {
+        Image(
+          painter = painterResource(id = tierMedia.tagRes),
+          contentDescription = "VIP $level Tag",
+          contentScale = ContentScale.Fit,
+          colorFilter = resolvedFilter,
+          modifier = Modifier.fillMaxWidth(0.90f).height(34.dp)
+        )
+      }
+      VipOutfitCategory.ENTRANCE -> {
+        Surface(
+          shape = RoundedCornerShape(10.dp),
+          color = Color.Transparent,
+          border = BorderStroke(1.dp, tierTheme.accentBright),
+          modifier = Modifier.fillMaxWidth(0.95f)
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+              .background(
+                Brush.horizontalGradient(
+                  listOf(tierTheme.accentDeep, tierTheme.cardMid, tierTheme.bgDark.copy(alpha = 0.9f))
+                )
+              )
+              .padding(horizontal = 5.dp, vertical = 5.dp)
+          ) {
+            UserAvatar(photoUrl = userAvatarUrl, equippedFrameId = null, size = 20.dp)
+            Spacer(modifier = Modifier.width(4.dp))
+            Text(
+              text = "Welcome",
+              color = tierTheme.accentBright,
+              fontSize = 9.sp,
+              fontWeight = FontWeight.ExtraBold,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis
+            )
+          }
+        }
+      }
+      VipOutfitCategory.VOICE_WAVE -> {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(62.dp)) {
+          Image(
+            painter = painterResource(id = tierMedia.voiceWaveRes),
+            contentDescription = "VIP $level Voice Wave",
+            contentScale = ContentScale.Fit,
+            colorFilter = resolvedFilter,
+            modifier = Modifier.fillMaxSize()
+          )
+          UserAvatar(photoUrl = userAvatarUrl, equippedFrameId = null, size = 26.dp)
+        }
+      }
+      VipOutfitCategory.RIDE -> {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(width = 76.dp, height = 52.dp)) {
+          Image(
+            painter = painterResource(id = tierMedia.rideThumbRes),
+            contentDescription = "VIP $level Ride",
+            contentScale = ContentScale.Crop,
+            colorFilter = resolvedFilter,
+            modifier = Modifier
+              .fillMaxSize()
+              .clip(RoundedCornerShape(8.dp))
+              .border(1.dp, tierTheme.accentBright, RoundedCornerShape(8.dp))
+          )
+          Surface(
+            shape = CircleShape,
+            color = Color.Black.copy(alpha = 0.58f),
+            border = BorderStroke(0.9.dp, tierTheme.accentBright),
+            modifier = Modifier.size(22.dp)
+          ) {
+            Box(contentAlignment = Alignment.Center) {
+              Icon(Icons.Filled.PlayArrow, contentDescription = "Play ride", tint = tierTheme.accentBright, modifier = Modifier.size(14.dp))
+            }
+          }
+        }
       }
     }
   }
@@ -1404,13 +1486,30 @@ private fun VipPrivilegeEmblem(
           .fillMaxSize()
           .alpha(if (isGold) 1f else 0.96f)
       )
-      Text(
-        text = spec.iconEmoji,
-        fontSize = 24.sp,
+      // Real metallic sculpted vector emblem inside the dragon medallion (zero raw emojis across VIP 1–7)
+      val sealBrush = if (isGold) {
+        Brush.radialGradient(listOf(Color(0xFF4A320C), Color(0xFF1F1405)))
+      } else {
+        Brush.radialGradient(listOf(Color(0xFF2D333B), Color(0xFF13161A)))
+      }
+      val iconTint = if (isGold) Color(0xFFFFE58F) else Color(0xFFCBD5E1)
+      val ringBorder = if (isGold) Color(0xFFFFD54F).copy(alpha = 0.85f) else Color(0xFF94A3B8).copy(alpha = 0.65f)
+      Box(
+        contentAlignment = Alignment.Center,
         modifier = Modifier
           .offset(x = 1.dp, y = 4.dp)
-          .alpha(if (isGold) 1f else 0.80f)
-      )
+          .size(40.dp)
+          .clip(CircleShape)
+          .background(sealBrush)
+          .border(1.1.dp, ringBorder, CircleShape)
+      ) {
+        Icon(
+          imageVector = vipPrivilegeVectorIcon(spec.key),
+          contentDescription = spec.title,
+          tint = iconTint,
+          modifier = Modifier.size(22.dp)
+        )
+      }
       if (!isGold) {
         Surface(
           shape = CircleShape,
@@ -1662,3 +1761,25 @@ private fun VipStickyBottomDock(
     }
   }
 }
+
+private fun vipPrivilegeVectorIcon(key: String): ImageVector = when (key.uppercase()) {
+  "EXCLUSIVE_GIFT" -> Icons.Filled.CardGiftcard
+  "MIC_EMOJI" -> Icons.Filled.Mood
+  "PRIORITY_ROOM" -> Icons.Filled.Bolt
+  "COLOR_NAME" -> Icons.Filled.Palette
+  "ANIMATED_AVATAR" -> Icons.Filled.SlowMotionVideo
+  "CUSTOM_BG" -> Icons.Filled.Wallpaper
+  "BULLET_CHAT" -> Icons.Filled.Forum
+  "VIEW_VISITORS" -> Icons.Filled.Visibility
+  "ANTI_INVITE" -> Icons.Filled.Block
+  "INVISIBLE" -> Icons.Filled.VisibilityOff
+  "ANONYMOUS_RANK" -> Icons.Filled.PersonOff
+  "STORE_DISCOUNT" -> Icons.Filled.Sell
+  "ANTI_KICK" -> Icons.Filled.Shield
+  "ANTI_FOLLOW" -> Icons.Filled.Lock
+  "ANTI_MUTE" -> Icons.Filled.MicOff
+  "MIC_PROTECT" -> Icons.Filled.WorkspacePremium
+  "DAILY_COINS" -> Icons.Filled.MonetizationOn
+  else -> Icons.Filled.WorkspacePremium
+}
+

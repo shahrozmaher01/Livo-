@@ -92,6 +92,11 @@ fun configureAppCheck(context: Context, intent: Intent? = null) {
 }
 
 class MainActivity : ComponentActivity() {
+  companion object {
+    @Volatile
+    private var hasShownColdSplash = false
+  }
+
   private var deepLinkRoomNumber by mutableStateOf<Long?>(null)
 
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -128,12 +133,17 @@ class MainActivity : ComponentActivity() {
           LocalLivoStrings provides activeStrings,
           LocalLayoutDirection provides activeStrings.layoutDirection
         ) {
-          var isSplashDone by rememberSaveable { mutableStateOf(repository.currentRoom.value != null) }
+          var isSplashDone by remember {
+            mutableStateOf(hasShownColdSplash || repository.currentRoom.value != null)
+          }
 
           LaunchedEffect(Unit) {
             if (!isSplashDone) {
-              delay(750)
+              delay(550)
+              hasShownColdSplash = true
               isSplashDone = true
+            } else {
+              hasShownColdSplash = true
             }
           }
 
@@ -167,6 +177,14 @@ class MainActivity : ComponentActivity() {
     extractDeepLinkRoomNumber(intent)?.let { roomNum ->
       deepLinkRoomNumber = roomNum
     }
+  }
+
+  override fun onDestroy() {
+    if (isFinishing && !isChangingConfigurations) {
+      val repo = (application as? LivoApplication)?.repository
+      repo?.leaveCurrentRoomOnTaskRemoved()
+    }
+    super.onDestroy()
   }
 
   private fun extractDeepLinkRoomNumber(intent: Intent?): Long? {

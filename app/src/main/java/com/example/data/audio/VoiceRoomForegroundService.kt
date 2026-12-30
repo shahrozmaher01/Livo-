@@ -98,6 +98,19 @@ class VoiceRoomForegroundService : Service() {
     return START_NOT_STICKY
   }
 
+  override fun onTaskRemoved(rootIntent: Intent?) {
+    super.onTaskRemoved(rootIntent)
+    val repo = (application as? LivoApplication)?.repository
+    repo?.leaveCurrentRoomOnTaskRemoved()
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+      stopForeground(STOP_FOREGROUND_REMOVE)
+    } else {
+      @Suppress("DEPRECATION")
+      stopForeground(true)
+    }
+    stopSelf()
+  }
+
   override fun onBind(intent: Intent?): IBinder? = null
 
   private fun ensureNotificationChannel() {

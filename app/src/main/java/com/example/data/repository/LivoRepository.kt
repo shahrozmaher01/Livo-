@@ -1753,6 +1753,37 @@ class LivoRepository(
     leaveRoomInternal(room.id, user?.id)
   }
 
+  /**
+   * Called when the user swipes the app away from Recents or closes the app completely.
+   * Immediately frees the user's seat and removes them from the room participant list in both
+   * Room DB and Firestore so their ID disappears from the room.
+   */
+  fun leaveCurrentRoomOnTaskRemoved() {
+    heartbeatJob?.cancel()
+    heartbeatJob = null
+    cloudSyncEngine.stopRoomDetailSync()
+    VoiceRoomForegroundService.stop(context)
+    val room = _currentRoom.value ?: return
+    val userId = _currentUser.value?.id ?: currentRoomSessionUserId
+    roomMusic.stopOnRoomExit()
+    emojiEngine.clearRoomState(room.id)
+    voiceEngine.leaveRoomVoice()
+    webSocketClient.disconnect()
+    currentRoomSessionUserId = null
+    _currentRoomJoinedAtMillis.value = 0L
+    _currentRoom.value = null
+    presenceManager.onRoomStateChanged(null)
+    runCatching {
+      kotlinx.coroutines.runBlocking(Dispatchers.IO) {
+        kotlinx.coroutines.withTimeoutOrNull(2_500L) {
+          if (database.isOpen) {
+            leaveRoomInternal(room.id, userId)
+          }
+        }
+      }
+    }
+  }
+
   suspend fun detectAndCleanupInactiveRooms(staleCutoffMs: Long = 15 * 60_000L) = withContext(Dispatchers.IO) {
     val now = System.currentTimeMillis()
     // 1. Remove stale participant sessions whose heartbeats timed out (e.g., crash / abrupt kill)
@@ -2520,30 +2551,36 @@ class LivoRepository(
     if (reseller.userId == user.id) {
       return@withContext Result.failure(IllegalStateException("You cannot submit a withdrawal to your own reseller account."))
     }
-    if (diamondsAmount < reseller.minWithdrawalDiamonds) {
-      return@withContext Result.failure(IllegalArgumentException("Minimum for ${reseller.name} is ${String.format("%,d", reseller.minWithdrawalDiamonds)} Diamonds."))
+    val minAllowed = 5_000_000L
+    val maxAllowed = 100_000_000L
+    if (diamondsAmount < minAllowed) {
+      return@withContext Result.failure(IllegalArgumentException("Your diamonds are not complete. Minimum withdrawal is 5,000,000 (5M) Diamonds."))
     }
-    if (diamondsAmount > reseller.maxWithdrawalDiamonds) {
-      return@withContext Result.failure(IllegalArgumentException("Maximum for ${reseller.name} is ${String.format("%,d", reseller.maxWithdrawalDiamonds)} Diamonds."))
+    if (diamondsAmount > maxAllowed) {
+      return@withContext Result.failure(IllegalArgumentException("Maximum withdrawal limit is 100,000,000 (100M) Diamonds."))
     }
-    val cleanMethod = paymentMethod.trim().ifBlank { "JazzCash" }.take(60)
+    val cleanMethod = paymentMethod.trim().take(80)
     val cleanHolder = accountHolderName.trim().take(80)
     val cleanDetails = accountDetails.trim().take(240)
-    if (cleanHolder.isNotBlank() && cleanHolder.length < 2) {
-      return@withContext Result.failure(IllegalArgumentException("Please enter a valid account holder name."))
-    }
     if (cleanDetails.length < 4) {
-      return@withContext Result.failure(IllegalArgumentException("Please enter a valid payout account or mobile wallet number."))
+      return@withContext Result.failure(IllegalArgumentException("Please enter your Receiving account number."))
+    }
+    if (cleanHolder.length < 2) {
+      return@withContext Result.failure(IllegalArgumentException("Please enter the Recipient's Name."))
+    }
+    if (cleanMethod.length < 2) {
+      return@withContext Result.failure(IllegalArgumentException("Please enter the Bank Name."))
     }
     val maskedDetails = maskAccountNumber(cleanDetails)
 
     val ratePer10k = reseller.exchangeRatePer10kDiamonds.coerceAtLeast(0.0001)
-    val estimatedCash = (diamondsAmount.toDouble() / 10_000.0) * ratePer10k
     val usdEquivalent = if (reseller.currencyCode.equals("USD", ignoreCase = true)) {
-      estimatedCash
+      (diamondsAmount.toDouble() / 10_000.0) * ratePer10k
     } else {
       diamondsAmount.toDouble() / currencyConfig.diamondsPerUsdWithdrawal.coerceAtLeast(1L).toDouble()
     }
+    val estimatedCash = usdEquivalent
+    val coinsAfterFee = (diamondsAmount * ((100 - currencyConfig.diamondExchangeFeePercent.coerceIn(0, 99)) / 100.0)).toLong()
     val reqId = "WD-${System.currentTimeMillis()}-${UUID.randomUUID().toString().take(6).uppercase()}"
 
     val txResult = runCatching {
@@ -2555,6 +2592,9 @@ class LivoRepository(
         }
         val wallet = database.walletDao().getWallet(user.id)
           ?: throw IllegalStateException("Wallet not found")
+        if (wallet.diamondBalance < minAllowed) {
+          throw IllegalStateException("Your diamonds are not complete. Minimum 5,000,000 (5M) Diamonds required.")
+        }
         if (wallet.diamondBalance < diamondsAmount) {
           throw IllegalStateException("Insufficient diamonds. Available: ${String.format("%,d", wallet.diamondBalance)}")
         }
@@ -2573,7 +2613,7 @@ class LivoRepository(
           balanceAfter = newDiamondBalance,
           type = "WITHDRAWAL_HOLD",
           referenceId = reqId,
-          description = "Withdrawal hold for ${String.format("%,d", diamondsAmount)} Diamonds via ${reseller.name} (${reseller.resellerId})"
+          description = "Withdrawal hold for ${String.format("%,d", diamondsAmount)} Diamonds (${String.format("%,d", coinsAfterFee)} Reseller Coins after ${currencyConfig.diamondExchangeFeePercent}% cut) via ${reseller.name}"
         )
         database.walletDao().insertDiamondTransaction(diaTx)
 
@@ -2600,7 +2640,7 @@ class LivoRepository(
           resellerName = reseller.name,
           exchangeRate = ratePer10k,
           estimatedCashAmount = estimatedCash,
-          currencyCode = reseller.currencyCode
+          currencyCode = "USD"
         )
         database.walletDao().insertPayoutRequest(request)
 
@@ -2618,7 +2658,7 @@ class LivoRepository(
         val resellerNotif = NotificationEntity(
           userId = reseller.userId,
           title = "New Diamond Withdrawal Order",
-          content = "${user.nickname} (ID ${user.livoId}) requested ${String.format("%,d", diamondsAmount)} Diamonds (${String.format(Locale.US, "%.2f", estimatedCash)} ${reseller.currencyCode}) via $cleanMethod.",
+          content = "${user.nickname} (ID ${user.livoId}) requested ${String.format("%,d", diamondsAmount)} Diamonds ($${String.format(Locale.US, "%.2f", usdEquivalent)} USD) via $cleanMethod.",
           type = "WITHDRAWAL",
           targetType = "WITHDRAWAL",
           targetId = reqId
@@ -3108,10 +3148,11 @@ class LivoRepository(
               resolvedMime.startsWith("video/", true) ||
                 resolvedAnimUrl.lowercase().let { it.endsWith(".mp4") || it.endsWith(".webm") }
               )
-            val resolvedDuration = (giftCfg?.durationSec ?: gift.animationDurationSec).coerceIn(1, 20)
+            val resolvedDuration = (giftCfg?.durationSec ?: gift.animationDurationSec).coerceIn(1, 35)
+            val resolvedVideoUrl = if (resolvedIsVideo && resolvedAnimUrl != null) resolvedAnimUrl else gift.videoUrl
 
-            // Only play legacy chime if sound is enabled AND no custom audio file is assigned
-            if (resolvedSoundEnabled && resolvedSoundUrl.isBlank()) {
+            // Only play legacy chime for non-video gifts with no custom audio file assigned so MP4 audio plays cleanly
+            if (resolvedSoundEnabled && resolvedSoundUrl.isBlank() && resolvedVideoUrl.isBlank()) {
               val audioPrefs = EffectManagementRepository.get(context).userAudioSettings.value
               if (audioPrefs.masterSoundEnabled && audioPrefs.giftSoundEnabled) {
                 voiceEngine.playGiftSound()
@@ -3130,7 +3171,7 @@ class LivoRepository(
                 giftName = gift.name,
                 iconEmoji = gift.iconEmoji,
                 iconUrl = if (!resolvedIsVideo && resolvedAnimUrl != null) resolvedAnimUrl else gift.iconUrl,
-                videoUrl = if (resolvedIsVideo && resolvedAnimUrl != null) resolvedAnimUrl else gift.videoUrl,
+                videoUrl = resolvedVideoUrl,
                 animationBase64 = if (resolvedAnimUrl == null) gift.animationBase64 else "",
                 animationMimeType = resolvedMime,
                 count = count,

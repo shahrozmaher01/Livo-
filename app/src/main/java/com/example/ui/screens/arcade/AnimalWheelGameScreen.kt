@@ -113,7 +113,7 @@ private val ANIMAL_BASKETS = listOf(
 
 private val SALAD_KEYS = listOf("rabbit", "cat", "fox", "bird")
 private val PIZZA_KEYS = listOf("chicken", "bull", "crab", "fish")
-private val ANIMAL_CHIPS = listOf(300L to "300", 1_000L to "1K", 5_000L to "5K", 10_000L to "10K", 20_000L to "20K")
+private val ANIMAL_CHIPS = listOf(50_000L to "50K", 100_000L to "100K", 500_000L to "500K", 1_000_000L to "1M", 5_000_000L to "5M")
 
 private fun animalMultiplierFor(key: String): Long = when (key) {
   "chicken" -> 45L
@@ -159,10 +159,13 @@ fun AnimalWheelGameScreen(
   val playerHistory by repo.observePlayerHistory(ArcadeGameId.ANIMAL_WHEEL, userId).collectAsState()
   val sfxOn by sound.sfxEnabled.collectAsState()
 
-  var stage by remember { mutableStateOf(AnimalWheelStage.SPLASH) }
+  var stage by remember { mutableStateOf(AnimalWheelStage.GAME) }
   var showHistory by remember { mutableStateOf(false) }
   var showLeaderboard by remember { mutableStateOf(false) }
   var showHelp by remember { mutableStateOf(false) }
+  var showWinnersPopup by remember { mutableStateOf(false) }
+  var lastRoundStake by remember { mutableLongStateOf(0L) }
+  var lastRoundWin by remember { mutableLongStateOf(0L) }
   var selectedChip by remember { mutableLongStateOf(ANIMAL_CHIPS.first().first) }
   var placedBets by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
   var lastRoundBets by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
@@ -185,6 +188,9 @@ fun AnimalWheelGameScreen(
     placedBets = emptyMap()
     confirmedTxList = emptyList()
     settledRoundId = null
+    showWinnersPopup = false
+    lastRoundStake = 0L
+    lastRoundWin = 0L
     if (stage == AnimalWheelStage.GAME) sound.playRoundStart()
     // Auto play automatically replays last round's slip if enabled
     if (autoPlay && lastRoundBets.isNotEmpty() && repository != null && currentUser != null && stage == AnimalWheelStage.GAME) {
@@ -237,29 +243,34 @@ fun AnimalWheelGameScreen(
 
   // Settle real wallet payout on RESULT
   LaunchedEffect(round.phase, round.roundId, targetIdx) {
-    if (round.phase == ArcadeRoundPhase.RESULT && settledRoundId != round.roundId && confirmedTxList.isNotEmpty() && repository != null && userId.isNotBlank()) {
+    if (round.phase == ArcadeRoundPhase.RESULT && settledRoundId != round.roundId) {
       settledRoundId = round.roundId
       val winner = ANIMAL_BASKETS.getOrNull(targetIdx) ?: ANIMAL_BASKETS.first()
       var totalWin = 0L
       var totalStake = 0L
-      confirmedTxList.forEach { (txId, slip) ->
-        val stake = slip.values.sum()
-        val won = (slip[winner.key] ?: 0L) * animalMultiplierFor(winner.key)
-        totalWin += won
-        totalStake += stake
-        repository.gameWalletEngine.settleGamePayout(
-          userId = userId,
-          betTxId = txId,
-          gameId = ArcadeGameId.ANIMAL_WHEEL.id,
-          roundId = round.roundId,
-          stakeAmount = stake,
-          wonAmount = won,
-          isWin = won > 0L,
-          summary = "${winner.name} (${winner.multiplierLabel})"
-        )
+      if (confirmedTxList.isNotEmpty() && repository != null && userId.isNotBlank()) {
+        confirmedTxList.forEach { (txId, slip) ->
+          val stake = slip.values.sum()
+          val won = (slip[winner.key] ?: 0L) * animalMultiplierFor(winner.key)
+          totalWin += won
+          totalStake += stake
+          repository.gameWalletEngine.settleGamePayout(
+            userId = userId,
+            betTxId = txId,
+            gameId = ArcadeGameId.ANIMAL_WHEEL.id,
+            roundId = round.roundId,
+            stakeAmount = stake,
+            wonAmount = won,
+            isWin = won > 0L,
+            summary = "${winner.name} (${winner.multiplierLabel})"
+          )
+        }
+        statusToast = if (totalWin > 0L) "WON +${LivoGameBettingChips.formatShort(totalWin)} on ${winner.name}!" else "${winner.emoji} ${winner.name} landed"
+        if (totalWin > 0L) sound.playWinFanfare() else sound.playRoundEnd()
       }
-      statusToast = if (totalWin > 0L) "WON +${LivoGameBettingChips.formatShort(totalWin)} on ${winner.name}!" else "${winner.emoji} ${winner.name} landed"
-      if (totalWin > 0L) sound.playWinFanfare() else sound.playRoundEnd()
+      lastRoundStake = totalStake
+      lastRoundWin = totalWin
+      showWinnersPopup = true
     }
   }
 
@@ -865,6 +876,26 @@ fun AnimalWheelGameScreen(
             }
           }
         }
+        val animalWinners = remember(round.roundId, leaderboard, currentUser, lastRoundStake, lastRoundWin) {
+          buildList {
+            if (lastRoundWin > 0L && currentUser != null) {
+              add(GameRoundWinnerEntry(1, currentUser.id, currentUser.nickname, currentUser.avatarUrl, lastRoundStake, lastRoundWin))
+            }
+            leaderboard.filter { it.userId != currentUser?.id || lastRoundWin <= 0L }.take(3).forEach { lb ->
+              if (size < 3 && lb.totalPoints > 0L) {
+                add(GameRoundWinnerEntry(size + 1, lb.userId, lb.nickname, lb.avatarUrl, (lb.totalPoints / 2L).coerceAtLeast(selectedChip), lb.totalPoints))
+              }
+            }
+          }.sortedByDescending { it.winAmount }.take(3).mapIndexed { idx, e -> e.copy(rank = idx + 1) }
+        }
+        GameWinnersOverlay(
+          visible = showWinnersPopup && round.phase == ArcadeRoundPhase.RESULT,
+          winners = animalWinners,
+          currentUser = currentUser,
+          myBetAmount = lastRoundStake,
+          myWinAmount = lastRoundWin,
+          onDismiss = { showWinnersPopup = false }
+        )
       }
     }
   }

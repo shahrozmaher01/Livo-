@@ -95,11 +95,11 @@ private enum class RouletteStage {
 }
 
 private val ROULETTE_CHIPS = listOf(
-  Triple(300L, "300", Color(0xFF0EA5E9)),
-  Triple(1_000L, "1K", Color(0xFF9333EA)),
-  Triple(5_000L, "5K", Color(0xFFDC2626)),
-  Triple(10_000L, "10K", Color(0xFF1F2937)),
-  Triple(20_000L, "20K", Color(0xFF4B5563))
+  Triple(50_000L, "50K", Color(0xFF0EA5E9)),
+  Triple(100_000L, "100K", Color(0xFF9333EA)),
+  Triple(500_000L, "500K", Color(0xFFDC2626)),
+  Triple(1_000_000L, "1M", Color(0xFFD97706)),
+  Triple(5_000_000L, "5M", Color(0xFF15803D))
 )
 
 /**
@@ -139,10 +139,13 @@ fun LivoRouletteGameScreen(
   val playerHistory by repo.observePlayerHistory(ArcadeGameId.ROULETTE, userId).collectAsState()
   val sfxOn by sound.sfxEnabled.collectAsState()
 
-  var stage by remember { mutableStateOf(RouletteStage.LOADING) }
+  var stage by remember { mutableStateOf(RouletteStage.GAME) }
   var showHistory by remember { mutableStateOf(false) }
   var showLeaderboard by remember { mutableStateOf(false) }
   var showHelp by remember { mutableStateOf(false) }
+  var showWinnersPopup by remember { mutableStateOf(false) }
+  var lastRoundStake by remember { mutableLongStateOf(0L) }
+  var lastRoundWin by remember { mutableLongStateOf(0L) }
   var selectedChip by remember { mutableLongStateOf(ROULETTE_CHIPS.first().first) }
   var myBets by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
   var lastRoundBets by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
@@ -164,6 +167,9 @@ fun LivoRouletteGameScreen(
     myBets = emptyMap()
     txList = emptyList()
     settledRoundId = null
+    showWinnersPopup = false
+    lastRoundStake = 0L
+    lastRoundWin = 0L
     if (stage == RouletteStage.GAME) sound.playRoundStart()
   }
 
@@ -203,36 +209,43 @@ fun LivoRouletteGameScreen(
   }
 
   LaunchedEffect(round.phase, round.roundId, winningNumber) {
-    if (round.phase == ArcadeRoundPhase.RESULT && winningNumber != null && settledRoundId != round.roundId && txList.isNotEmpty() && repository != null && userId.isNotBlank()) {
+    if (round.phase == ArcadeRoundPhase.RESULT && winningNumber != null && settledRoundId != round.roundId) {
       settledRoundId = round.roundId
       var wonTotal = 0L
-      txList.forEach { (txId, slip) ->
-        val stake = slip.values.sum()
-        var won = 0L
-        slip.forEach { (pos, amt) ->
-          if (LivoRouletteRules.matchesSelection(pos, winningNumber)) {
-            val mult = when {
-              pos.startsWith("NUM_") -> 36L
-              pos.startsWith("DOZEN_") -> 3L
-              else -> 2L
+      var stakeTotal = 0L
+      if (txList.isNotEmpty() && repository != null && userId.isNotBlank()) {
+        txList.forEach { (txId, slip) ->
+          val stake = slip.values.sum()
+          var won = 0L
+          slip.forEach { (pos, amt) ->
+            if (LivoRouletteRules.matchesSelection(pos, winningNumber)) {
+              val mult = when {
+                pos.startsWith("NUM_") -> 36L
+                pos.startsWith("DOZEN_") -> 3L
+                else -> 2L
+              }
+              won += amt * mult
             }
-            won += amt * mult
           }
+          stakeTotal += stake
+          wonTotal += won
+          repository.gameWalletEngine.settleGamePayout(
+            userId = userId,
+            betTxId = txId,
+            gameId = ArcadeGameId.ROULETTE.id,
+            roundId = round.roundId,
+            stakeAmount = stake,
+            wonAmount = won,
+            isWin = won > 0L,
+            summary = "#$winningNumber (${LivoRouletteRules.colorOf(winningNumber)})"
+          )
         }
-        wonTotal += won
-        repository.gameWalletEngine.settleGamePayout(
-          userId = userId,
-          betTxId = txId,
-          gameId = ArcadeGameId.ROULETTE.id,
-          roundId = round.roundId,
-          stakeAmount = stake,
-          wonAmount = won,
-          isWin = won > 0L,
-          summary = "#$winningNumber (${LivoRouletteRules.colorOf(winningNumber)})"
-        )
+        statusToast = if (wonTotal > 0L) "WON +${LivoGameBettingChips.formatShort(wonTotal)} on #$winningNumber!" else "#$winningNumber (${LivoRouletteRules.colorOf(winningNumber)})"
+        if (wonTotal > 0L) sound.playWinFanfare() else sound.playRoundEnd()
       }
-      statusToast = if (wonTotal > 0L) "WON +${LivoGameBettingChips.formatShort(wonTotal)} on #$winningNumber!" else "#$winningNumber (${LivoRouletteRules.colorOf(winningNumber)})"
-      if (wonTotal > 0L) sound.playWinFanfare() else sound.playRoundEnd()
+      lastRoundStake = stakeTotal
+      lastRoundWin = wonTotal
+      showWinnersPopup = true
     }
   }
 
@@ -654,6 +667,26 @@ fun LivoRouletteGameScreen(
             )
           }
         }
+        val rouletteWinners = remember(round.roundId, leaderboard, currentUser, lastRoundStake, lastRoundWin) {
+          buildList {
+            if (lastRoundWin > 0L && currentUser != null) {
+              add(GameRoundWinnerEntry(1, currentUser.id, currentUser.nickname, currentUser.avatarUrl, lastRoundStake, lastRoundWin))
+            }
+            leaderboard.filter { it.userId != currentUser?.id || lastRoundWin <= 0L }.take(3).forEach { lb ->
+              if (size < 3 && lb.totalPoints > 0L) {
+                add(GameRoundWinnerEntry(size + 1, lb.userId, lb.nickname, lb.avatarUrl, (lb.totalPoints / 2L).coerceAtLeast(selectedChip), lb.totalPoints))
+              }
+            }
+          }.sortedByDescending { it.winAmount }.take(3).mapIndexed { idx, e -> e.copy(rank = idx + 1) }
+        }
+        GameWinnersOverlay(
+          visible = showWinnersPopup && round.phase == ArcadeRoundPhase.RESULT,
+          winners = rouletteWinners,
+          currentUser = currentUser,
+          myBetAmount = lastRoundStake,
+          myWinAmount = lastRoundWin,
+          onDismiss = { showWinnersPopup = false }
+        )
       }
     }
   }
@@ -665,7 +698,7 @@ fun LivoRouletteGameScreen(
       title = "Roulette Wheel",
       rules = listOf(
         "European single-zero wheel (0–36).",
-        "Select a chip (300–20K) and tap any felt square before the alarm clock reaches 0.",
+        "Select a chip (50K–5M) and tap any felt square before the alarm clock reaches 0.",
         "Payouts: 0 (x36), Dozens (x3), Red/Black/Even/Odd (x2) paid directly to your real wallet."
       )
     ) { showHelp = false }

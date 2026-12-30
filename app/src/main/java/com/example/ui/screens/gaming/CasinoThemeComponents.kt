@@ -447,7 +447,7 @@ fun CasinoPlayingCard(
 
 @Composable
 fun CasinoChipSelector(
-  amounts: List<Long> = listOf(100L, 500L, 1_000L, 5_000L, 10_000L),
+  amounts: List<Long> = listOf(50_000L, 100_000L, 500_000L, 1_000_000L, 5_000_000L),
   selectedAmount: Long,
   onSelect: (Long) -> Unit,
   modifier: Modifier = Modifier
@@ -468,7 +468,11 @@ fun CasinoChipSelector(
       val amt = amounts[idx]
       val isSelected = selectedAmount == amt
       val baseColor = chipColors[idx % chipColors.size]
-      val label = if (amt >= 1_000L) "${amt / 1_000L}K" else "$amt"
+      val label = when {
+        amt >= 1_000_000L -> "${amt / 1_000_000L}M"
+        amt >= 1_000L -> "${amt / 1_000L}K"
+        else -> "$amt"
+      }
 
       Box(
         contentAlignment = Alignment.Center,

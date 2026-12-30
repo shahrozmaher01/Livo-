@@ -271,7 +271,7 @@ fun LuckyGiftLiveFxOverlay(
     if (event != null && event.isLucky) {
       visibleEvent = event
       sprayTrigger++
-      val stayMs = if (event.luckyWinMultiplier >= 50) 3200L else 2200L
+      val stayMs = if (event.luckyWinMultiplier >= 50) 1000L else 850L
       val thisId = event.eventId
       delay(stayMs)
       if (visibleEvent?.eventId == thisId) {
@@ -695,7 +695,7 @@ private fun LuckyGiftFanSpray(
   val anim = remember(triggerKey) { Animatable(0f) }
   LaunchedEffect(triggerKey) {
     anim.snapTo(0f)
-    anim.animateTo(1f, tween(if (isMegaWin) 1500 else 1150, easing = FastOutSlowInEasing))
+    anim.animateTo(1f, tween(if (isMegaWin) 780 else 620, easing = FastOutSlowInEasing))
   }
 
   val p = anim.value

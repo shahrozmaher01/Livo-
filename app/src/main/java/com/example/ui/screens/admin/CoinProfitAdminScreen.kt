@@ -45,7 +45,8 @@ private enum class ProfitSourceFilter(val label: String, val key: String?) {
   LUCKY_GIFT("Lucky (10%)", CoinEconomyRules.SOURCE_LUCKY_GIFT),
   EXCHANGE("Exchange (30%)", CoinEconomyRules.SOURCE_EXCHANGE),
   VIP("VIP (100%)", CoinEconomyRules.SOURCE_VIP),
-  STORE("Store (100%)", CoinEconomyRules.SOURCE_STORE)
+  STORE("Store (100%)", CoinEconomyRules.SOURCE_STORE),
+  LUCKY_BAG("LP Unclaimed", CoinEconomyRules.SOURCE_LUCKY_BAG)
 }
 
 @Composable
@@ -195,6 +196,7 @@ fun CoinProfitAdminScreen(repository: LivoRepository) {
               SourceBreakdownRow("Exchange Profit", "30% of configured exchange fee", dashboardSummary.exchangeProfit, Color(0xFFA855F7))
               SourceBreakdownRow("VIP Purchase Profit", "100% of paid VIP price (self & gift)", dashboardSummary.vipProfit, EnterpriseColors.GoldBright)
               SourceBreakdownRow("Store Purchase Profit", "100% of paid store sale price", dashboardSummary.storeProfit, Color(0xFF10B981))
+              SourceBreakdownRow("Unclaimed Lucky Bag (LP)", "100% of leftover coins after 5s expiry", dashboardSummary.luckyBagProfit, Color(0xFFF59E0B))
             }
           }
         }

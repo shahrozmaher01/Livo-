@@ -328,8 +328,9 @@ class LivoCloudWriters(
     val pubRef = firestore.collection("public_profiles").document(targetId)
     val visitRef = pubRef.collection("visitors").document(visitorId)
     return try {
+      val alreadyVisitedRemotely = runCatching { visitRef.get().await().exists() }.getOrDefault(!isNewUniqueVisitor)
       visitRef.set(FirestoreMappers.profileVisitToMap(visit)).await()
-      if (isNewUniqueVisitor) {
+      if (!alreadyVisitedRemotely && isNewUniqueVisitor) {
         runCatching {
           pubRef.update(
             mapOf(

@@ -384,7 +384,7 @@ fun ProfileScreen(
 
       // 4-Column Horizontal Statistics
       item {
-        val displayVisitorsCount = maxOf(uniqueVisitorsCount, currentUser?.visitorsCount ?: 0)
+        val displayVisitorsCount = if (uniqueVisitorsCount > 0) uniqueVisitorsCount else (currentUser?.visitorsCount ?: 0)
         Row(
           modifier = Modifier
             .fillMaxWidth()
@@ -488,14 +488,14 @@ fun ProfileScreen(
         Spacer(modifier = Modifier.height(8.dp))
       }
 
-      // Active Couple Card only (compact height on Profile)
-      if (activeCouple != null && activeCouple!!.status.equals("ACTIVE", true)) {
-        item {
-          Box(
-            modifier = Modifier
-              .fillMaxWidth()
-              .padding(horizontal = 14.dp)
-          ) {
+      // Active Couple Card (Level 1/2/3 artwork) or Nobody Banner when single
+      item {
+        Box(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp)
+        ) {
+          if (activeCouple != null && activeCouple!!.status.equals("ACTIVE", true)) {
             FullCpRelationshipCard(
               relationship = activeCouple,
               levelDesign = cpLevelDesign,
@@ -506,10 +506,17 @@ fun ProfileScreen(
               currentUserAvatar = currentUser?.avatarUrl,
               onClick = onOpenCpDetails
             )
+          } else {
+            CpNobodyBannerCard(
+              userName = currentUser?.nickname.orEmpty(),
+              userAvatar = currentUser?.photoBase64?.ifBlank { currentUser?.avatarUrl }.orEmpty(),
+              userFrameUrl = currentUser?.activeFrameUrl.orEmpty(),
+              onClick = onOpenCpDetails
+            )
           }
-
-          Spacer(modifier = Modifier.height(8.dp))
         }
+
+        Spacer(modifier = Modifier.height(8.dp))
       }
 
       // Menu List Container 2A (VIP Center, CP List)

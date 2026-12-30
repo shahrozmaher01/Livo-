@@ -54,15 +54,19 @@ class GiftSystemEngine(
       dao.upsertGiftSettings(GiftSystemSettingsEntity())
     }
 
-    if (dao.getGiftCategories().isEmpty()) {
+    val existingCategories = dao.getGiftCategories()
+    if (existingCategories.isEmpty()) {
       val defaultCategories = listOf(
         GiftCategoryEntity("cat_luxury", "Luxury", "👑", 1),
         GiftCategoryEntity("cat_special", "Special", "✨", 2),
         GiftCategoryEntity("cat_event", "Event", "🎉", 3),
         GiftCategoryEntity("cat_exclusive", "Exclusive", "🚀", 4),
-        GiftCategoryEntity("cat_lucky", "Lucky", "🍀", 5)
+        GiftCategoryEntity("cat_lucky", "Lucky", "🍀", 5),
+        GiftCategoryEntity("cat_cp", "CP", "💑", 6)
       )
       dao.insertCategories(defaultCategories)
+    } else if (existingCategories.none { it.id == "cat_cp" }) {
+      dao.insertCategories(listOf(GiftCategoryEntity("cat_cp", "CP", "💑", 6)))
     }
 
     val existingPerms = PanelType.values().associateBy { it.name }
@@ -145,6 +149,77 @@ class GiftSystemEngine(
         )
       }
       dao.insertGifts(seededNormal + seededLucky)
+    }
+
+    // Seed the 13 exact bundled MP4 video gifts only if missing so Official Panel edits never get overwritten.
+    bundledVideoGifts().forEach { videoGift ->
+      if (dao.getGiftById(videoGift.id) == null) {
+        dao.upsertGift(videoGift)
+      }
+    }
+  }
+
+  private fun bundledVideoGifts(): List<DynamicGiftEntity> {
+    data class Spec(
+      val id: String,
+      val name: String,
+      val emoji: String,
+      val section: String,
+      val categoryId: String,
+      val categoryName: String,
+      val giftType: String,
+      val durationSec: Int,
+      val sortOrder: Int,
+      val animationType: String
+    )
+    val specs = listOf(
+      // Videos 1–6: CP Gifts
+      Spec("gift_cp_01", "Moonlight Waltz", "💃", GiftSection.CP, "cat_cp", "CP", "PREMIUM", 16, 1, "GALAXY"),
+      Spec("gift_cp_02", "Sakura Promise", "🌸", GiftSection.CP, "cat_cp", "CP", "PREMIUM", 16, 2, "SPARKLE"),
+      Spec("gift_cp_03", "Cloud Nine Love", "☁️", GiftSection.CP, "cat_cp", "CP", "PREMIUM", 12, 3, "SPARKLE"),
+      Spec("gift_cp_04", "Blossom Fairy", "🧚", GiftSection.CP, "cat_cp", "CP", "PREMIUM", 25, 4, "GALAXY"),
+      Spec("gift_cp_05", "Eternal Cherry Love", "🌺", GiftSection.CP, "cat_cp", "CP", "PREMIUM", 11, 5, "SPARKLE"),
+      Spec("gift_cp_06", "Winged Gold Lion", "🦁", GiftSection.CP, "cat_cp", "CP", "VIP", 8, 6, "CROWN"),
+      // Videos 7–13: Normal Gifts
+      Spec("gift_nm_01", "Sky Castle Turtle", "🏰", GiftSection.NORMAL, "cat_luxury", "Luxury", "ANIMATED", 6, 1, "SPARKLE"),
+      Spec("gift_nm_02", "Golden Helicopter", "🚁", GiftSection.NORMAL, "cat_luxury", "Luxury", "VIP", 11, 2, "CROWN"),
+      Spec("gift_nm_03", "Celestial Knight", "⚔️", GiftSection.NORMAL, "cat_luxury", "Luxury", "VIP", 17, 3, "DRAGON"),
+      Spec("gift_nm_04", "Roaring King Lion", "🦁", GiftSection.NORMAL, "cat_luxury", "Luxury", "VIP", 3, 4, "CROWN"),
+      Spec("gift_nm_05", "Ice Rose Palace", "❄️", GiftSection.NORMAL, "cat_luxury", "Luxury", "VIP", 8, 5, "GALAXY"),
+      Spec("gift_nm_06", "Silver Prince", "👑", GiftSection.NORMAL, "cat_luxury", "Luxury", "VIP", 11, 6, "CROWN"),
+      Spec("gift_nm_07", "Crystal Goddess", "💎", GiftSection.NORMAL, "cat_luxury", "Luxury", "VIP", 13, 7, "PHOENIX")
+    )
+    return specs.map { s ->
+      DynamicGiftEntity(
+        id = s.id,
+        name = s.name,
+        description = if (s.section == GiftSection.CP) {
+          "Full-screen CP video gift with original sound"
+        } else {
+          "Full-screen animated video gift with original sound"
+        },
+        categoryId = s.categoryId,
+        categoryName = s.categoryName,
+        giftType = s.giftType,
+        section = s.section,
+        coinPrice = 10_000L,
+        receiverDiamondReward = -1L,
+        senderXpReward = 1_000L,
+        charmPoints = 10_000L,
+        wealthPoints = 10_000L,
+        iconEmoji = s.emoji,
+        iconUrl = "file:///android_asset/gift_thumbs/${s.id}.jpg",
+        thumbnailUrl = "file:///android_asset/gift_thumbs/${s.id}.jpg",
+        videoUrl = "android.resource://com.aistudio.livo.app/raw/${s.id}",
+        animationMimeType = "video/mp4",
+        animationType = s.animationType,
+        animationDurationSec = s.durationSec,
+        hasSoundEffect = true,
+        sortOrder = s.sortOrder,
+        status = "PUBLISHED",
+        isAvailable = true,
+        showInStore = true
+      )
     }
   }
 

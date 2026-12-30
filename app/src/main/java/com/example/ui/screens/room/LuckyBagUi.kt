@@ -225,22 +225,26 @@ fun LuckyBagRoomPopup(
   onDismiss: () -> Unit
 ) {
   var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+  val expireAtMs = event.endTimeMs + LuckyBagEngine.OPEN_WINDOW_MS
   LaunchedEffect(event.eventId, event.endTimeMs) {
-    while (System.currentTimeMillis() < event.endTimeMs) {
+    while (System.currentTimeMillis() < expireAtMs) {
       nowMs = System.currentTimeMillis()
       delay(250L)
     }
     nowMs = System.currentTimeMillis()
+    onDismiss()
   }
 
   val totalDurationMs = (event.endTimeMs - event.startTimeMs).coerceAtLeast(1_000L)
   val remainingMs = event.remainingMillis(nowMs)
   val isTimerDone = remainingMs <= 0L
+  val isExpired = nowMs >= expireAtMs
+  val openLeftSec = event.openWindowRemainingSec(nowMs)
   val progress = if (isTimerDone) 1f else (remainingMs.toFloat() / totalDurationMs.toFloat()).coerceIn(0f, 1f)
   val alreadyOpened = event.hasUserJoined(currentUserId)
   val isFull = event.participantCount >= event.participantLimit
-  val isCompleted = event.status != com.example.data.repository.LuckyBagStatus.ACTIVE || isFull
-  val canOpenNow = isTimerDone && !alreadyOpened && !isCompleted && !isJoining
+  val isCompleted = event.status != com.example.data.repository.LuckyBagStatus.ACTIVE || isFull || isExpired
+  val canOpenNow = isTimerDone && !isExpired && !alreadyOpened && !isCompleted && !isJoining
 
   val pulse = rememberInfiniteTransition(label = "lp_glow")
   val glowAlpha by pulse.animateFloat(
@@ -438,8 +442,9 @@ fun LuckyBagRoomPopup(
                       text = when {
                         isJoining -> "OPENING..."
                         alreadyOpened -> "ALREADY OPENED"
+                        isExpired -> "EXPIRED"
                         isCompleted -> "ALL SHARES CLAIMED"
-                        else -> "OPEN"
+                        else -> "OPEN (${openLeftSec}s)"
                       },
                       color = Color(0xFF4A1200),
                       fontWeight = FontWeight.Black,

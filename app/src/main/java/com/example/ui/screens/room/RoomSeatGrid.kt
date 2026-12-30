@@ -191,30 +191,31 @@ private fun VoiceSeatCard(
   val glowTransition = rememberInfiniteTransition(label = "seat_glow_${seat.seatIndex}")
   val pulseScale by glowTransition.animateFloat(
     initialValue = 1f,
-    targetValue = if (!isMuted && isSpeaking) 1.12f else 1f,
+    targetValue = if (isSpeaking && !isMuted) 1.14f else 1.07f,
     animationSpec = infiniteRepeatable(
-      animation = tween(durationMillis = if (isSpeaking) 380 else 900, easing = FastOutSlowInEasing),
+      animation = tween(durationMillis = if (isSpeaking && !isMuted) 380 else 950, easing = FastOutSlowInEasing),
       repeatMode = RepeatMode.Reverse
     ),
     label = "glow_scale"
   )
   val idleBreathAlpha by glowTransition.animateFloat(
-    initialValue = 0.42f,
-    targetValue = 0.58f,
+    initialValue = 0.52f,
+    targetValue = 0.82f,
     animationSpec = infiniteRepeatable(
-      animation = tween(durationMillis = 1200, easing = FastOutSlowInEasing),
+      animation = tween(durationMillis = 1050, easing = FastOutSlowInEasing),
       repeatMode = RepeatMode.Reverse
     ),
     label = "idle_breath"
   )
+  // Keep sound wave visible & animating on seated avatars even when muted
   val targetRingAlpha = when {
-    isMuted -> 0f
-    isSpeaking -> 1.0f
+    isSpeaking && !isMuted -> 1.0f
+    isMuted -> idleBreathAlpha * 0.88f
     else -> idleBreathAlpha
   }
   val ringAlpha by animateFloatAsState(
     targetValue = targetRingAlpha,
-    animationSpec = tween(durationMillis = if (isMuted) 260 else 180),
+    animationSpec = tween(durationMillis = 200),
     label = "seat_ring_alpha_${seat.seatIndex}"
   )
 

@@ -419,6 +419,44 @@ class CoinEconomyEngine(
     }
   }
 
+  /**
+   * Unclaimed Lucky Bag (LP) coins after the 5-second post-countdown open window expires
+   * are recorded idempotently as 100% Official Coin Profit.
+   */
+  suspend fun recordUnclaimedLuckyBagProfit(
+    eventId: String,
+    senderUserId: String,
+    senderLivoId: Long,
+    senderName: String,
+    eventTitle: String,
+    totalAmount: Long,
+    claimedAmount: Long,
+    unclaimedAmount: Long,
+    timestamp: Long = System.currentTimeMillis()
+  ) = withContext(Dispatchers.IO) {
+    if (eventId.isBlank() || unclaimedAmount <= 0L) return@withContext
+    val record = CoinProfitRecordEntity(
+      sourceTxId = "LPEXP-$eventId",
+      userId = senderUserId,
+      userLivoId = senderLivoId,
+      username = senderName.ifBlank { "MILO Host" },
+      profitSource = CoinEconomyRules.SOURCE_LUCKY_BAG,
+      itemCategory = "LUCKY_BAG_UNCLAIMED",
+      itemName = "Unclaimed LP: $eventTitle",
+      originalTransactionAmount = totalAmount,
+      eligibleFeeAmount = unclaimedAmount,
+      profitPercentage = CoinEconomyRules.PROFIT_PERCENT_LUCKY_BAG,
+      officialProfitAmount = unclaimedAmount,
+      status = CoinEconomyRules.STATUS_CONFIRMED,
+      note = "Expired after 5s open window • Claimed $claimedAmount / $totalAmount • Leftover $unclaimedAmount added to Coin Profit",
+      timestamp = timestamp
+    )
+    val inserted = dao.insertProfitRecordIgnore(record)
+    if (inserted != -1L) {
+      mirrorProfitRecordToFirestore(record)
+    }
+  }
+
   // ==========================================================================
   // 2. Refund Reversal (Authorized Admin Only + Idempotent)
   // ==========================================================================
@@ -718,6 +756,7 @@ class CoinEconomyEngine(
       var exchange = 0L
       var vip = 0L
       var store = 0L
+      var luckyBag = 0L
       val storeByCat = mutableMapOf<String, Long>()
 
       eligible.forEach { r ->
@@ -733,6 +772,7 @@ class CoinEconomyEngine(
           CoinEconomyRules.SOURCE_LUCKY_GIFT -> luckyGift += amt
           CoinEconomyRules.SOURCE_EXCHANGE -> exchange += amt
           CoinEconomyRules.SOURCE_VIP -> vip += amt
+          CoinEconomyRules.SOURCE_LUCKY_BAG -> luckyBag += amt
           CoinEconomyRules.SOURCE_STORE -> {
             store += amt
             val cat = r.itemCategory.ifBlank { CoinEconomyRules.CAT_OTHER_STORE }
@@ -752,6 +792,7 @@ class CoinEconomyEngine(
         exchangeProfit = exchange,
         vipProfit = vip,
         storeProfit = store,
+        luckyBagProfit = luckyBag,
         storeByCategory = storeByCat
       )
     }

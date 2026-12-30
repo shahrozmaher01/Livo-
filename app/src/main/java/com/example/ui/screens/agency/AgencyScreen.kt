@@ -164,37 +164,39 @@ fun AgencyScreen(
           modifier = Modifier.fillMaxWidth().navigationBarsPadding()
         ) {
           Row(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
               .fillMaxWidth()
-              .padding(horizontal = 16.dp, vertical = 10.dp)
+              .padding(horizontal = 12.dp, vertical = 6.dp)
           ) {
             OutlinedButton(
               onClick = onBackClick,
               border = BorderStroke(1.dp, Color(0xFFC4B5FD).copy(alpha = 0.55f)),
-              shape = RoundedCornerShape(14.dp),
+              shape = RoundedCornerShape(10.dp),
+              contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
               modifier = Modifier
                 .weight(1f)
                 .heightIn(min = 48.dp)
                 .testTag("agency_bottom_exit_button")
             ) {
-              Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = Color(0xFFE9D5FF), modifier = Modifier.size(18.dp))
-              Spacer(modifier = Modifier.width(6.dp))
-              Text("Exit", color = Color(0xFFE9D5FF), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+              Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = Color(0xFFE9D5FF), modifier = Modifier.size(15.dp))
+              Spacer(modifier = Modifier.width(5.dp))
+              Text("Exit", color = Color(0xFFE9D5FF), fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
             }
             Button(
               onClick = { showMyDataDialog = true },
               colors = ButtonDefaults.buttonColors(containerColor = LivoGold),
-              shape = RoundedCornerShape(14.dp),
+              shape = RoundedCornerShape(10.dp),
+              contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
               modifier = Modifier
                 .weight(1f)
                 .heightIn(min = 48.dp)
                 .testTag("agency_bottom_my_data_button")
             ) {
-              Icon(Icons.Default.Analytics, contentDescription = null, tint = Color.Black, modifier = Modifier.size(18.dp))
-              Spacer(modifier = Modifier.width(6.dp))
-              Text("My Data", color = Color.Black, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
+              Icon(Icons.Default.Analytics, contentDescription = null, tint = Color.Black, modifier = Modifier.size(15.dp))
+              Spacer(modifier = Modifier.width(5.dp))
+              Text("My Data", color = Color.Black, fontWeight = FontWeight.ExtraBold, fontSize = 11.5.sp)
             }
           }
         }
@@ -203,8 +205,8 @@ fun AgencyScreen(
     containerColor = themeState.screenContainerColor
   ) { innerPadding ->
     LazyColumn(
-      contentPadding = PaddingValues(16.dp),
-      verticalArrangement = Arrangement.spacedBy(14.dp),
+      contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+      verticalArrangement = Arrangement.spacedBy(8.dp),
       modifier = Modifier
         .fillMaxSize()
         .padding(innerPadding)
@@ -213,26 +215,26 @@ fun AgencyScreen(
       if (myAgency == null) {
         item {
           Card(
-            shape = RoundedCornerShape(18.dp),
+            shape = RoundedCornerShape(14.dp),
             colors = CardDefaults.cardColors(containerColor = themeState.elevatedCardColor),
-            border = BorderStroke(1.dp, LivoGold.copy(alpha = 0.4f)),
+            border = BorderStroke(0.9.dp, LivoGold.copy(alpha = 0.4f)),
             modifier = Modifier.fillMaxWidth()
           ) {
             Column(
-              verticalArrangement = Arrangement.spacedBy(10.dp),
-              modifier = Modifier.padding(16.dp)
+              verticalArrangement = Arrangement.spacedBy(8.dp),
+              modifier = Modifier.padding(11.dp)
             ) {
               Text(
                 text = "Create or Join an Official MILO Agency",
                 color = MaterialTheme.colorScheme.onSurface,
                 fontWeight = FontWeight.Bold,
-                fontSize = 16.sp
+                fontSize = 13.5.sp
               )
               Text(
                 text = "Register your own verified agency with a unique name, DP, Country, and valid BD ID, or join an existing agency with its invite code.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 12.sp,
-                lineHeight = 17.sp
+                fontSize = 11.sp,
+                lineHeight = 14.5.sp
               )
               Row(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -282,31 +284,31 @@ fun AgencyScreen(
           Box(
             modifier = Modifier
               .fillMaxWidth()
-              .clip(RoundedCornerShape(22.dp))
+              .clip(RoundedCornerShape(15.dp))
               .background(
                 Brush.verticalGradient(
                   listOf(Color(0xFF43167D), Color(0xFF230A49), Color(0xFF130529))
                 )
               )
-              .border(BorderStroke(1.4.dp, LivoGold.copy(alpha = 0.65f)), RoundedCornerShape(22.dp))
+              .border(BorderStroke(1.1.dp, LivoGold.copy(alpha = 0.65f)), RoundedCornerShape(15.dp))
               .testTag("my_agency_card")
           ) {
             Column(
-              verticalArrangement = Arrangement.spacedBy(14.dp),
-              modifier = Modifier.padding(16.dp)
+              verticalArrangement = Arrangement.spacedBy(8.dp),
+              modifier = Modifier.padding(10.dp)
             ) {
               Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(9.dp),
                 modifier = Modifier.fillMaxWidth()
               ) {
                 Box(
                   contentAlignment = Alignment.Center,
                   modifier = Modifier
-                    .size(72.dp)
-                    .clip(RoundedCornerShape(18.dp))
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(12.dp))
                     .background(Color(0xFF2D105A))
-                    .border(2.dp, LivoGold.copy(alpha = 0.8f), RoundedCornerShape(18.dp))
+                    .border(1.4.dp, LivoGold.copy(alpha = 0.8f), RoundedCornerShape(12.dp))
                 ) {
                   val agencyLogoSrc = myAgency.logoBase64.ifBlank { myAgency.logoUrl }
                   if (agencyLogoSrc.isNotBlank()) {
@@ -317,49 +319,49 @@ fun AgencyScreen(
                       modifier = Modifier.fillMaxSize()
                     )
                   } else {
-                    Icon(Icons.Default.Groups, contentDescription = myAgency.name, tint = LivoGold, modifier = Modifier.size(34.dp))
+                    Icon(Icons.Default.Groups, contentDescription = myAgency.name, tint = LivoGold, modifier = Modifier.size(24.dp))
                   }
                 }
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                   Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                       text = myAgency.name,
                       color = Color.White,
                       fontWeight = FontWeight.ExtraBold,
-                      fontSize = 19.sp,
+                      fontSize = 14.5.sp,
                       maxLines = 1,
                       overflow = TextOverflow.Ellipsis,
                       modifier = Modifier.weight(1f, fill = false)
                     )
                     if (myAgency.countryFlag.isNotBlank()) {
-                      Spacer(modifier = Modifier.width(6.dp))
-                      Text(myAgency.countryFlag, fontSize = 17.sp)
+                      Spacer(modifier = Modifier.width(4.dp))
+                      Text(myAgency.countryFlag, fontSize = 13.sp)
                     }
                   }
                   Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                   ) {
                     Surface(
                       shape = RoundedCornerShape(999.dp),
                       color = Color(0x33FFD54F),
-                      border = BorderStroke(0.8.dp, LivoGold.copy(alpha = 0.6f))
+                      border = BorderStroke(0.7.dp, LivoGold.copy(alpha = 0.6f))
                     ) {
                       Text(
-                        text = "Agency Code: ${myAgency.agencyCode}",
+                        text = "Code: ${myAgency.agencyCode}",
                         color = Color(0xFFFFE082),
-                        fontSize = 11.sp,
+                        fontSize = 9.5.sp,
                         fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp)
                       )
                     }
                   }
                   Text(
-                    text = "Total Members: $totalMembersCount" +
+                    text = "Members: $totalMembersCount" +
                       (myAgency.countryName.takeIf { it.isNotBlank() }?.let { " • $it" } ?: "") +
                       (myAgency.bdId?.takeIf { it.isNotBlank() }?.let { " • BD: $it" } ?: ""),
                     color = Color(0xFFD6C7F7),
-                    fontSize = 11.5.sp,
+                    fontSize = 10.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                   )
@@ -371,7 +373,7 @@ fun AgencyScreen(
                     Toast.makeText(context, "Agency Code copied: ${myAgency.agencyCode}", Toast.LENGTH_SHORT).show()
                   }
                 ) {
-                  Icon(Icons.Default.ContentCopy, contentDescription = "Copy Agency Code", tint = LivoGold)
+                  Icon(Icons.Default.ContentCopy, contentDescription = "Copy Agency Code", tint = LivoGold, modifier = Modifier.size(18.dp))
                 }
               }
 
@@ -379,60 +381,62 @@ fun AgencyScreen(
                 Text(
                   text = myAgency.description,
                   color = Color(0xFFE9D5FF),
-                  fontSize = 12.sp,
-                  lineHeight = 17.sp
+                  fontSize = 10.5.sp,
+                  lineHeight = 14.sp,
+                  maxLines = 2,
+                  overflow = TextOverflow.Ellipsis
                 )
               }
 
-              // Agency Level & EXP Progress Card
+              // Compact Agency Level & EXP Progress Card
               Surface(
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(11.dp),
                 color = Color(0x9916072E),
-                border = BorderStroke(1.dp, LivoGold.copy(alpha = 0.45f)),
+                border = BorderStroke(0.8.dp, LivoGold.copy(alpha = 0.45f)),
                 modifier = Modifier.fillMaxWidth().testTag("agency_level_card")
               ) {
                 Column(
-                  verticalArrangement = Arrangement.spacedBy(8.dp),
-                  modifier = Modifier.padding(12.dp)
+                  verticalArrangement = Arrangement.spacedBy(5.dp),
+                  modifier = Modifier.padding(8.dp)
                 ) {
                   Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier.fillMaxWidth()
                   ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                       Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                          .size(36.dp)
+                          .size(26.dp)
                           .clip(CircleShape)
                           .background(Brush.radialGradient(listOf(Color(0xFFFFD54F), Color(0xFF92400E))))
                       ) {
-                        Text(currentLvCfg.badgeIcon, fontSize = 18.sp)
+                        Text(currentLvCfg.badgeIcon, fontSize = 13.sp)
                       }
                       Column {
                         Text(
                           text = "Agency Level: Lv.$currentLv",
                           color = Color(0xFFFFE082),
                           fontWeight = FontWeight.ExtraBold,
-                          fontSize = 14.sp
+                          fontSize = 11.5.sp
                         )
                         Text(
                           text = currentLvCfg.name + if (currentLvCfg.benefits.isNotBlank()) " • ${currentLvCfg.benefits}" else "",
                           color = Color(0xFFD6C7F7),
-                          fontSize = 10.5.sp,
+                          fontSize = 9.5.sp,
                           maxLines = 1,
                           overflow = TextOverflow.Ellipsis
                         )
                       }
                     }
-                    Surface(shape = RoundedCornerShape(10.dp), color = Color(0x3338BDF8)) {
+                    Surface(shape = RoundedCornerShape(7.dp), color = Color(0x3338BDF8)) {
                       Text(
                         text = if (nextLvCfg != null) "Next: Lv.${nextLvCfg.level}" else "MAX",
                         color = LivoCyanLight,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 10.5.sp,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        fontSize = 9.5.sp,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                       )
                     }
                   }
@@ -443,7 +447,7 @@ fun AgencyScreen(
                     trackColor = Color(0x44FFFFFF),
                     modifier = Modifier
                       .fillMaxWidth()
-                      .height(10.dp)
+                      .height(6.dp)
                       .clip(RoundedCornerShape(999.dp))
                   )
 
@@ -455,13 +459,13 @@ fun AgencyScreen(
                       text = "EXP: ${String.format("%,d", currentExp)} / ${if (nextLvCfg != null) String.format("%,d", nextLvCfg.requiredExp) else "MAX"}",
                       color = Color.White,
                       fontWeight = FontWeight.Bold,
-                      fontSize = 11.5.sp
+                      fontSize = 10.sp
                     )
                     Text(
                       text = "💎 ${String.format("%,d", myAgency.totalMonthlyDiamonds)}",
                       color = LivoCyanLight,
                       fontWeight = FontWeight.Bold,
-                      fontSize = 11.5.sp
+                      fontSize = 10.sp
                     )
                   }
                 }
@@ -509,19 +513,19 @@ fun AgencyScreen(
           }
         }
 
-        // 2. Agency Leader Card (strictly real MILO user record; NO Agency Celebrity anywhere!)
+        // 2. Compact Agency Leader Card
         item {
-          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Text(
               text = "Agency Leader",
               color = MaterialTheme.colorScheme.onBackground,
               fontWeight = FontWeight.ExtraBold,
-              fontSize = 15.sp
+              fontSize = 12.5.sp
             )
             Card(
-              shape = RoundedCornerShape(16.dp),
+              shape = RoundedCornerShape(12.dp),
               colors = CardDefaults.cardColors(containerColor = Color(0xFF1F0C3E)),
-              border = BorderStroke(1.1.dp, LivoGold.copy(alpha = 0.65f)),
+              border = BorderStroke(0.9.dp, LivoGold.copy(alpha = 0.65f)),
               modifier = Modifier
                 .fillMaxWidth()
                 .clickable(enabled = agencyOwnerUser != null) {
@@ -531,71 +535,71 @@ fun AgencyScreen(
             ) {
               Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.fillMaxWidth().padding(14.dp)
+                horizontalArrangement = Arrangement.spacedBy(9.dp),
+                modifier = Modifier.fillMaxWidth().padding(9.dp)
               ) {
                 UserAvatar(
                   photoUrl = agencyOwnerUser?.avatarUrl.orEmpty(),
-                  size = 54.dp
+                  size = 38.dp
                 )
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                  Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                  Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                       text = agencyOwnerUser?.nickname?.ifBlank { myAgency.ownerName } ?: myAgency.ownerName,
                       color = Color.White,
                       fontWeight = FontWeight.ExtraBold,
-                      fontSize = 15.sp,
+                      fontSize = 13.sp,
                       maxLines = 1,
                       overflow = TextOverflow.Ellipsis,
                       modifier = Modifier.weight(1f, fill = false)
                     )
                     val flag = agencyOwnerUser?.countryFlag.orEmpty().ifBlank { myAgency.countryFlag }
                     if (flag.isNotBlank()) {
-                      Text(flag, fontSize = 15.sp)
+                      Text(flag, fontSize = 12.sp)
                     }
                   }
                   AnimatedUserIdBanner(
                     userId = agencyOwnerUser?.id ?: myAgency.ownerId,
                     fallbackNumericId = agencyOwnerUser?.livoId,
-                    bannerWidth = 148.dp,
-                    minFontSizeSp = 6f,
-                    maxFontSizeSp = 15f,
+                    bannerWidth = 112.dp,
+                    minFontSizeSp = 5.5f,
+                    maxFontSizeSp = 12f,
                     testTagValue = "agency_leader_id_banner"
                   )
                   Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                   ) {
                     Surface(
-                      shape = RoundedCornerShape(8.dp),
+                      shape = RoundedCornerShape(6.dp),
                       color = Color(0x33FFD54F),
-                      border = BorderStroke(0.8.dp, LivoGold.copy(alpha = 0.7f))
+                      border = BorderStroke(0.7.dp, LivoGold.copy(alpha = 0.7f))
                     ) {
                       Text(
-                        text = "👑 Agency Leader",
+                        text = "Leader",
                         color = Color(0xFFFFE082),
-                        fontSize = 10.sp,
+                        fontSize = 9.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                       )
                     }
-                    Surface(shape = RoundedCornerShape(8.dp), color = Color(0x3338BDF8)) {
+                    Surface(shape = RoundedCornerShape(6.dp), color = Color(0x3338BDF8)) {
                       Text(
                         text = "Lv.${agencyOwnerUser?.level ?: 1}",
                         color = LivoCyanLight,
-                        fontSize = 10.sp,
+                        fontSize = 9.sp,
                         fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                       )
                     }
                     if (ownerVipLevel > 0) {
-                      Surface(shape = RoundedCornerShape(8.dp), color = Color(0x44A855F7)) {
+                      Surface(shape = RoundedCornerShape(6.dp), color = Color(0x44A855F7)) {
                         Text(
                           text = "VIP $ownerVipLevel",
                           color = Color(0xFFE9D5FF),
-                          fontSize = 10.sp,
+                          fontSize = 9.sp,
                           fontWeight = FontWeight.Bold,
-                          modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                          modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                         )
                       }
                     }
@@ -604,7 +608,8 @@ fun AgencyScreen(
                 Icon(
                   Icons.AutoMirrored.Filled.KeyboardArrowRight,
                   contentDescription = "Open Agency Leader Profile",
-                  tint = LivoGold
+                  tint = LivoGold,
+                  modifier = Modifier.size(18.dp)
                 )
               }
             }
@@ -622,12 +627,12 @@ fun AgencyScreen(
               text = "Agency Rooms (${agencyRooms.size})",
               color = MaterialTheme.colorScheme.onBackground,
               fontWeight = FontWeight.ExtraBold,
-              fontSize = 15.sp
+              fontSize = 12.5.sp
             )
             Text(
               text = "Owner pinned #1",
               color = LivoGold,
-              fontSize = 11.sp,
+              fontSize = 10.sp,
               fontWeight = FontWeight.SemiBold
             )
           }
@@ -658,22 +663,22 @@ fun AgencyScreen(
           }
         }
 
-        // 4. Agency Hosts & Members
+        // 4. Compact Agency Hosts & Members
         if (myAgencyMembers.isNotEmpty()) {
           item {
             Text(
-              text = "Agency Hosts & Members (${myAgencyMembers.size})",
+              text = "Hosts & Members (${myAgencyMembers.size})",
               color = MaterialTheme.colorScheme.onBackground,
               fontWeight = FontWeight.Bold,
-              fontSize = 14.sp
+              fontSize = 12.5.sp
             )
           }
           items(myAgencyMembers, key = { "${it.agencyId}:${it.userId}" }) { member ->
             val memberUser = allUsers.firstOrNull { it.id == member.userId }
             Card(
-              shape = RoundedCornerShape(14.dp),
+              shape = RoundedCornerShape(11.dp),
               colors = CardDefaults.cardColors(containerColor = themeState.cardColor),
-              border = BorderStroke(0.8.dp, themeState.borderColor),
+              border = BorderStroke(0.7.dp, themeState.borderColor),
               modifier = Modifier
                 .fillMaxWidth()
                 .clickable(enabled = memberUser != null) { memberUser?.let(onOpenUserProfile) }
@@ -683,22 +688,22 @@ fun AgencyScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier
                   .fillMaxWidth()
-                  .padding(12.dp)
+                  .padding(horizontal = 9.dp, vertical = 7.dp)
               ) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                  AvatarWithFrame(avatarUrl = member.userAvatar, frameId = null, size = 40.dp)
-                  Spacer(modifier = Modifier.width(10.dp))
+                  AvatarWithFrame(avatarUrl = member.userAvatar, frameId = null, size = 32.dp)
+                  Spacer(modifier = Modifier.width(8.dp))
                   Column {
                     Text(
                       text = member.userName,
                       color = MaterialTheme.colorScheme.onSurface,
                       fontWeight = FontWeight.Bold,
-                      fontSize = 13.5.sp
+                      fontSize = 12.sp
                     )
                     Text(
                       text = "ID: ${member.userLivoId} • ${member.roleInAgency}",
                       color = MaterialTheme.colorScheme.onSurfaceVariant,
-                      fontSize = 11.sp
+                      fontSize = 10.sp
                     )
                   }
                 }
@@ -715,7 +720,7 @@ fun AgencyScreen(
                       }
                     }
                   ) {
-                    Text("Remove", color = LivoRose, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text("Remove", color = LivoRose, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
                   }
                 }
               }
@@ -730,7 +735,7 @@ fun AgencyScreen(
           text = "Verified Agencies (${agencies.size})",
           color = MaterialTheme.colorScheme.onBackground,
           fontWeight = FontWeight.Bold,
-          fontSize = 15.sp
+          fontSize = 12.5.sp
         )
       }
 
@@ -1496,22 +1501,22 @@ private fun CreateUserAgencyModal(
 fun AgencyCard(agency: AgencyEntity) {
   val themeState = LocalLivoThemeState.current
   Card(
-    shape = RoundedCornerShape(16.dp),
+    shape = RoundedCornerShape(12.dp),
     colors = CardDefaults.cardColors(containerColor = themeState.cardColor),
-    border = BorderStroke(1.dp, themeState.borderColor),
+    border = BorderStroke(0.8.dp, themeState.borderColor),
     modifier = Modifier.fillMaxWidth()
   ) {
-    Column(modifier = Modifier.padding(14.dp)) {
+    Column(modifier = Modifier.padding(9.dp)) {
       Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.fillMaxWidth()
       ) {
         Box(
           contentAlignment = Alignment.Center,
           modifier = Modifier
-            .size(46.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .size(36.dp)
+            .clip(RoundedCornerShape(9.dp))
             .background(themeState.elevatedCardColor)
         ) {
           val cardLogoSrc = agency.logoBase64.ifBlank { agency.logoUrl }
@@ -1523,7 +1528,7 @@ fun AgencyCard(agency: AgencyEntity) {
               modifier = Modifier.fillMaxSize()
             )
           } else {
-            Icon(Icons.Default.Groups, contentDescription = null, tint = LivoCyan)
+            Icon(Icons.Default.Groups, contentDescription = null, tint = LivoCyan, modifier = Modifier.size(18.dp))
           }
         }
         Column(modifier = Modifier.weight(1f)) {
@@ -1532,52 +1537,59 @@ fun AgencyCard(agency: AgencyEntity) {
               text = agency.name,
               color = MaterialTheme.colorScheme.onSurface,
               fontWeight = FontWeight.Bold,
-              fontSize = 15.sp
+              fontSize = 12.5.sp,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.weight(1f, fill = false)
             )
             if (agency.countryFlag.isNotBlank()) {
-              Spacer(modifier = Modifier.width(6.dp))
-              Text(agency.countryFlag, fontSize = 14.sp)
+              Spacer(modifier = Modifier.width(4.dp))
+              Text(agency.countryFlag, fontSize = 12.sp)
             }
           }
           Text(
             text = "Code: ${agency.agencyCode} • Owner: ${agency.ownerName}",
             color = LivoCyan,
-            fontSize = 12.sp
+            fontSize = 10.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
           )
           if (!agency.bdId.isNullOrBlank()) {
             Text(
               text = "BD ID: ${agency.bdId}",
               color = MaterialTheme.colorScheme.onSurfaceVariant,
-              fontSize = 11.sp
+              fontSize = 9.5.sp
             )
           }
         }
         Surface(
-          shape = RoundedCornerShape(8.dp),
+          shape = RoundedCornerShape(6.dp),
           color = LivoCyan.copy(alpha = 0.16f)
         ) {
           Text(
             text = agency.status,
             color = LivoCyan,
             fontWeight = FontWeight.Bold,
-            fontSize = 10.sp,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+            fontSize = 9.sp,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
           )
         }
       }
 
       if (agency.description.isNotBlank()) {
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(5.dp))
         Text(
           text = agency.description,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
-          fontSize = 12.sp
+          fontSize = 10.5.sp,
+          maxLines = 2,
+          overflow = TextOverflow.Ellipsis
         )
       }
 
-      Spacer(modifier = Modifier.height(10.dp))
+      Spacer(modifier = Modifier.height(6.dp))
       HorizontalDivider(color = themeState.borderColor)
-      Spacer(modifier = Modifier.height(8.dp))
+      Spacer(modifier = Modifier.height(5.dp))
 
       Row(
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1586,13 +1598,13 @@ fun AgencyCard(agency: AgencyEntity) {
         Text(
           text = "Hosts: ${agency.totalMembers}",
           color = MaterialTheme.colorScheme.onSurfaceVariant,
-          fontSize = 11.sp
+          fontSize = 10.sp
         )
         Text(
           text = "Monthly: 💎 ${String.format("%,d", agency.totalMonthlyDiamonds)}",
           color = LivoCyan,
           fontWeight = FontWeight.Bold,
-          fontSize = 11.sp
+          fontSize = 10.sp
         )
       }
     }
@@ -1617,25 +1629,25 @@ private fun AgencyRoomRowCard(
   Box(
     modifier = Modifier
       .fillMaxWidth()
-      .clip(RoundedCornerShape(16.dp))
+      .clip(RoundedCornerShape(12.dp))
       .background(bgBrush)
-      .border(BorderStroke(if (item.isOwnerRoom) 1.4.dp else 0.9.dp, borderColor), RoundedCornerShape(16.dp))
+      .border(BorderStroke(if (item.isOwnerRoom) 1.2.dp else 0.8.dp, borderColor), RoundedCornerShape(12.dp))
       .clickable(onClick = onClick)
-      .padding(12.dp)
+      .padding(8.dp)
       .testTag(if (item.isOwnerRoom) "agency_room_owner_${room.id}" else "agency_room_${room.id}")
   ) {
     Row(
       verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(12.dp),
+      horizontalArrangement = Arrangement.spacedBy(9.dp),
       modifier = Modifier.fillMaxWidth()
     ) {
       Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-          .size(56.dp)
-          .clip(RoundedCornerShape(14.dp))
+          .size(42.dp)
+          .clip(RoundedCornerShape(10.dp))
           .background(Color(0xFF2D105A))
-          .border(1.dp, if (item.isOwnerRoom) LivoGold else Color.White.copy(alpha = 0.18f), RoundedCornerShape(14.dp))
+          .border(0.9.dp, if (item.isOwnerRoom) LivoGold else Color.White.copy(alpha = 0.18f), RoundedCornerShape(10.dp))
       ) {
         if (coverSrc.isNotBlank()) {
           LivoMediaImage(
@@ -1645,23 +1657,23 @@ private fun AgencyRoomRowCard(
             modifier = Modifier.fillMaxSize()
           )
         } else {
-          Icon(Icons.Default.Mic, contentDescription = room.title, tint = if (item.isOwnerRoom) LivoGold else LivoCyan, modifier = Modifier.size(26.dp))
+          Icon(Icons.Default.Mic, contentDescription = room.title, tint = if (item.isOwnerRoom) LivoGold else LivoCyan, modifier = Modifier.size(20.dp))
         }
       }
 
-      Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+      Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
           if (item.isOwnerRoom) {
             Surface(
-              shape = RoundedCornerShape(6.dp),
+              shape = RoundedCornerShape(5.dp),
               color = LivoGold
             ) {
               Text(
                 text = "OWNER",
                 color = Color.Black,
-                fontSize = 9.sp,
+                fontSize = 8.sp,
                 fontWeight = FontWeight.ExtraBold,
-                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
               )
             }
           }
@@ -1669,26 +1681,26 @@ private fun AgencyRoomRowCard(
             text = room.title.ifBlank { "MILO Voice Room" },
             color = Color.White,
             fontWeight = FontWeight.Bold,
-            fontSize = 14.sp,
+            fontSize = 12.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f, fill = false)
           )
           if (hostFlag.isNotBlank()) {
-            Text(hostFlag, fontSize = 14.sp)
+            Text(hostFlag, fontSize = 11.5.sp)
           }
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-          UserAvatar(photoUrl = item.hostUser?.avatarUrl.orEmpty().ifBlank { room.ownerAvatar }, size = 18.dp)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+          UserAvatar(photoUrl = item.hostUser?.avatarUrl.orEmpty().ifBlank { room.ownerAvatar }, size = 14.dp)
           Text(
             text = "${item.hostUser?.nickname?.ifBlank { room.ownerName } ?: room.ownerName} • ID: ${room.roomNumber}",
             color = Color(0xFFD6C7F7),
-            fontSize = 11.sp,
+            fontSize = 9.5.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
           )
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
           Surface(
             shape = RoundedCornerShape(999.dp),
             color = if (item.isLive) Color(0x3310B981) else Color(0x339CA3AF)
@@ -1696,15 +1708,15 @@ private fun AgencyRoomRowCard(
             Text(
               text = if (item.isLive) "● LIVE" else "Offline",
               color = if (item.isLive) Color(0xFF6EE7B7) else Color(0xFFCBD5E1),
-              fontSize = 10.sp,
+              fontSize = 8.5.sp,
               fontWeight = FontWeight.Bold,
-              modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+              modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
             )
           }
           Text(
             text = "👥 ${item.liveParticipantCount} live",
             color = if (item.liveParticipantCount > 0) Color(0xFFFFE082) else Color(0xFF9CA3AF),
-            fontSize = 11.sp,
+            fontSize = 9.5.sp,
             fontWeight = FontWeight.SemiBold
           )
         }
@@ -1713,7 +1725,8 @@ private fun AgencyRoomRowCard(
       Icon(
         Icons.AutoMirrored.Filled.KeyboardArrowRight,
         contentDescription = "Enter ${room.title}",
-        tint = if (item.isOwnerRoom) LivoGold else LivoCyanLight
+        tint = if (item.isOwnerRoom) LivoGold else LivoCyanLight,
+        modifier = Modifier.size(18.dp)
       )
     }
   }

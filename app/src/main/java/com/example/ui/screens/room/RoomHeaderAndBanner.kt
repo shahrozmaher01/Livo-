@@ -3,9 +3,11 @@ package com.example.ui.screens.room
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -17,8 +19,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -35,6 +44,7 @@ import kotlinx.coroutines.delay
 fun RoomTopHeader(
   room: RoomEntity?,
   isFollowing: Boolean = false,
+  isMusicPlaying: Boolean = false,
   onToggleFollowClick: () -> Unit = {},
   onOpenMusicPlayer: () -> Unit = {},
   onClickRoomAvatar: () -> Unit,
@@ -44,6 +54,19 @@ fun RoomTopHeader(
 ) {
   val themeAccent = Color(RoomThemePreset.fromId(room?.themeId).accentArgb)
   val avatarSrc = room?.dpBase64?.ifBlank { room.coverUrl }?.ifBlank { room.ownerAvatar }.orEmpty()
+  val musicAnim = rememberInfiniteTransition(label = "room_music_spin")
+  val musicRotation by musicAnim.animateFloat(
+    initialValue = 0f,
+    targetValue = 360f,
+    animationSpec = infiniteRepeatable(tween(2600, easing = LinearEasing), RepeatMode.Restart),
+    label = "music_rot"
+  )
+  val musicBounce by musicAnim.animateFloat(
+    initialValue = 0.94f,
+    targetValue = 1.12f,
+    animationSpec = infiniteRepeatable(tween(480, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+    label = "music_pulse"
+  )
 
   Row(
     verticalAlignment = Alignment.Top,
@@ -149,15 +172,41 @@ fun RoomTopHeader(
           .padding(top = 0.dp)
           .size(48.dp)
           .clip(CircleShape)
-          .background(if (isFollowing) Color(0x55FB7185) else Color(0x550B0E1D))
+          .background(Color(0x550B0E1D))
           .testTag("room_follow_button")
       ) {
-        Icon(
-          imageVector = if (isFollowing) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-          contentDescription = if (isFollowing) "Following Room" else "Follow Room",
-          tint = if (isFollowing) Color(0xFFFB7185) else Color.White,
-          modifier = Modifier.size(22.dp)
-        )
+        // Stylish heart where ONLY the interior fills glossy red when followed
+        Canvas(modifier = Modifier.size(24.dp)) {
+          val w = size.width
+          val h = size.height
+          val heartPath = Path().apply {
+            moveTo(w * 0.50f, h * 0.88f)
+            cubicTo(w * 0.14f, h * 0.63f, w * 0.04f, h * 0.34f, w * 0.24f, h * 0.17f)
+            cubicTo(w * 0.36f, h * 0.07f, w * 0.46f, h * 0.16f, w * 0.50f, h * 0.28f)
+            cubicTo(w * 0.54f, h * 0.16f, w * 0.64f, h * 0.07f, w * 0.76f, h * 0.17f)
+            cubicTo(w * 0.96f, h * 0.34f, w * 0.86f, h * 0.63f, w * 0.50f, h * 0.88f)
+            close()
+          }
+          if (isFollowing) {
+            drawPath(
+              path = heartPath,
+              brush = Brush.verticalGradient(
+                listOf(Color(0xFFFF4D6D), Color(0xFFEF4444), Color(0xFFB91C1C))
+              )
+            )
+            // Subtle glossy specular highlight inside heart
+            drawCircle(
+              color = Color.White.copy(alpha = 0.45f),
+              radius = w * 0.075f,
+              center = Offset(w * 0.34f, h * 0.31f)
+            )
+          }
+          drawPath(
+            path = heartPath,
+            color = if (isFollowing) Color(0xFFFFE4E6) else Color.White,
+            style = Stroke(width = 1.9.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+          )
+        }
       }
     }
 
@@ -174,14 +223,27 @@ fun RoomTopHeader(
         modifier = Modifier
           .size(48.dp)
           .clip(CircleShape)
-          .background(Color(0x660B0E1D))
+          .background(if (isMusicPlaying) Color(0x883B126E) else Color(0x660B0E1D))
+          .border(
+            width = if (isMusicPlaying) 1.2.dp else 0.dp,
+            color = if (isMusicPlaying) LivoCyanLight.copy(alpha = 0.85f) else Color.Transparent,
+            shape = CircleShape
+          )
           .testTag("room_music_button")
       ) {
         Icon(
           imageVector = Icons.Default.MusicNote,
-          contentDescription = "Room Music Player",
-          tint = LivoCyanLight,
-          modifier = Modifier.size(20.dp)
+          contentDescription = if (isMusicPlaying) "Room Music Playing" else "Room Music Player",
+          tint = if (isMusicPlaying) Color(0xFF67E8F9) else LivoCyanLight,
+          modifier = Modifier
+            .size(21.dp)
+            .graphicsLayer {
+              if (isMusicPlaying) {
+                rotationZ = musicRotation
+                scaleX = musicBounce
+                scaleY = musicBounce
+              }
+            }
         )
       }
 
@@ -510,6 +572,8 @@ fun RoomEntryEffectOverlay(
     }
   }
 
+  var dragOffsetX by remember(effect.effectId, userName) { mutableFloatStateOf(0f) }
+
   AnimatedVisibility(
     visible = visible,
     enter = slideInHorizontally(initialOffsetX = { -it }) + fadeIn(),
@@ -524,6 +588,19 @@ fun RoomEntryEffectOverlay(
       modifier = Modifier
         .fillMaxWidth()
         .padding(horizontal = 14.dp, vertical = 4.dp)
+        .graphicsLayer { translationX = dragOffsetX }
+        .pointerInput(effect.effectId, userName) {
+          detectHorizontalDragGestures(
+            onDragEnd = {
+              if (kotlin.math.abs(dragOffsetX) > 120f) onFinished() else dragOffsetX = 0f
+            },
+            onDragCancel = { dragOffsetX = 0f },
+            onHorizontalDrag = { _, dragAmount ->
+              dragOffsetX += dragAmount
+              if (kotlin.math.abs(dragOffsetX) > 220f) onFinished()
+            }
+          )
+        }
         .testTag("room_entry_effect_banner")
     ) {
       Row(

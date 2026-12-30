@@ -57,6 +57,7 @@
         <service
             android:name=".data.audio.VoiceRoomForegroundService"
             android:exported="false"
+            android:stopWithTask="false"
             android:foregroundServiceType="microphone|mediaPlayback" />
     </application>
 

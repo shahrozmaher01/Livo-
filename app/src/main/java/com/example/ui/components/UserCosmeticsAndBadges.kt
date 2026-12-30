@@ -24,7 +24,12 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.layout.offset
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -57,6 +62,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -957,11 +963,35 @@ fun EntryBannerOverlay(
     onFinished()
   }
 
+  var dragOffsetX by remember(event.eventId) { mutableFloatStateOf(0f) }
+
   AnimatedVisibility(
     visible = visible,
     enter = slideInHorizontally(initialOffsetX = { -it }) + fadeIn(),
     exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut(),
-    modifier = modifier.testTag("room_entry_banner_overlay")
+    modifier = modifier
+      .offset { IntOffset(dragOffsetX.roundToInt(), 0) }
+      .pointerInput(event.eventId) {
+        detectHorizontalDragGestures(
+          onHorizontalDrag = { _, dragAmount ->
+            dragOffsetX += dragAmount
+            if (abs(dragOffsetX) > 140f) {
+              visible = false
+              onFinished()
+            }
+          },
+          onDragEnd = {
+            if (abs(dragOffsetX) > 90f) {
+              visible = false
+              onFinished()
+            } else {
+              dragOffsetX = 0f
+            }
+          },
+          onDragCancel = { dragOffsetX = 0f }
+        )
+      }
+      .testTag("room_entry_banner_overlay")
   ) {
     val primary = Color(event.primaryColorHex)
     val secondary = Color(event.secondaryColorHex)
@@ -1058,7 +1088,7 @@ fun Media3VideoOverlay(
   }
 
   LaunchedEffect(videoSourceUrl) {
-    delay(maxDurationMs.coerceIn(1_500L, 15_000L))
+    delay(maxDurationMs.coerceIn(1_500L, 35_000L))
     dispatchFinishedOnce()
   }
 
@@ -1081,13 +1111,33 @@ fun Media3VideoOverlay(
     }
   }
 
-  val playableUri = remember(localMediaFile, videoSourceUrl) {
+  val playableUri = remember(localMediaFile, videoSourceUrl, context.packageName) {
+    val clean = videoSourceUrl.trim()
     when {
       localMediaFile != null -> Uri.fromFile(localMediaFile)
-      videoSourceUrl.startsWith("http://", ignoreCase = true) ||
-        videoSourceUrl.startsWith("https://", ignoreCase = true) ||
-        videoSourceUrl.startsWith("content://", ignoreCase = true) ||
-        videoSourceUrl.startsWith("file://", ignoreCase = true) -> Uri.parse(videoSourceUrl)
+      clean.startsWith("android.resource://", ignoreCase = true) -> {
+        val rawMarker = "/raw/"
+        val rawIdx = clean.indexOf(rawMarker, ignoreCase = true)
+        if (rawIdx >= 0) {
+          val resName = clean.substring(rawIdx + rawMarker.length).substringBefore('?').trim()
+          if (resName.isNotBlank()) Uri.parse("android.resource://${context.packageName}/raw/$resName")
+          else Uri.parse(clean)
+        } else {
+          Uri.parse(clean)
+        }
+      }
+      clean.startsWith("raw://", ignoreCase = true) -> {
+        val resName = clean.removePrefix("raw://").removePrefix("RAW://").substringBefore('.').trim()
+        if (resName.isNotBlank()) Uri.parse("android.resource://${context.packageName}/raw/$resName") else null
+      }
+      clean.startsWith("asset://", ignoreCase = true) && !clean.startsWith("file:///android_asset/", ignoreCase = true) -> {
+        val assetPath = clean.removePrefix("asset://").removePrefix("ASSET://").trimStart('/')
+        Uri.parse("file:///android_asset/$assetPath")
+      }
+      clean.startsWith("http://", ignoreCase = true) ||
+        clean.startsWith("https://", ignoreCase = true) ||
+        clean.startsWith("content://", ignoreCase = true) ||
+        clean.startsWith("file://", ignoreCase = true) -> Uri.parse(clean)
       else -> null
     }
   }
@@ -1230,10 +1280,32 @@ fun RoomFullScreenEntryVideoOverlay(
     }
   }
 
+  var dragOffsetX by remember(event.eventId) { mutableFloatStateOf(0f) }
+
   // Full-screen (status bar to bottom bar), transparent, non-blocking overlay above entire room.
+  // Supports horizontal swipe-to-dismiss.
   Box(
     modifier = Modifier
       .fillMaxSize()
+      .offset { IntOffset(dragOffsetX.roundToInt(), 0) }
+      .pointerInput(event.eventId) {
+        detectHorizontalDragGestures(
+          onHorizontalDrag = { _, dragAmount ->
+            dragOffsetX += dragAmount
+            if (abs(dragOffsetX) > 170f) {
+              dispatchFinishedOnce()
+            }
+          },
+          onDragEnd = {
+            if (abs(dragOffsetX) > 110f) {
+              dispatchFinishedOnce()
+            } else {
+              dragOffsetX = 0f
+            }
+          },
+          onDragCancel = { dragOffsetX = 0f }
+        )
+      }
       .testTag("room_entry_fullscreen_video_overlay")
   ) {
     Media3VideoOverlay(

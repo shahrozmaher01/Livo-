@@ -74,7 +74,9 @@ import com.example.data.gaming.evaluateDragonTiger
 import com.example.data.repository.LivoRepository
 import com.example.ui.screens.arcade.GameGlossyChipCircle
 import com.example.ui.screens.arcade.GameRoundHudButton
+import com.example.ui.screens.arcade.GameRoundWinnerEntry
 import com.example.ui.screens.arcade.GameStageImageLoading
+import com.example.ui.screens.arcade.GameWinnersOverlay
 import com.example.ui.screens.arcade.GoldenAlarmClockTimer
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -92,10 +94,11 @@ private enum class DtRoundState {
 }
 
 private val DT_CHIPS = listOf(
-  Triple(100L, "100", Color(0xFF06B6D4)),
-  Triple(1_000L, "1K", Color(0xFF16A34A)),
-  Triple(5_000L, "5K", Color(0xFF4F46E5)),
-  Triple(20_000L, "20K", Color(0xFFF97316))
+  Triple(50_000L, "50K", Color(0xFF06B6D4)),
+  Triple(100_000L, "100K", Color(0xFF16A34A)),
+  Triple(500_000L, "500K", Color(0xFF4F46E5)),
+  Triple(1_000_000L, "1M", Color(0xFF9333EA)),
+  Triple(5_000_000L, "5M", Color(0xFFF97316))
 )
 
 /**
@@ -135,11 +138,14 @@ fun DragonTigerScreen(
     }
   }
 
-  var stage by remember { mutableStateOf(DtStage.LOADING) }
+  var stage by remember { mutableStateOf(DtStage.GAME) }
   var roundState by remember { mutableStateOf(DtRoundState.BETTING) }
   var roundNumber by remember { mutableIntStateOf(1) }
   var countdownSec by remember { mutableIntStateOf(16) }
   var selectedChip by remember { mutableLongStateOf(DT_CHIPS.first().first) }
+  var showWinnersPopup by remember { mutableStateOf(false) }
+  var lastRoundStake by remember { mutableLongStateOf(0L) }
+  var lastRoundWin by remember { mutableLongStateOf(0L) }
   var myBets by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
   var lastRoundBets by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
   var txList by remember { mutableStateOf<List<Pair<String, Map<String, Long>>>>(emptyList()) }
@@ -171,6 +177,9 @@ fun DragonTigerScreen(
     lastWinner = null
     myBets = emptyMap()
     txList = emptyList()
+    showWinnersPopup = false
+    lastRoundStake = 0L
+    lastRoundWin = 0L
 
     for (s in 16 downTo 1) {
       countdownSec = s
@@ -190,8 +199,9 @@ fun DragonTigerScreen(
 
     // Settle real wallet (X2 Dragon/Tiger, X45 Tie matching Pick 10)
     val snapshotTx = txList
+    var totalWin = 0L
+    var totalStake = 0L
     if (engine != null && effectiveUserId.isNotBlank() && snapshotTx.isNotEmpty()) {
-      var totalWin = 0L
       val rId = "DT-$roundNumber"
       snapshotTx.forEach { (txId, slip) ->
         val stake = slip.values.sum()
@@ -200,6 +210,7 @@ fun DragonTigerScreen(
           DragonTigerBet.TIGER -> (slip["TIGER"] ?: 0L) * 2L
           DragonTigerBet.TIE -> (slip["TIE"] ?: 0L) * 45L
         }
+        totalStake += stake
         totalWin += won
         engine.settleGamePayout(
           userId = effectiveUserId,
@@ -216,6 +227,9 @@ fun DragonTigerScreen(
     } else {
       statusToast = "${winner.label} wins (${d.displayLabel} vs ${t.displayLabel})"
     }
+    lastRoundStake = totalStake
+    lastRoundWin = totalWin
+    showWinnersPopup = true
 
     delay(4200L)
     roundNumber++
@@ -634,6 +648,21 @@ fun DragonTigerScreen(
             )
           }
         }
+
+        val dtCurrentUser by (repository?.currentUser ?: MutableStateFlow(null)).collectAsStateWithLifecycle()
+        val dtWinners = remember(roundNumber, dtCurrentUser, lastRoundStake, lastRoundWin) {
+          if (lastRoundWin > 0L && dtCurrentUser != null) {
+            listOf(GameRoundWinnerEntry(1, dtCurrentUser!!.id, dtCurrentUser!!.nickname, dtCurrentUser!!.avatarUrl, lastRoundStake, lastRoundWin))
+          } else emptyList()
+        }
+        GameWinnersOverlay(
+          visible = showWinnersPopup && roundState == DtRoundState.DEALING,
+          winners = dtWinners,
+          currentUser = dtCurrentUser,
+          myBetAmount = lastRoundStake,
+          myWinAmount = lastRoundWin,
+          onDismiss = { showWinnersPopup = false }
+        )
       }
     }
   }
@@ -669,7 +698,7 @@ fun DragonTigerScreen(
       title = { Text("Dragon & Tiger Rules", color = Color(0xFFFFD166), fontWeight = FontWeight.Bold) },
       text = {
         Text(
-          "Select a chip (100–20K) and tap Dragon (X2), Tie (X45), or Tiger (X2) before the alarm clock reaches 0. Higher card wins! Real MILO coin wallet settles payouts automatically.",
+          "Select a chip (50K–5M) and tap Dragon (X2), Tie (X45), or Tiger (X2) before the alarm clock reaches 0. Higher card wins! Real MILO coin wallet settles payouts automatically.",
           color = Color.White.copy(alpha = 0.85f),
           fontSize = 13.sp
         )

@@ -15,7 +15,12 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -261,11 +266,32 @@ fun VipEntryBannerOverlay(
     }
   }
 
+  var dragOffsetX by remember(visible, nickname, vipLevel) { mutableFloatStateOf(0f) }
+
   AnimatedVisibility(
     visible = visible,
     enter = slideInHorizontally(initialOffsetX = { -it }) + fadeIn(),
     exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut(),
     modifier = modifier
+      .offset { IntOffset(dragOffsetX.roundToInt(), 0) }
+      .pointerInput(visible, nickname, vipLevel) {
+        detectHorizontalDragGestures(
+          onHorizontalDrag = { _, dragAmount ->
+            dragOffsetX += dragAmount
+            if (abs(dragOffsetX) > 140f) {
+              onFinished()
+            }
+          },
+          onDragEnd = {
+            if (abs(dragOffsetX) > 90f) {
+              onFinished()
+            } else {
+              dragOffsetX = 0f
+            }
+          },
+          onDragCancel = { dragOffsetX = 0f }
+        )
+      }
   ) {
     Surface(
       shape = RoundedCornerShape(16.dp),

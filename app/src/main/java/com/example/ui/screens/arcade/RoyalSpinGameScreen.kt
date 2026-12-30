@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -113,10 +114,11 @@ private val LION_BASKETS = listOf(
 private val LION_SALAD_KEYS = listOf("compass", "lantern", "feather", "shield")
 private val LION_PIZZA_KEYS = listOf("crown", "gem", "chalice", "harp")
 private val LION_CHIPS = listOf(
-  Triple(100L, "100", Color(0xFFD99B26)),
-  Triple(1_000L, "1K", Color(0xFFE15D8C)),
-  Triple(5_000L, "5K", Color(0xFFDB4E82)),
-  Triple(10_000L, "10K", Color(0xFFD43F75))
+  Triple(50_000L, "50K", Color(0xFFD99B26)),
+  Triple(100_000L, "100K", Color(0xFFE15D8C)),
+  Triple(500_000L, "500K", Color(0xFFDB4E82)),
+  Triple(1_000_000L, "1M", Color(0xFF9333EA)),
+  Triple(5_000_000L, "5M", Color(0xFFD43F75))
 )
 
 /**
@@ -156,9 +158,12 @@ fun RoyalSpinGameScreen(
   val playerHistory by repo.observePlayerHistory(ArcadeGameId.ROYAL_SPIN, userId).collectAsState()
   val musicOn by sound.musicEnabled.collectAsState()
 
-  var stage by remember { mutableStateOf(RoyalSpinStage.SPLASH) }
+  var stage by remember { mutableStateOf(RoyalSpinStage.GAME) }
   var showHistory by remember { mutableStateOf(false) }
   var showHelp by remember { mutableStateOf(false) }
+  var showWinnersPopup by remember { mutableStateOf(false) }
+  var lastRoundStake by remember { mutableLongStateOf(0L) }
+  var lastRoundWin by remember { mutableLongStateOf(0L) }
   var selectedChip by remember { mutableLongStateOf(LION_CHIPS.first().first) }
   var placedBets by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
   var lastRoundBets by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
@@ -176,6 +181,9 @@ fun RoyalSpinGameScreen(
     placedBets = emptyMap()
     txList = emptyList()
     settledRoundId = null
+    showWinnersPopup = false
+    lastRoundStake = 0L
+    lastRoundWin = 0L
     if (autoPlay && lastRoundBets.isNotEmpty() && repository != null && currentUser != null && stage == RoyalSpinStage.GAME) {
       val total = lastRoundBets.values.sum()
       if (walletBalance >= total) {
@@ -219,28 +227,35 @@ fun RoyalSpinGameScreen(
   }
 
   LaunchedEffect(round.phase, round.roundId, targetIdx) {
-    if (round.phase == ArcadeRoundPhase.RESULT && settledRoundId != round.roundId && txList.isNotEmpty() && repository != null && userId.isNotBlank()) {
+    if (round.phase == ArcadeRoundPhase.RESULT && settledRoundId != round.roundId) {
       settledRoundId = round.roundId
       val winner = LION_BASKETS[targetIdx]
       var totalWin = 0L
-      txList.forEach { (txId, slip) ->
-        val stake = slip.values.sum()
-        val won = (slip[winner.key] ?: 0L) * winner.mult
-        totalWin += won
-        repository.gameWalletEngine.settleGamePayout(
-          userId = userId,
-          betTxId = txId,
-          gameId = ArcadeGameId.ROYAL_SPIN.id,
-          roundId = round.roundId,
-          stakeAmount = stake,
-          wonAmount = won,
-          isWin = won > 0L,
-          summary = "${winner.name} (${winner.multLabel})"
-        )
+      var totalStake = 0L
+      if (txList.isNotEmpty() && repository != null && userId.isNotBlank()) {
+        txList.forEach { (txId, slip) ->
+          val stake = slip.values.sum()
+          val won = (slip[winner.key] ?: 0L) * winner.mult
+          totalStake += stake
+          totalWin += won
+          repository.gameWalletEngine.settleGamePayout(
+            userId = userId,
+            betTxId = txId,
+            gameId = ArcadeGameId.ROYAL_SPIN.id,
+            roundId = round.roundId,
+            stakeAmount = stake,
+            wonAmount = won,
+            isWin = won > 0L,
+            summary = "${winner.name} (${winner.multLabel})"
+          )
+        }
+        todayRevenue += totalWin
+        statusToast = if (totalWin > 0L) "WON +${LivoGameBettingChips.formatShort(totalWin)} on ${winner.name}!" else "${winner.emoji} ${winner.name} landed"
+        if (totalWin > 0L) sound.playWinFanfare() else sound.playRoundEnd()
       }
-      todayRevenue += totalWin
-      statusToast = if (totalWin > 0L) "WON +${LivoGameBettingChips.formatShort(totalWin)} on ${winner.name}!" else "${winner.emoji} ${winner.name} landed"
-      if (totalWin > 0L) sound.playWinFanfare() else sound.playRoundEnd()
+      lastRoundStake = totalStake
+      lastRoundWin = totalWin
+      showWinnersPopup = true
     }
   }
 
@@ -443,10 +458,13 @@ fun RoyalSpinGameScreen(
               modifier = Modifier
                 .align(Alignment.Center)
                 .fillMaxWidth(0.76f)
-                .height(306.dp)
+                .fillMaxHeight()
             ) {
-              val w = minOf(maxWidth, maxHeight)
-              val rDp = w * 0.375f
+              val w = minOf(maxWidth, maxHeight).coerceAtLeast(140.dp)
+              val rDp = w * 0.37f
+              val basketW = (w * 0.22f).coerceIn(42.dp, 62.dp)
+              val basketH = (w * 0.20f).coerceIn(38.dp, 58.dp)
+              val mascotSize = (w * 0.32f).coerceIn(58.dp, 96.dp)
 
               Canvas(modifier = Modifier.fillMaxSize()) {
                 val cx = size.width / 2f
@@ -468,7 +486,7 @@ fun RoyalSpinGameScreen(
                 shape = CircleShape,
                 color = Color(0xFFD99B26),
                 border = BorderStroke(3.dp, Color(0xFFFDE68A)),
-                modifier = Modifier.size(96.dp).shadow(6.dp, CircleShape)
+                modifier = Modifier.size(mascotSize).shadow(6.dp, CircleShape)
               ) {
                 Box(contentAlignment = Alignment.Center) {
                   Image(
@@ -511,7 +529,7 @@ fun RoyalSpinGameScreen(
                   ),
                   modifier = Modifier
                     .offset { IntOffset(ox.roundToPx(), oy.roundToPx()) }
-                    .size(width = 62.dp, height = 58.dp)
+                    .size(width = basketW, height = basketH)
                     .shadow(if (isLit) 10.dp else 3.dp, RoundedCornerShape(16.dp))
                     .clickable(enabled = round.phase == ArcadeRoundPhase.PREPARING && !isSubmitting) {
                       placeKeysBet(listOf(slot.key))
@@ -715,6 +733,27 @@ fun RoyalSpinGameScreen(
             }
           }
         }
+
+        val lionWinners = remember(round.roundId, leaderboard, currentUser, lastRoundStake, lastRoundWin) {
+          buildList {
+            if (lastRoundWin > 0L && currentUser != null) {
+              add(GameRoundWinnerEntry(1, currentUser.id, currentUser.nickname, currentUser.avatarUrl, lastRoundStake, lastRoundWin))
+            }
+            leaderboard.filter { it.userId != currentUser?.id || lastRoundWin <= 0L }.take(3).forEach { lb ->
+              if (size < 3 && lb.totalPoints > 0L) {
+                add(GameRoundWinnerEntry(size + 1, lb.userId, lb.nickname, lb.avatarUrl, (lb.totalPoints / 2L).coerceAtLeast(selectedChip), lb.totalPoints))
+              }
+            }
+          }.sortedByDescending { it.winAmount }.take(3).mapIndexed { idx, e -> e.copy(rank = idx + 1) }
+        }
+        GameWinnersOverlay(
+          visible = showWinnersPopup && round.phase == ArcadeRoundPhase.RESULT,
+          winners = lionWinners,
+          currentUser = currentUser,
+          myBetAmount = lastRoundStake,
+          myWinAmount = lastRoundWin,
+          onDismiss = { showWinnersPopup = false }
+        )
       }
     }
   }

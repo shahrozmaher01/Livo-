@@ -158,6 +158,84 @@ fun WalletScreen(
     exchangeTransactions.sumOf { it.diamondsExchanged }
   }
 
+  if (selectedTab == 2) {
+    ExchangeToResellerWalletScreen(
+      repository = repository,
+      availableDiamonds = availableDiamonds,
+      activeResellers = activeResellers,
+      userAvatarById = userAvatarById,
+      myWithdrawals = myWithdrawals,
+      incomingResellerOrders = incomingResellerOrders,
+      myResellerProfile = myResellerProfile,
+      isOfficial = isOfficial,
+      feePercent = currencySettings?.diamondExchangeFeePercent ?: 30,
+      diamondsPerUsd = currencySettings?.diamondsPerUsdWithdrawal ?: 500_000L,
+      onBackClick = { selectedTab = 0 },
+      onOpenResellerSettings = { showResellerSettingsDialog = true },
+      onRefreshBalance = {
+        coroutineScope.launch {
+          runCatching { repository.database.walletDao().getWallet(userId) }
+          Toast.makeText(context, "Balance refreshed", Toast.LENGTH_SHORT).show()
+        }
+      },
+      onSubmitWithdrawal = { reseller, amount, account, holder, bank ->
+        repository.submitResellerDiamondWithdrawal(
+          resellerId = reseller.resellerId,
+          diamondsAmount = amount,
+          paymentMethod = bank,
+          accountDetails = account,
+          accountHolderName = holder
+        )
+      },
+      onCancelWithdrawal = { req ->
+        coroutineScope.launch {
+          val res = repository.updateResellerWithdrawalStatus(req.requestId, "CANCELLED", "Cancelled by requester")
+          Toast.makeText(context, res.fold({ it }, { it.message ?: "Cancel failed" }), Toast.LENGTH_LONG).show()
+        }
+      },
+      onUpdateOrderStatus = { order, status, note, proofUrl, txId ->
+        coroutineScope.launch {
+          val res = repository.updateResellerWithdrawalStatus(
+            requestId = order.requestId,
+            newStatus = status,
+            note = note,
+            paymentProofUrl = proofUrl,
+            paymentTransactionId = txId
+          )
+          Toast.makeText(context, res.fold({ it }, { it.message ?: "Failed" }), Toast.LENGTH_LONG).show()
+        }
+      }
+    )
+
+    if (showResellerSettingsDialog && myResellerProfile != null) {
+      ResellerSettingsDialog(
+        reseller = myResellerProfile,
+        onDismiss = { showResellerSettingsDialog = false },
+        onSave = { contact, methods, rate, currency, minD, maxD, isOnline ->
+          coroutineScope.launch {
+            val res = repository.enterprise.updateResellerWithdrawalConfig(
+              resellerId = myResellerProfile.resellerId,
+              contactInfo = contact,
+              paymentMethods = methods,
+              exchangeRatePer10kDiamonds = rate,
+              currencyCode = currency,
+              minWithdrawalDiamonds = minD,
+              maxWithdrawalDiamonds = maxD,
+              isOnline = isOnline
+            )
+            res.onSuccess {
+              showResellerSettingsDialog = false
+              Toast.makeText(context, "Reseller profile updated & synced.", Toast.LENGTH_SHORT).show()
+            }.onFailure { err ->
+              Toast.makeText(context, err.message ?: "Save failed", Toast.LENGTH_LONG).show()
+            }
+          }
+        }
+      )
+    }
+    return
+  }
+
   Scaffold(
     topBar = {
       Column(
@@ -1086,7 +1164,7 @@ private fun ResellerDirectoryCard(
           fontSize = 11.sp
         )
         Text(
-          text = "Rate: ${String.format(Locale.US, "%.4f", reseller.exchangeRatePer10kDiamonds).trimEnd('0').trimEnd('.')} ${reseller.currencyCode} / 10K 💎 • Orders: ${reseller.successfulOrders}",
+          text = "Rate: $${String.format(Locale.US, "%.4f", reseller.exchangeRatePer10kDiamonds).trimEnd('0').trimEnd('.')} USD / 10K 💎 • Orders: ${reseller.successfulOrders}",
           color = LivoCyan,
           fontSize = 11.5.sp,
           fontWeight = FontWeight.SemiBold
@@ -1289,7 +1367,7 @@ private fun ResellerWithdrawalSheetDialog(
 }
 
 @Composable
-private fun UserWithdrawalHistoryCard(
+internal fun UserWithdrawalHistoryCard(
   req: PayoutRequestEntity,
   onCancel: () -> Unit,
   modifier: Modifier = Modifier
@@ -1321,7 +1399,7 @@ private fun UserWithdrawalHistoryCard(
       ) {
         Column(modifier = Modifier.weight(1f)) {
           Text(
-            text = "${String.format("%,d", req.diamondsAmount)} 💎 → ${String.format(Locale.US, "%.2f", if (req.estimatedCashAmount > 0.0) req.estimatedCashAmount else req.payoutUsdAmount)} ${req.currencyCode.ifBlank { "USD" }}",
+            text = "${String.format("%,d", req.diamondsAmount)} 💎 → $${String.format(Locale.US, "%.2f", if (req.payoutUsdAmount > 0.0) req.payoutUsdAmount else req.estimatedCashAmount)} USD",
             color = MaterialTheme.colorScheme.onSurface,
             fontWeight = FontWeight.Bold,
             fontSize = 14.sp
@@ -1464,7 +1542,7 @@ private fun PaymentProofViewerDialog(
 }
 
 @Composable
-private fun ResellerOrderActionCard(
+internal fun ResellerOrderActionCard(
   order: PayoutRequestEntity,
   onUploadProof: suspend (Uri) -> Result<String>,
   onUpdateStatus: (status: String, note: String?, proofUrl: String?, transactionId: String?) -> Unit
@@ -1494,7 +1572,7 @@ private fun ResellerOrderActionCard(
             fontSize = 13.sp
           )
           Text(
-            text = "${String.format("%,d", order.diamondsAmount)} 💎 → ${String.format(Locale.US, "%.2f", if (order.estimatedCashAmount > 0.0) order.estimatedCashAmount else order.payoutUsdAmount)} ${order.currencyCode}",
+            text = "${String.format("%,d", order.diamondsAmount)} 💎 → $${String.format(Locale.US, "%.2f", if (order.payoutUsdAmount > 0.0) order.payoutUsdAmount else order.estimatedCashAmount)} USD",
             color = LivoCyan,
             fontSize = 11.5.sp,
             fontWeight = FontWeight.SemiBold
@@ -1726,7 +1804,6 @@ private fun ResellerSettingsDialog(
   var contact by remember { mutableStateOf(reseller.contactInfo) }
   var methods by remember { mutableStateOf(reseller.paymentMethods) }
   var rateText by remember { mutableStateOf(reseller.exchangeRatePer10kDiamonds.toString()) }
-  var currency by remember { mutableStateOf(reseller.currencyCode) }
   var minText by remember { mutableStateOf(reseller.minWithdrawalDiamonds.toString()) }
   var maxText by remember { mutableStateOf(reseller.maxWithdrawalDiamonds.toString()) }
   var isOnline by remember { mutableStateOf(reseller.isOnline) }
@@ -1741,10 +1818,9 @@ private fun ResellerSettingsDialog(
           Text("Online for Withdrawals", fontSize = 13.sp)
           Switch(checked = isOnline, onCheckedChange = { isOnline = it })
         }
-        OutlinedTextField(value = rateText, onValueChange = { rateText = it }, label = { Text("Rate per 10,000 Diamonds") }, singleLine = true)
-        OutlinedTextField(value = currency, onValueChange = { currency = it.uppercase().take(6) }, label = { Text("Currency Code (e.g. USD, PKR)") }, singleLine = true)
+        OutlinedTextField(value = rateText, onValueChange = { rateText = it }, label = { Text("Rate ($ USD) per 10,000 Diamonds") }, singleLine = true)
         OutlinedTextField(value = methods, onValueChange = { methods = it }, label = { Text("Payment Methods (comma-separated)") }, singleLine = true)
-        OutlinedTextField(value = contact, onValueChange = { contact = it }, label = { Text("Contact Info") }, singleLine = true)
+        OutlinedTextField(value = contact, onValueChange = { contact = it }, label = { Text("Contact / Phone Number") }, singleLine = true)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           OutlinedTextField(value = minText, onValueChange = { minText = it.filter(Char::isDigit) }, label = { Text("Min 💎") }, singleLine = true, modifier = Modifier.weight(1f))
           OutlinedTextField(value = maxText, onValueChange = { maxText = it.filter(Char::isDigit) }, label = { Text("Max 💎") }, singleLine = true, modifier = Modifier.weight(1f))
@@ -1758,9 +1834,9 @@ private fun ResellerSettingsDialog(
             contact,
             methods,
             rateText.toDoubleOrNull() ?: reseller.exchangeRatePer10kDiamonds,
-            currency,
-            minText.toLongOrNull() ?: reseller.minWithdrawalDiamonds,
-            maxText.toLongOrNull() ?: reseller.maxWithdrawalDiamonds,
+            "USD",
+            minText.toLongOrNull() ?: 5_000_000L,
+            maxText.toLongOrNull() ?: 100_000_000L,
             isOnline
           )
         },

@@ -374,7 +374,17 @@ fun BackpackScreen(
                   )
                 }
                 Spacer(modifier = Modifier.height(6.dp))
-                Text(vipItem.previewEmoji, fontSize = 22.sp)
+                if (outfitCat != null) {
+                  com.example.ui.screens.vip.VipOutfitItemArtwork(
+                    category = outfitCat,
+                    level = vipItem.vipLevel,
+                    levelConfig = vipLevelsList.firstOrNull { it.level == vipItem.vipLevel },
+                    userAvatarUrl = currentUser?.photoBase64?.ifBlank { currentUser?.avatarUrl } ?: currentUser?.avatarUrl,
+                    modifier = Modifier.height(62.dp).fillMaxWidth()
+                  )
+                } else {
+                  Text(vipItem.previewEmoji, fontSize = 22.sp)
+                }
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                   text = vipItem.itemName,
@@ -565,7 +575,18 @@ fun BackpackScreen(
                     }
                   }
                   Spacer(modifier = Modifier.height(8.dp))
-                  Text(vipItem.previewEmoji, fontSize = 28.sp)
+                  if (outfitCat != null) {
+                    com.example.ui.screens.vip.VipOutfitItemArtwork(
+                      category = outfitCat,
+                      level = vipItem.vipLevel,
+                      tierTheme = tierTheme,
+                      levelConfig = vipLevelsList.firstOrNull { it.level == vipItem.vipLevel },
+                      userAvatarUrl = currentUser?.photoBase64?.ifBlank { currentUser?.avatarUrl } ?: currentUser?.avatarUrl,
+                      modifier = Modifier.height(68.dp).fillMaxWidth()
+                    )
+                  } else {
+                    Text(vipItem.previewEmoji, fontSize = 28.sp)
+                  }
                   Spacer(modifier = Modifier.height(6.dp))
                   Text(vipItem.itemName, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
                   Text(outfitCat?.displayName ?: vipItem.itemCategory.removePrefix("VIP_"), color = tierTheme.accentBright, fontSize = 9.5.sp, maxLines = 1)
@@ -648,9 +669,23 @@ fun BackpackScreen(
                   horizontalArrangement = Arrangement.SpaceBetween,
                   modifier = Modifier.fillMaxWidth().padding(12.dp)
                 ) {
-                  Column(modifier = Modifier.weight(1f)) {
-                    Text("${vipBubble.previewEmoji} ${vipBubble.itemName}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                    Text("VIP${vipBubble.vipLevel} • ${if (isEquipped) "Equipped" else "Owned"}", color = tierTheme.accentBright, fontSize = 11.sp)
+                  Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f)
+                  ) {
+                    com.example.ui.screens.vip.VipOutfitItemArtwork(
+                      category = com.example.data.repository.VipOutfitCategory.CHAT_BUBBLE,
+                      level = vipBubble.vipLevel,
+                      tierTheme = tierTheme,
+                      levelConfig = vipLevelsList.firstOrNull { it.level == vipBubble.vipLevel },
+                      userAvatarUrl = currentUser?.photoBase64?.ifBlank { currentUser?.avatarUrl } ?: currentUser?.avatarUrl,
+                      modifier = Modifier.width(68.dp).height(46.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                      Text(vipBubble.itemName, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                      Text("VIP${vipBubble.vipLevel} • ${if (isEquipped) "Equipped" else "Owned"}", color = tierTheme.accentBright, fontSize = 10.5.sp)
+                    }
                   }
                   Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     OutlinedButton(
@@ -758,7 +793,18 @@ fun BackpackScreen(
               Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth().padding(10.dp)) {
                 Text("VIP${vipItem.vipLevel} • ${if (isActive) "Equipped" else "Owned"}", color = tierTheme.accentBright, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                 Spacer(modifier = Modifier.height(6.dp))
-                Text(vipItem.previewEmoji, fontSize = 26.sp)
+                if (outfitCat != null) {
+                  com.example.ui.screens.vip.VipOutfitItemArtwork(
+                    category = outfitCat,
+                    level = vipItem.vipLevel,
+                    tierTheme = tierTheme,
+                    levelConfig = vipLevelsList.firstOrNull { it.level == vipItem.vipLevel },
+                    userAvatarUrl = currentUser?.photoBase64?.ifBlank { currentUser?.avatarUrl } ?: currentUser?.avatarUrl,
+                    modifier = Modifier.height(66.dp).fillMaxWidth()
+                  )
+                } else {
+                  Text(vipItem.previewEmoji, fontSize = 26.sp)
+                }
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(vipItem.itemName, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(

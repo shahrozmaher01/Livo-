@@ -259,7 +259,7 @@ class VipEngine(
     )
     dao.insertVipTransaction(vipTx)
 
-    unlockVipBackpackItems(user.id, targetLevel, newExpiresAt, autoEquip = false)
+    unlockVipBackpackItems(user.id, targetLevel, newExpiresAt, autoEquip = true)
 
     val notifType = when (actionType) {
       "RENEW" -> "RENEWED"

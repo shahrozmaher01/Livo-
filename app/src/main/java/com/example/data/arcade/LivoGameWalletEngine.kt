@@ -30,7 +30,7 @@ import java.util.UUID
  * Shared real-coin chip denominations required across Roulette and all 8 LIVO games.
  */
 object LivoGameBettingChips {
-  val AMOUNTS: List<Long> = listOf(10_000L, 50_000L, 100_000L, 500_000L, 1_000_000L)
+  val AMOUNTS: List<Long> = listOf(50_000L, 100_000L, 500_000L, 1_000_000L, 5_000_000L)
 
   fun formatShort(amount: Long): String = when {
     amount >= 1_000_000L && amount % 1_000_000L == 0L -> "${amount / 1_000_000L}M"

@@ -15,6 +15,7 @@ object CoinEconomyRules {
   const val PROFIT_PERCENT_EXCHANGE_OF_FEE = 30
   const val PROFIT_PERCENT_VIP = 100
   const val PROFIT_PERCENT_STORE = 100
+  const val PROFIT_PERCENT_LUCKY_BAG = 100
 
   val LUCKY_GIFT_MULTIPLIERS: List<Int> = listOf(20, 50, 100, 500)
   val VIP_DURATIONS_DAYS: List<Int> = listOf(7, 30, 90, 180, 365)
@@ -51,6 +52,7 @@ object CoinEconomyRules {
   const val SOURCE_EXCHANGE = "EXCHANGE"
   const val SOURCE_VIP = "VIP"
   const val SOURCE_STORE = "STORE"
+  const val SOURCE_LUCKY_BAG = "LUCKY_BAG"
 
   // Transaction status constants
   const val STATUS_CONFIRMED = "CONFIRMED"
@@ -97,6 +99,7 @@ object CoinEconomyRules {
     SOURCE_EXCHANGE -> PROFIT_PERCENT_EXCHANGE_OF_FEE
     SOURCE_VIP -> PROFIT_PERCENT_VIP
     SOURCE_STORE -> PROFIT_PERCENT_STORE
+    SOURCE_LUCKY_BAG -> PROFIT_PERCENT_LUCKY_BAG
     else -> 0
   }
 
@@ -388,6 +391,7 @@ data class CoinProfitDashboardSummary(
   val exchangeProfit: Long = 0L,
   val vipProfit: Long = 0L,
   val storeProfit: Long = 0L,
+  val luckyBagProfit: Long = 0L,
   val storeByCategory: Map<String, Long> = emptyMap()
 )
 

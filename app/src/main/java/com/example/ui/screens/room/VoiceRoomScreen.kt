@@ -287,12 +287,34 @@ fun VoiceRoomScreen(
   var luckyBagStatusMsg by remember { mutableStateOf<String?>(null) }
   val allActiveLuckyBags by repository.luckyBagEngine.activeEvents.collectAsState()
   val pendingLuckyBagPopupId by repository.luckyBagEngine.pendingPopupEventId.collectAsState()
-  val roomActiveLuckyBag = remember(allActiveLuckyBags, roomId) {
-    allActiveLuckyBags.firstOrNull { it.roomId == roomId && it.isVisibleInRoom() }
+  var luckyBagNowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+  val roomActiveLuckyBag = remember(allActiveLuckyBags, roomId, luckyBagNowMs) {
+    allActiveLuckyBags.firstOrNull { it.roomId == roomId && it.isVisibleInRoom(luckyBagNowMs) }
+  }
+  LaunchedEffect(allActiveLuckyBags, roomId) {
+    if (allActiveLuckyBags.isEmpty()) return@LaunchedEffect
+    while (true) {
+      val now = System.currentTimeMillis()
+      luckyBagNowMs = now
+      val hasExpired = allActiveLuckyBags.any {
+        it.status == com.example.data.repository.LuckyBagStatus.ACTIVE && it.isExpiredAfterOpenWindow(now)
+      }
+      if (hasExpired) {
+        repository.luckyBagEngine.expireAndSettleUnclaimedBags(repository.coinEconomy)
+      }
+      val openId = activeLuckyBagPopup?.eventId
+      if (openId != null) {
+        val latest = repository.luckyBagEngine.latestEventForId(openId)
+        if (latest == null || !latest.isVisibleInRoom(now)) {
+          activeLuckyBagPopup = null
+        }
+      }
+      delay(500L)
+    }
   }
   LaunchedEffect(pendingLuckyBagPopupId, allActiveLuckyBags, roomId) {
     val requested = repository.luckyBagEngine.consumePendingPopup(roomId)
-    if (requested != null) {
+    if (requested != null && requested.isVisibleInRoom()) {
       activeLuckyBagPopup = requested
       luckyBagStatusMsg = null
     }
@@ -300,7 +322,11 @@ fun VoiceRoomScreen(
   LaunchedEffect(allActiveLuckyBags, activeLuckyBagPopup?.eventId) {
     val openId = activeLuckyBagPopup?.eventId ?: return@LaunchedEffect
     val latest = repository.luckyBagEngine.latestEventForId(openId)
-    if (latest != null) activeLuckyBagPopup = latest
+    if (latest != null && latest.isVisibleInRoom()) {
+      activeLuckyBagPopup = latest
+    } else if (latest != null && !latest.isVisibleInRoom()) {
+      activeLuckyBagPopup = null
+    }
   }
   var showClearChatConfirmDialog by remember { mutableStateOf(false) }
   var pendingRoomAvatarCropUri by remember { mutableStateOf<Uri?>(null) }
@@ -842,9 +868,15 @@ fun VoiceRoomScreen(
           .fillMaxHeight()
           .align(Alignment.Center)
       ) {
+        val roomMusicState by remember(roomId) {
+          repository.roomMusic.observeRoomMusicState(roomId)
+        }.collectAsState(initial = null)
+        val isRoomMusicPlaying = roomMusicState?.playbackStatus == "PLAYING"
+        val isCurrentUserSeated = userId in seatedUserIds
         RoomTopHeader(
           room = currentRoom,
           isFollowing = isFollowingRoom,
+          isMusicPlaying = isRoomMusicPlaying,
           onToggleFollowClick = {
             val r = currentRoom ?: return@RoomTopHeader
             if (isFollowingRoom) {
@@ -860,7 +892,17 @@ fun VoiceRoomScreen(
               }
             }
           },
-          onOpenMusicPlayer = { activeSheet = RoomModalSheet.MUSIC_PLAYER },
+          onOpenMusicPlayer = {
+            if (isCurrentUserSeated) {
+              activeSheet = RoomModalSheet.MUSIC_PLAYER
+            } else {
+              Toast.makeText(
+                context,
+                "Take a mic seat first to play or control room music",
+                Toast.LENGTH_SHORT
+              ).show()
+            }
+          },
           onClickRoomAvatar = { activeSheet = RoomModalSheet.ROOM_INFO },
           onExitRoomClick = { showExitConfirmDialog = true },
           onOpenMoreOptions = { activeSheet = RoomModalSheet.MORE_OPTIONS },
@@ -1083,12 +1125,14 @@ fun VoiceRoomScreen(
               modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
             ) {
               Text("🧧", fontSize = 15.sp)
-              val isOpenReady = lp.isOpenReady()
+              val isOpenReady = lp.isOpenReady(luckyBagNowMs)
+              val remSec = ((lp.remainingMillis(luckyBagNowMs) + 999L) / 1000L).toInt()
+              val openLeft = lp.openWindowRemainingSec(luckyBagNowMs)
               Text(
                 text = if (isOpenReady) {
-                  "LP ${com.example.data.arcade.LivoGameBettingChips.formatShort(lp.totalAmount)} • OPEN"
+                  "LP ${com.example.data.arcade.LivoGameBettingChips.formatShort(lp.totalAmount)} • OPEN (${openLeft}s)"
                 } else {
-                  "LP ${com.example.data.arcade.LivoGameBettingChips.formatShort(lp.totalAmount)} • ${lp.participantCount}/${lp.participantLimit}"
+                  "LP ${com.example.data.arcade.LivoGameBettingChips.formatShort(lp.totalAmount)} • ${remSec}s"
                 },
                 color = Color(0xFFFFF3B0),
                 fontSize = 11.sp,
@@ -1514,6 +1558,21 @@ fun VoiceRoomScreen(
             val msg = err.message ?: "Unable to send Lucky Gift"
             Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
             activeLuckyCombo = null
+          }
+        }
+      },
+      onSendGiftImmediate = { gift, targetIds, targetLabel, qty ->
+        scope.launch {
+          val res = repository.sendDynamicGiftToRecipients(
+            receiverIds = targetIds,
+            giftId = gift.id,
+            count = qty,
+            location = GiftLocation.ROOM
+          )
+          res.onSuccess {
+            latestGiftBanner = "${currentUser?.nickname ?: "You"} sent ${qty}x ${gift.name} to $targetLabel!"
+          }.onFailure { err ->
+            Toast.makeText(context, err.message ?: "Gift failed", Toast.LENGTH_LONG).show()
           }
         }
       },

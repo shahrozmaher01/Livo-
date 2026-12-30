@@ -152,7 +152,7 @@ internal fun GameStageImageLoading(
   bottomMaskBrush: Brush = Brush.verticalGradient(
     listOf(Color.Transparent, backgroundColor.copy(alpha = 0.92f), backgroundColor)
   ),
-  durationMs: Long = 1600L,
+  durationMs: Long = 480L,
   testTag: String,
   onComplete: () -> Unit,
   topOverlay: (@Composable BoxScope.() -> Unit)? = null
@@ -160,12 +160,12 @@ internal fun GameStageImageLoading(
   var targetProgress by remember { mutableFloatStateOf(0f) }
   val progress by animateFloatAsState(
     targetValue = targetProgress,
-    animationSpec = tween(durationMillis = durationMs.toInt().coerceAtLeast(600), easing = FastOutSlowInEasing),
+    animationSpec = tween(durationMillis = durationMs.toInt().coerceAtLeast(320), easing = FastOutSlowInEasing),
     label = "stage_loading_progress"
   )
   LaunchedEffect(drawableRes) {
     targetProgress = 1f
-    delay(durationMs + 220L)
+    delay(durationMs + 80L)
     onComplete()
   }
   val pct = (progress * 100f).toInt().coerceIn(0, 100)

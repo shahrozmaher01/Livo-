@@ -98,10 +98,11 @@ fun LivoGloryCupGameScreen(
   val sfxOn by sound.sfxEnabled.collectAsState()
   val musicOn by sound.musicEnabled.collectAsState()
 
-  var stage by remember { mutableStateOf(GloryCupStage.TROPHY_INTRO) }
+  var stage by remember { mutableStateOf(GloryCupStage.GAME) }
   var showHistory by remember { mutableStateOf(false) }
   var showLeaderboard by remember { mutableStateOf(false) }
   var showHelp by remember { mutableStateOf(false) }
+  var showWinnersPopup by remember { mutableStateOf(false) }
   var selectedChip by remember { mutableLongStateOf(GLORY_CUP_CHIPS.first().amount) }
   var placedBets by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
   var placedTxList by remember { mutableStateOf<List<GloryCupPlacedTx>>(emptyList()) }
@@ -121,6 +122,7 @@ fun LivoGloryCupGameScreen(
     placedBets = emptyMap()
     placedTxList = emptyList()
     settledRoundId = null
+    showWinnersPopup = false
     statusBanner = null
     lastSettlementWon = 0L
     lastSettlementStake = 0L
@@ -177,32 +179,32 @@ fun LivoGloryCupGameScreen(
 
   // Real wallet payout settlement once per completed round
   LaunchedEffect(round.phase, round.roundId, winningTeam?.code) {
-    if (round.phase == ArcadeRoundPhase.RESULT && winningTeam != null &&
-      placedTxList.isNotEmpty() && settledRoundId != round.roundId &&
-      repository != null && userId.isNotBlank()
-    ) {
+    if (round.phase == ArcadeRoundPhase.RESULT && winningTeam != null && settledRoundId != round.roundId) {
       settledRoundId = round.roundId
-      val txs = placedTxList.filter { it.roundId == round.roundId }
       var totalStake = 0L
       var totalWon = 0L
-      txs.forEach { tx ->
-        val stake = tx.stakes.values.sum()
-        val won = (tx.stakes[winningTeam.code] ?: 0L) * gloryCupMultiplier(winningTeam.code)
-        totalStake += stake
-        totalWon += won
-        repository.gameWalletEngine.settleGamePayout(
-          userId = userId,
-          betTxId = tx.txId,
-          gameId = ArcadeGameId.GLORY_CUP.id,
-          roundId = round.roundId,
-          stakeAmount = stake,
-          wonAmount = won,
-          isWin = won > 0L,
-          summary = "Champion: ${winningTeam.name} (X${gloryCupMultiplier(winningTeam.code)})"
-        )
+      if (placedTxList.isNotEmpty() && repository != null && userId.isNotBlank()) {
+        val txs = placedTxList.filter { it.roundId == round.roundId }
+        txs.forEach { tx ->
+          val stake = tx.stakes.values.sum()
+          val won = (tx.stakes[winningTeam.code] ?: 0L) * gloryCupMultiplier(winningTeam.code)
+          totalStake += stake
+          totalWon += won
+          repository.gameWalletEngine.settleGamePayout(
+            userId = userId,
+            betTxId = tx.txId,
+            gameId = ArcadeGameId.GLORY_CUP.id,
+            roundId = round.roundId,
+            stakeAmount = stake,
+            wonAmount = won,
+            isWin = won > 0L,
+            summary = "Champion: ${winningTeam.name} (X${gloryCupMultiplier(winningTeam.code)})"
+          )
+        }
       }
       lastSettlementStake = totalStake
       lastSettlementWon = totalWon
+      showWinnersPopup = true
     }
   }
 
@@ -436,6 +438,27 @@ fun LivoGloryCupGameScreen(
         )
       }
     }
+
+    val cupWinners = remember(round.roundId, leaderboard, currentUser, lastSettlementStake, lastSettlementWon) {
+      buildList {
+        if (lastSettlementWon > 0L && currentUser != null) {
+          add(GameRoundWinnerEntry(1, currentUser.id, currentUser.nickname, currentUser.avatarUrl, lastSettlementStake, lastSettlementWon))
+        }
+        leaderboard.filter { it.userId != currentUser?.id || lastSettlementWon <= 0L }.take(3).forEach { lb ->
+          if (size < 3 && lb.totalPoints > 0L) {
+            add(GameRoundWinnerEntry(size + 1, lb.userId, lb.nickname, lb.avatarUrl, (lb.totalPoints / 2L).coerceAtLeast(selectedChip), lb.totalPoints))
+          }
+        }
+      }.sortedByDescending { it.winAmount }.take(3).mapIndexed { idx, e -> e.copy(rank = idx + 1) }
+    }
+    GameWinnersOverlay(
+      visible = showWinnersPopup && round.phase == ArcadeRoundPhase.RESULT,
+      winners = cupWinners,
+      currentUser = currentUser,
+      myBetAmount = lastSettlementStake,
+      myWinAmount = lastSettlementWon,
+      onDismiss = { showWinnersPopup = false }
+    )
   }
 
   if (showHistory) {
@@ -448,7 +471,7 @@ fun LivoGloryCupGameScreen(
     ArcadeHelpDialog(
       title = config.displayName,
       rules = listOf(
-        "Select a soccer chip (200, 1K, 10K, or 500K) and tap any country flag before the COUNT DOWN ends.",
+        "Select a soccer chip (50K, 100K, 500K, 1M, or 5M) and tap any country flag before the COUNT DOWN ends.",
         "Payout multipliers: Spain & France X4, Brazil & Argentina X6, Portugal & Germany X12, Turkey & Saudi Arabia X40.",
         "Tap Repeat to quickly place your previous round's selections again.",
         "All players inside the same Voice Room share the live Round ID, countdown, jackpot pool, and winning flag.",

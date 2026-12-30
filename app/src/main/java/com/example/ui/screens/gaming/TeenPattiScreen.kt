@@ -74,7 +74,9 @@ import com.example.data.repository.LivoRepository
 import com.example.ui.screens.arcade.CompactCoinBalancePill
 import com.example.ui.screens.arcade.GameGlossyChipCircle
 import com.example.ui.screens.arcade.GameRoundHudButton
+import com.example.ui.screens.arcade.GameRoundWinnerEntry
 import com.example.ui.screens.arcade.GameStageImageSplash
+import com.example.ui.screens.arcade.GameWinnersOverlay
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
@@ -104,10 +106,11 @@ private val TP_GEMS = listOf(
 )
 
 private val TP_CHIPS = listOf(
-  Triple(1_000L, "1K", Color(0xFFD97706)),
-  Triple(5_000L, "5K", Color(0xFF3730A3)),
-  Triple(10_000L, "10K", Color(0xFF9F1239)),
-  Triple(50_000L, "50K", Color(0xFF1F2937))
+  Triple(50_000L, "50K", Color(0xFFD97706)),
+  Triple(100_000L, "100K", Color(0xFF3730A3)),
+  Triple(500_000L, "500K", Color(0xFF9F1239)),
+  Triple(1_000_000L, "1M", Color(0xFF047857)),
+  Triple(5_000_000L, "5M", Color(0xFF1F2937))
 )
 
 /**
@@ -147,11 +150,14 @@ fun TeenPattiScreen(
     }
   }
 
-  var stage by remember { mutableStateOf(TeenPattiStage.SPLASH) }
+  var stage by remember { mutableStateOf(TeenPattiStage.GAME) }
   var roundState by remember { mutableStateOf(TeenPattiRoundState.BETTING) }
   var roundNumber by remember { mutableIntStateOf(1496) }
   var countdownSec by remember { mutableIntStateOf(15) }
   var selectedChip by remember { mutableLongStateOf(TP_CHIPS.first().first) }
+  var showWinnersPopup by remember { mutableStateOf(false) }
+  var lastRoundStake by remember { mutableLongStateOf(0L) }
+  var lastRoundWin by remember { mutableLongStateOf(0L) }
   var placedBets by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
   var txList by remember { mutableStateOf<List<Pair<String, Map<String, Long>>>>(emptyList()) }
   var dealtHands by remember { mutableStateOf<Map<String, List<PlayingCard>>>(emptyMap()) }
@@ -171,6 +177,9 @@ fun TeenPattiScreen(
     handEvals = emptyMap()
     placedBets = emptyMap()
     txList = emptyList()
+    showWinnersPopup = false
+    lastRoundStake = 0L
+    lastRoundWin = 0L
     for (s in 15 downTo 1) {
       countdownSec = s
       delay(1000L)
@@ -192,12 +201,14 @@ fun TeenPattiScreen(
 
     // Settle real wallet transactions atomically (x2.9 payout matching Pick 8)
     val snapshotTx = txList
+    var wonTotal = 0L
+    var stakeTotal = 0L
     if (engine != null && effectiveUserId.isNotBlank() && snapshotTx.isNotEmpty()) {
-      var wonTotal = 0L
       val rId = "TP-$roundNumber"
       snapshotTx.forEach { (txId, slip) ->
         val stake = slip.values.sum()
         val won = ((slip[winnerKey] ?: 0L) * 29L) / 10L
+        stakeTotal += stake
         wonTotal += won
         engine.settleGamePayout(
           userId = effectiveUserId,
@@ -214,6 +225,9 @@ fun TeenPattiScreen(
     } else {
       statusToast = "$winnerKey wins • ${evals[winnerKey]?.label.orEmpty()}"
     }
+    lastRoundStake = stakeTotal
+    lastRoundWin = wonTotal
+    showWinnersPopup = true
 
     delay(4200L)
     roundNumber++
@@ -543,6 +557,21 @@ fun TeenPattiScreen(
             }
           }
         }
+
+        val tpCurrentUser by (repository?.currentUser ?: MutableStateFlow(null)).collectAsStateWithLifecycle()
+        val tpWinners = remember(roundNumber, tpCurrentUser, lastRoundStake, lastRoundWin) {
+          if (lastRoundWin > 0L && tpCurrentUser != null) {
+            listOf(GameRoundWinnerEntry(1, tpCurrentUser!!.id, tpCurrentUser!!.nickname, tpCurrentUser!!.avatarUrl, lastRoundStake, lastRoundWin))
+          } else emptyList()
+        }
+        GameWinnersOverlay(
+          visible = showWinnersPopup && roundState == TeenPattiRoundState.REVEAL,
+          winners = tpWinners,
+          currentUser = tpCurrentUser,
+          myBetAmount = lastRoundStake,
+          myWinAmount = lastRoundWin,
+          onDismiss = { showWinnersPopup = false }
+        )
       }
     }
   }
@@ -578,7 +607,7 @@ fun TeenPattiScreen(
       title = { Text("Teen Patti Rules", color = Color(0xFFFFE082), fontWeight = FontWeight.Bold) },
       text = {
         Text(
-          "Pick a chip (1K–50K) and tap Diamond, Ruby, or Emerald before the timer ends. Each column receives a 3-card Teen Patti hand; the highest hand wins x2.9 from your real MILO coin wallet.",
+          "Pick a chip (50K–5M) and tap Diamond, Ruby, or Emerald before the timer ends. Each column receives a 3-card Teen Patti hand; the highest hand wins x2.9 from your real MILO coin wallet.",
           color = Color.White.copy(alpha = 0.85f),
           fontSize = 13.sp
         )

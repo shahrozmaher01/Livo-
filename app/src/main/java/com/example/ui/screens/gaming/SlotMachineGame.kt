@@ -196,7 +196,7 @@ fun SlotMachineGame(
       // Bet Selector & Spin
       Box(modifier = Modifier.padding(horizontal = 16.dp)) {
         CasinoChipSelector(
-          amounts = listOf(100L, 500L, 1_000L, 2_500L, 5_000L),
+          amounts = listOf(50_000L, 100_000L, 500_000L, 1_000_000L, 5_000_000L),
           selectedAmount = betAmount,
           onSelect = { if (!isSpinning) betAmount = it }
         )

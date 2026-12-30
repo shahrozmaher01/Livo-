@@ -316,7 +316,7 @@ fun BlackjackGame(
       if (phase == BlackjackPhase.BETTING || phase == BlackjackPhase.FINISHED) {
         Box(modifier = Modifier.padding(horizontal = 14.dp)) {
           CasinoChipSelector(
-            amounts = listOf(100L, 500L, 1_000L, 2_500L, 5_000L),
+            amounts = listOf(50_000L, 100_000L, 500_000L, 1_000_000L, 5_000_000L),
             selectedAmount = betAmount,
             onSelect = { betAmount = it }
           )

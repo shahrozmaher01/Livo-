@@ -208,7 +208,7 @@ fun OfficialGiftAdminView(repository: LivoRepository) {
                   OutlinedButton(
                     onClick = { editingGift = gift },
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                    modifier = Modifier.weight(1f).height(34.dp)
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("gift_admin_edit_${gift.id}")
                   ) { Text("Edit", fontSize = 11.sp, color = EnterpriseColors.Sky) }
                   OutlinedButton(
                     onClick = {
@@ -219,7 +219,7 @@ fun OfficialGiftAdminView(repository: LivoRepository) {
                       }
                     },
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                    modifier = Modifier.weight(1f).height(34.dp)
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("gift_admin_toggle_${gift.id}")
                   ) {
                     Text(if (gift.status == "PUBLISHED") "Disable" else "Publish", fontSize = 11.sp, color = EnterpriseColors.GoldBright)
                   }
@@ -231,7 +231,7 @@ fun OfficialGiftAdminView(repository: LivoRepository) {
                       }
                     },
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                    modifier = Modifier.weight(0.8f).height(34.dp)
+                    modifier = Modifier.weight(0.8f).heightIn(min = 48.dp).testTag("gift_admin_delete_${gift.id}")
                   ) { Text("Delete", fontSize = 11.sp, color = EnterpriseColors.Crimson) }
                 }
               }
@@ -782,7 +782,11 @@ private fun GiftEditorDialog(
                 overflow = TextOverflow.Ellipsis
               )
               Text(
-                text = if (pendingVideoUri != null) "Uploads to Firebase Storage on Save" else "Saved in Firebase Storage",
+                text = when {
+                  pendingVideoUri != null -> "Uploads to Firebase Storage on Save"
+                  videoUrl.startsWith("android.resource://", ignoreCase = true) -> "Bundled MP4 (original video & audio preserved)"
+                  else -> "Saved in Firebase Storage"
+                },
                 color = EnterpriseColors.Sky,
                 fontSize = 10.sp
               )
@@ -999,7 +1003,7 @@ private fun GiftEditorDialog(
               section = GiftSection.normalize(section),
               iconEmoji = emoji.ifBlank { "🎁" },
               animationType = animType,
-              animationDurationSec = (durationStr.toIntOrNull() ?: 3).coerceIn(1, 15),
+              animationDurationSec = (durationStr.toIntOrNull() ?: 3).coerceIn(1, 35),
               hasSoundEffect = hasSound,
               animationBase64 = initial?.animationBase64 ?: "",
               animationMimeType = initial?.animationMimeType ?: "",

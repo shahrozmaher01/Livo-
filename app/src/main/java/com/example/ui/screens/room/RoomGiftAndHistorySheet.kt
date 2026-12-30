@@ -6,6 +6,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -28,9 +29,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -74,6 +79,7 @@ fun RoomGiftAndBackpackSheet(
   onOpenWallet: () -> Unit,
   onGiftSentSuccess: (bannerText: String) -> Unit,
   onStartLuckyCombo: ((gift: DynamicGiftEntity, recipientIds: List<String>, recipientLabel: String, qty: Int) -> Unit)? = null,
+  onSendGiftImmediate: ((gift: DynamicGiftEntity, recipientIds: List<String>, recipientLabel: String, qty: Int) -> Unit)? = null,
   onDismiss: () -> Unit
 ) {
   val context = LocalContext.current
@@ -337,15 +343,24 @@ fun RoomGiftAndBackpackSheet(
               ) {
                 items(normalGifts, key = { it.id }) { gift ->
                   val isSelected = selectedGift?.id == gift.id
-                  Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (isSelected) LivoViolet.copy(alpha = 0.28f) else themeState.cardColor,
-                    border = if (isSelected) BorderStroke(1.5.dp, LivoViolet) else BorderStroke(0.5.dp, themeState.borderColor),
-                    modifier = Modifier.clickable { selectedGiftId = gift.id }
+                  Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                      .clip(RoundedCornerShape(12.dp))
+                      .then(
+                        if (isSelected) {
+                          Modifier
+                            .background(LivoViolet.copy(alpha = 0.22f))
+                            .border(1.4.dp, LivoViolet, RoundedCornerShape(12.dp))
+                        } else {
+                          Modifier
+                        }
+                      )
+                      .clickable { selectedGiftId = gift.id }
                   ) {
                     Column(
                       horizontalAlignment = Alignment.CenterHorizontally,
-                      modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
+                      modifier = Modifier.padding(horizontal = 2.dp, vertical = 5.dp)
                     ) {
                       GiftThumbIcon(gift = gift, imageSize = 56.dp, emojiSize = 32.sp)
                       Spacer(modifier = Modifier.height(3.dp))
@@ -364,26 +379,35 @@ fun RoomGiftAndBackpackSheet(
               }
             } else {
               LazyVerticalGrid(
-                columns = GridCells.Fixed(3),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                columns = GridCells.Fixed(4),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.heightIn(min = 160.dp, max = 250.dp)
               ) {
                 items(luckyGifts, key = { it.id }) { lucky ->
                   val isSelected = selectedLuckyGift?.id == lucky.id
                   val rewardDiamonds = if (lucky.receiverDiamondReward >= 0) lucky.receiverDiamondReward else lucky.coinPrice
-                  Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (isSelected) SpeakingGreen.copy(alpha = 0.25f) else themeState.cardColor,
-                    border = if (isSelected) BorderStroke(1.5.dp, SpeakingGreen) else BorderStroke(0.5.dp, themeState.borderColor),
-                    modifier = Modifier.clickable { selectedLuckyGiftId = lucky.id }
+                  Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                      .clip(RoundedCornerShape(12.dp))
+                      .then(
+                        if (isSelected) {
+                          Modifier
+                            .background(SpeakingGreen.copy(alpha = 0.20f))
+                            .border(1.4.dp, SpeakingGreen, RoundedCornerShape(12.dp))
+                        } else {
+                          Modifier
+                        }
+                      )
+                      .clickable { selectedLuckyGiftId = lucky.id }
                   ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp)) {
-                      GiftThumbIcon(gift = lucky, imageSize = 56.dp, emojiSize = 32.sp)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(horizontal = 2.dp, vertical = 5.dp)) {
+                      GiftThumbIcon(gift = lucky, imageSize = 54.dp, emojiSize = 30.sp)
                       Spacer(modifier = Modifier.height(3.dp))
-                      Text(lucky.name, color = primaryText, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                      Text("${lucky.coinPrice} 🪙", color = LivoGold, fontSize = 10.sp)
-                      Text("+${rewardDiamonds} 💎", color = SpeakingGreen, fontSize = 9.sp)
+                      Text(lucky.name, color = primaryText, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                      Text("${String.format("%,d", lucky.coinPrice)} 🪙", color = LivoGold, fontSize = 9.sp)
+                      Text("+${String.format("%,d", rewardDiamonds)} 💎", color = SpeakingGreen, fontSize = 8.5.sp)
                     }
                   }
                 }
@@ -582,6 +606,11 @@ fun RoomGiftAndBackpackSheet(
                 }
                 return@Button
               }
+              if (onSendGiftImmediate != null) {
+                onSendGiftImmediate(g, targetIds, targetLabel, selectedMultiplier)
+                onDismiss()
+                return@Button
+              }
               if (isSending) return@Button
               isSending = true
               scope.launch {
@@ -765,15 +794,24 @@ private fun SectionGiftGrid(
     ) {
       items(gifts, key = { it.id }) { gift ->
         val isSelected = selectedGiftId == gift.id
-        Surface(
-          shape = RoundedCornerShape(12.dp),
-          color = if (isSelected) accentColor.copy(alpha = 0.25f) else cardColor,
-          border = if (isSelected) BorderStroke(1.5.dp, accentColor) else BorderStroke(0.5.dp, borderColor),
-          modifier = Modifier.clickable { onSelect(gift) }
+        Box(
+          contentAlignment = Alignment.Center,
+          modifier = Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .then(
+              if (isSelected) {
+                Modifier
+                  .background(accentColor.copy(alpha = 0.22f))
+                  .border(1.4.dp, accentColor, RoundedCornerShape(12.dp))
+              } else {
+                Modifier
+              }
+            )
+            .clickable { onSelect(gift) }
         ) {
           Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
+            modifier = Modifier.padding(horizontal = 2.dp, vertical = 5.dp)
           ) {
             GiftThumbIcon(gift = gift, imageSize = 56.dp, emojiSize = 32.sp)
             Spacer(modifier = Modifier.height(3.dp))
@@ -850,8 +888,8 @@ fun RoomFullScreenGiftAnimationOverlay(
     }
   }
 
-  val configuredMs = luckyGiftConfig?.animationDurationMs ?: (event.durationSec.coerceIn(1, 20) * 1000L)
-  val displayDurationMs = configuredMs.coerceIn(1000L, 20_000L)
+  val configuredMs = luckyGiftConfig?.animationDurationMs ?: (event.durationSec.coerceIn(1, 35) * 1000L)
+  val displayDurationMs = configuredMs.coerceIn(1000L, 35_000L)
   LaunchedEffect(event.eventId, isVideoAnim, displayDurationMs) {
     if (!isVideoAnim) {
       delay(displayDurationMs)
@@ -870,10 +908,32 @@ fun RoomFullScreenGiftAnimationOverlay(
     label = "gift_emoji_scale"
   )
 
+  var dragOffsetX by remember(event.eventId) { mutableFloatStateOf(0f) }
+
   // Transparent, non-blocking overlay honoring FULL_SCREEN vs HALF_SCREEN mode without cropping.
+  // Supports horizontal swipe-to-dismiss without blocking normal taps.
   Box(
     modifier = Modifier
       .fillMaxSize()
+      .offset { IntOffset(dragOffsetX.roundToInt(), 0) }
+      .pointerInput(event.eventId) {
+        detectHorizontalDragGestures(
+          onHorizontalDrag = { _, dragAmount ->
+            dragOffsetX += dragAmount
+            if (abs(dragOffsetX) > 170f) {
+              dispatchFinishedOnce()
+            }
+          },
+          onDragEnd = {
+            if (abs(dragOffsetX) > 110f) {
+              dispatchFinishedOnce()
+            } else {
+              dragOffsetX = 0f
+            }
+          },
+          onDragCancel = { dragOffsetX = 0f }
+        )
+      }
       .testTag(if (isHalfScreen) "room_gift_halfscreen_overlay" else "room_gift_fullscreen_overlay")
   ) {
     val contentModifier = if (isHalfScreen) {
@@ -907,9 +967,9 @@ fun RoomFullScreenGiftAnimationOverlay(
             mutedByDefault = isMutedExternally,
             showMuteToggle = false,
             showOverlayControls = false,
-            useCoverResize = false,
+            useCoverResize = !isHalfScreen,
             isMutedExternally = isMutedExternally,
-            maxDurationMs = maxOf(displayDurationMs, 15_000L),
+            maxDurationMs = maxOf(displayDurationMs, event.durationSec.coerceIn(1, 35) * 1000L + 1_500L, 15_000L),
             modifier = Modifier.fillMaxSize(),
             onFinished = { dispatchFinishedOnce() }
           )

@@ -67,10 +67,29 @@ data class LuckyBagEvent(
     status == LuckyBagStatus.ACTIVE && endTimeMs > nowMs
 
   fun isOpenReady(nowMs: Long = System.currentTimeMillis()): Boolean =
-    status == LuckyBagStatus.ACTIVE && endTimeMs <= nowMs && participantCount < participantLimit
+    status == LuckyBagStatus.ACTIVE &&
+      nowMs >= endTimeMs &&
+      nowMs < endTimeMs + LuckyBagEngine.OPEN_WINDOW_MS &&
+      participantCount < participantLimit
+
+  fun isExpiredAfterOpenWindow(nowMs: Long = System.currentTimeMillis()): Boolean =
+    nowMs >= endTimeMs + LuckyBagEngine.OPEN_WINDOW_MS
 
   fun isVisibleInRoom(nowMs: Long = System.currentTimeMillis()): Boolean =
-    status == LuckyBagStatus.ACTIVE && (endTimeMs > nowMs || participantCount < participantLimit)
+    status == LuckyBagStatus.ACTIVE &&
+      nowMs < endTimeMs + LuckyBagEngine.OPEN_WINDOW_MS &&
+      participantCount < participantLimit
+
+  fun openWindowRemainingSec(nowMs: Long = System.currentTimeMillis()): Int {
+    if (nowMs < endTimeMs) return 0
+    val leftMs = (endTimeMs + LuckyBagEngine.OPEN_WINDOW_MS - nowMs).coerceAtLeast(0L)
+    return ((leftMs + 999L) / 1000L).toInt()
+  }
+
+  fun unclaimedAmount(): Long {
+    val claimed = participants.values.sumOf { it.rewardAmount }
+    return (totalAmount - claimed).coerceAtLeast(0L)
+  }
 
   fun hasUserJoined(userId: String): Boolean =
     userId.isNotBlank() && participants.containsKey(userId)
@@ -95,6 +114,7 @@ class LuckyBagEngine(
     val PRESET_DURATIONS_SEC = listOf(0, 15, 30, 60, 120, 180, 300)
     val PRESET_PARTICIPANTS = listOf(5, 10, 20, 50)
     const val MIN_AMOUNT_COINS = 100_000L
+    const val OPEN_WINDOW_MS = 5_000L
     private val bagMutex = Mutex()
   }
 
@@ -168,6 +188,50 @@ class LuckyBagEngine(
   fun pruneExpiredEvents() {
     val now = System.currentTimeMillis()
     _activeEvents.value = _allEvents.value.filter { it.isVisibleInRoom(now) }
+  }
+
+  /**
+   * Automatically removes Lucky Bags whose 5-second post-countdown OPEN window has elapsed
+   * and credits any unclaimed leftover coins into Official Panel -> Coin Profit (idempotent).
+   */
+  suspend fun expireAndSettleUnclaimedBags(
+    coinEconomy: CoinEconomyEngine
+  ) = withContext(Dispatchers.IO) {
+    bagMutex.withLock {
+      val now = System.currentTimeMillis()
+      val toExpire = _allEvents.value.filter {
+        it.status == LuckyBagStatus.ACTIVE && it.isExpiredAfterOpenWindow(now)
+      }
+      if (toExpire.isEmpty()) {
+        _activeEvents.value = _allEvents.value.filter { it.isVisibleInRoom(now) }
+        return@withContext
+      }
+      val updatedList = mutableListOf<LuckyBagEvent>()
+      toExpire.forEach { ev ->
+        val claimed = ev.participants.values.sumOf { it.rewardAmount }
+        val unclaimed = (ev.totalAmount - claimed).coerceAtLeast(0L)
+        if (unclaimed > 0L) {
+          val senderUser = database.userDao().getUserById(ev.senderUid)
+          coinEconomy.recordUnclaimedLuckyBagProfit(
+            eventId = ev.eventId,
+            senderUserId = ev.senderUid,
+            senderLivoId = senderUser?.livoId ?: 0L,
+            senderName = senderUser?.nickname?.ifBlank { ev.senderName } ?: ev.senderName,
+            eventTitle = ev.eventTitle,
+            totalAmount = ev.totalAmount,
+            claimedAmount = claimed,
+            unclaimedAmount = unclaimed,
+            timestamp = now
+          )
+        }
+        val expired = ev.copy(status = LuckyBagStatus.EXPIRED)
+        updatedList.add(expired)
+        pushStatusToFirestore(ev.eventId, LuckyBagStatus.EXPIRED)
+      }
+      if (updatedList.isNotEmpty()) {
+        mergeEvents(updatedList)
+      }
+    }
   }
 
   fun activeEventsForRoom(roomId: String): List<LuckyBagEvent> {
@@ -291,6 +355,9 @@ class LuckyBagEngine(
       val now = System.currentTimeMillis()
       if (current.endTimeMs > now) {
         return@withContext Result.failure(IllegalStateException("Please wait until the countdown reaches 0s."))
+      }
+      if (current.isExpiredAfterOpenWindow(now)) {
+        return@withContext Result.failure(IllegalStateException("This Lucky Bag expired after 5 seconds."))
       }
       val existingEntry = current.participants[user.id]
       if (existingEntry != null) {

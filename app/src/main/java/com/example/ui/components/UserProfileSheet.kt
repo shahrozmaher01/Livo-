@@ -167,12 +167,16 @@ fun UserProfileSheet(
   val mutualFriends by repository.observeMutualFriends().collectAsState(initial = emptyList())
   var isMutualFriend by remember(user.id) { mutableStateOf(false) }
 
-  LaunchedEffect(user.id, mutualFriends, isFollowing) {
-    isFollowing = repository.isFollowing(user.id)
-    isMutualFriend = mutualFriends.any { it.id == user.id } || repository.isMutualFriend(user.id)
+  val targetUniqueVisitors by repository.observeUniqueVisitorsCount(targetUser.id).collectAsState(initial = 0)
+
+  LaunchedEffect(user.id) {
     if (currentUser?.id != user.id) {
       repository.recordProfileVisit(user.id)
     }
+  }
+  LaunchedEffect(user.id, mutualFriends, isFollowing) {
+    isFollowing = repository.isFollowing(user.id)
+    isMutualFriend = mutualFriends.any { it.id == user.id } || repository.isMutualFriend(user.id)
   }
 
   val isMe = currentUser?.id == user.id
@@ -190,20 +194,8 @@ fun UserProfileSheet(
   val targetRoom by remember(targetUser.id) {
     repository.observeMyRoom(targetUser.id)
   }.collectAsState(initial = null)
-  val allGiftTxs by repository.observeAllGiftTransactions().collectAsState(initial = emptyList())
-  val giftWallItems = remember(allGiftTxs, targetUser.id) {
-    val catalogEmojiById = repository.giftCatalog.associate { it.id to it.iconEmoji }
-    allGiftTxs
-      .filter { it.receiverId == targetUser.id && it.status.equals("COMPLETED", true) && it.count > 0 }
-      .groupBy { it.giftId.ifBlank { it.giftName } }
-      .map { (_, txs) ->
-        val first = txs.first()
-        val emoji = catalogEmojiById[first.giftId].orEmpty().ifBlank { "🎁" }
-        Triple(first.giftName.ifBlank { "Gift" }, emoji, txs.sumOf { it.count })
-      }
-      .sortedByDescending { it.third }
-  }
-  var selectedProfileTab by remember(targetUser.id) { mutableIntStateOf(0) } // 0 = Information, 1 = Moments
+  var selectedProfileTab by remember(targetUser.id) { mutableIntStateOf(0) } // 0 = Information, 1 = Milo
+  var selectedMiloPost by remember(targetUser.id) { mutableStateOf<com.example.data.model.ReelEntity?>(null) }
   var showMoreActionsSheet by remember { mutableStateOf(false) }
 
   val wallpaperUrl = remember(targetRoom, targetUser) {
@@ -298,30 +290,33 @@ fun UserProfileSheet(
             Box(
               contentAlignment = Alignment.Center,
               modifier = Modifier
-                .size(84.dp)
+                .size(102.dp)
                 .then(
                   if (hasStory) {
-                    Modifier
-                      .clip(RoundedCornerShape(18.dp))
-                      .border(2.dp, Brush.sweepGradient(listOf(LivoGold, LivoRose, LivoGold)), RoundedCornerShape(18.dp))
-                      .clickable { showTargetStoryViewer = true }
+                    Modifier.clickable { showTargetStoryViewer = true }
                   } else {
                     Modifier
-                      .clip(RoundedCornerShape(18.dp))
-                      .border(1.5.dp, Color(0x55FFFFFF), RoundedCornerShape(18.dp))
                   }
                 )
             ) {
+              if (hasStory) {
+                Box(
+                  modifier = Modifier
+                    .size(80.dp)
+                    .clip(CircleShape)
+                    .border(2.dp, Brush.sweepGradient(listOf(LivoGold, LivoRose, LivoGold)), CircleShape)
+                )
+              }
               UserAvatar(
                 photoUrl = targetUser.photoBase64.ifBlank { targetUser.avatarUrl },
                 frameUrl = targetUser.activeFrameUrl,
                 equippedFrameId = targetUser.equippedFrameId,
-                size = 76.dp,
-                frameScale = 1.38f,
+                size = 74.dp,
+                frameScale = 1.42f,
                 modifier = Modifier.testTag("profile_sheet_avatar")
               )
             }
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
               Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
@@ -415,24 +410,25 @@ fun UserProfileSheet(
               Text("${targetUser.followingCount}", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
               Text("Following", color = Color(0xFF9C9CAD), fontSize = 11.5.sp)
             }
+            val displayVisitorsCount = if (targetUniqueVisitors > 0) targetUniqueVisitors else targetUser.visitorsCount
             Column(
               horizontalAlignment = Alignment.CenterHorizontally,
               modifier = Modifier.weight(1f)
             ) {
-              Text("${targetUser.visitorsCount}", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
+              Text("$displayVisitorsCount", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
               Text("Visitors", color = Color(0xFF9C9CAD), fontSize = 11.5.sp)
             }
           }
 
           Spacer(modifier = Modifier.height(10.dp))
 
-          // Video 3: Information | Moments Tabs
+          // Information | Milo Tabs
           Row(
             horizontalArrangement = Arrangement.spacedBy(22.dp),
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.fillMaxWidth()
           ) {
-            listOf("Information", "Moments").forEachIndexed { idx, label ->
+            listOf("Information", "Milo").forEachIndexed { idx, label ->
               val selected = selectedProfileTab == idx
               Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -572,128 +568,37 @@ fun UserProfileSheet(
               Spacer(modifier = Modifier.height(14.dp))
             }
 
-            // CP Card (Video 3 royal purple & gold banner with target DP + heart + partner/Nobody)
+            // Agency Card (dynamic color scheme scaled by agency level)
+            targetAgency?.let { agency ->
+              Text("Agency", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+              Spacer(modifier = Modifier.height(8.dp))
+              AgencyProfileBannerCard(agency = agency)
+              Spacer(modifier = Modifier.height(14.dp))
+            }
+
+            // CP Card: Level 1 / Level 2 / Level 3 artwork when coupled, exact Nobody banner when single
             val activeRel = targetCouple?.takeIf { it.status.equals("ACTIVE", true) }
-            val partnerName = when {
-              activeRel == null -> cpPartner?.partnerName ?: "Nobody"
-              activeRel.partnerOneId == targetUser.id -> activeRel.partnerTwoName
-              else -> activeRel.partnerOneName
-            }
-            val partnerAvatar = when {
-              activeRel == null -> ""
-              activeRel.partnerOneId == targetUser.id -> activeRel.partnerTwoAvatar
-              else -> activeRel.partnerOneAvatar
-            }
             Text("CP", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
             Spacer(modifier = Modifier.height(8.dp))
-            Surface(
-              shape = RoundedCornerShape(16.dp),
-              color = Color.Transparent,
-              border = BorderStroke(1.2.dp, Color(0xAAFFD54F)),
-              modifier = Modifier
-                .fillMaxWidth()
-                .height(112.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(
-                  Brush.horizontalGradient(
-                    listOf(Color(0xFF4C1D95), Color(0xFF6D28D9), Color(0xFF3B0764))
-                  )
-                )
-            ) {
-              Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)
-              ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                  UserAvatar(
-                    photoUrl = targetUser.photoBase64.ifBlank { targetUser.avatarUrl },
-                    size = 54.dp
-                  )
-                  Spacer(modifier = Modifier.height(4.dp))
-                  Text(targetUser.nickname, color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                Icon(
-                  imageVector = Icons.Default.Favorite,
-                  contentDescription = "CP",
-                  tint = Color(0xFFFF4D6D),
-                  modifier = Modifier.size(34.dp)
-                )
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                  if (partnerAvatar.isNotBlank()) {
-                    UserAvatar(photoUrl = partnerAvatar, size = 54.dp)
-                  } else {
-                    Box(
-                      contentAlignment = Alignment.Center,
-                      modifier = Modifier
-                        .size(54.dp)
-                        .clip(CircleShape)
-                        .background(Color(0x44FFFFFF))
-                        .border(1.2.dp, Color(0x88FFFFFF), CircleShape)
-                    ) {
-                      Icon(Icons.Default.Person, contentDescription = null, tint = Color(0xCCFFFFFF), modifier = Modifier.size(30.dp))
-                    }
-                  }
-                  Spacer(modifier = Modifier.height(4.dp))
-                  Text(partnerName, color = Color(0xFFE9D5FF), fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-              }
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            // Gift Wall (Video 3 4-column grid with xCount)
-            Text("Gift Wall", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-            Spacer(modifier = Modifier.height(8.dp))
-            if (giftWallItems.isEmpty()) {
-              Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = cardBg,
-                border = BorderStroke(0.6.dp, subtleBorder),
-                modifier = Modifier.fillMaxWidth()
-              ) {
-                Text(
-                  text = "No gifts received yet.",
-                  color = Color(0xFF9C9CAD),
-                  fontSize = 12.sp,
-                  textAlign = TextAlign.Center,
-                  modifier = Modifier.padding(18.dp)
-                )
-              }
+            if (activeRel != null) {
+              FullCpRelationshipCard(
+                relationship = activeRel,
+                levelDesign = cpLevelDesign,
+                customHeart = targetCpHeart,
+                compact = true,
+                currentUserId = targetUser.id,
+                currentUserName = targetUser.nickname,
+                currentUserAvatar = targetUser.photoBase64.ifBlank { targetUser.avatarUrl }
+              )
             } else {
-              Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                giftWallItems.chunked(4).forEach { rowItems ->
-                  Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
-                  ) {
-                    rowItems.forEach { (gName, gEmoji, gCount) ->
-                      Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = cardBg,
-                        border = BorderStroke(0.6.dp, subtleBorder),
-                        modifier = Modifier.weight(1f)
-                      ) {
-                        Column(
-                          horizontalAlignment = Alignment.CenterHorizontally,
-                          modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp)
-                        ) {
-                          Text(gEmoji, fontSize = 26.sp)
-                          Spacer(modifier = Modifier.height(4.dp))
-                          Text("x$gCount", color = Color(0xFFE5E5F0), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                          Text(gName, color = Color(0xFF9C9CAD), fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                      }
-                    }
-                    repeat(4 - rowItems.size) {
-                      Spacer(modifier = Modifier.weight(1f))
-                    }
-                  }
-                }
-              }
+              CpNobodyBannerCard(
+                userName = targetUser.nickname,
+                userAvatar = targetUser.photoBase64.ifBlank { targetUser.avatarUrl },
+                userFrameUrl = targetUser.activeFrameUrl
+              )
             }
           } else {
-            // Moments Tab
+            // Milo Tab (user's Milo videos)
             if (targetLivoPosts.isEmpty()) {
               Surface(
                 shape = RoundedCornerShape(14.dp),
@@ -702,7 +607,7 @@ fun UserProfileSheet(
                 modifier = Modifier.fillMaxWidth()
               ) {
                 Text(
-                  text = "No moments posted yet.",
+                  text = "No Milo videos posted yet.",
                   color = Color(0xFF9C9CAD),
                   fontSize = 12.5.sp,
                   textAlign = TextAlign.Center,
@@ -720,13 +625,37 @@ fun UserProfileSheet(
                           .aspectRatio(0.76f)
                           .clip(RoundedCornerShape(10.dp))
                           .background(cardBg)
+                          .clickable { selectedMiloPost = post }
+                          .testTag("profile_milo_video_${post.id}")
                       ) {
                         LivoMediaThumbnailImage(
                           thumbnailUrl = post.thumbnailUrl.ifBlank { post.videoUri },
                           fallbackDrawableName = post.coverDrawableName,
-                          contentDescription = post.caption,
+                          contentDescription = post.caption.ifBlank { "Milo video" },
                           modifier = Modifier.fillMaxSize()
                         )
+                        Box(
+                          modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .fillMaxWidth()
+                            .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xBB000000))))
+                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                        ) {
+                          Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Icon(
+                              imageVector = Icons.Default.PlayArrow,
+                              contentDescription = null,
+                              tint = Color.White,
+                              modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                              text = if (post.viewsCount > 0) "${post.viewsCount}" else "Milo",
+                              color = Color.White,
+                              fontSize = 10.sp,
+                              fontWeight = FontWeight.Bold
+                            )
+                          }
+                        }
                       }
                     }
                     repeat(3 - rowPosts.size) {
@@ -897,27 +826,9 @@ fun UserProfileSheet(
       Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().padding(20.dp)) {
         Text(targetUser.nickname, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
         OutlinedButton(
-          onClick = { showMoreActionsSheet = false; showGiftModal = true },
-          modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-        ) { Text("Send Gift", color = Color(0xFFFDE047), fontWeight = FontWeight.Bold) }
-        OutlinedButton(
           onClick = { showMoreActionsSheet = false; showCpRequestDialog = true },
           modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
         ) { Text("Send CP Request", color = Color(0xFFFFB4C8), fontWeight = FontWeight.Bold) }
-        OutlinedButton(
-          onClick = {
-            showMoreActionsSheet = false
-            coroutineScope.launch {
-              val res = repository.coupleAndMentions.recordMention(
-                roomId = activeRoom?.id.orEmpty(),
-                targetUser = targetUser,
-                messagePreview = "@${targetUser.nickname} was mentioned by ${currentUser?.nickname ?: "User"}"
-              )
-              Toast.makeText(context, res.fold({ "Mentioned @${targetUser.nickname}" }, { it.message ?: "Cannot mention" }), Toast.LENGTH_SHORT).show()
-            }
-          },
-          modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-        ) { Text("@Mention", color = LivoCyanLight, fontWeight = FontWeight.Bold) }
         if (activeRoom != null && canInviteToSeat && onInviteToSeat != null) {
           OutlinedButton(
             onClick = { showMoreActionsSheet = false; onInviteToSeat() },
@@ -1077,6 +988,106 @@ fun UserProfileSheet(
       repository = repository,
       onDismiss = { showTargetStoryViewer = false }
     )
+  }
+
+  selectedMiloPost?.let { post ->
+    Dialog(
+      onDismissRequest = { selectedMiloPost = null },
+      properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+      Box(
+        modifier = Modifier
+          .fillMaxSize()
+          .background(Color.Black)
+          .testTag("profile_milo_video_viewer")
+      ) {
+        if (post.videoUri.isNotBlank() && post.mediaType.equals("VIDEO", ignoreCase = true)) {
+          Media3VideoOverlay(
+            videoSourceUrl = post.videoUri,
+            cacheKey = "milo_profile_${post.id}",
+            mutedByDefault = false,
+            showMuteToggle = true,
+            showOverlayControls = true,
+            useCoverResize = false,
+            maxDurationMs = 120_000L,
+            modifier = Modifier.fillMaxSize(),
+            onFinished = { selectedMiloPost = null }
+          )
+        } else {
+          LivoMediaThumbnailImage(
+            thumbnailUrl = post.thumbnailUrl.ifBlank { post.videoUri },
+            fallbackDrawableName = post.coverDrawableName,
+            contentDescription = post.caption.ifBlank { "Milo video" },
+            modifier = Modifier.fillMaxSize()
+          )
+        }
+
+        // Top close bar
+        Row(
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+          modifier = Modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .align(Alignment.TopCenter)
+        ) {
+          Surface(
+            shape = RoundedCornerShape(999.dp),
+            color = Color(0x99000000)
+          ) {
+            Text(
+              text = "MILO • ${post.creatorName}",
+              color = Color.White,
+              fontSize = 12.sp,
+              fontWeight = FontWeight.Bold,
+              modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+            )
+          }
+          IconButton(
+            onClick = { selectedMiloPost = null },
+            modifier = Modifier
+              .size(48.dp)
+              .clip(CircleShape)
+              .background(Color(0x99000000))
+              .testTag("profile_milo_video_close")
+          ) {
+            Icon(Icons.Default.Close, contentDescription = "Close video", tint = Color.White)
+          }
+        }
+
+        // Bottom caption overlay
+        if (post.caption.isNotBlank() || post.musicTitle.isNotBlank()) {
+          Column(
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier
+              .fillMaxWidth()
+              .align(Alignment.BottomStart)
+              .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000))))
+              .navigationBarsPadding()
+              .padding(horizontal = 16.dp, vertical = 18.dp)
+          ) {
+            if (post.caption.isNotBlank()) {
+              Text(
+                text = post.caption,
+                color = Color.White,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis
+              )
+            }
+            if (post.musicTitle.isNotBlank()) {
+              Text(
+                text = "♪ ${post.musicTitle}",
+                color = Color(0xFFE9D5FF),
+                fontSize = 11.5.sp
+              )
+            }
+          }
+        }
+      }
+    }
   }
 
   activeSocialListType?.let { listType ->

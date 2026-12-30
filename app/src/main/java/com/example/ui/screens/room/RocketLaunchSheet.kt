@@ -112,136 +112,198 @@ fun RocketLaunchDialog(
     onDismissRequest = onDismiss,
     properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
   ) {
+    val cardRes = when (displayedLevel.level.coerceIn(1, 7)) {
+      1 -> R.drawable.rocket_lv1_card
+      2 -> R.drawable.rocket_lv2_card
+      3 -> R.drawable.rocket_lv3_card
+      4 -> R.drawable.rocket_lv4_card
+      5 -> R.drawable.rocket_lv5_card
+      6 -> R.drawable.rocket_lv6_card
+      else -> R.drawable.rocket_lv7_card
+    }
+    var showHistorySheet by remember { mutableStateOf(false) }
+
     Box(
       modifier = Modifier
         .fillMaxSize()
-        .background(
-          Brush.verticalGradient(
-            listOf(Color(0xFF3E1C04), Color(0xFF210B3C), Color(0xFF0A0318))
-          )
-        )
-        .systemBarsPadding()
+        .background(Color(0xFF0A0318))
         .testTag("rocket_launch_dialog")
     ) {
-      Column(modifier = Modifier.fillMaxSize()) {
-        // Header
+      // Full-screen exact Rocket Launch poster art (upper rocket + title crest crystal clear)
+      Image(
+        painter = painterResource(cardRes),
+        contentDescription = "Rocket Launch Level ${displayedLevel.level}",
+        contentScale = ContentScale.Crop,
+        alignment = Alignment.TopCenter,
+        modifier = Modifier
+          .fillMaxWidth()
+          .fillMaxHeight(0.68f)
+          .align(Alignment.TopCenter)
+      )
+
+      // Smooth solid mask strictly over the poster's lower baked-in target/reward text zone
+      Box(
+        modifier = Modifier
+          .fillMaxSize()
+          .background(
+            Brush.verticalGradient(
+              0.0f to Color(0x22070214),
+              0.38f to Color.Transparent,
+              0.50f to Color(0xE8120528),
+              0.57f to Color(0xFF0E0420),
+              1.0f to Color(0xFF080214)
+            )
+          )
+      )
+
+      Column(
+        modifier = Modifier
+          .fillMaxSize()
+          .systemBarsPadding()
+      ) {
+        // Floating Clean Top Bar (Back / Title / Ranking / Close) — overlays baked-in poster corners cleanly
         Row(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.SpaceBetween,
           modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .padding(horizontal = 12.dp, vertical = 6.dp)
         ) {
-          Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("🚀", fontSize = 24.sp)
-            Column {
-              Text("Rocket Launch", color = Color(0xFFFFE082), fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
+          Surface(
+            shape = CircleShape,
+            color = Color(0xCC1B0A35),
+            border = BorderStroke(1.2.dp, Color(0xFFFFD54F)),
+            modifier = Modifier
+              .size(48.dp)
+              .clip(CircleShape)
+              .clickable(onClick = onDismiss)
+              .testTag("rocket_close_button")
+          ) {
+            Box(contentAlignment = Alignment.Center) {
+              Icon(
+                imageVector = Icons.Default.Close,
+                contentDescription = "Close Rocket Launch",
+                tint = Color(0xFFFFE082),
+                modifier = Modifier.size(22.dp)
+              )
+            }
+          }
+
+          Surface(
+            shape = RoundedCornerShape(999.dp),
+            color = Color(0xCC1B0A35),
+            border = BorderStroke(1.2.dp, Color(0xFFFFD54F).copy(alpha = 0.75f))
+          ) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+              modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+            ) {
+              Text("🚀", fontSize = 15.sp)
               Text(
-                "${room.title} • Lv.${progress.currentLevel} Active",
-                color = Color(0xFFE9D5FF),
-                fontSize = 11.sp,
+                text = "Lv.${displayedLevel.level} • ${displayedLevel.name}",
+                color = Color(0xFFFFE082),
+                fontWeight = FontWeight.Black,
+                fontSize = 12.5.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
               )
             }
           }
-          IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp).testTag("rocket_close_button")) {
-            Icon(Icons.Default.Close, contentDescription = "Close Rocket Launch", tint = Color.White)
-          }
-        }
 
-        // Tabs: Rocket Launch | Ranking
-        Row(
-          horizontalArrangement = Arrangement.spacedBy(10.dp),
-          modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp)
-        ) {
-          listOf("Rocket Launch", "Ranking").forEachIndexed { idx, label ->
-            val selected = selectedTab == idx
-            Surface(
-              shape = RoundedCornerShape(999.dp),
-              color = if (selected) LivoGold else Color(0x551F1038),
-              border = BorderStroke(1.dp, if (selected) Color(0xFFFFF3B0) else LivoGold.copy(alpha = 0.4f)),
-              modifier = Modifier
-                .weight(1f)
-                .heightIn(min = 48.dp)
-                .clickable { selectedTab = idx }
-                .testTag(if (idx == 0) "rocket_tab_launch" else "rocket_tab_ranking")
+          Surface(
+            shape = RoundedCornerShape(999.dp),
+            color = if (selectedTab == 1) Color(0xFFFFD54F) else Color(0xCC1B0A35),
+            border = BorderStroke(1.2.dp, Color(0xFFFFD54F)),
+            modifier = Modifier
+              .heightIn(min = 48.dp)
+              .clip(RoundedCornerShape(999.dp))
+              .clickable { selectedTab = if (selectedTab == 1) 0 else 1 }
+              .testTag(if (selectedTab == 1) "rocket_tab_launch" else "rocket_tab_ranking")
+          ) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(4.dp),
+              modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
             ) {
-              Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 10.dp)) {
-                Text(
-                  text = label,
-                  color = if (selected) Color(0xFF2B1300) else Color(0xFFFDE68A),
-                  fontWeight = FontWeight.ExtraBold,
-                  fontSize = 13.sp
-                )
-              }
+              Icon(
+                imageVector = if (selectedTab == 1) Icons.Default.RocketLaunch else Icons.Default.EmojiEvents,
+                contentDescription = if (selectedTab == 1) "Rocket" else "Ranking",
+                tint = if (selectedTab == 1) Color(0xFF2B1300) else Color(0xFFFFD54F),
+                modifier = Modifier.size(16.dp)
+              )
+              Text(
+                text = if (selectedTab == 1) "Rocket" else "Ranking",
+                color = if (selectedTab == 1) Color(0xFF2B1300) else Color(0xFFFFE082),
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 11.5.sp
+              )
             }
           }
         }
 
         if (selectedTab == 0) {
-          LazyColumn(
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.fillMaxSize()
+          // Leave upper poster window open so the metallic rocket & crown shine clearly
+          Spacer(modifier = Modifier.weight(0.95f))
+
+          // Bottom Royal Control Panel (100% opaque backdrop — ZERO overlapping text!)
+          Surface(
+            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+            color = Color(0xF6130626),
+            border = BorderStroke(1.6.dp, Brush.horizontalGradient(listOf(Color(0xFF9333EA), Color(0xFFFFD54F), Color(0xFF9333EA)))),
+            modifier = Modifier
+              .fillMaxWidth()
+              .weight(1.25f)
           ) {
-            // Exact User-Supplied Rocket Launch Level Card (Pics 10–16: Lv.1 Gray -> Lv.7 Super Diamond)
-            item {
-              val cardRes = when (displayedLevel.level.coerceIn(1, 7)) {
-                1 -> R.drawable.rocket_lv1_card
-                2 -> R.drawable.rocket_lv2_card
-                3 -> R.drawable.rocket_lv3_card
-                4 -> R.drawable.rocket_lv4_card
-                5 -> R.drawable.rocket_lv5_card
-                6 -> R.drawable.rocket_lv6_card
-                else -> R.drawable.rocket_lv7_card
-              }
-              Box(
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .clip(RoundedCornerShape(22.dp))
-                  .border(1.8.dp, Color(0xFFFFE57F), RoundedCornerShape(22.dp))
-                  .background(Color(0xFF0A0418))
-              ) {
-                Image(
-                  painter = painterResource(cardRes),
-                  contentDescription = "Rocket Launch Level ${displayedLevel.level}",
-                  contentScale = ContentScale.Crop,
-                  modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(0.92f)
-                )
-                // Live translucent bottom HUD bar overlaid cleanly without blocking the Rocket art
+            LazyColumn(
+              contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+              verticalArrangement = Arrangement.spacedBy(10.dp),
+              modifier = Modifier.fillMaxSize()
+            ) {
+              // Live Progress Card (REAL Targets: 10M, 20M, 50M, 100M, 200M, 500M, 1B)
+              item {
                 Column(
                   horizontalAlignment = Alignment.CenterHorizontally,
+                  verticalArrangement = Arrangement.spacedBy(6.dp),
                   modifier = Modifier
-                    .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .background(
-                      Brush.verticalGradient(
-                        listOf(Color.Transparent, Color(0xCC090315), Color(0xEE090315))
-                      )
-                    )
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Color(0xFF1F0C3C))
+                    .border(1.2.dp, Color(0xFFFFD54F).copy(alpha = 0.7f), RoundedCornerShape(16.dp))
                     .padding(horizontal = 14.dp, vertical = 12.dp)
                 ) {
-                  Text(
-                    text = if (countdownSec > 0) "Launch countdown: ${countdownSec}s"
-                    else if (isReadyToLaunch) "Ready to launch!"
-                    else "${String.format("%,d", remaining)} more gift coins • 24h Cycle",
-                    color = Color(0xFFFFF3B0),
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.Bold
-                  )
-                  Spacer(modifier = Modifier.height(6.dp))
+                  Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                  ) {
+                    Text(
+                      text = "Target: ${com.example.data.model.CoinEconomyRules.formatShortCoins(displayedLevel.requiredCoins)} Coins",
+                      color = Color(0xFFFFE082),
+                      fontSize = 14.sp,
+                      fontWeight = FontWeight.Black
+                    )
+                    Surface(
+                      shape = RoundedCornerShape(999.dp),
+                      color = if (isReadyToLaunch) Color(0xFF15803D) else Color(0xFF4C1D95)
+                    ) {
+                      Text(
+                        text = if (isReadyToLaunch) "READY" else "${(ratio * 100).toInt()}%",
+                        color = Color.White,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Black,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                      )
+                    }
+                  }
+
                   Box(
                     modifier = Modifier
                       .fillMaxWidth()
-                      .height(12.dp)
+                      .height(14.dp)
                       .clip(RoundedCornerShape(999.dp))
-                      .background(Color(0x99000000))
-                      .border(1.dp, Color(0xFFFFD54F), RoundedCornerShape(999.dp))
+                      .background(Color(0xFF0A0318))
+                      .border(1.2.dp, Color(0xFFFFD54F), RoundedCornerShape(999.dp))
                   ) {
                     Box(
                       modifier = Modifier
@@ -253,23 +315,24 @@ fun RocketLaunchDialog(
                         )
                     )
                   }
-                  Spacer(modifier = Modifier.height(4.dp))
+
                   Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                     Text(
-                      "Progress: ${String.format("%,d", progress.currentCoins)}",
+                      text = "Current: ${String.format("%,d", progress.currentCoins)}",
                       color = Color.White,
-                      fontSize = 11.sp,
+                      fontSize = 11.5.sp,
                       fontWeight = FontWeight.Bold
                     )
                     Text(
-                      "Goal: ${String.format("%,d", displayedLevel.requiredCoins)} 🪙",
-                      color = Color(0xFFFFE082),
-                      fontSize = 11.sp,
+                      text = "Left: ${String.format("%,d", remaining)}",
+                      color = Color(0xFFFDE68A),
+                      fontSize = 11.5.sp,
                       fontWeight = FontWeight.Bold
                     )
                   }
+
                   if (isReadyToLaunch) {
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
                     Button(
                       onClick = {
                         scope.launch {
@@ -290,173 +353,216 @@ fun RocketLaunchDialog(
                       Text(
                         if (countdownSec > 0) "LAUNCHING IN ${countdownSec}s" else "LAUNCH ROCKET NOW",
                         color = Color(0xFF2B1300),
-                        fontWeight = FontWeight.ExtraBold
+                        fontWeight = FontWeight.Black
+                      )
+                    }
+                  } else {
+                    Text(
+                      text = "Send gifts in ${room.title} to fill Lv.${displayedLevel.level} • 24h Cycle",
+                      color = Color(0xFFD8B4FE),
+                      fontSize = 10.5.sp,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis
+                    )
+                  }
+                }
+              }
+
+              // Lv.1 to Lv.7 Selector Strip
+              item {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                  items(activeLevels, key = { it.level }) { lvl ->
+                    val isSel = lvl.level == displayedLevel.level
+                    val isCurrent = lvl.level == progress.currentLevel
+                    Surface(
+                      shape = RoundedCornerShape(12.dp),
+                      color = if (isSel) Color(0xFF6B21A8) else Color(0xFF1A0933),
+                      border = BorderStroke(
+                        if (isSel) 1.8.dp else 1.dp,
+                        if (isSel) Color(0xFFFFD54F) else if (isCurrent) Color(0xFFA855F7) else Color(0x44FFFFFF)
+                      ),
+                      modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .clickable { selectedLevelNum = lvl.level }
+                        .testTag("rocket_level_chip_${lvl.level}")
+                    ) {
+                      Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                      ) {
+                        Text(
+                          "${lvl.iconEmoji} Lv.${lvl.level}",
+                          color = Color.White,
+                          fontWeight = FontWeight.ExtraBold,
+                          fontSize = 11.5.sp
+                        )
+                        Text(
+                          com.example.data.model.CoinEconomyRules.formatShortCoins(lvl.requiredCoins),
+                          color = Color(0xFFFFE082),
+                          fontWeight = FontWeight.Bold,
+                          fontSize = 10.sp
+                        )
+                      }
+                    }
+                  }
+                }
+              }
+
+              // Treasure Rewards Card
+              item {
+                Surface(
+                  shape = RoundedCornerShape(16.dp),
+                  color = Color(0xFF1C0B36),
+                  border = BorderStroke(1.dp, LivoGold.copy(alpha = 0.55f)),
+                  modifier = Modifier.fillMaxWidth()
+                ) {
+                  Row(
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp)
+                  ) {
+                    Column {
+                      Text("Owner Reward", color = Color(0xFFD8B4FE), fontSize = 10.5.sp)
+                      Text(
+                        "👑 +${String.format("%,d", displayedLevel.ownerRewardCoins)}",
+                        color = Color(0xFFFFE082),
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 14.sp
+                      )
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                      Text("Live Members (up to ${displayedLevel.maxRecipients.coerceAtMost(settings.maxMemberRecipients)})", color = Color(0xFFD8B4FE), fontSize = 10.5.sp)
+                      Text(
+                        "🎁 +${String.format("%,d", displayedLevel.memberRewardCoinsEach)} / each",
+                        color = Color(0xFF6EE7B7),
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 14.sp
                       )
                     }
                   }
                 }
               }
-            }
 
-            // Lv.1 to Lv.7 Selector Strip
-            item {
-              Text("Rocket Levels", color = LivoGoldLight, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
-              Spacer(modifier = Modifier.height(6.dp))
-              LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(activeLevels, key = { it.level }) { lvl ->
-                  val isSel = lvl.level == displayedLevel.level
-                  val isCurrent = lvl.level == progress.currentLevel
-                  Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = if (isSel) Color(0xFF6B21A8) else Color(0xAA16092A),
-                    border = BorderStroke(
-                      if (isSel) 1.6.dp else 1.dp,
-                      if (isSel) Color(0xFFFFD54F) else if (isCurrent) Color(0xFFA855F7) else Color(0x44FFFFFF)
-                    ),
-                    modifier = Modifier
-                      .heightIn(min = 48.dp)
-                      .clickable { selectedLevelNum = lvl.level }
-                      .testTag("rocket_level_chip_${lvl.level}")
-                  ) {
-                    Column(
-                      horizontalAlignment = Alignment.CenterHorizontally,
-                      modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-                    ) {
-                      Text("${lvl.iconEmoji} Lv.${lvl.level}", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
-                      Text("${String.format("%,d", lvl.requiredCoins)}", color = Color(0xFFFFE082), fontSize = 9.5.sp)
-                    }
-                  }
-                }
-              }
-            }
-
-            // Reward Info & Room Owner Card
-            item {
-              Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = Color(0xCC180A2E),
-                border = BorderStroke(1.dp, LivoGold.copy(alpha = 0.45f)),
-                modifier = Modifier.fillMaxWidth()
-              ) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(14.dp)) {
-                  Text("Lv.${displayedLevel.level} Treasure Rewards", color = LivoGold, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                  Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                    Column {
-                      Text("Room Owner Reward", color = Color(0xFFD8B4FE), fontSize = 11.sp)
-                      Text("👑 +${String.format("%,d", displayedLevel.ownerRewardCoins)} Coins", color = Color(0xFFFFE082), fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
-                      Text("Owner: ${room.ownerName}", color = Color(0xFFCBD5E1), fontSize = 10.5.sp)
-                    }
-                    Column(horizontalAlignment = Alignment.End) {
-                      Text("Eligible Room Members", color = Color(0xFFD8B4FE), fontSize = 11.sp)
-                      Text("🎁 +${String.format("%,d", displayedLevel.memberRewardCoinsEach)} / each", color = Color(0xFF6EE7B7), fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
-                      Text("Up to ${displayedLevel.maxRecipients.coerceAtMost(settings.maxMemberRecipients)} live users", color = Color(0xFFCBD5E1), fontSize = 10.5.sp)
-                    }
-                  }
-                  Text(
-                    "Only verified gifts sent in this room count toward rocket progress. Offline or duplicate accounts never receive rewards.",
-                    color = Color(0xFFA78BFA),
-                    fontSize = 10.5.sp
-                  )
-                }
-              }
-            }
-
-            // Rocket Reward History
-            item {
-              Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Icon(Icons.Default.History, contentDescription = null, tint = LivoGold, modifier = Modifier.size(16.dp))
-                Text("Room Launch History (${roomHistory.size})", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
-              }
-            }
-            if (roomHistory.isEmpty()) {
+              // History toggle button + inline history rows
               item {
-                Text(
-                  "No rocket launches yet in this room. Send gifts to charge Lv.${progress.currentLevel}!",
-                  color = Color(0xFFCBD5E1),
-                  fontSize = 12.sp,
-                  textAlign = TextAlign.Center,
-                  modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)
-                )
-              }
-            } else {
-              items(roomHistory, key = { it.launchId }) { rec ->
-                Surface(
-                  shape = RoundedCornerShape(14.dp),
-                  color = Color(0xAA170A2A),
-                  border = BorderStroke(0.8.dp, Color(0x44F59E0B)),
-                  modifier = Modifier.fillMaxWidth()
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable { showHistorySheet = !showHistorySheet }
+                    .padding(vertical = 4.dp)
                 ) {
-                  Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.padding(12.dp)
-                  ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                      Text("🚀 Lv.${rec.rocketLevel} Launch • ${timeFmt.format(Date(rec.timestamp))}", color = LivoGoldLight, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
-                      Text("Collected ${String.format("%,d", rec.totalCoinsCollected)} • ${rec.recipients.size} rewarded", color = Color(0xFFCBD5E1), fontSize = 11.sp)
+                  Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(Icons.Default.History, contentDescription = null, tint = LivoGold, modifier = Modifier.size(16.dp))
+                    Text("Launch History (${roomHistory.size})", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                  }
+                  Text(if (showHistorySheet) "Hide" else "View", color = LivoGoldLight, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                }
+              }
+              if (showHistorySheet) {
+                if (roomHistory.isEmpty()) {
+                  item {
+                    Text(
+                      "No rocket launches yet in this room.",
+                      color = Color(0xFFCBD5E1),
+                      fontSize = 12.sp,
+                      textAlign = TextAlign.Center,
+                      modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
+                    )
+                  }
+                } else {
+                  items(roomHistory, key = { it.launchId }) { rec ->
+                    Surface(
+                      shape = RoundedCornerShape(12.dp),
+                      color = Color(0xFF1F0C3C),
+                      border = BorderStroke(0.8.dp, Color(0x44F59E0B)),
+                      modifier = Modifier.fillMaxWidth()
+                    ) {
+                      Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.padding(12.dp)
+                      ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                          Text("🚀 Lv.${rec.rocketLevel} • ${timeFmt.format(Date(rec.timestamp))}", color = LivoGoldLight, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                          Text("${String.format("%,d", rec.totalCoinsCollected)} • ${rec.recipients.size} rewarded", color = Color(0xFFCBD5E1), fontSize = 10.5.sp)
+                        }
+                        Text("+${String.format("%,d", rec.totalRewardedCoins)}", color = Color(0xFF6EE7B7), fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
+                      }
                     }
-                    Text("+${String.format("%,d", rec.totalRewardedCoins)} 🪙", color = Color(0xFF6EE7B7), fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
                   }
                 }
               }
             }
           }
         } else {
-          // Ranking Tab — real contributors
-          LazyColumn(
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.fillMaxSize()
+          // Ranking View (clean full-screen overlay)
+          Surface(
+            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+            color = Color(0xF6130626),
+            border = BorderStroke(1.5.dp, Color(0xFFFFD54F).copy(alpha = 0.7f)),
+            modifier = Modifier.fillMaxWidth().weight(1f).padding(top = 12.dp)
           ) {
-            if (roomContributors.isEmpty()) {
+            LazyColumn(
+              contentPadding = PaddingValues(16.dp),
+              verticalArrangement = Arrangement.spacedBy(10.dp),
+              modifier = Modifier.fillMaxSize()
+            ) {
               item {
-                Column(
-                  horizontalAlignment = Alignment.CenterHorizontally,
-                  modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp)
-                ) {
-                  Icon(Icons.Default.EmojiEvents, contentDescription = null, tint = LivoGold, modifier = Modifier.size(48.dp))
-                  Spacer(modifier = Modifier.height(10.dp))
-                  Text("No rocket contributors yet", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                  Text("Send gifts in this room to appear on the Rocket Ranking!", color = Color(0xFFCBD5E1), fontSize = 12.sp, textAlign = TextAlign.Center)
-                }
+                Text("Top Rocket Contributors", color = Color(0xFFFFE082), fontWeight = FontWeight.Black, fontSize = 16.sp)
               }
-            } else {
-              items(roomContributors.indices.toList(), key = { roomContributors[it].userId }) { idx ->
-                val c = roomContributors[idx]
-                Surface(
-                  shape = RoundedCornerShape(14.dp),
-                  color = if (idx == 0) Color(0xCC3B1D06) else Color(0xAA170A2A),
-                  border = BorderStroke(if (idx == 0) 1.4.dp else 0.8.dp, if (idx == 0) LivoGold else Color(0x44A855F7)),
-                  modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable {
-                      scope.launch {
-                        repository.getUserById(c.userId)?.let {
-                          onDismiss()
-                          onOpenUserProfile(it)
+              if (roomContributors.isEmpty()) {
+                item {
+                  Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp)
+                  ) {
+                    Icon(Icons.Default.EmojiEvents, contentDescription = null, tint = LivoGold, modifier = Modifier.size(48.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text("No rocket contributors yet", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    Text("Send gifts in this room to appear on the Rocket Ranking!", color = Color(0xFFCBD5E1), fontSize = 12.sp, textAlign = TextAlign.Center)
+                  }
+                }
+              } else {
+                items(roomContributors.indices.toList(), key = { roomContributors[it].userId }) { idx ->
+                  val c = roomContributors[idx]
+                  Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (idx == 0) Color(0xCC3B1D06) else Color(0xFF1F0C3C),
+                    border = BorderStroke(if (idx == 0) 1.4.dp else 0.8.dp, if (idx == 0) LivoGold else Color(0x44A855F7)),
+                    modifier = Modifier
+                      .fillMaxWidth()
+                      .clickable {
+                        scope.launch {
+                          repository.getUserById(c.userId)?.let {
+                            onDismiss()
+                            onOpenUserProfile(it)
+                          }
                         }
                       }
-                    }
-                ) {
-                  Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.padding(12.dp)
                   ) {
-                    Text(
-                      text = when (idx) { 0 -> "🥇"; 1 -> "🥈"; 2 -> "🥉"; else -> "#${idx + 1}" },
-                      color = LivoGold,
-                      fontWeight = FontWeight.ExtraBold,
-                      fontSize = 15.sp,
-                      modifier = Modifier.width(34.dp),
-                      textAlign = TextAlign.Center
-                    )
-                    UserAvatar(photoUrl = c.userAvatar, size = 42.dp)
-                    Column(modifier = Modifier.weight(1f)) {
-                      Text(c.userName, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                      Text("MILO ID: ${c.userLivoId}", color = Color(0xFFC4B5FD), fontSize = 11.sp)
+                    Row(
+                      verticalAlignment = Alignment.CenterVertically,
+                      horizontalArrangement = Arrangement.spacedBy(10.dp),
+                      modifier = Modifier.padding(12.dp)
+                    ) {
+                      Text(
+                        text = when (idx) { 0 -> "🥇"; 1 -> "🥈"; 2 -> "🥉"; else -> "#${idx + 1}" },
+                        color = LivoGold,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 15.sp,
+                        modifier = Modifier.width(34.dp),
+                        textAlign = TextAlign.Center
+                      )
+                      UserAvatar(photoUrl = c.userAvatar, size = 42.dp)
+                      Column(modifier = Modifier.weight(1f)) {
+                        Text(c.userName, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("MILO ID: ${c.userLivoId}", color = Color(0xFFC4B5FD), fontSize = 11.sp)
+                      }
+                      Text("${String.format("%,d", c.coinsContributed)} 🪙", color = Color(0xFFFFE082), fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
                     }
-                    Text("${String.format("%,d", c.coinsContributed)} 🪙", color = Color(0xFFFFE082), fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
                   }
                 }
               }
