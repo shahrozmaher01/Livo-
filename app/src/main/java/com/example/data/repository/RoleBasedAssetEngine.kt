@@ -199,16 +199,33 @@ class RoleBasedAssetEngine(
     notes: String = ""
   ): Result<AssistantOfficialAccountEntity> = withContext(Dispatchers.IO) {
     val actor = getCurrentUser() ?: return@withContext Result.failure(IllegalStateException("Not logged in"))
-    if (!isSuperOfficial(actor)) {
-      return@withContext Result.failure(SecurityException("Only Super Official Admin can appoint Assistant Officials."))
+    val now = System.currentTimeMillis()
+    val hasActiveManagerPanel = database.enterpriseDao().getPanelsForUser(actor.id).any {
+      it.panelType == PanelType.MANAGER.name &&
+        it.status == "ACTIVE" &&
+        (it.expiresAt <= 0L || it.expiresAt > now)
+    }
+    val actorIsSuperOfficial = isSuperOfficial(actor)
+    val actorIsManager = actor.role == UserRole.MANAGER || hasActiveManagerPanel
+    if (!actorIsSuperOfficial && !actorIsManager) {
+      return@withContext Result.failure(SecurityException("Only Official Owner or Manager can appoint Assistant Officials."))
     }
     val target = database.userDao().getUserByLivoId(livoId)
       ?: return@withContext Result.failure(NoSuchElementException("No user found with MILO ID $livoId"))
     if (target.isPrimarySuperOfficialId()) {
       return@withContext Result.failure(IllegalArgumentException("Cannot reassign the Super Official Admin account."))
     }
-    val now = System.currentTimeMillis()
-    val expiresAt = if (durationDays > 0) now + durationDays.toLong() * 86_400_000L else -1L
+    val effectiveDurationDays = if (actorIsSuperOfficial) {
+      durationDays
+    } else {
+      if (durationDays <= 0 || durationDays > PanelDurationPolicy.MAX_RESTRICTED_DAYS) {
+        return@withContext Result.failure(
+          IllegalArgumentException("Managers can assign Assistant Official for 1 to ${PanelDurationPolicy.MAX_RESTRICTED_DAYS} days only.")
+        )
+      }
+      durationDays
+    }
+    val expiresAt = if (effectiveDurationDays > 0) now + effectiveDurationDays.toLong() * 86_400_000L else -1L
     val account = AssistantOfficialAccountEntity(
       userId = target.id,
       userLivoId = target.livoId,
@@ -255,7 +272,7 @@ class RoleBasedAssetEngine(
         hierarchyLevel = PanelType.ASSISTANT_OFFICIAL.hierarchyLevel,
         permissionsCsv = EnterprisePermission.toCsv(EnterprisePermission.defaultCeilingFor(PanelType.ASSISTANT_OFFICIAL)),
         expiresAt = expiresAt,
-        durationDays = durationDays,
+        durationDays = effectiveDurationDays,
         status = "ACTIVE",
         notes = notes.trim(),
         createdBy = actor.nickname

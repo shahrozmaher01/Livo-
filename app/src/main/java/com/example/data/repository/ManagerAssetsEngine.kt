@@ -307,48 +307,23 @@ class ManagerAssetsEngine(
           durationDays = s.durationDays
         )
       }
-      base + cardItems + screenItems
+      (base + cardItems + screenItems).filterNot { it.id in DEMO_STORE_ITEM_IDS }
     }
   }
 
+  private val DEMO_STORE_ITEM_IDS = setOf(
+    "frm_aurora_crown", "frm_royal_gold", "frm_neon_cyber",
+    "eff_galaxy_arrival", "eff_golden_chariot", "eff_phoenix_wings", "eff_cyber_pulse",
+    "bbl_midnight_velvet", "bbl_golden_star", "bbl_rose_silk",
+    "wave_neon_pulse", "wave_royal_gold", "wave_aurora_eq",
+    "bdg_founder_star", "bdg_voice_champ", "bdg_vip_diamond",
+    "pcard_royal_violet", "pcard_crimson_gold",
+    "flt_cosmic_ribbons", "flt_golden_confetti"
+  )
+
   suspend fun ensureSeeded() = withContext(Dispatchers.IO) {
-    val existingFrames = dao.observeAllFrames().firstOrNull().orEmpty()
-    if (existingFrames.isEmpty()) {
-      listOf(
-        CustomFrameEntity("frm_aurora_crown", "Aurora Crown", "Shimmering cosmic halo", "VIP", "", "", "image/png", false, 0L, true, false, 0, -1, true, 1),
-        CustomFrameEntity("frm_royal_gold", "Royal Sovereign", "Official gold filigree border", "ROYAL", "", "", "image/png", false, 800L, false, false, 0, 30, true, 2),
-        CustomFrameEntity("frm_neon_cyber", "Cyber Neon Ring", "Electric cyan neon ring", "GENERAL", "", "", "image/png", false, 400L, false, false, 0, 15, true, 3)
-      ).forEach { dao.upsertFrame(it) }
-    }
-    if (dao.observeAllEntryEffects().firstOrNull().isNullOrEmpty()) {
-      listOf(
-        EntryEffectEntity("eff_galaxy_arrival", "Galaxy Arrival", "Luminous violet nebula entrance swirl", "", "STAR_PORTAL", 0xFF8B5CF6, 0xFF22D3EE, 4, 1200L, false, true, 1),
-        EntryEffectEntity("eff_golden_chariot", "Golden Chariot", "Royal gold crest spotlight on room join", "", "ROYAL_ARRIVAL", 0xFFF59E0B, 0xFFFDE047, 5, 3500L, false, true, 2),
-        EntryEffectEntity("eff_phoenix_wings", "Phoenix Wings", "Fiery crimson-gold wing reveal", "", "PHOENIX_FLAME", 0xFFEF4444, 0xFFF97316, 5, 5000L, false, true, 3),
-        EntryEffectEntity("eff_cyber_pulse", "Cyber Neon Pulse", "Electric cyan holographic ring entrance", "", "NEON_STREAK", 0xFF06B6D4, 0xFF3B82F6, 4, 900L, false, true, 4)
-      ).forEach { dao.upsertEntryEffect(it) }
-    }
-    if (dao.observeAllBubbles().firstOrNull().isNullOrEmpty()) {
-      listOf(
-        ChatBubbleEntity("bbl_midnight_velvet", "Midnight Velvet", "Default deep violet bubble", "", "", "image/png", false, 0xCC1B1F3B, 0xFF8B5CF6, 0xFFFFFFFF, 0L, true, false, -1, true, 1),
-        ChatBubbleEntity("bbl_golden_star", "Golden Starlight", "Warm golden trim bubble", "", "", "image/png", false, 0xCC2C1E0B, 0xFFF59E0B, 0xFFFEF3C7, 300L, false, false, 30, true, 2),
-        ChatBubbleEntity("bbl_rose_silk", "Rose Velvet", "Romantic pink chat bubble", "", "", "image/png", false, 0xCC341127, 0xFFF43F5E, 0xFFFFE4E6, 250L, false, false, 30, true, 3)
-      ).forEach { dao.upsertBubble(it) }
-    }
-    if (dao.observeAllSoundWaves().firstOrNull().isNullOrEmpty()) {
-      listOf(
-        SoundWaveEntity("wave_neon_pulse", "Neon Pulse", "Emerald & cyan acoustic halo", "", "NEON_PULSE", 0xFF10B981, 0xFF22D3EE, 0L, true, -1, true, 1),
-        SoundWaveEntity("wave_royal_gold", "Golden Ripple", "Royal double gold audio ring", "", "RIPPLE_GOLD", 0xFFF59E0B, 0xFFFDE047, 500L, false, 30, true, 2),
-        SoundWaveEntity("wave_aurora_eq", "Aurora Equalizer", "Animated violet-cyan equalizer aura", "", "AURORA_RING", 0xFF8B5CF6, 0xFFEC4899, 600L, false, 30, true, 3)
-      ).forEach { dao.upsertSoundWave(it) }
-    }
-    if (dao.observeAllBadges().firstOrNull().isNullOrEmpty()) {
-      listOf(
-        CustomBadgeEntity("bdg_founder_star", "Founder's Crest", "MILO founding star medal", "", "🌟", 5, "LEGENDARY", "ROYAL", 0L, true, -1, true, 1),
-        CustomBadgeEntity("bdg_voice_champ", "Voice Champion", "Top active room speaker", "", "🎙️", 3, "EPIC", "PREMIUM", 450L, false, 30, true, 2),
-        CustomBadgeEntity("bdg_vip_diamond", "Diamond Patron", "Elite VIP collector badge", "", "💎", 4, "ROYAL", "VIP", 1000L, false, 30, true, 3)
-      ).forEach { dao.upsertBadge(it) }
-    }
+    // Store items (frames, entry effects, bubbles, sound waves, badges, profile cards,
+    // floating screens) are strictly managed from the Official Panel — zero pre-seeded demos.
     if (dao.observeAllGameModules().firstOrNull().isNullOrEmpty()) {
       listOf(
         GameModuleEntity("gm_ludo", "Ludo Arena", "4-player classic race board", "BOARD", "", "", "🎲", "LUDO_ARENA", "", 0L, 300L, 1, 4, true, true, 1),
@@ -358,19 +333,6 @@ class ManagerAssetsEngine(
         GameModuleEntity("gm_lucky_dice", "Royal Dice Roll", "Multi-seat lucky dice duel", "MULTIPLAYER", "", "", "🎯", "LUCKY_DICE", "", 0L, 250L, 1, 8, false, true, 5),
         GameModuleEntity("gm_trivia", "MILO Trivia Rush", "Live room quiz challenge", "ROOM", "", "", "🧠", "QUIZ_DUEL", "", 0L, 220L, 1, 8, false, true, 6)
       ).forEach { dao.upsertGameModule(it) }
-    }
-    // Custom emojis are strictly managed from the Official Panel (no built-in auto-seeded emojis).
-    if (dao.observeAllProfileCards().firstOrNull().isNullOrEmpty()) {
-      listOf(
-        ProfileCardEntity("pcard_royal_violet", "Royal Aurora Card", "Luminous violet-gold profile overlay", "", 0xFF4C1D95, 0xFFEC4899, 0xFFF59E0B, 0xFFFFFFFF, true, 500L, false, false, 0, 30, true, 1),
-        ProfileCardEntity("pcard_crimson_gold", "Imperial Ember Card", "Luxury amber & rose gold card border", "", 0xFF7F1D1D, 0xFFD97706, 0xFFFACC15, 0xFFFFFFFF, true, 800L, false, true, 2, 30, true, 2)
-      ).forEach { dao.upsertProfileCard(it) }
-    }
-    if (dao.observeAllFloatingScreens().firstOrNull().isNullOrEmpty()) {
-      listOf(
-        FloatingScreenEntity("flt_cosmic_ribbons", "Cosmic Silk Banner", "Animated sparkle ribbon across voice room", "", "", "SPARKLE_STREAM", 0xFF8B5CF6, 0xFF22D3EE, 4, 900L, false, false, 0, 30, true, 1),
-        FloatingScreenEntity("flt_golden_confetti", "Imperial Gold Float", "Golden confetti celebration banner", "", "", "GOLDEN_RAIN", 0xFFF59E0B, 0xFFFDE047, 5, 1400L, false, true, 3, 30, true, 2)
-      ).forEach { dao.upsertFloatingScreen(it) }
     }
     if (dao.getAdminBadgeConfig() == null) {
       dao.upsertAdminBadgeConfig(AdminBadgeConfigEntity())

@@ -123,7 +123,8 @@ enum class OfficialControlModule(val number: Int, val title: String, val subtitl
   SYSTEM_MONITORING(20, "System Monitoring", "Live health, rooms, sync & backups"),
   EFFECT_MANAGEMENT(21, "Effect Management", "Gift/Entry effects, VIP 0–7 & Audio Library"),
   COIN_PROFIT(22, "Coin Profit", "10%/30%/100% revenue, refunds & history"),
-  OFFICIAL_REWARDS(23, "Rewards", "Send free Coins, VIP & cosmetics")
+  OFFICIAL_REWARDS(23, "Rewards", "Send free Coins, VIP & cosmetics"),
+  REGION_CONTROL(24, "Region Control", "Search users, reassign locked region/country & audit log")
 }
 
 // ============================================================================

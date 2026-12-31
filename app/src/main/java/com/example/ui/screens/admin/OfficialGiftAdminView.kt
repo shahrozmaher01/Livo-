@@ -62,6 +62,7 @@ fun OfficialGiftAdminView(repository: LivoRepository) {
   var sectionFilter by remember { mutableStateOf("ALL") }
   var editingGift by remember { mutableStateOf<DynamicGiftEntity?>(null) }
   var showCreateDialog by remember { mutableStateOf(false) }
+  var isGridView by remember { mutableStateOf(true) }
 
   Column(modifier = Modifier.fillMaxSize()) {
     ScrollableTabRow(
@@ -105,6 +106,16 @@ fun OfficialGiftAdminView(repository: LivoRepository) {
                 singleLine = true,
                 modifier = Modifier.weight(1f).testTag("gift_admin_search_input")
               )
+              IconButton(
+                onClick = { isGridView = !isGridView },
+                modifier = Modifier.size(48.dp).testTag("gift_admin_view_toggle")
+              ) {
+                Icon(
+                  imageVector = if (isGridView) Icons.Default.ViewList else Icons.Default.GridView,
+                  contentDescription = if (isGridView) "Switch to List View" else "Switch to 4x4 Grid View",
+                  tint = EnterpriseColors.GoldBright
+                )
+              }
               Button(
                 onClick = { showCreateDialog = true },
                 colors = ButtonDefaults.buttonColors(containerColor = EnterpriseColors.GoldPrimary, contentColor = Color.Black),
@@ -147,12 +158,85 @@ fun OfficialGiftAdminView(repository: LivoRepository) {
               }
             }
           }
-          items(filtered, key = { it.id }) { gift ->
-            val stColor = when (gift.status) {
-              "PUBLISHED" -> EnterpriseColors.Emerald
-              "DRAFT" -> EnterpriseColors.GoldBright
-              else -> EnterpriseColors.Crimson
+          if (isGridView) {
+            items(filtered.chunked(4), key = { row -> "gift_grid_row_${row.first().id}" }) { rowGifts ->
+              Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+              ) {
+                rowGifts.forEach { gift ->
+                  val stColor = when (gift.status) {
+                    "PUBLISHED" -> EnterpriseColors.Emerald
+                    "DRAFT" -> EnterpriseColors.GoldBright
+                    else -> EnterpriseColors.Crimson
+                  }
+                  Card(
+                    shape = RoundedCornerShape(10.dp),
+                    colors = CardDefaults.cardColors(containerColor = EnterpriseColors.SurfaceCard),
+                    border = BorderStroke(0.8.dp, stColor.copy(alpha = 0.5f)),
+                    onClick = { editingGift = gift },
+                    modifier = Modifier
+                      .weight(1f)
+                      .testTag("gift_admin_grid_edit_${gift.id}")
+                  ) {
+                    Column(
+                      horizontalAlignment = Alignment.CenterHorizontally,
+                      modifier = Modifier.fillMaxWidth().padding(6.dp),
+                      verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                      Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                          .fillMaxWidth()
+                          .aspectRatio(1f)
+                          .clip(RoundedCornerShape(8.dp))
+                          .background(Color(0x22FFFFFF))
+                      ) {
+                        if (gift.iconUrl.isNotBlank()) {
+                          AnimatedCosmeticImage(
+                            mediaUrl = gift.iconUrl,
+                            contentDescription = gift.name,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize().padding(4.dp)
+                          )
+                        } else {
+                          Text(gift.iconEmoji.ifBlank { "🎁" }, fontSize = 26.sp)
+                        }
+                      }
+                      Text(
+                        gift.name,
+                        color = EnterpriseColors.TextMain,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 10.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                      )
+                      Text(
+                        "🪙 ${formatCompactNumber(gift.coinPrice)}",
+                        color = EnterpriseColors.GoldBright,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
+                      )
+                      Text(
+                        "Tap Edit",
+                        color = EnterpriseColors.Sky,
+                        fontSize = 8.5.sp,
+                        fontWeight = FontWeight.Bold
+                      )
+                    }
+                  }
+                }
+                repeat(4 - rowGifts.size) { Spacer(modifier = Modifier.weight(1f)) }
+              }
             }
+          } else {
+            items(filtered, key = { it.id }) { gift ->
+              val stColor = when (gift.status) {
+                "PUBLISHED" -> EnterpriseColors.Emerald
+                "DRAFT" -> EnterpriseColors.GoldBright
+                else -> EnterpriseColors.Crimson
+              }
             val secKey = GiftSection.normalize(gift.section)
             val secLabel = GiftSection.shortLabel(secKey)
             val secColor = when (secKey) {
@@ -236,6 +320,7 @@ fun OfficialGiftAdminView(repository: LivoRepository) {
                 }
               }
             }
+          }
           }
         }
       }

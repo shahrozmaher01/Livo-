@@ -23,7 +23,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.compose.rememberNavController
 import com.example.data.model.UserThemePreferencesEntity
+import com.example.data.update.PlayInAppUpdateManager
 import com.example.ui.components.LivoBrandLogo
+import com.example.ui.components.PlayUpdateHost
 import com.example.ui.localization.LivoLanguageRegistry
 import com.example.ui.localization.LivoStrings
 import com.example.ui.localization.LocalLivoStrings
@@ -98,16 +100,22 @@ class MainActivity : ComponentActivity() {
   }
 
   private var deepLinkRoomNumber by mutableStateOf<Long?>(null)
+  private lateinit var playUpdateManager: PlayInAppUpdateManager
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     configureAppCheck(this, intent)
     enableEdgeToEdge()
     deepLinkRoomNumber = extractDeepLinkRoomNumber(intent)
+    playUpdateManager = PlayInAppUpdateManager(this).also {
+      it.startObserving()
+      it.checkForUpdates(force = true)
+    }
     val app = application as LivoApplication
     val repository = app.repository
 
     setContent {
+      val playUpdateState by playUpdateManager.uiState.collectAsState()
       val currentUser by repository.currentUser.collectAsState()
       val themeUid = currentUser?.id ?: "__guest__"
       val themePrefs by repository.themeAndLanguage
@@ -133,7 +141,7 @@ class MainActivity : ComponentActivity() {
           LocalLivoStrings provides activeStrings,
           LocalLayoutDirection provides activeStrings.layoutDirection
         ) {
-          var isSplashDone by remember {
+          var isSplashDone by rememberSaveable {
             mutableStateOf(hasShownColdSplash || repository.currentRoom.value != null)
           }
 
@@ -147,27 +155,42 @@ class MainActivity : ComponentActivity() {
             }
           }
 
-          LivoThemedBackgroundContainer(modifier = Modifier.fillMaxSize()) {
-            AnimatedContent(
-              targetState = isSplashDone,
-              transitionSpec = { fadeIn(tween(260)) togetherWith fadeOut(tween(200)) },
-              label = "splash_transition"
-            ) { showApp ->
-              if (!showApp) {
-                SplashScreenView()
-              } else {
-                val navController = rememberNavController()
-                LivoNavGraph(
-                  navController = navController,
-                  repository = repository,
-                  deepLinkRoomNumber = deepLinkRoomNumber,
-                  onClearDeepLink = { deepLinkRoomNumber = null }
-                )
+          Box(modifier = Modifier.fillMaxSize()) {
+            LivoThemedBackgroundContainer(modifier = Modifier.fillMaxSize()) {
+              AnimatedContent(
+                targetState = isSplashDone,
+                transitionSpec = { fadeIn(tween(260)) togetherWith fadeOut(tween(200)) },
+                label = "splash_transition"
+              ) { showApp ->
+                if (!showApp) {
+                  SplashScreenView()
+                } else {
+                  val navController = rememberNavController()
+                  LivoNavGraph(
+                    navController = navController,
+                    repository = repository,
+                    deepLinkRoomNumber = deepLinkRoomNumber,
+                    onClearDeepLink = { deepLinkRoomNumber = null }
+                  )
+                }
               }
             }
+            PlayUpdateHost(
+              uiState = playUpdateState,
+              onUpdateNow = { playUpdateManager.onUpdateNowClicked() },
+              onLater = { playUpdateManager.dismissOptionalUpdate() },
+              onRestartToInstall = { playUpdateManager.completeDownloadedUpdate() }
+            )
           }
         }
       }
+    }
+  }
+
+  override fun onResume() {
+    super.onResume()
+    if (::playUpdateManager.isInitialized) {
+      playUpdateManager.checkForUpdates(force = false)
     }
   }
 
@@ -180,6 +203,9 @@ class MainActivity : ComponentActivity() {
   }
 
   override fun onDestroy() {
+    if (::playUpdateManager.isInitialized) {
+      playUpdateManager.stopObserving()
+    }
     if (isFinishing && !isChangingConfigurations) {
       val repo = (application as? LivoApplication)?.repository
       repo?.leaveCurrentRoomOnTaskRemoved()

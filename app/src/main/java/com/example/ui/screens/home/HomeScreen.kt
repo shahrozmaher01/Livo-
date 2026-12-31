@@ -64,6 +64,7 @@ fun HomeScreen(
   onOpenReels: () -> Unit = {},
   onOpenVipCenter: () -> Unit = {},
   onOpenCpDetails: () -> Unit = {},
+  onOpenRegionCenter: () -> Unit = {},
   onOpenGreedyCat: () -> Unit = {},
   onOpenGamesHub: () -> Unit = {},
   onOpenUserProfile: (UserEntity) -> Unit = {}
@@ -98,10 +99,23 @@ fun HomeScreen(
 
   var showCreateRoomDialog by remember { mutableStateOf(false) }
   var selectedBannerDetails by remember { mutableStateOf<HomeBannerEntity?>(null) }
+  var selectedRegionCode by remember { mutableStateOf("") }
+  var selectedCountryCode by remember { mutableStateOf("") }
 
-  val filteredRooms = remember(activeRooms) {
-    activeRooms.filter {
-      it.isActive && it.status.equals("ACTIVE", ignoreCase = true) && it.listenersCount >= 1
+  val filteredRooms = remember(activeRooms, ownerById, selectedRegionCode, selectedCountryCode) {
+    activeRooms.filter { room ->
+      val isLive = room.isActive && room.status.equals("ACTIVE", ignoreCase = true) && room.listenersCount >= 1
+      if (!isLive) return@filter false
+      val owner = ownerById[room.ownerId]
+      val effCountry = room.countryCode.ifBlank { owner?.countryCode.orEmpty() }
+      val effRegion = room.regionCode.ifBlank {
+        owner?.regionCode?.ifBlank {
+          com.example.data.model.RegionCountryCatalog.regionForCountry(effCountry)?.code.orEmpty()
+        }.orEmpty()
+      }
+      val matchesRegion = selectedRegionCode.isBlank() || effRegion.equals(selectedRegionCode, ignoreCase = true)
+      val matchesCountry = selectedCountryCode.isBlank() || effCountry.equals(selectedCountryCode, ignoreCase = true)
+      matchesRegion && matchesCountry
     }
   }
 
@@ -432,6 +446,17 @@ fun HomeScreen(
             }
           }
         }
+      }
+
+      item {
+        com.example.ui.screens.region.RegionFilterChipBar(
+          selectedRegionCode = selectedRegionCode,
+          selectedCountryCode = selectedCountryCode,
+          onSelectRegion = { selectedRegionCode = it },
+          onSelectCountry = { selectedCountryCode = it },
+          onOpenRegionCenter = onOpenRegionCenter,
+          modifier = Modifier.padding(top = 4.dp, bottom = 6.dp)
+        )
       }
 
       if (!roomsInitialized) {

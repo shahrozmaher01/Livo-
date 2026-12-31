@@ -145,9 +145,13 @@ internal fun allowedSubordinatePanelTypesFor(panel: EnterprisePanelEntity): List
     PanelType.SUPER_COIN_RESELLER
   )
   return PanelType.values().filter {
-    it.hierarchyLevel > panel.hierarchyLevel &&
-      (panelType != PanelType.MANAGER && panelType != PanelType.SUPER_ADMIN &&
-        panelType != PanelType.BD && panelType != PanelType.BD_LEADER || it !in excludedForNonOfficial)
+    val managerCanGrantAssistant =
+      panelType == PanelType.MANAGER && it == PanelType.ASSISTANT_OFFICIAL
+    managerCanGrantAssistant || (
+      it.hierarchyLevel > panel.hierarchyLevel &&
+        (panelType != PanelType.MANAGER && panelType != PanelType.SUPER_ADMIN &&
+          panelType != PanelType.BD && panelType != PanelType.BD_LEADER || it !in excludedForNonOfficial)
+      )
   }
 }
 
@@ -236,6 +240,7 @@ fun EnterpriseHubScreen(
   val panelConfigs by repository.observeAllPanelConfigs().collectAsState(initial = emptyList())
   val panelTemplates by repository.observeAllPanelTemplates().collectAsState(initial = emptyList())
   val currencySettings by repository.observeCurrencySettings().collectAsState(initial = null)
+  val allWallets by repository.superAdmin.observeAllWallets().collectAsState(initial = emptyList())
 
   var ownerMetrics by remember { mutableStateOf(OwnerDashboardMetrics()) }
   var refreshTrigger by remember { mutableStateOf(0) }
@@ -270,21 +275,6 @@ fun EnterpriseHubScreen(
           panelType = PanelType.OFFICIAL.name,
           hierarchyLevel = 1,
           permissionsCsv = EnterprisePermission.toCsv(EnterprisePermission.ALL),
-          status = "ACTIVE"
-        )
-      ) + active
-    } else if (user.role == UserRole.ASSISTANT_OFFICIAL && active.none { it.panelType == PanelType.ASSISTANT_OFFICIAL.name }) {
-      listOf(
-        EnterprisePanelEntity(
-          panelId = "PNL-AO-${user.livoId}",
-          accountId = "ACC-${user.livoId}",
-          userId = user.id,
-          userLivoId = user.livoId,
-          userName = user.nickname,
-          userAvatar = user.avatarUrl,
-          panelType = PanelType.ASSISTANT_OFFICIAL.name,
-          hierarchyLevel = PanelType.ASSISTANT_OFFICIAL.hierarchyLevel,
-          permissionsCsv = EnterprisePermission.toCsv(EnterprisePermission.defaultCeilingFor(PanelType.ASSISTANT_OFFICIAL)),
           status = "ACTIVE"
         )
       ) + active
@@ -340,6 +330,9 @@ fun EnterpriseHubScreen(
   var ownerToolTab by remember { mutableStateOf(0) } // Used inside Owner/Manager Settings subtabs
   var activeOfficialModule by remember(activePanel.panelId) { mutableStateOf<OfficialControlModule?>(null) }
   var selectedWalletUser by remember { mutableStateOf<UserEntity?>(null) }
+  var showVipSendDialog by remember { mutableStateOf(false) }
+  var showTargetDashboardDialog by remember { mutableStateOf(false) }
+  var showSalaryPayoutDialog by remember { mutableStateOf(false) }
 
   val navigateToSection: (EnterpriseNavSection) -> Unit = { target ->
     if (target != currentSection) {
@@ -492,6 +485,12 @@ fun EnterpriseHubScreen(
                   }
                 }
               }
+              StaffQuickActionsBar(
+                activePanel = activePanel,
+                onOpenVipSend = { showVipSendDialog = true },
+                onOpenTargets = { showTargetDashboardDialog = true },
+                onOpenSalaryPayout = { showSalaryPayoutDialog = true }
+              )
             }
           }
         }
@@ -559,6 +558,7 @@ fun EnterpriseHubScreen(
                   OfficialControlModule.EFFECT_MANAGEMENT -> OfficialEffectManagementView(repository)
                   OfficialControlModule.COIN_PROFIT -> CoinProfitAdminScreen(repository)
                   OfficialControlModule.OFFICIAL_REWARDS -> OfficialRewardsAdminScreen(repository)
+                  OfficialControlModule.REGION_CONTROL -> OfficialRegionControlView(repository)
                 }
               }
             }
@@ -754,6 +754,40 @@ fun EnterpriseHubScreen(
         }
       }
     }
+  }
+
+  val diamondsPerUsdRate = currencySettings?.diamondsPerUsdWithdrawal ?: 500_000L
+  if (showVipSendDialog) {
+    RoleVipSendDialog(
+      activePanel = activePanel,
+      repository = repository,
+      allUsers = allUsers,
+      onDismiss = { showVipSendDialog = false }
+    )
+  }
+  if (showTargetDashboardDialog) {
+    StaffTargetDashboardDialog(
+      activePanel = activePanel,
+      hierarchyScope = hierarchyScope,
+      allUsers = allUsers,
+      allPanels = allPanels,
+      allWallets = allWallets,
+      diamondsPerUsd = diamondsPerUsdRate,
+      onDismiss = { showTargetDashboardDialog = false }
+    )
+  }
+  if (showSalaryPayoutDialog && activePanel.panelType == PanelType.OFFICIAL.name) {
+    OfficialSalaryPayoutDialog(
+      repository = repository,
+      allPanels = allPanels,
+      allBds = bdProfiles,
+      allAgencies = allAgencies,
+      allHosts = hostProfiles,
+      allUsers = allUsers,
+      allWallets = allWallets,
+      diamondsPerUsd = diamondsPerUsdRate,
+      onDismiss = { showSalaryPayoutDialog = false }
+    )
   }
 }
 

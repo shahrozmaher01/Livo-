@@ -57,7 +57,7 @@ data class LuckyBagEvent(
   val startTimeMs: Long,
   val endTimeMs: Long,
   val status: LuckyBagStatus = LuckyBagStatus.ACTIVE,
-  val rewardDistribution: String = "EQUAL", // EQUAL | RANDOM
+  val rewardDistribution: String = "RANDOM", // RANDOM | EQUAL
   val participants: Map<String, LuckyBagParticipant> = emptyMap()
 ) {
   fun remainingMillis(nowMs: Long = System.currentTimeMillis()): Long =
@@ -116,6 +116,33 @@ class LuckyBagEngine(
     const val MIN_AMOUNT_COINS = 100_000L
     const val OPEN_WINDOW_MS = 5_000L
     private val bagMutex = Mutex()
+
+    /**
+     * Computes a random Lucky Bag (LP) payout for the next opener/participant using
+     * the double-average method so payouts vary across users, never go negative,
+     * never exceed [remainingPool], and conserve the exact pool sum across all slots.
+     */
+    fun computeRandomLuckyBagShare(
+      remainingPool: Long,
+      remainingSlots: Int,
+      random: kotlin.random.Random = kotlin.random.Random.Default
+    ): Long {
+      val safePool = remainingPool.coerceAtLeast(0L)
+      if (safePool == 0L) return 0L
+      if (remainingSlots <= 1) return safePool
+
+      val minShare = if (safePool >= remainingSlots.toLong()) 1L else 0L
+      val maxAllowedByReserve = safePool - minShare * (remainingSlots - 1).toLong()
+      val average = safePool / remainingSlots.toLong()
+      val upperBound = (average * 2L - minShare)
+        .coerceAtMost(maxAllowedByReserve)
+        .coerceAtLeast(minShare)
+      return if (upperBound <= minShare) {
+        minShare
+      } else {
+        random.nextLong(minShare, upperBound + 1L)
+      }
+    }
   }
 
   private val _allEvents = MutableStateFlow<List<LuckyBagEvent>>(emptyList())
@@ -268,7 +295,7 @@ class LuckyBagEngine(
     participantLimit: Int,
     durationSec: Int,
     currencyType: String = "COINS",
-    rewardDistribution: String = "EQUAL",
+    rewardDistribution: String = "RANDOM",
     txId: String = "LP-${UUID.randomUUID().toString().replace("-", "").take(12).uppercase()}"
   ): Result<LuckyBagEvent> = withContext(Dispatchers.IO) {
     val safeTitle = eventTitle.trim().ifBlank { "${sender.nickname.ifBlank { "Host" }}'s Lucky Bag" }
@@ -367,11 +394,15 @@ class LuckyBagEngine(
         return@withContext Result.failure(IllegalStateException("All Lucky Bag shares have been opened."))
       }
 
-      val slotIndex = current.participants.size
-      val limit = current.participantLimit.coerceAtLeast(1)
-      val equalShare = (current.totalAmount / limit).coerceAtLeast(1L)
-      val remainder = (current.totalAmount - equalShare * limit).coerceAtLeast(0L)
-      val share = if (slotIndex == 0) equalShare + remainder else equalShare
+      val alreadyClaimed = current.participants.values.sumOf { it.rewardAmount }
+      val remainingPool = (current.totalAmount - alreadyClaimed).coerceAtLeast(0L)
+      val remainingSlots = (current.participantLimit - current.participants.size).coerceAtLeast(1)
+      val share = if (current.rewardDistribution.equals("EQUAL", ignoreCase = true)) {
+        val equalShare = (remainingPool / remainingSlots).coerceAtLeast(if (remainingPool > 0L) 1L else 0L)
+        if (remainingSlots == 1) remainingPool else equalShare.coerceAtMost(remainingPool)
+      } else {
+        computeRandomLuckyBagShare(remainingPool, remainingSlots)
+      }
 
       val rwdTxId = "LPRWD-$eventId-${user.id}"
       if (database.walletDao().getTransactionById(rwdTxId) == null) {
@@ -570,17 +601,20 @@ class LuckyBagEngine(
         return@withContext Result.success(0L)
       }
 
-      val equalShare = (current.totalAmount / participantsList.size).coerceAtLeast(1L)
-      var remainder = current.totalAmount - (equalShare * participantsList.size)
       val rewardedMap = mutableMapOf<String, LuckyBagParticipant>()
+      var remainingPool = current.totalAmount.coerceAtLeast(0L)
+      var remainingSlots = participantsList.size
       var myReward = 0L
 
-      participantsList.forEachIndexed { idx, p ->
-        val share = if (idx == 0 && remainder > 0L) {
-          val s = equalShare + remainder
-          remainder = 0L
-          s
-        } else equalShare
+      participantsList.forEach { p ->
+        val share = if (current.rewardDistribution.equals("EQUAL", ignoreCase = true)) {
+          val equalShare = (remainingPool / remainingSlots.coerceAtLeast(1)).coerceAtLeast(if (remainingPool > 0L) 1L else 0L)
+          if (remainingSlots <= 1) remainingPool else equalShare.coerceAtMost(remainingPool)
+        } else {
+          computeRandomLuckyBagShare(remainingPool, remainingSlots)
+        }
+        remainingPool = (remainingPool - share).coerceAtLeast(0L)
+        remainingSlots = (remainingSlots - 1).coerceAtLeast(0)
         rewardedMap[p.userId] = p.copy(rewardAmount = share)
         if (p.userId == currentUserId) {
           myReward = share
@@ -690,7 +724,7 @@ class LuckyBagEngine(
       startTimeMs = (data["startTime"] as? Number)?.toLong() ?: 0L,
       endTimeMs = (data["endTime"] as? Number)?.toLong() ?: 0L,
       status = LuckyBagStatus.fromString(data["status"] as? String),
-      rewardDistribution = (data["rewardDistribution"] as? String).orEmpty().ifBlank { "EQUAL" },
+      rewardDistribution = (data["rewardDistribution"] as? String).orEmpty().ifBlank { "RANDOM" },
       participants = parsedParts
     )
   }

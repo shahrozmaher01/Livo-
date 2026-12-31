@@ -13,8 +13,14 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Group
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -41,13 +47,17 @@ import com.example.ui.components.EffectAudioSettingsDialog
 import com.example.ui.components.EntryBannerOverlay
 import com.example.ui.components.ImageCropDialog
 import com.example.ui.components.RoomFullScreenEntryVideoOverlay
+import com.example.ui.components.UserAvatar
 import com.example.ui.components.VipEntryBannerOverlay
 import com.example.ui.components.prewarmRoomEmojiAssets
 import com.example.ui.theme.DarkBackground
+import com.example.ui.theme.LivoCyanLight
+import com.example.ui.theme.LivoGold
 import com.example.ui.theme.LivoRose
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.UUID
 
 private enum class RoomModalSheet {
@@ -197,23 +207,36 @@ fun VoiceRoomScreen(
   }
   val myVipExtras by repository.vip.entitlements.observeExtras(userId)
     .collectAsState(initial = com.example.data.repository.UserVipExtras())
-  val wavesByUser = remember(allSoundWaves, allEquippedDecor, allUsers, myVipExtras) {
+  val vipWavesByUser by produceState<Map<String, SoundWaveEntity>>(
+    initialValue = remember(myVipExtras.equippedVoiceWaveId, userId) {
+      val wId = myVipExtras.equippedVoiceWaveId
+      if (wId.isNotBlank()) {
+        com.example.ui.screens.vip.VipTierThemes.syntheticSoundWave(wId)?.let { mapOf(userId to it) }.orEmpty()
+      } else emptyMap()
+    },
+    key1 = allUsers,
+    key2 = myVipExtras.equippedVoiceWaveId
+  ) {
+    value = withContext(Dispatchers.IO) {
+      allUsers.mapNotNull { u ->
+        val wId = if (u.id == userId) {
+          myVipExtras.equippedVoiceWaveId
+        } else {
+          repository.vip.entitlements.getExtras(u.id).equippedVoiceWaveId
+        }
+        if (wId.isBlank()) return@mapNotNull null
+        com.example.ui.screens.vip.VipTierThemes.syntheticSoundWave(wId)?.let { u.id to it }
+      }.toMap()
+    }
+  }
+  val wavesByUser = remember(allSoundWaves, allEquippedDecor, vipWavesByUser) {
     val now = System.currentTimeMillis()
     val mapById = allSoundWaves.associateBy { it.waveId }
     val fromDecor = allEquippedDecor
       .filter { it.assetType == "SOUND_WAVE" && it.isEquipped && (it.expiresAt <= 0L || it.expiresAt > now) }
       .mapNotNull { dec -> mapById[dec.assetId]?.let { dec.userId to it } }
       .toMap()
-    val fromVipExtras = allUsers.mapNotNull { u ->
-      val wId = if (u.id == userId) {
-        myVipExtras.equippedVoiceWaveId
-      } else {
-        repository.vip.entitlements.getExtras(u.id).equippedVoiceWaveId
-      }
-      if (wId.isBlank()) return@mapNotNull null
-      com.example.ui.screens.vip.VipTierThemes.syntheticSoundWave(wId)?.let { u.id to it }
-    }.toMap()
-    fromDecor + fromVipExtras
+    fromDecor + vipWavesByUser
   }
   val badgesByUser = remember(allBadges, allBadgeAssigns) {
     val mapById = allBadges.associateBy { it.badgeId }
@@ -224,8 +247,14 @@ fun VoiceRoomScreen(
   }
 
   // Security / Access Gate & Loading / Error states
-  var entryCheck by remember(roomId) { mutableStateOf<RoomEntryCheckResult?>(null) }
-  var hasJoinedRoom by remember(roomId) { mutableStateOf(false) }
+  var entryCheck by remember(roomId) {
+    mutableStateOf<RoomEntryCheckResult?>(
+      if (repository.isUserAlreadyInActiveRoomSession(roomId)) RoomEntryCheckResult(true, "Already joined") else null
+    )
+  }
+  var hasJoinedRoom by remember(roomId) {
+    mutableStateOf(repository.isUserAlreadyInActiveRoomSession(roomId))
+  }
   var isJoining by remember(roomId) { mutableStateOf(false) }
   var joinError by remember(roomId) { mutableStateOf<String?>(null) }
   var roomClosedByHostNotice by remember(roomId) { mutableStateOf(false) }
@@ -248,6 +277,7 @@ fun VoiceRoomScreen(
   var activeCentralGame by remember { mutableStateOf<com.example.data.arcade.LivoCentralGameId?>(null) }
   var showRocketDialog by remember { mutableStateOf(false) }
   var showTopRoomDialog by remember { mutableStateOf(false) }
+  var showOnlineUsersDialog by remember { mutableStateOf(false) }
   var pendingGameCloseConfirm by remember { mutableStateOf<(() -> Unit)?>(null) }
   val rocketSettings by repository.rocketLaunch.settings.collectAsState()
   val rocketLevels by repository.rocketLaunch.levels.collectAsState()
@@ -873,12 +903,15 @@ fun VoiceRoomScreen(
         val roomMusicState by remember(roomId) {
           repository.roomMusic.observeRoomMusicState(roomId)
         }.collectAsState(initial = null)
-        val isRoomMusicPlaying = roomMusicState?.playbackStatus == "PLAYING"
+        val isMusicSessionAllowed by repository.roomMusic.isSessionPlaybackAllowed.collectAsState()
+        val isRoomMusicPlaying = roomMusicState?.playbackStatus == "PLAYING" && isMusicSessionAllowed
         val isCurrentUserSeated = userId in seatedUserIds
         RoomTopHeader(
           room = currentRoom,
           isFollowing = isFollowingRoom,
           isMusicPlaying = isRoomMusicPlaying,
+          onlineCount = participants.size,
+          onOpenOnlineUsers = { showOnlineUsersDialog = true },
           onToggleFollowClick = {
             val r = currentRoom ?: return@RoomTopHeader
             if (isFollowingRoom) {
@@ -1166,7 +1199,7 @@ fun VoiceRoomScreen(
       val gameRoom = currentRoom
       if (showGreedyCatOverlay && gameRoom != null) {
         VoiceRoomHalfScreenGamePanel(
-          gameTitle = "Greedy Cat",
+          gameTitle = "Greedy cat",
           onCloseRequest = { pendingGameCloseConfirm = { showGreedyCatOverlay = false } }
         ) {
           com.example.ui.screens.games.GreedyCatPlayableView(
@@ -1578,6 +1611,7 @@ fun VoiceRoomScreen(
           }
         }
       },
+      preloadedGifts = allGiftsForIcons,
       onDismiss = { activeSheet = RoomModalSheet.NONE }
     )
     RoomModalSheet.OWNER_SETTINGS -> RoomOwnerControlPanelSheet(
@@ -2093,6 +2127,149 @@ fun VoiceRoomScreen(
         miniProfileUser = null
         giftRecipientId = uid
         activeSheet = RoomModalSheet.GIFT_BACKPACK
+      }
+    )
+  }
+
+  // Online Users IDs Dialog (opened via compact count pill directly beneath Exit button)
+  if (showOnlineUsersDialog) {
+    val onlineUsers = remember(participants, usersById, seats) {
+      val seen = mutableSetOf<String>()
+      val list = mutableListOf<UserEntity>()
+      participants.forEach { p ->
+        val u = usersById[p.userId] ?: UserEntity(
+          id = p.userId,
+          livoId = p.userLivoId,
+          email = "",
+          nickname = p.userName.ifBlank { "Guest" },
+          avatarUrl = p.userAvatar
+        )
+        if (seen.add(u.id)) list.add(u)
+      }
+      seats.filter { !it.userId.isNullOrBlank() }.forEach { s ->
+        val uid = s.userId ?: return@forEach
+        if (seen.add(uid)) {
+          val u = usersById[uid] ?: UserEntity(
+            id = uid,
+            livoId = 0L,
+            email = "",
+            nickname = s.userName.orEmpty().ifBlank { "Guest" },
+            avatarUrl = s.userAvatar.orEmpty()
+          )
+          list.add(u)
+        }
+      }
+      list
+    }
+    AlertDialog(
+      onDismissRequest = { showOnlineUsersDialog = false },
+      containerColor = Color(0xFF141830),
+      title = {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(Icons.Default.Group, contentDescription = null, tint = LivoCyanLight)
+            Text(
+              text = "In Room (${onlineUsers.size})",
+              color = Color.White,
+              fontWeight = FontWeight.Bold,
+              fontSize = 16.sp
+            )
+          }
+          IconButton(
+            onClick = { showOnlineUsersDialog = false },
+            modifier = Modifier.size(48.dp)
+          ) {
+            Icon(Icons.Default.Close, contentDescription = "Close", tint = Color.White)
+          }
+        }
+      },
+      text = {
+        if (onlineUsers.isEmpty()) {
+          Text(
+            text = "No users currently listed in this room.",
+            color = Color(0xFFCBD5E1),
+            fontSize = 13.sp
+          )
+        } else {
+          LazyColumn(
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+              .fillMaxWidth()
+              .heightIn(max = 360.dp)
+          ) {
+            items(onlineUsers, key = { it.id }) { u ->
+              val numericId = if (u.livoId > 0L) u.livoId.toString() else u.id.take(8)
+              Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = Color(0xFF1E2444),
+                border = BorderStroke(0.7.dp, Color(0xFF334155)),
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .clickable {
+                    showOnlineUsersDialog = false
+                    miniProfileUser = u
+                  }
+              ) {
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(10.dp),
+                  modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                ) {
+                  UserAvatar(
+                    photoUrl = u.photoBase64.ifBlank { u.avatarUrl },
+                    frameUrl = u.activeFrameUrl,
+                    equippedFrameId = u.equippedFrameId,
+                    size = 40.dp
+                  )
+                  Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                      text = u.nickname.ifBlank { "Guest" },
+                      color = Color.White,
+                      fontWeight = FontWeight.Bold,
+                      fontSize = 13.5.sp,
+                      maxLines = 1
+                    )
+                    Text(
+                      text = "ID: $numericId",
+                      color = LivoGold,
+                      fontSize = 11.5.sp,
+                      fontWeight = FontWeight.SemiBold,
+                      maxLines = 1
+                    )
+                  }
+                  IconButton(
+                    onClick = {
+                      clipboardManager.setText(AnnotatedString(numericId))
+                      Toast.makeText(context, "Copied ID: $numericId", Toast.LENGTH_SHORT).show()
+                    },
+                    modifier = Modifier
+                      .size(48.dp)
+                      .testTag("copy_online_user_id_$numericId")
+                  ) {
+                    Icon(
+                      imageVector = Icons.Default.ContentCopy,
+                      contentDescription = "Copy ID $numericId",
+                      tint = LivoCyanLight,
+                      modifier = Modifier.size(18.dp)
+                    )
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      confirmButton = {
+        TextButton(
+          onClick = { showOnlineUsersDialog = false },
+          modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+        ) {
+          Text("Close", color = LivoCyanLight, fontWeight = FontWeight.Bold)
+        }
       }
     )
   }

@@ -49,7 +49,7 @@ enum class VipStudioAssetType(
   val backpackCategory: String
 ) {
   VIP_BADGE("vip_badge", "VIP Badge", "🏅", supportsAudio = true, acceptsVideo = false, backpackCategory = "VIP_BADGE"),
-  AVATAR_FRAME("avatar_frame", "VIP Avatar Frame", "🖼️", supportsAudio = false, acceptsVideo = false, backpackCategory = "VIP_FRAME"),
+  AVATAR_FRAME("avatar_frame", "VIP Frame", "🖼️", supportsAudio = false, acceptsVideo = false, backpackCategory = "VIP_FRAME"),
   PROFILE_CARD("profile_card", "VIP Profile Card", "🪪", supportsAudio = true, acceptsVideo = false, backpackCategory = "VIP_PROFILE_CARD"),
   CHAT_BUBBLE("chat_bubble", "VIP Chat Bubble", "💬", supportsAudio = true, acceptsVideo = false, backpackCategory = "VIP_CHAT_BUBBLE"),
   VIP_TAG("vip_tag", "VIP Tag", "🏷️", supportsAudio = false, acceptsVideo = false, backpackCategory = "VIP_TAG"),

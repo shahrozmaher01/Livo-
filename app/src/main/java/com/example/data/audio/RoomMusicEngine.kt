@@ -90,6 +90,9 @@ class RoomMusicEngine(
   private var isPlayerPreparing: Boolean = false
   private var latestSyncedState: RoomMusicStateEntity? = null
   private var audioFocusRequest: AudioFocusRequest? = null
+  @Volatile private var allowPlaybackSessionRoomId: String? = null
+  private val _isSessionPlaybackAllowed = MutableStateFlow(false)
+  val isSessionPlaybackAllowed: StateFlow<Boolean> = _isSessionPlaybackAllowed.asStateFlow()
 
   fun observeCatalog(): Flow<List<RoomMusicTrackEntity>> = dao.observeCatalog()
 
@@ -164,6 +167,8 @@ class RoomMusicEngine(
     voiceVolumeJob?.cancel()
     voiceVolumeJob = null
     _activeRoomId.value = null
+    allowPlaybackSessionRoomId = null
+    _isSessionPlaybackAllowed.value = false
     latestSyncedState = null
     _currentPositionMs.value = 0L
     _isBuffering.value = false
@@ -265,6 +270,8 @@ class RoomMusicEngine(
       if (_activeRoomId.value != room.id) {
         attachToRoom(room.id)
       }
+      allowPlaybackSessionRoomId = room.id
+      _isSessionPlaybackAllowed.value = true
       val res = persistAndBroadcastState(nextState)
       if (res.isSuccess) {
         latestSyncedState = nextState
@@ -321,6 +328,8 @@ class RoomMusicEngine(
         currentControllerUid = actor.id
       )
     } else {
+      allowPlaybackSessionRoomId = room.id
+      _isSessionPlaybackAllowed.value = true
       existing.copy(
         playbackStatus = "PLAYING",
         startedAtMs = now,
@@ -665,6 +674,11 @@ class RoomMusicEngine(
   private fun applySyncedMusicState(state: RoomMusicStateEntity?) {
     if (state == null || state.audioUrl.isBlank() || state.playbackStatus == "STOPPED") {
       _currentPositionMs.value = 0L
+      releaseMediaPlayer()
+      return
+    }
+    if (state.playbackStatus == "PLAYING" && allowPlaybackSessionRoomId != state.roomId) {
+      // Do not auto-play leftover PLAYING room music when entering a room; wait for explicit Play tap.
       releaseMediaPlayer()
       return
     }

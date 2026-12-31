@@ -800,12 +800,12 @@ class VipEngine(
       if (aoPerm != null && !aoPerm.canSendVip) return@withContext 0
       val aoAcc = database.roleBasedAssetDao().getAssistantOfficialAccount(actor.id)
       if (aoAcc != null && (aoAcc.status != "ACTIVE" || (aoAcc.expiresAt in 1..now))) return@withContext 0
-      return@withContext (aoAcc?.maxVipLevel ?: aoPerm?.maxVipGiftLevel ?: 3).coerceIn(0, 7)
+      return@withContext (aoAcc?.maxVipLevel ?: aoPerm?.maxVipGiftLevel ?: 7).coerceIn(0, 7)
     }
     when {
       hasManager -> 5
       hasSuperAdmin -> 4
-      hasBd -> 3
+      hasBd -> 2
       else -> 0
     }
   }

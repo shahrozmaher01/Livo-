@@ -161,7 +161,10 @@ data class RoomEventEntity(
   val creatorName: String,
   val status: String = "SCHEDULED", // SCHEDULED, LIVE, CANCELLED, ENDED
   val rsvpCount: Int = 0,
-  val createdAt: Long = System.currentTimeMillis()
+  val createdAt: Long = System.currentTimeMillis(),
+  val regionCode: String = "",
+  val countryCode: String = "",
+  val countryFlag: String = ""
 )
 
 @Entity(tableName = "room_event_participants", primaryKeys = ["eventId", "userId"])

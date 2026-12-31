@@ -75,6 +75,12 @@ class LivoCloudWriters(
           "countryCode" to user.countryCode.take(16),
           "countryName" to user.countryName.take(80),
           "countryFlag" to user.countryFlag.take(16),
+          "regionCode" to user.regionCode.take(32),
+          "regionName" to user.regionName.take(80),
+          "regionLocked" to user.regionLocked,
+          "regionLockedAt" to user.regionLockedAt.coerceAtLeast(0L),
+          "regionUpdatedBy" to user.regionUpdatedBy.take(128),
+          "regionUpdatedAt" to user.regionUpdatedAt.coerceAtLeast(0L),
           "profileCompleted" to user.profileCompleted,
           "level" to user.level.coerceIn(1, 200),
           "experiencePoints" to user.experiencePoints.coerceAtLeast(0L),
@@ -98,6 +104,18 @@ class LivoCloudWriters(
           "equippedFloatingScreenId" to user.equippedFloatingScreenId.take(128),
           "updatedAt" to FieldValue.serverTimestamp()
         )
+        val remotePrivLocked = privSnap.getBoolean("regionLocked") == true
+        if (remotePrivLocked && !isOfficialAuthEmail()) {
+          privUpdates.remove("countryCode")
+          privUpdates.remove("countryName")
+          privUpdates.remove("countryFlag")
+          privUpdates.remove("regionCode")
+          privUpdates.remove("regionName")
+          privUpdates.remove("regionLocked")
+          privUpdates.remove("regionLockedAt")
+          privUpdates.remove("regionUpdatedBy")
+          privUpdates.remove("regionUpdatedAt")
+        }
         if (isAdminActor) {
           privUpdates["role"] = user.role.name
           privUpdates["isBanned"] = user.isBanned
@@ -125,6 +143,12 @@ class LivoCloudWriters(
           "countryCode" to user.countryCode.take(16),
           "countryName" to user.countryName.take(80),
           "countryFlag" to user.countryFlag.take(16),
+          "regionCode" to user.regionCode.take(32),
+          "regionName" to user.regionName.take(80),
+          "regionLocked" to user.regionLocked,
+          "regionLockedAt" to user.regionLockedAt.coerceAtLeast(0L),
+          "regionUpdatedBy" to user.regionUpdatedBy.take(128),
+          "regionUpdatedAt" to user.regionUpdatedAt.coerceAtLeast(0L),
           "profileCompleted" to user.profileCompleted,
           "level" to user.level.coerceIn(1, 200),
           "experiencePoints" to user.experiencePoints.coerceAtLeast(0L),
@@ -145,6 +169,18 @@ class LivoCloudWriters(
           "equippedFloatingScreenId" to user.equippedFloatingScreenId.take(128),
           "updatedAt" to FieldValue.serverTimestamp()
         )
+        val remotePubLocked = pubSnap.getBoolean("regionLocked") == true
+        if (remotePubLocked && !isOfficialAuthEmail()) {
+          pubUpdates.remove("countryCode")
+          pubUpdates.remove("countryName")
+          pubUpdates.remove("countryFlag")
+          pubUpdates.remove("regionCode")
+          pubUpdates.remove("regionName")
+          pubUpdates.remove("regionLocked")
+          pubUpdates.remove("regionLockedAt")
+          pubUpdates.remove("regionUpdatedBy")
+          pubUpdates.remove("regionUpdatedAt")
+        }
         if (isAdminActor) {
           pubUpdates["role"] = user.role.name
           pubUpdates["isBanned"] = user.isBanned
@@ -1354,6 +1390,8 @@ class LivoCloudWriters(
             "countryCode" to agency.countryCode.take(16),
             "countryName" to agency.countryName.take(80),
             "countryFlag" to agency.countryFlag.take(16),
+            "regionCode" to agency.regionCode.take(32),
+            "regionName" to agency.regionName.take(80),
             "description" to agency.description.take(500),
             "commissionRate" to agency.commissionRate,
             "status" to agency.status,
@@ -1373,6 +1411,8 @@ class LivoCloudWriters(
             "countryCode" to agency.countryCode.take(16),
             "countryName" to agency.countryName.take(80),
             "countryFlag" to agency.countryFlag.take(16),
+            "regionCode" to agency.regionCode.take(32),
+            "regionName" to agency.regionName.take(80),
             "description" to agency.description.take(500),
             "commissionRate" to agency.commissionRate,
             "status" to agency.status,

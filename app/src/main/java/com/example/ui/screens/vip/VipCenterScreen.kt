@@ -1044,9 +1044,9 @@ private fun VipDragonHeroStage(
           verticalAlignment = Alignment.CenterVertically,
           modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
         ) {
-          Icon(Icons.Filled.PlayArrow, contentDescription = "Play Ride", tint = tierTheme.accentBright, modifier = Modifier.size(16.dp))
+          Icon(Icons.Filled.PlayArrow, contentDescription = "Play Entry", tint = tierTheme.accentBright, modifier = Modifier.size(16.dp))
           Spacer(modifier = Modifier.width(3.dp))
-          Text("Ride", color = tierTheme.accentBright, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+          Text("Entry", color = tierTheme.accentBright, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
         }
       }
 

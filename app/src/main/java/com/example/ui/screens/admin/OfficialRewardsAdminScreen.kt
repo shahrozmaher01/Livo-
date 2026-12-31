@@ -44,7 +44,7 @@ private enum class OfficialRewardCategoryOption(val label: String, val key: Stri
   CHAT_BUBBLES("Chat Bubbles", CoinEconomyRules.CAT_CHAT_BUBBLE),
   ENTRY_EFFECTS("Entry Effects", CoinEconomyRules.CAT_ENTRY_EFFECT),
   SOUND_WAVES("Sound Waves", CoinEconomyRules.CAT_SOUND_WAVE),
-  RIDES("Rides", CoinEconomyRules.CAT_RIDE)
+  RIDES("Entry", CoinEconomyRules.CAT_RIDE)
 }
 
 @Composable

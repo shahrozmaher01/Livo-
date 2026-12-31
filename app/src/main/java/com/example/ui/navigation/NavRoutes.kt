@@ -12,7 +12,9 @@ sealed class Screen(val route: String) {
   }
   object Wallet : Screen("wallet")
   object Backpack : Screen("backpack")
-  object Agency : Screen("agency")
+  object Agency : Screen("agency?agencyId={agencyId}") {
+    fun createRoute(agencyId: String = "") = if (agencyId.isBlank()) "agency" else "agency?agencyId=${android.net.Uri.encode(agencyId)}"
+  }
   object AdminPanel : Screen("admin_panel?panelId={panelId}") {
     fun createRoute(panelId: String = "") = if (panelId.isBlank()) "admin_panel" else "admin_panel?panelId=$panelId"
   }
@@ -48,6 +50,7 @@ sealed class Screen(val route: String) {
   object ArcadeGame : Screen("arcade_game/{gameId}") {
     fun createRoute(gameId: String) = "arcade_game/${android.net.Uri.encode(gameId)}"
   }
+  object RegionCenter : Screen("region_center")
 }
 
 enum class BottomTab(val title: String) {

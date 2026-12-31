@@ -779,14 +779,21 @@ fun ExchangeToResellerWalletScreen(
   // Searchable Reseller Picker Dialog (Only reachable when balance >= 5M!)
   if (showResellerPickerSheet && hasEnoughForResellers) {
     var searchQuery by remember { mutableStateOf("") }
-    val filtered = remember(selectableResellers, searchQuery) {
+    var resellerTypeFilter by remember { mutableIntStateOf(0) } // 0: All, 1: Coin Reseller, 2: Super Reseller
+    val filtered = remember(selectableResellers, searchQuery, resellerTypeFilter) {
       val q = searchQuery.trim()
       selectableResellers.filter { r ->
-        q.isBlank() ||
+        val matchesType = when (resellerTypeFilter) {
+          1 -> !r.isSuperReseller
+          2 -> r.isSuperReseller
+          else -> true
+        }
+        val matchesQuery = q.isBlank() ||
           r.name.contains(q, ignoreCase = true) ||
           r.resellerId.contains(q, ignoreCase = true) ||
           r.userLivoId.toString().contains(q) ||
           r.contactInfo.contains(q, ignoreCase = true)
+        matchesType && matchesQuery
       }
     }
     Dialog(
@@ -851,7 +858,45 @@ fun ExchangeToResellerWalletScreen(
               }
             }
           }
-          Spacer(modifier = Modifier.height(12.dp))
+          Spacer(modifier = Modifier.height(10.dp))
+          Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth()
+          ) {
+            listOf(
+              0 to "All (${selectableResellers.size})",
+              1 to "Coin (${selectableResellers.count { !it.isSuperReseller }})",
+              2 to "Super (${selectableResellers.count { it.isSuperReseller }})"
+            ).forEach { (idx, label) ->
+              val selected = resellerTypeFilter == idx
+              Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = if (selected) Color(0xFF9333EA) else Color(0xFF1F0A42),
+                border = BorderStroke(
+                  1.dp,
+                  if (selected) Color(0xFFE879F9) else Color(0x559333EA)
+                ),
+                modifier = Modifier
+                  .heightIn(min = 48.dp)
+                  .clip(RoundedCornerShape(999.dp))
+                  .clickable { resellerTypeFilter = idx }
+                  .testTag("reseller_filter_chip_$idx")
+              ) {
+                Box(
+                  contentAlignment = Alignment.Center,
+                  modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                ) {
+                  Text(
+                    text = label,
+                    color = if (selected) Color.White else Color(0xFFD8B4FE),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold
+                  )
+                }
+              }
+            }
+          }
+          Spacer(modifier = Modifier.height(10.dp))
           if (filtered.isEmpty()) {
             EmptyStateView(
               icon = Icons.Default.Storefront,
@@ -914,10 +959,17 @@ fun ExchangeToResellerWalletScreen(
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                       Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(r.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (r.isSuperReseller) {
-                          Surface(shape = RoundedCornerShape(6.dp), color = LivoGold.copy(alpha = 0.22f)) {
-                            Text("SUPER", color = LivoGold, fontSize = 9.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp))
-                          }
+                        Surface(
+                          shape = RoundedCornerShape(6.dp),
+                          color = if (r.isSuperReseller) LivoGold.copy(alpha = 0.24f) else Color(0xFF0EA5E9).copy(alpha = 0.22f)
+                        ) {
+                          Text(
+                            text = if (r.isSuperReseller) "SUPER RESELLER" else "COIN RESELLER",
+                            color = if (r.isSuperReseller) LivoGold else Color(0xFF7DD3FC),
+                            fontSize = 8.5.sp,
+                            fontWeight = FontWeight.Black,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                          )
                         }
                       }
                       Text(

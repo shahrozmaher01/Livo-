@@ -1186,7 +1186,7 @@ private fun GamingSupportTabContent(
 
   val faqs = listOf(
     "Are these real-money casino games?" to "No. MILO Gaming uses virtual demo coins strictly for entertainment. There are no real-money deposits, withdrawals, or payment processing.",
-    "How do Dragon Tiger rules work?" to "Two cards are dealt: Dragon (Red) and Tiger (Blue). Ace is lowest (1) and King is highest (13). Higher card wins 1:1. Tie pays 8:1 and refunds 50% of Dragon/Tiger bets.",
+    "How do Dragon Tight rules work?" to "Two cards are dealt: Dragon (Red) and Tiger (Blue). Ace is lowest (1) and King is highest (13). Higher card wins 1:1. Tie pays 8:1 and refunds 50% of Dragon/Tiger bets.",
     "How do Teen Patti rankings work?" to "From highest to lowest: Trail (Three of a Kind), Pure Sequence (A-K-Q > A-2-3), Sequence, Color (Flush), Pair, and High Card.",
     "How do I get more demo coins?" to "Claim your Daily Bonus every 24 hours, or tap + Demo Coins on the Home screen or Wallet tab anytime for free virtual coins."
   )
@@ -1417,7 +1417,7 @@ private fun GamingProfileTabContent(
 
     if (state.history.isEmpty()) {
       item {
-        Text("Play Dragon Tiger, Teen Patti, or Casino Games to record your history.", color = CasinoColors.MutedText, fontSize = 12.sp)
+        Text("Play Dragon Tight, Teen Patti, or Casino Games to record your history.", color = CasinoColors.MutedText, fontSize = 12.sp)
       }
     } else {
       items(state.history.take(20), key = { it.id }) { h ->

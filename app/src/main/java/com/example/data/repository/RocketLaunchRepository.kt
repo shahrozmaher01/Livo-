@@ -57,7 +57,7 @@ data class RocketSettings(
   val distributionMode: String = "EQUAL", // EQUAL, CONTRIBUTOR_PRIORITY
   val contributorPriority: Boolean = true,
   val resetProgressAfterLaunch: Boolean = true,
-  val carryForwardOverflow: Boolean = false,
+  val carryForwardOverflow: Boolean = true,
   val animationEnabled: Boolean = true,
   val soundEnabled: Boolean = true,
   val eligibleRoomTypes: String = "ALL" // ALL, PUBLIC, OFFICIAL
@@ -143,6 +143,40 @@ class RocketLaunchRepository private constructor(
       RocketLevelConfig(6, "Diamond Rocket", CoinEconomyRules.ROCKET_LEVEL_TARGETS[6] ?: 500_000_000L, 3_000_000L, 150_000L, 30, "🌠", true),
       RocketLevelConfig(7, "Super Diamond Rocket", CoinEconomyRules.ROCKET_LEVEL_TARGETS[7] ?: 1_000_000_000L, 6_000_000L, 300_000L, 40, "🏆", true)
     )
+
+    /**
+     * Pure rollover calculator: given starting level, existing coins, incoming gift coins,
+     * and ordered active levels, computes every rocket level launched plus final level & remainder.
+     * Example: Lv.1 (10M target) + 20M sent -> launches Lv.1, carries 10M to Lv.2 (20M target).
+     */
+    fun computeRocketRollover(
+      startLevel: Int,
+      existingCoins: Long,
+      incomingCoins: Long,
+      activeLevels: List<RocketLevelConfig>,
+      carryForwardOverflow: Boolean = true
+    ): Triple<List<RocketLevelConfig>, Int, Long> {
+      val ordered = activeLevels.filter { it.enabled && it.requiredCoins > 0L }.sortedBy { it.level }
+      if (ordered.isEmpty()) return Triple(emptyList(), startLevel, (existingCoins + incomingCoins).coerceAtLeast(0L))
+      var curIdx = ordered.indexOfFirst { it.level == startLevel }.let { if (it >= 0) it else 0 }
+      var pool = (existingCoins + incomingCoins).coerceAtLeast(0L)
+      val launched = mutableListOf<RocketLevelConfig>()
+      var safety = 0
+      while (safety < 12) {
+        val lvl = ordered[curIdx]
+        if (pool < lvl.requiredCoins) break
+        launched += lvl
+        if (!carryForwardOverflow) {
+          pool = 0L
+          curIdx = if (curIdx < ordered.lastIndex) curIdx + 1 else 0
+          break
+        }
+        pool -= lvl.requiredCoins
+        curIdx = if (curIdx < ordered.lastIndex) curIdx + 1 else 0
+        safety++
+      }
+      return Triple(launched, ordered[curIdx].level, pool)
+    }
   }
 
   private val prefs: SharedPreferences = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -233,7 +267,7 @@ class RocketLaunchRepository private constructor(
           distributionMode = doc.getString("distributionMode").orEmpty().ifBlank { "EQUAL" },
           contributorPriority = doc.getBoolean("contributorPriority") ?: true,
           resetProgressAfterLaunch = doc.getBoolean("resetProgressAfterLaunch") ?: true,
-          carryForwardOverflow = doc.getBoolean("carryForwardOverflow") ?: false,
+          carryForwardOverflow = doc.getBoolean("carryForwardOverflow") ?: true,
           animationEnabled = doc.getBoolean("animationEnabled") ?: true,
           soundEnabled = doc.getBoolean("soundEnabled") ?: true,
           eligibleRoomTypes = doc.getString("eligibleRoomTypes").orEmpty().ifBlank { "ALL" }
@@ -383,7 +417,26 @@ class RocketLaunchRepository private constructor(
     }
 
     if (willLaunch) {
-      executeRocketLaunch(repository, room, activeLvl, newTotal, fallbackUser = sender)
+      val orderedLevels = _levels.value.filter { it.enabled && it.requiredCoins > 0L }.sortedBy { it.level }
+      var runningTotal = newTotal
+      var runningLvl = activeLvl
+      var launchesDone = 0
+      while (runningTotal >= runningLvl.requiredCoins && launchesDone < 12) {
+        val launched = executeRocketLaunch(
+          repository = repository,
+          room = room,
+          levelCfg = runningLvl,
+          coinsCollected = runningTotal,
+          fallbackUser = sender,
+          overrideCarryForward = cfg.carryForwardOverflow
+        ) ?: break
+        launchesDone++
+        if (!cfg.carryForwardOverflow) break
+        runningTotal = (runningTotal - runningLvl.requiredCoins).coerceAtLeast(0L)
+        val curIdx = orderedLevels.indexOfFirst { it.level == runningLvl.level }
+        runningLvl = if (curIdx >= 0 && curIdx < orderedLevels.lastIndex) orderedLevels[curIdx + 1] else orderedLevels.first()
+        if (launched.status != "COMPLETED") break
+      }
     } else if (cfg.autoLaunchOnThreshold && newTotal >= activeLvl.requiredCoins) {
       // Mark countdown end so UI accurately displays remaining cooldown before auto-completion
       val readyAt = prev.lastLaunchAt + cfg.launchCooldownSec * 1000L
@@ -441,7 +494,8 @@ class RocketLaunchRepository private constructor(
     room: RoomEntity,
     levelCfg: RocketLevelConfig,
     coinsCollected: Long,
-    fallbackUser: UserEntity? = null
+    fallbackUser: UserEntity? = null,
+    overrideCarryForward: Boolean? = null
   ): RocketLaunchRecord? {
     synchronized(lock) {
       if (!launchingRooms.add(room.id)) return null
@@ -569,11 +623,12 @@ class RocketLaunchRepository private constructor(
       topContributorCoins = topContrib?.coinsContributed ?: coinsCollected
     )
 
-      // Advance level & cleanly reset completed rocket back to 0% so it finishes immediately
+      // Advance level & roll over excess coins directly into the next rocket target
       val activeLevels = _levels.value.filter { it.enabled }.sortedBy { it.level }
       val nextLvlObj = activeLevels.firstOrNull { it.level > levelCfg.level } ?: activeLevels.firstOrNull() ?: levelCfg
-      val nextCoins = if (cfg.carryForwardOverflow) {
-        (coinsCollected - levelCfg.requiredCoins).coerceIn(0L, (nextLvlObj.requiredCoins - 1L).coerceAtLeast(0L))
+      val carryForward = overrideCarryForward ?: cfg.carryForwardOverflow
+      val nextCoins = if (carryForward) {
+        (coinsCollected - levelCfg.requiredCoins).coerceAtLeast(0L)
       } else {
         0L
       }
@@ -742,7 +797,7 @@ class RocketLaunchRepository private constructor(
         distributionMode = o.optString("distributionMode", "EQUAL"),
         contributorPriority = o.optBoolean("contributorPriority", true),
         resetProgressAfterLaunch = o.optBoolean("resetProgressAfterLaunch", true),
-        carryForwardOverflow = o.optBoolean("carryForwardOverflow", false),
+        carryForwardOverflow = o.optBoolean("carryForwardOverflow", true),
         animationEnabled = o.optBoolean("animationEnabled", true),
         soundEnabled = o.optBoolean("soundEnabled", true),
         eligibleRoomTypes = o.optString("eligibleRoomTypes", "ALL")

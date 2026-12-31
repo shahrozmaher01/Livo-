@@ -289,7 +289,43 @@ service cloud.firestore {
         (!('tempExpiresAt' in data) || data.tempExpiresAt is timestamp) &&
         (!('livoIdUpdatedAt' in data) || data.livoIdUpdatedAt is timestamp) &&
         (!('livoIdAssignedBy' in data) || (data.livoIdAssignedBy is string && data.livoIdAssignedBy.size() <= 128)) &&
-        (!('livoIdAssignmentHistory' in data) || (data.livoIdAssignmentHistory is list && data.livoIdAssignmentHistory.size() <= 30));
+        (!('livoIdAssignmentHistory' in data) || (data.livoIdAssignmentHistory is list && data.livoIdAssignmentHistory.size() <= 30)) &&
+        (!('regionCode' in data) || (data.regionCode is string && isValidRegionCodeOrEmpty(data.regionCode))) &&
+        (!('regionName' in data) || (data.regionName is string && data.regionName.size() <= 80)) &&
+        (!('regionLocked' in data) || data.regionLocked is bool) &&
+        (!('regionLockedAt' in data) || (data.regionLockedAt is int && data.regionLockedAt >= 0)) &&
+        (!('regionUpdatedBy' in data) || (data.regionUpdatedBy is string && data.regionUpdatedBy.size() <= 128)) &&
+        (!('regionUpdatedAt' in data) || (data.regionUpdatedAt is int && data.regionUpdatedAt >= 0));
+    }
+
+    function isValidRegionCode(code) {
+      return code in ['SOUTH_ASIA', 'GULF', 'EUROPE', 'EAST_ASIA', 'SOUTHEAST_ASIA', 'NORTH_AMERICA', 'AFRICA', 'SOUTH_AMERICA'];
+    }
+
+    function isValidRegionCodeOrEmpty(code) {
+      return code == '' || isValidRegionCode(code);
+    }
+
+    function isRegionLocked(data) {
+      return ('regionLocked' in data) && data.regionLocked == true;
+    }
+
+    function regionFieldsUnchanged(prev, next) {
+      return !next.diff(prev).affectedKeys().hasAny([
+        'regionCode', 'regionName', 'countryCode', 'countryName', 'countryFlag',
+        'regionLocked', 'regionLockedAt', 'regionUpdatedBy', 'regionUpdatedAt'
+      ]);
+    }
+
+    function isValidInitialRegionLock(prev, next) {
+      return !isRegionLocked(prev) && (
+        regionFieldsUnchanged(prev, next) ||
+        (
+          (!('regionLocked' in next) || next.regionLocked == true) &&
+          ('regionCode' in next) && isValidRegionCode(next.regionCode) &&
+          ('countryCode' in next) && next.countryCode is string && next.countryCode.size() >= 2 && next.countryCode.size() <= 16
+        )
+      );
     }
 
     function isValidPublicProfile(data) {
@@ -327,7 +363,13 @@ service cloud.firestore {
         (!('equippedProfileCardId' in data) || (data.equippedProfileCardId is string && data.equippedProfileCardId.size() <= 128)) &&
         (!('equippedFloatingScreenId' in data) || (data.equippedFloatingScreenId is string && data.equippedFloatingScreenId.size() <= 128)) &&
         (!('tempLivoId' in data) || (data.tempLivoId is string && (data.tempLivoId == '' || isValidLivoIdString(data.tempLivoId)))) &&
-        (!('tempExpiresAt' in data) || data.tempExpiresAt is timestamp);
+        (!('tempExpiresAt' in data) || data.tempExpiresAt is timestamp) &&
+        (!('regionCode' in data) || (data.regionCode is string && isValidRegionCodeOrEmpty(data.regionCode))) &&
+        (!('regionName' in data) || (data.regionName is string && data.regionName.size() <= 80)) &&
+        (!('regionLocked' in data) || data.regionLocked is bool) &&
+        (!('regionLockedAt' in data) || (data.regionLockedAt is int && data.regionLockedAt >= 0)) &&
+        (!('regionUpdatedBy' in data) || (data.regionUpdatedBy is string && data.regionUpdatedBy.size() <= 128)) &&
+        (!('regionUpdatedAt' in data) || (data.regionUpdatedAt is int && data.regionUpdatedAt >= 0));
     }
 
     function isValidWallet(data) {
@@ -1117,6 +1159,7 @@ service cloud.firestore {
         incoming().keys().hasOnly([
           'userId', 'livoId', 'email', 'nickname', 'avatarUrl', 'photoBase64', 'bio', 'gender',
           'countryCode', 'countryName', 'countryFlag', 'profileCompleted',
+          'regionCode', 'regionName', 'regionLocked', 'regionLockedAt', 'regionUpdatedBy', 'regionUpdatedAt',
           'role', 'level', 'experiencePoints', 'wealthScore', 'charmScore',
           'followersCount', 'followingCount', 'visitorsCount',
           'equippedFrameId', 'equippedEntryEffectId',
@@ -1142,16 +1185,18 @@ service cloud.firestore {
         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time && (
           isValidCustomIdUserUpdate(userId) ||
           (isSuperOfficialRoot() && incoming().livoId == existing().livoId) ||
-          (isAdmin() && incoming().livoId == existing().livoId && !isProtectedOfficialData(existing()) && !isReservedOfficialLivoId(incoming().livoId)) || (
+          (isAdmin() && incoming().livoId == existing().livoId && !isProtectedOfficialData(existing()) && !isReservedOfficialLivoId(incoming().livoId) && regionFieldsUnchanged(existing(), incoming())) || (
             isOwner(userId) &&
             incoming().livoId == existing().livoId &&
             incoming().role == existing().role &&
             (!('isBanned' in incoming()) || incoming().isBanned == existing().isBanned) &&
             (!('isVerified' in incoming()) || !('isVerified' in existing()) || incoming().isVerified == existing().isVerified) &&
             (!('suspendedUntilMillis' in incoming()) || !('suspendedUntilMillis' in existing()) || incoming().suspendedUntilMillis == existing().suspendedUntilMillis) &&
+            isValidInitialRegionLock(existing(), incoming()) &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'nickname', 'avatarUrl', 'photoBase64', 'bio', 'gender',
               'countryCode', 'countryName', 'countryFlag', 'profileCompleted',
+              'regionCode', 'regionName', 'regionLocked', 'regionLockedAt', 'regionUpdatedBy', 'regionUpdatedAt',
               'level', 'experiencePoints', 'wealthScore', 'charmScore',
               'followersCount', 'followingCount', 'visitorsCount',
               'equippedFrameId', 'equippedEntryEffectId',
@@ -1422,6 +1467,7 @@ service cloud.firestore {
         incoming().keys().hasOnly([
           'userId', 'livoId', 'nickname', 'avatarUrl', 'photoBase64', 'bio', 'gender',
           'countryCode', 'countryName', 'countryFlag', 'profileCompleted',
+          'regionCode', 'regionName', 'regionLocked', 'regionLockedAt', 'regionUpdatedBy', 'regionUpdatedAt',
           'role', 'level', 'experiencePoints', 'wealthScore', 'charmScore',
           'followersCount', 'followingCount', 'visitorsCount',
           'equippedFrameId', 'equippedEntryEffectId',
@@ -1446,10 +1492,11 @@ service cloud.firestore {
         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time && (
           isValidCustomIdPublicUpdate(userId) ||
           (isSuperOfficialRoot() && incoming().livoId == existing().livoId) ||
-          (isAdmin() && incoming().livoId == existing().livoId && !isProtectedOfficialData(existing()) && !isReservedOfficialLivoId(incoming().livoId)) ||
-          (isOwner(userId) && incoming().livoId == existing().livoId && incoming().role == existing().role && incoming().diff(existing()).affectedKeys().hasOnly([
+          (isAdmin() && incoming().livoId == existing().livoId && !isProtectedOfficialData(existing()) && !isReservedOfficialLivoId(incoming().livoId) && regionFieldsUnchanged(existing(), incoming())) ||
+          (isOwner(userId) && incoming().livoId == existing().livoId && incoming().role == existing().role && isValidInitialRegionLock(existing(), incoming()) && incoming().diff(existing()).affectedKeys().hasOnly([
             'nickname', 'avatarUrl', 'photoBase64', 'bio', 'gender',
             'countryCode', 'countryName', 'countryFlag', 'profileCompleted',
+            'regionCode', 'regionName', 'regionLocked', 'regionLockedAt', 'regionUpdatedBy', 'regionUpdatedAt',
             'level', 'experiencePoints', 'wealthScore', 'charmScore',
             'followersCount', 'followingCount', 'visitorsCount',
             'equippedFrameId', 'equippedEntryEffectId',
@@ -1497,6 +1544,7 @@ service cloud.firestore {
         incoming().keys().hasOnly([
           'roomNumber', 'title', 'ownerId', 'ownerLivoId', 'ownerName', 'ownerAvatar',
           'coverUrl', 'backgroundUrl', 'dpBase64', 'coverBase64', 'ownerCountryFlag',
+          'regionCode', 'countryCode',
           'announcement', 'category', 'seatCount',
           'isLocked', 'isActive', 'status', 'listenersCount', 'occupiedSeatsCount',
           'popularityScore', 'roomLevel', 'themeId', 'wallpaperEffect', 'seatStyle',
@@ -1516,7 +1564,7 @@ service cloud.firestore {
           // Room owner management & lifecycle (including closing or updating settings)
           (existing().ownerId == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly([
             'title', 'ownerName', 'ownerAvatar', 'coverUrl', 'backgroundUrl',
-            'dpBase64', 'coverBase64', 'ownerCountryFlag',
+            'dpBase64', 'coverBase64', 'ownerCountryFlag', 'regionCode', 'countryCode',
             'announcement', 'category', 'seatCount', 'isLocked', 'isActive', 'status',
             'listenersCount', 'occupiedSeatsCount', 'popularityScore', 'roomLevel',
             'themeId', 'wallpaperEffect', 'seatStyle', 'accessType', 'isChatEnabled',
@@ -3467,6 +3515,33 @@ service cloud.firestore {
     match /rocket_launch_transactions/{txId} {
       allow get, list: if isSignedIn() && (isAdmin() || isSuperOfficialRoot());
       allow create: if isSignedIn() && (isAdmin() || isSuperOfficialRoot()) && isValidId(txId);
+      allow update, delete: if false;
+    }
+
+    // ========================================================================
+    // Region & Country Lock Audit Trail (Immutable; Official Owner Reassign Only)
+    // ========================================================================
+    match /region_change_history/{historyId} {
+      allow get, list: if isSignedIn() && (
+        isSuperOfficialRoot() ||
+        resource.data.targetUserId == request.auth.uid
+      );
+      allow create: if isSignedIn() && isValidId(historyId) &&
+        incoming().id == historyId &&
+        isValidRegionCode(incoming().newRegionCode) &&
+        incoming().newCountryCode is string && incoming().newCountryCode.size() >= 2 && incoming().newCountryCode.size() <= 16 &&
+        incoming().reason is string && incoming().reason.size() >= 3 && incoming().reason.size() <= 300 &&
+        (
+          (
+            incoming().actionType == 'INITIAL_LOCK' &&
+            incoming().targetUserId == request.auth.uid &&
+            incoming().changedByUserId == request.auth.uid
+          ) ||
+          (
+            isSuperOfficialRoot() &&
+            incoming().actionType == 'OFFICIAL_REASSIGN'
+          )
+        );
       allow update, delete: if false;
     }
   }

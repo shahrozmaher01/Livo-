@@ -153,7 +153,7 @@ internal fun GloryCupStageOneTrophySplash(
   ) {
     Image(
       painter = painterResource(id = R.drawable.glory_cup_trophy_black),
-      contentDescription = "Glory Cup Trophy",
+      contentDescription = "FIFA Trophy",
       contentScale = ContentScale.Fit,
       modifier = Modifier
         .fillMaxSize()
@@ -194,7 +194,7 @@ internal fun GloryCupStageTwoLoading(
   ) {
     Image(
       painter = painterResource(id = R.drawable.glory_cup_loading_bg),
-      contentDescription = "Glory Cup Loading",
+      contentDescription = "FIFA Loading",
       contentScale = ContentScale.Crop,
       alignment = Alignment.TopCenter,
       modifier = Modifier

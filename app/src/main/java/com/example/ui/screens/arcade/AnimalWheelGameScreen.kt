@@ -904,7 +904,7 @@ fun AnimalWheelGameScreen(
   if (showLeaderboard) ArcadeLeaderboardDialog(config.displayName, leaderboard, topLimit = 5) { showLeaderboard = false }
   if (showHelp) {
     ArcadeHelpDialog(
-      title = "Greedy Cat 2 • Animal Wheel",
+      title = "Greedy cat",
       rules = listOf(
         "Tap any basket (X5 to X45) or SALAD/PIZZA combo to place chips from your real wallet.",
         "When countdown ends, the wheel spins and settles exact winnings automatically.",

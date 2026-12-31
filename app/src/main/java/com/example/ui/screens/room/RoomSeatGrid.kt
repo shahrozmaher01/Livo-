@@ -271,6 +271,11 @@ private fun VoiceSeatCard(
               .testTag("seat_sound_wave_ring_${seat.seatIndex}")
           ) {
             val isVipVoiceWave = soundWave?.waveId?.startsWith("vip_voice_wave_") == true
+            val vipWaveLvl = soundWave?.waveId
+              ?.removePrefix("vip_voice_wave_")
+              ?.substringBefore("_")
+              ?.toIntOrNull()
+              ?.coerceIn(1, 7)
             when {
               soundWave != null && soundWave.mediaUrl.isNotBlank() -> {
                 AnimatedCosmeticImage(
@@ -280,10 +285,15 @@ private fun VoiceSeatCard(
                   modifier = Modifier.fillMaxSize()
                 )
               }
-              isVipVoiceWave && !isSpeaking -> {
-                // VIP voice waves animate strictly while the user is actively speaking
+              isVipVoiceWave && vipWaveLvl != null -> {
+                androidx.compose.foundation.Image(
+                  painter = painterResource(id = com.example.ui.screens.vip.vipTierMediaFor(vipWaveLvl).voiceWaveRes),
+                  contentDescription = "VIP $vipWaveLvl Sound Wave",
+                  contentScale = ContentScale.Fit,
+                  modifier = Modifier.fillMaxSize()
+                )
               }
-              !isVipVoiceWave && localRingDrawableId != 0 -> {
+              localRingDrawableId != 0 -> {
                 androidx.compose.foundation.Image(
                   painter = painterResource(id = localRingDrawableId),
                   contentDescription = "Sound wave ring",

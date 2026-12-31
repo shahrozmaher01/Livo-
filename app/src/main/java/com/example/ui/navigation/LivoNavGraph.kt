@@ -397,6 +397,7 @@ fun LivoNavGraph(
           onOpenAdminPanel = { panelId -> navController.navigateSingleTop(Screen.AdminPanel.createRoute(panelId)) },
           onOpenVipCenter = { navController.navigateSingleTop(Screen.VipCenter.route) },
           onOpenCpDetails = { navController.navigateSingleTop(Screen.CpDetails.route) },
+          onOpenRegionCenter = { navController.navigateSingleTop(Screen.RegionCenter.route) },
           onOpenThemeSettings = { navController.navigateSingleTop(Screen.ThemeSettings.route) },
           onOpenLanguageSettings = { navController.navigateSingleTop(Screen.LanguageSettings.route) },
           onOpenAccountSecurity = { navController.navigateSingleTop(Screen.AccountSecurity.route) },
@@ -412,6 +413,7 @@ fun LivoNavGraph(
               "WITHDRAWAL" -> navController.navigateSingleTop(Screen.Wallet.route)
               "ROOM" -> if (notif.targetId.isNotBlank()) navController.navigateSingleTop(Screen.VoiceRoom.createRoute(notif.targetId))
               "AGENCY", "PANEL_INVITATION" -> navController.navigateSingleTop(Screen.Agency.route)
+              "REGION_CENTER" -> navController.navigateSingleTop(Screen.RegionCenter.route)
               "SECURITY" -> navController.navigateSingleTop(Screen.AccountSecurity.route)
             }
           },
@@ -495,10 +497,15 @@ fun LivoNavGraph(
         )
       }
 
-      // 8. Agency Screen
-      composable(Screen.Agency.route) {
+      // 8. Agency Screen (supports viewing own or any user's agency)
+      composable(
+        route = Screen.Agency.route,
+        arguments = listOf(navArgument("agencyId") { type = NavType.StringType; defaultValue = "" })
+      ) { backStackEntry ->
+        val targetAgencyId = backStackEntry.arguments?.getString("agencyId")?.takeIf { it.isNotBlank() }
         AgencyScreen(
           repository = repository,
+          targetAgencyId = targetAgencyId,
           onBackClick = { navController.popBackStack() },
           onOpenRoom = { roomId ->
             navController.navigateSingleTop(Screen.VoiceRoom.createRoute(roomId))
@@ -542,6 +549,7 @@ fun LivoNavGraph(
               "WITHDRAWAL" -> navController.navigateSingleTop(Screen.Wallet.route)
               "ROOM" -> if (notif.targetId.isNotBlank()) navController.navigateSingleTop(Screen.VoiceRoom.createRoute(notif.targetId))
               "AGENCY", "PANEL_INVITATION" -> navController.navigateSingleTop(Screen.Agency.route)
+              "REGION_CENTER" -> navController.navigateSingleTop(Screen.RegionCenter.route)
               "SECURITY" -> navController.navigateSingleTop(Screen.AccountSecurity.route)
             }
           },
@@ -555,6 +563,17 @@ fun LivoNavGraph(
           repository = repository,
           onOpenUserProfile = { user -> inspectedUser = user },
           onOpenRoom = { roomId -> navController.navigateSingleTop(Screen.VoiceRoom.createRoute(roomId)) }
+        )
+      }
+
+      // 12B. Region Center Screen (8 Regions, Countries, Filtered Communities)
+      composable(Screen.RegionCenter.route) {
+        com.example.ui.screens.region.RegionCenterScreen(
+          repository = repository,
+          onBack = { navController.popBackStack() },
+          onEnterRoom = { roomId -> navController.navigateSingleTop(Screen.VoiceRoom.createRoute(roomId)) },
+          onOpenUserProfile = { user -> inspectedUser = user },
+          onOpenAgency = { agencyId -> navController.navigateSingleTop(Screen.Agency.createRoute(agencyId)) }
         )
       }
 
@@ -854,6 +873,10 @@ fun LivoNavGraph(
         onOpenRoom = { roomId ->
           inspectedUser = null
           navController.navigateSingleTop(Screen.VoiceRoom.createRoute(roomId))
+        },
+        onOpenAgency = { agencyId ->
+          inspectedUser = null
+          navController.navigateSingleTop(Screen.Agency.createRoute(agencyId))
         }
       )
     }
@@ -885,6 +908,16 @@ fun LivoNavGraph(
         }
       )
     }
+
+    // Mandatory first-time Region & Country permanent lock gate
+    val activeUserForLock = currentUser
+    if (activeUserForLock != null && activeUserForLock.profileCompleted && !activeUserForLock.regionLocked) {
+      com.example.ui.screens.region.RegionSelectionLockDialog(
+        repository = repository,
+        preselectedCountryCode = activeUserForLock.countryCode,
+        onLocked = { }
+      )
+    }
   }
   }
 }
@@ -904,6 +937,7 @@ fun MainTabContainer(
   onOpenAdminPanel: (String) -> Unit,
   onOpenVipCenter: () -> Unit,
   onOpenCpDetails: () -> Unit,
+  onOpenRegionCenter: () -> Unit = {},
   onOpenThemeSettings: () -> Unit = {},
   onOpenLanguageSettings: () -> Unit = {},
   onOpenAccountSecurity: () -> Unit = {},
@@ -979,6 +1013,7 @@ fun MainTabContainer(
             onOpenReels = { selectedTab = BottomTab.MOMENT },
             onOpenVipCenter = onOpenVipCenter,
             onOpenCpDetails = onOpenCpDetails,
+            onOpenRegionCenter = onOpenRegionCenter,
             onOpenGreedyCat = onOpenGreedyCat,
             onOpenGamesHub = onOpenGamesHub,
             onOpenUserProfile = onOpenUserProfile
@@ -1009,6 +1044,7 @@ fun MainTabContainer(
             onOpenAdminPanel = onOpenAdminPanel,
             onOpenVipCenter = onOpenVipCenter,
             onOpenCpDetails = onOpenCpDetails,
+            onOpenRegionCenter = onOpenRegionCenter,
             onOpenThemeSettings = onOpenThemeSettings,
             onOpenLanguageSettings = onOpenLanguageSettings,
             onOpenAccountSecurity = onOpenAccountSecurity,

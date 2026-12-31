@@ -274,7 +274,7 @@ fun DragonTigerScreen(
     DtStage.LOADING -> {
       GameStageImageLoading(
         drawableRes = R.drawable.dragontiger_stage1_splash,
-        contentDescription = "Dragon and Tiger Loading",
+        contentDescription = "Dragon Tight Loading",
         backgroundColor = Color(0xFF1B0A16),
         trackColor = Color(0xFF450A0A),
         trackBorderColor = Color(0xFFEF4444),

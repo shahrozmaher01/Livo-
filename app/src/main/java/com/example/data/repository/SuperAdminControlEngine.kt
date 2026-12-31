@@ -159,13 +159,14 @@ class SuperAdminControlEngine(
     }
 
     val country = LivoCountries.findByCodeOrName(countryCode)
+    val keepLockedRegion = target.regionLocked
     val updated = target.copy(
       nickname = nickname.trim().ifBlank { target.nickname },
       avatarUrl = avatarUrl.trim().ifBlank { target.avatarUrl },
       bio = bio.trim().take(300),
-      countryCode = country?.code ?: target.countryCode,
-      countryName = country?.name ?: target.countryName,
-      countryFlag = country?.flag ?: target.countryFlag,
+      countryCode = if (keepLockedRegion) target.countryCode else (country?.code ?: target.countryCode),
+      countryName = if (keepLockedRegion) target.countryName else (country?.name ?: target.countryName),
+      countryFlag = if (keepLockedRegion) target.countryFlag else (country?.flag ?: target.countryFlag),
       level = level.coerceIn(1, 200),
       role = role,
       isVerified = isVerified

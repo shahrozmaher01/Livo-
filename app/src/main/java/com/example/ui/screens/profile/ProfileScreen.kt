@@ -68,6 +68,7 @@ fun ProfileScreen(
   onOpenAdminPanel: (String) -> Unit,
   onOpenVipCenter: () -> Unit = {},
   onOpenCpDetails: () -> Unit = {},
+  onOpenRegionCenter: () -> Unit = {},
   onOpenThemeSettings: () -> Unit = {},
   onOpenLanguageSettings: () -> Unit = {},
   onOpenAccountSecurity: () -> Unit = {},
@@ -490,37 +491,6 @@ fun ProfileScreen(
         Spacer(modifier = Modifier.height(8.dp))
       }
 
-      // Active Couple Card (Level 1/2/3 artwork) or Nobody Banner when single
-      item {
-        Box(
-          modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 14.dp)
-        ) {
-          if (activeCouple != null && activeCouple!!.status.equals("ACTIVE", true)) {
-            FullCpRelationshipCard(
-              relationship = activeCouple,
-              levelDesign = cpLevelDesign,
-              customHeart = selectedCpHeart,
-              compact = true,
-              currentUserId = currentUser?.id,
-              currentUserName = currentUser?.nickname,
-              currentUserAvatar = currentUser?.avatarUrl,
-              onClick = onOpenCpDetails
-            )
-          } else {
-            CpNobodyBannerCard(
-              userName = currentUser?.nickname.orEmpty(),
-              userAvatar = currentUser?.photoBase64?.ifBlank { currentUser?.avatarUrl }.orEmpty(),
-              userFrameUrl = currentUser?.activeFrameUrl.orEmpty(),
-              onClick = onOpenCpDetails
-            )
-          }
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-      }
-
       // Menu List Container 2A (VIP Center, CP List)
       item {
         Card(
@@ -546,6 +516,20 @@ fun ProfileScreen(
               iconColor = LivoRose,
               title = "CP List",
               onClick = onOpenCpDetails
+            )
+
+            HorizontalDivider(color = borderColor, thickness = 0.7.dp)
+
+            val regionLabel = currentUser?.let { u ->
+              val c = com.example.data.model.RegionCountryCatalog.findCountry(u.countryCode)
+              val r = com.example.data.model.RegionCountryCatalog.findRegion(u.regionCode) ?: c?.region
+              if (c != null && r != null) "Region Center • ${c.flag} ${r.shortName}" else "Region Center"
+            } ?: "Region Center"
+            MenuItemRow(
+              icon = Icons.Default.Public,
+              iconColor = Color(0xFF38BDF8),
+              title = regionLabel,
+              onClick = onOpenRegionCenter
             )
           }
         }
@@ -716,80 +700,7 @@ fun ProfileScreen(
         Spacer(modifier = Modifier.height(12.dp))
       }
 
-      // User's Own Uploaded LIVO Posts (with owner-only Delete)
-      if (myLivoPosts.isNotEmpty()) {
-        item {
-          Card(
-            shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(containerColor = cardBg),
-            border = BorderStroke(1.dp, borderColor),
-            modifier = Modifier
-              .fillMaxWidth()
-              .padding(horizontal = 14.dp)
-          ) {
-            Column(
-              verticalArrangement = Arrangement.spacedBy(10.dp),
-              modifier = Modifier.padding(14.dp)
-            ) {
-              Text(
-                text = "My MILO Posts (${myLivoPosts.size})",
-                color = textPrimaryColor,
-                fontWeight = FontWeight.Bold,
-                fontSize = 14.sp
-              )
-              LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(myLivoPosts, key = { it.id }) { post ->
-                  Box(
-                    modifier = Modifier
-                      .width(104.dp)
-                      .height(144.dp)
-                      .clip(RoundedCornerShape(12.dp))
-                      .background(elevatedBg)
-                  ) {
-                    LivoMediaThumbnailImage(
-                      thumbnailUrl = post.thumbnailUrl.ifBlank { post.videoUri },
-                      fallbackDrawableName = post.coverDrawableName,
-                      contentDescription = post.caption,
-                      modifier = Modifier.fillMaxSize()
-                    )
-                    IconButton(
-                      onClick = { myReelToDelete = post },
-                      modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .size(34.dp)
-                    ) {
-                      Surface(shape = CircleShape, color = Color.Black.copy(alpha = 0.65f)) {
-                        Icon(
-                          imageVector = Icons.Default.DeleteOutline,
-                          contentDescription = "Delete MILO",
-                          tint = Color(0xFFF43F5E),
-                          modifier = Modifier.padding(5.dp).size(16.dp)
-                        )
-                      }
-                    }
-                    if (post.caption.isNotBlank()) {
-                      Text(
-                        text = post.caption,
-                        color = Color.White,
-                        fontSize = 10.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                          .align(Alignment.BottomStart)
-                          .fillMaxWidth()
-                          .background(Color.Black.copy(alpha = 0.55f))
-                          .padding(horizontal = 6.dp, vertical = 4.dp)
-                      )
-                    }
-                  }
-                }
-              }
-            }
-          }
-
-          Spacer(modifier = Modifier.height(16.dp))
-        }
-      }
+      // CP Card and My MILO Posts now appear exclusively inside the user's full-screen profile (tap DP)
     }
     }
   }
@@ -1007,26 +918,50 @@ fun ProfileScreen(
             )
           }
 
+          val isRegionLocked = currentUser?.regionLocked == true
           Surface(
             shape = RoundedCornerShape(12.dp),
             color = cardBg,
-            border = BorderStroke(1.dp, borderColor),
+            border = BorderStroke(1.dp, if (isRegionLocked) LivoGold.copy(alpha = 0.5f) else borderColor),
             modifier = Modifier
               .fillMaxWidth()
-              .clickable { showCountryPicker = true }
+              .clickable {
+                if (isRegionLocked) {
+                  Toast.makeText(
+                    context,
+                    "Region & country are permanently locked. Only the Official Owner can change them.",
+                    Toast.LENGTH_SHORT
+                  ).show()
+                } else {
+                  showCountryPicker = true
+                }
+              }
           ) {
             Row(
               verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.SpaceBetween,
               modifier = Modifier.padding(14.dp)
             ) {
-              Text(
-                text = selectedCountry?.let { "${it.flag} ${it.name}" } ?: "Select Country *",
-                color = textPrimaryColor,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = selectedCountry?.let { "${it.flag} ${it.name}" } ?: "Select Country *",
+                  color = textPrimaryColor,
+                  fontSize = 14.sp,
+                  fontWeight = FontWeight.Medium
+                )
+                if (isRegionLocked) {
+                  Text(
+                    text = "Locked • Official Owner only",
+                    color = LivoGold,
+                    fontSize = 11.sp
+                  )
+                }
+              }
+              Icon(
+                if (isRegionLocked) Icons.Default.Lock else Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = if (isRegionLocked) "Locked" else "Select country",
+                tint = if (isRegionLocked) LivoGold else textSecondaryColor
               )
-              Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = textSecondaryColor)
             }
           }
         }
@@ -1144,26 +1079,53 @@ fun ProfileScreen(
         .map { "${it.assetType}:${it.assetId}" }
         .toSet()
     }
+    val matchingStoreRoleAssets = remember(storeRoleAssets, selectedCategory) {
+      storeRoleAssets.filter { asset ->
+        when (asset.assetType.trim().uppercase()) {
+          com.example.data.model.RoleAssetType.FRAME,
+          com.example.data.model.RoleAssetType.DECORATION -> selectedCategory == StoreCategory.FRAME
+          com.example.data.model.RoleAssetType.CHAT_BUBBLE -> selectedCategory == StoreCategory.BUBBLE
+          com.example.data.model.RoleAssetType.ENTRY_EFFECT -> selectedCategory == StoreCategory.ENTRY_EFFECT
+          com.example.data.model.RoleAssetType.PROFILE_CARD -> selectedCategory == StoreCategory.PROFILE_CARD
+          com.example.data.model.RoleAssetType.FLOATING_SCREEN -> selectedCategory == StoreCategory.FLOATING_SCREEN
+          com.example.data.model.RoleAssetType.SOUND_WAVE -> selectedCategory == StoreCategory.SOUND_WAVE
+          com.example.data.model.RoleAssetType.BADGE -> selectedCategory == StoreCategory.BADGE
+          else -> selectedCategory.assetType.equals(asset.assetType, ignoreCase = true)
+        }
+      }
+    }
     val categoryItems = remember(storeCatalog, selectedCategory) {
       storeCatalog.filter { it.category == selectedCategory }
     }
 
-    ModalBottomSheet(
+    androidx.compose.ui.window.Dialog(
       onDismissRequest = { showStoreSheet = false },
-      containerColor = elevatedBg
+      properties = androidx.compose.ui.window.DialogProperties(
+        usePlatformDefaultWidth = false,
+        decorFitsSystemWindows = false
+      )
     ) {
       Column(
         modifier = Modifier
-          .fillMaxWidth()
-          .fillMaxHeight(0.85f)
-          .padding(horizontal = 18.dp, vertical = 10.dp)
+          .fillMaxSize()
+          .background(elevatedBg)
+          .statusBarsPadding()
+          .navigationBarsPadding()
+          .padding(horizontal = 12.dp, vertical = 10.dp)
+          .testTag("full_screen_store_dialog")
       ) {
         Row(
           verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.SpaceBetween,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
           modifier = Modifier.fillMaxWidth()
         ) {
-          Text("MILO Store", color = textPrimaryColor, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+          IconButton(
+            onClick = { showStoreSheet = false },
+            modifier = Modifier.size(48.dp).testTag("store_close_button")
+          ) {
+            Icon(Icons.Default.Close, contentDescription = "Close Store", tint = textPrimaryColor)
+          }
+          Text("MILO Store", color = textPrimaryColor, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
           Surface(
             shape = RoundedCornerShape(10.dp),
             color = cardBg,
@@ -1173,12 +1135,12 @@ fun ProfileScreen(
               text = "🪙 ${String.format("%,d", wallet?.balance ?: 0L)}",
               color = LivoGold,
               fontWeight = FontWeight.Bold,
-              fontSize = 13.sp,
+              fontSize = 12.5.sp,
               modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
             )
           }
         }
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(8.dp))
 
         LazyRow(
           horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1203,7 +1165,7 @@ fun ProfileScreen(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        if (categoryItems.isEmpty() && storeRoleAssets.isEmpty()) {
+        if (categoryItems.isEmpty() && matchingStoreRoleAssets.isEmpty()) {
           Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
@@ -1219,187 +1181,179 @@ fun ProfileScreen(
         } else {
           LazyColumn(
             verticalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(bottom = 24.dp),
             modifier = Modifier.weight(1f)
           ) {
-            if (storeRoleAssets.isNotEmpty()) {
-              item(key = "role_store_header") {
-                Text(
-                  text = "MILO Store Exclusives",
-                  color = LivoGold,
-                  fontWeight = FontWeight.Bold,
-                  fontSize = 13.sp,
-                  modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
-                )
-              }
-              items(storeRoleAssets, key = { "store_role_${it.assetId}" }) { rAsset ->
-                val isOwnedRole = rAsset.assetId in ownedRoleAssetIds
-                val isBuyingRole = isPurchasingId == rAsset.assetId
-                Card(
-                  shape = RoundedCornerShape(14.dp),
-                  colors = CardDefaults.cardColors(containerColor = cardBg),
-                  border = BorderStroke(0.8.dp, if (isOwnedRole) SpeakingGreen else LivoGold.copy(alpha = 0.5f)),
-                  modifier = Modifier.fillMaxWidth().testTag("store_role_item_${rAsset.assetId}")
-                ) {
-                  Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxWidth().padding(12.dp)
-                  ) {
-                    Box(
-                      contentAlignment = Alignment.Center,
-                      modifier = Modifier
-                        .size(48.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(LivoViolet.copy(alpha = 0.25f))
+            if (matchingStoreRoleAssets.isNotEmpty()) {
+              items(matchingStoreRoleAssets.chunked(3), key = { row -> "role_row_${selectedCategory.name}_${row.first().assetId}" }) { rowAssets ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                  rowAssets.forEach { rAsset ->
+                    val isOwnedRole = rAsset.assetId in ownedRoleAssetIds
+                    val isBuyingRole = isPurchasingId == rAsset.assetId
+                    Card(
+                      shape = RoundedCornerShape(14.dp),
+                      colors = CardDefaults.cardColors(containerColor = cardBg),
+                      border = BorderStroke(0.8.dp, if (isOwnedRole) SpeakingGreen else LivoGold.copy(alpha = 0.5f)),
+                      modifier = Modifier.weight(1f).testTag("store_role_item_${rAsset.assetId}")
                     ) {
-                      if (rAsset.imageUrl.isNotBlank()) {
-                        LivoMediaImage(
-                          model = rAsset.imageUrl,
-                          contentDescription = rAsset.assetName,
-                          contentScale = ContentScale.Crop,
-                          modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp))
-                        )
-                      } else {
-                        Text("🎁", fontSize = 20.sp)
-                      }
-                    }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                      Text(rAsset.assetName, color = textPrimaryColor, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                      if (rAsset.description.isNotBlank()) {
-                        Text(rAsset.description, color = textSecondaryColor, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                      }
-                      Text(
-                        text = if (rAsset.coinPrice <= 0L) "Free • Permanent" else "🪙 ${String.format("%,d", rAsset.coinPrice)} Coins" + if (rAsset.durationDays > 0) " • ${rAsset.durationDays}d" else " • Permanent",
-                        color = LivoGold,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold
-                      )
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Button(
-                      onClick = {
-                        if (isOwnedRole) {
-                          showStoreSheet = false
-                          onOpenBackpack()
-                        } else {
-                          isPurchasingId = rAsset.assetId
-                          coroutineScope.launch {
-                            val res = repository.roleAssets.purchaseStoreRoleAsset(rAsset.assetId)
-                            isPurchasingId = null
-                            res.onSuccess {
-                              Toast.makeText(context, "Purchased ${rAsset.assetName}!", Toast.LENGTH_SHORT).show()
-                            }.onFailure { err ->
-                              Toast.makeText(context, err.message ?: "Purchase failed", Toast.LENGTH_LONG).show()
-                            }
+                      Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier.fillMaxWidth().padding(8.dp)
+                      ) {
+                        Box(
+                          contentAlignment = Alignment.Center,
+                          modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(LivoViolet.copy(alpha = 0.22f))
+                        ) {
+                          if (rAsset.imageUrl.isNotBlank()) {
+                            LivoMediaImage(
+                              model = rAsset.imageUrl,
+                              contentDescription = rAsset.assetName,
+                              contentScale = ContentScale.Fit,
+                              modifier = Modifier.fillMaxSize().padding(4.dp)
+                            )
+                          } else {
+                            Text("🎁", fontSize = 24.sp)
                           }
                         }
-                      },
-                      enabled = !isBuyingRole,
-                      colors = ButtonDefaults.buttonColors(
-                        containerColor = if (isOwnedRole) SpeakingGreen else Color(0xFFEC4899)
-                      ),
-                      modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                    ) {
-                      Text(
-                        text = if (isOwnedRole) "Owned" else if (rAsset.coinPrice <= 0L) "Claim" else "Buy",
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp
-                      )
+                        Text(rAsset.assetName, color = textPrimaryColor, fontWeight = FontWeight.Bold, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                          text = if (rAsset.coinPrice <= 0L) "Free" else "🪙 ${formatCompactCoins(rAsset.coinPrice)}",
+                          color = LivoGold,
+                          fontSize = 10.sp,
+                          fontWeight = FontWeight.Bold,
+                          maxLines = 1
+                        )
+                        Button(
+                          onClick = {
+                            if (isOwnedRole) {
+                              showStoreSheet = false
+                              onOpenBackpack()
+                            } else {
+                              isPurchasingId = rAsset.assetId
+                              coroutineScope.launch {
+                                val res = repository.roleAssets.purchaseStoreRoleAsset(rAsset.assetId)
+                                isPurchasingId = null
+                                res.onSuccess {
+                                  Toast.makeText(context, "Purchased ${rAsset.assetName}!", Toast.LENGTH_SHORT).show()
+                                }.onFailure { err ->
+                                  Toast.makeText(context, err.message ?: "Purchase failed", Toast.LENGTH_LONG).show()
+                                }
+                              }
+                            }
+                          },
+                          enabled = !isBuyingRole,
+                          colors = ButtonDefaults.buttonColors(
+                            containerColor = if (isOwnedRole) SpeakingGreen else Color(0xFFEC4899)
+                          ),
+                          contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                          modifier = Modifier.fillMaxWidth().heightIn(min = 36.dp)
+                        ) {
+                          Text(
+                            text = if (isOwnedRole) "Owned" else if (rAsset.coinPrice <= 0L) "Claim" else "Buy",
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 10.5.sp
+                          )
+                        }
+                      }
                     }
                   }
+                  repeat(3 - rowAssets.size) { Spacer(modifier = Modifier.weight(1f)) }
                 }
               }
             }
-            items(categoryItems, key = { "${it.category.assetType}:${it.id}" }) { item ->
-              val isOwned = "${item.category.assetType}:${item.id}" in ownedSet
-              val isBuying = isPurchasingId == item.id
-              Card(
-                shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(containerColor = cardBg),
-                border = BorderStroke(0.8.dp, if (isOwned) SpeakingGreen else Color(item.primaryColorHex).copy(alpha = 0.45f)),
-                modifier = Modifier.fillMaxWidth()
-              ) {
-                Row(
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.SpaceBetween,
-                  modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(12.dp)
-                ) {
-                  Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                      .size(48.dp)
-                      .clip(RoundedCornerShape(12.dp))
-                      .background(
-                        Brush.linearGradient(
-                          listOf(Color(item.primaryColorHex).copy(alpha = 0.35f), Color(item.secondaryColorHex).copy(alpha = 0.35f))
-                        )
-                      )
+            items(categoryItems.chunked(3), key = { row -> "cat_row_${row.first().category.assetType}_${row.first().id}" }) { rowItems ->
+              Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                rowItems.forEach { item ->
+                  val isOwned = "${item.category.assetType}:${item.id}" in ownedSet
+                  val isBuying = isPurchasingId == item.id
+                  Card(
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = cardBg),
+                    border = BorderStroke(0.8.dp, if (isOwned) SpeakingGreen else Color(item.primaryColorHex).copy(alpha = 0.45f)),
+                    modifier = Modifier.weight(1f)
                   ) {
-                    if (item.mediaUrl.isNotBlank()) {
-                      LivoMediaImage(
-                        model = item.mediaUrl,
-                        contentDescription = item.name,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp))
-                      )
-                    } else {
-                      Text(item.previewEmoji, fontSize = 22.sp)
-                    }
-                  }
-                  Spacer(modifier = Modifier.width(12.dp))
-                  Column(modifier = Modifier.weight(1f)) {
-                    Text(item.name, color = textPrimaryColor, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                    if (item.description.isNotBlank()) {
-                      Text(item.description, color = textSecondaryColor, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    }
-                    Text(
-                      text = if (item.isFree) "Free • Permanent" else "🪙 ${String.format("%,d", item.coinPrice)} Coins" + if (item.durationDays > 0) " • ${item.durationDays}d" else " • Permanent",
-                      color = LivoGold,
-                      fontSize = 11.sp,
-                      fontWeight = FontWeight.SemiBold
-                    )
-                  }
-                  Spacer(modifier = Modifier.width(8.dp))
-                  Button(
-                    onClick = {
-                      if (isOwned) {
-                        showStoreSheet = false
-                        onOpenBackpack()
-                      } else {
-                        isPurchasingId = item.id
-                        coroutineScope.launch {
-                          val res = repository.managerAssets.purchaseStoreItemAtomic(item)
-                          isPurchasingId = null
-                          res.onSuccess { msg ->
-                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                          }.onFailure { err ->
-                            Toast.makeText(context, err.message ?: "Purchase failed", Toast.LENGTH_LONG).show()
-                          }
+                    Column(
+                      horizontalAlignment = Alignment.CenterHorizontally,
+                      verticalArrangement = Arrangement.spacedBy(5.dp),
+                      modifier = Modifier.fillMaxWidth().padding(8.dp)
+                    ) {
+                      Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                          .fillMaxWidth()
+                          .aspectRatio(1f)
+                          .clip(RoundedCornerShape(10.dp))
+                          .background(
+                            Brush.linearGradient(
+                              listOf(Color(item.primaryColorHex).copy(alpha = 0.30f), Color(item.secondaryColorHex).copy(alpha = 0.30f))
+                            )
+                          )
+                      ) {
+                        if (item.mediaUrl.isNotBlank()) {
+                          LivoMediaImage(
+                            model = item.mediaUrl,
+                            contentDescription = item.name,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize().padding(4.dp)
+                          )
+                        } else {
+                          Text(item.previewEmoji, fontSize = 26.sp)
                         }
                       }
-                    },
-                    enabled = !isBuying,
-                    colors = ButtonDefaults.buttonColors(
-                      containerColor = if (isOwned) SpeakingGreen else Color(0xFFEC4899)
-                    ),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                  ) {
-                    if (isBuying) {
-                      CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
-                    } else {
+                      Text(item.name, color = textPrimaryColor, fontWeight = FontWeight.Bold, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                       Text(
-                        text = if (isOwned) "Owned" else if (item.isFree) "Claim" else "Buy",
-                        color = Color.White,
+                        text = if (item.isFree) "Free" else "🪙 ${formatCompactCoins(item.coinPrice)}",
+                        color = LivoGold,
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp
+                        maxLines = 1
                       )
+                      Button(
+                        onClick = {
+                          if (isOwned) {
+                            showStoreSheet = false
+                            onOpenBackpack()
+                          } else {
+                            isPurchasingId = item.id
+                            coroutineScope.launch {
+                              val res = repository.managerAssets.purchaseStoreItemAtomic(item)
+                              isPurchasingId = null
+                              res.onSuccess { msg ->
+                                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                              }.onFailure { err ->
+                                Toast.makeText(context, err.message ?: "Purchase failed", Toast.LENGTH_LONG).show()
+                              }
+                            }
+                          }
+                        },
+                        enabled = !isBuying,
+                        colors = ButtonDefaults.buttonColors(
+                          containerColor = if (isOwned) SpeakingGreen else Color(0xFFEC4899)
+                        ),
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 36.dp)
+                      ) {
+                        if (isBuying) {
+                          CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(14.dp))
+                        } else {
+                          Text(
+                            text = if (isOwned) "Owned" else if (item.isFree) "Claim" else "Buy",
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 10.5.sp
+                          )
+                        }
+                      }
                     }
                   }
                 }
+                repeat(3 - rowItems.size) { Spacer(modifier = Modifier.weight(1f)) }
               }
             }
           }
@@ -1590,9 +1544,19 @@ fun ProfileScreen(
       user = target,
       repository = repository,
       onDismiss = { selectedSocialUser = null },
-      onOpenChat = { _ -> selectedSocialUser = null }
+      onOpenChat = { _ -> selectedSocialUser = null },
+      onOpenAgency = { _ ->
+        selectedSocialUser = null
+        onOpenAgency()
+      }
     )
   }
+}
+
+private fun formatCompactCoins(value: Long): String = when {
+  value >= 1_000_000L -> String.format("%.1fM", value / 1_000_000.0).removeSuffix(".0M") + "M"
+  value >= 1_000L -> String.format("%.1fK", value / 1_000.0).removeSuffix(".0K") + "K"
+  else -> value.toString()
 }
 
 @Composable

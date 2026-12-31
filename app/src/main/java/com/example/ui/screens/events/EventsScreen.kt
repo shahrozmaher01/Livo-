@@ -6,7 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,6 +50,11 @@ fun EventsScreen(
     },
     containerColor = themeState.screenContainerColor
   ) { innerPadding ->
+    var selectedRegionCode by remember { mutableStateOf("") }
+    var selectedCountryCode by remember { mutableStateOf("") }
+    val regionalEvents by repository.regionEngine.observeEvents(selectedRegionCode, selectedCountryCode)
+      .collectAsState(initial = emptyList())
+
     LazyColumn(
       contentPadding = PaddingValues(16.dp),
       verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -57,6 +62,14 @@ fun EventsScreen(
         .fillMaxSize()
         .padding(innerPadding)
     ) {
+      item {
+        com.example.ui.screens.region.RegionFilterChipBar(
+          selectedRegionCode = selectedRegionCode,
+          selectedCountryCode = selectedCountryCode,
+          onSelectRegion = { selectedRegionCode = it },
+          onSelectCountry = { selectedCountryCode = it }
+        )
+      }
       item {
         Card(
           shape = RoundedCornerShape(20.dp),
@@ -114,6 +127,41 @@ fun EventsScreen(
                 Text(text = "Status: Ongoing", color = SpeakingGreen, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 Text(text = "Reward Pool: 10,000,000 🪙", color = LivoGold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
               }
+            }
+          }
+        }
+      }
+
+      if (regionalEvents.isNotEmpty()) {
+        item {
+          Text(
+            text = "Regional Live & Scheduled Events (${regionalEvents.size})",
+            color = primaryText,
+            fontWeight = FontWeight.Bold,
+            fontSize = 15.sp
+          )
+        }
+        items(regionalEvents.size) { index ->
+          val ev = regionalEvents[index]
+          Card(
+            shape = RoundedCornerShape(14.dp),
+            colors = CardDefaults.cardColors(containerColor = themeState.elevatedCardColor),
+            modifier = Modifier.fillMaxWidth()
+          ) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              modifier = Modifier.padding(14.dp)
+            ) {
+              Column(modifier = Modifier.weight(1f)) {
+                Text("${ev.countryFlag} ${ev.title}", color = primaryText, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Text("${ev.roomTitle} • ${ev.description}", color = secondaryText, fontSize = 12.sp, maxLines = 2)
+              }
+              Text(
+                ev.status,
+                color = if (ev.status == "LIVE") SpeakingGreen else LivoGold,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold
+              )
             }
           }
         }

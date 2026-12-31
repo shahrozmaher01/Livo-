@@ -72,7 +72,13 @@ data class UserEntity(
   val activeFrameUrl: String = "",
   val chatBubbleId: String = "",
   val equippedProfileCardId: String = "",
-  val equippedFloatingScreenId: String = ""
+  val equippedFloatingScreenId: String = "",
+  val regionCode: String = "",
+  val regionName: String = "",
+  val regionLocked: Boolean = false,
+  val regionLockedAt: Long = 0L,
+  val regionUpdatedBy: String = "",
+  val regionUpdatedAt: Long = 0L
 )
 
 fun UserEntity.isSuperOfficialAdmin(): Boolean =
@@ -168,7 +174,9 @@ data class RoomEntity(
   val areGamesEnabled: Boolean = true,
   val dpBase64: String = "",
   val coverBase64: String = "",
-  val ownerCountryFlag: String = ""
+  val ownerCountryFlag: String = "",
+  val regionCode: String = "",
+  val countryCode: String = ""
 )
 
 @Entity(tableName = "room_participants", primaryKeys = ["roomId", "userId"])
@@ -394,6 +402,8 @@ data class AgencyEntity(
   val countryCode: String = "",
   val countryName: String = "",
   val countryFlag: String = "",
+  val regionCode: String = "",
+  val regionName: String = "",
   val description: String,
   val commissionRate: Double = 0.0,
   val status: String = "ACTIVE", // PENDING, APPROVED, ACTIVE, SUSPENDED, EXPIRED, REJECTED

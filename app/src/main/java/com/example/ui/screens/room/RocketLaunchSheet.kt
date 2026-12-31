@@ -129,7 +129,7 @@ fun RocketLaunchDialog(
         .background(Color(0xFF0A0318))
         .testTag("rocket_launch_dialog")
     ) {
-      // Full-screen exact Rocket Launch poster art (upper rocket + title crest crystal clear)
+      // Full-screen clean Rocket Launch poster art (zero baked-in target/ranking overlays)
       Image(
         painter = painterResource(cardRes),
         contentDescription = "Rocket Launch Level ${displayedLevel.level}",
@@ -137,20 +137,20 @@ fun RocketLaunchDialog(
         alignment = Alignment.TopCenter,
         modifier = Modifier
           .fillMaxWidth()
-          .fillMaxHeight(0.68f)
+          .fillMaxHeight(0.64f)
           .align(Alignment.TopCenter)
       )
 
-      // Smooth solid mask strictly over the poster's lower baked-in target/reward text zone
+      // Smooth seamless gradient blending rocket stage into royal control panel
       Box(
         modifier = Modifier
           .fillMaxSize()
           .background(
             Brush.verticalGradient(
-              0.0f to Color(0x22070214),
-              0.38f to Color.Transparent,
-              0.50f to Color(0xE8120528),
-              0.57f to Color(0xFF0E0420),
+              0.0f to Color(0x33070214),
+              0.36f to Color.Transparent,
+              0.52f to Color(0xDD120528),
+              0.60f to Color(0xFF0E0420),
               1.0f to Color(0xFF080214)
             )
           )
@@ -161,7 +161,7 @@ fun RocketLaunchDialog(
           .fillMaxSize()
           .systemBarsPadding()
       ) {
-        // Floating Clean Top Bar (Back / Title / Ranking / Close) — overlays baked-in poster corners cleanly
+        // Single Clean Top Bar: Close / Rocket Level Title / ONE Ranking Toggle
         Row(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.SpaceBetween,

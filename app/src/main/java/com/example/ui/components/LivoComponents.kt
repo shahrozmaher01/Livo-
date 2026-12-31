@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.sp
 import android.graphics.Bitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.media.LivoImageProcessor
@@ -362,23 +363,22 @@ fun AvatarWithFrame(
     label = "scale"
   )
 
-  val isVipFrame = frameId?.startsWith("vip_frame_") == true
-  val vipLevelFromFrame = frameId?.removePrefix("vip_frame_")?.toIntOrNull() ?: 0
+  val isVipFrame = frameId?.startsWith("vip_frame_") == true || frameId?.startsWith("vip_avatar_frame_") == true
+  val vipLevelFromFrame = frameId
+    ?.removePrefix("vip_avatar_frame_")
+    ?.removePrefix("vip_frame_")
+    ?.substringBefore("_")
+    ?.toIntOrNull()
+    ?.coerceIn(1, 7) ?: 0
   val frameBorderColor = when (frameId) {
-    "vip_frame_1" -> Brush.sweepGradient(listOf(Color(0xFFD97706), Color(0xFFFDE68A), Color(0xFF78350F), Color(0xFFD97706)))
-    "vip_frame_2" -> Brush.sweepGradient(listOf(Color(0xFFCBD5E1), Color(0xFF475569), Color(0xFFF8FAFC), Color(0xFFCBD5E1)))
-    "vip_frame_3" -> Brush.sweepGradient(listOf(Color(0xFFF59E0B), Color(0xFFFEF08A), Color(0xFFB45309), Color(0xFFF59E0B)))
-    "vip_frame_4" -> Brush.sweepGradient(listOf(Color(0xFFA855F7), Color(0xFFE9D5FF), Color(0xFF6B21A8), Color(0xFFA855F7)))
-    "vip_frame_5" -> Brush.sweepGradient(listOf(Color(0xFF06B6D4), Color(0xFF67E8F9), Color(0xFF1E3A8A), Color(0xFF06B6D4)))
-    "vip_frame_6" -> Brush.sweepGradient(listOf(Color(0xFFEC4899), Color(0xFFF9A8D4), Color(0xFF831843), Color(0xFFEC4899)))
-    "vip_frame_7" -> Brush.sweepGradient(listOf(Color(0xFFFACC15), Color(0xFFEF4444), Color(0xFFFEF08A), Color(0xFFF59E0B), Color(0xFFFACC15)))
     "frame_super_admin" -> Brush.sweepGradient(listOf(Color(0xFFEF4444), Color(0xFFF59E0B), Color(0xFFEC4899), Color(0xFFEF4444)))
     "frame_royal_crystal" -> Brush.sweepGradient(listOf(LivoViolet, LivoRose, LivoCyan, LivoViolet))
     "frame_neon_cyber" -> Brush.sweepGradient(listOf(LivoCyan, Color(0xFF3B82F6), LivoCyan))
     "frame_vip_gold" -> Brush.sweepGradient(listOf(LivoGold, LivoGoldLight, LivoGold))
     else -> null
   }
-  val outerFrameSize = if (frameBorderColor != null) size * frameScale else size
+  val hasAnyFrame = (isVipFrame && vipLevelFromFrame in 1..7) || frameBorderColor != null
+  val outerFrameSize = if (hasAnyFrame) size * frameScale else size
 
   Box(
     contentAlignment = Alignment.Center,
@@ -426,23 +426,29 @@ fun AvatarWithFrame(
       }
     }
 
-    // Decorative outer + inner 3D ring overlay scaled above the centered DP
-    if (frameBorderColor != null) {
+    // Render EXACT bundled VIP Avatar Frame drawable for vip_frame_1..7!
+    if (isVipFrame && vipLevelFromFrame in 1..7) {
+      val vipMedia = com.example.ui.screens.vip.vipTierMediaFor(vipLevelFromFrame)
+      androidx.compose.foundation.Image(
+        painter = androidx.compose.ui.res.painterResource(id = vipMedia.avatarFrameRes),
+        contentDescription = "VIP $vipLevelFromFrame Avatar Frame",
+        contentScale = ContentScale.Fit,
+        modifier = Modifier
+          .requiredSize(outerFrameSize * 1.06f)
+          .testTag("vip_avatar_frame_drawable_$vipLevelFromFrame")
+      )
+    } else if (frameBorderColor != null) {
       Box(
         modifier = Modifier
           .requiredSize(outerFrameSize)
           .clip(CircleShape)
-          .border(
-            width = if (vipLevelFromFrame >= 5) 3.dp else 2.5.dp,
-            brush = frameBorderColor,
-            shape = CircleShape
-          )
+          .border(width = 2.5.dp, brush = frameBorderColor, shape = CircleShape)
       )
       Box(
         modifier = Modifier
           .size(size + 4.dp)
           .clip(CircleShape)
-          .border(if (isVipFrame && vipLevelFromFrame >= 3) 2.dp else 1.5.dp, frameBorderColor, CircleShape)
+          .border(1.5.dp, frameBorderColor, CircleShape)
       )
     }
   }

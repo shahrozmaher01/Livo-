@@ -50,6 +50,7 @@ import java.util.Locale
 @Composable
 fun AgencyScreen(
   repository: LivoRepository,
+  targetAgencyId: String? = null,
   onBackClick: () -> Unit,
   onOpenRoom: (String) -> Unit = {},
   onOpenUserProfile: (UserEntity) -> Unit = {}
@@ -83,12 +84,22 @@ fun AgencyScreen(
     }
   }
 
-  val myAgency = remember(agencies, myMembership, userId) {
+  val ownAgency = remember(agencies, myMembership, userId) {
     agencies.firstOrNull {
       it.ownerId == userId || it.id == myMembership?.agencyId
     }
   }
+  val myAgency = remember(agencies, ownAgency, targetAgencyId) {
+    if (!targetAgencyId.isNullOrBlank()) {
+      agencies.firstOrNull { it.id == targetAgencyId } ?: ownAgency
+    } else {
+      ownAgency
+    }
+  }
   val isAgencyOwner = myAgency != null && myAgency.ownerId == userId
+  val isMemberOfDisplayedAgency = myAgency != null && (
+    myAgency.ownerId == userId || myMembership?.agencyId == myAgency.id
+  )
 
   val myAgencyMembers by remember(myAgency?.id) {
     if (myAgency != null) {
@@ -137,7 +148,7 @@ fun AgencyScreen(
           .statusBarsPadding()
       ) {
         LivoTopBar(
-          title = "My Agency",
+          title = if (myAgency != null && !isMemberOfDisplayedAgency) myAgency.name else "My Agency",
           onBackClick = onBackClick,
           actions = {
             if (myAgency == null) {
@@ -497,7 +508,7 @@ fun AgencyScreen(
                     Text("Edit Agency", color = LivoGold, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                   }
                 }
-              } else {
+              } else if (isMemberOfDisplayedAgency) {
                 OutlinedButton(
                   onClick = { showLeaveAgencyConfirm = true },
                   border = BorderStroke(1.dp, LivoRose),
@@ -507,6 +518,27 @@ fun AgencyScreen(
                   Icon(Icons.Default.ExitToApp, contentDescription = null, tint = LivoRose, modifier = Modifier.size(18.dp))
                   Spacer(modifier = Modifier.width(6.dp))
                   Text("Leave Agency", color = LivoRose, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                }
+              } else {
+                Button(
+                  onClick = {
+                    coroutineScope.launch {
+                      val res = repository.joinAgency(myAgency.agencyCode)
+                      res.onSuccess {
+                        myMembership = repository.getUserAgencyMembership(userId)
+                        Toast.makeText(context, "Joined ${myAgency.name}!", Toast.LENGTH_SHORT).show()
+                      }.onFailure { err ->
+                        Toast.makeText(context, err.message ?: "Unable to join agency", Toast.LENGTH_LONG).show()
+                      }
+                    }
+                  },
+                  colors = ButtonDefaults.buttonColors(containerColor = LivoCyan),
+                  shape = RoundedCornerShape(12.dp),
+                  modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("agency_join_target_button")
+                ) {
+                  Icon(Icons.Default.GroupAdd, contentDescription = null, tint = Color.Black, modifier = Modifier.size(18.dp))
+                  Spacer(modifier = Modifier.width(6.dp))
+                  Text("Join Agency", color = Color.Black, fontWeight = FontWeight.ExtraBold, fontSize = 12.5.sp)
                 }
               }
             }

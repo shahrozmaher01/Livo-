@@ -71,6 +71,8 @@ fun RankingsScreen(
     mutableStateOf(if (RankingPeriod.DAILY in enabledPeriods) RankingPeriod.DAILY else enabledPeriods.first())
   }
   var isRefreshing by remember { mutableStateOf(false) }
+  var selectedRegionCode by remember { mutableStateOf("") }
+  var selectedCountryCode by remember { mutableStateOf("") }
 
   val allUsers by repository.observeAllUsers().collectAsState(initial = emptyList())
   val usersById = remember(allUsers) { allUsers.associateBy { it.id } }
@@ -86,8 +88,31 @@ fun RankingsScreen(
   val allGiftTxs by repository.observeAllGiftTransactions().collectAsState(initial = emptyList())
 
   val premiumEntries = remember(
-    selectedType, selectedPeriod, topWealthProgress, topCharmProgress, activeRooms, allGiftTxs, usersById, vipLevelByUserId
+    selectedType, selectedPeriod, topWealthProgress, topCharmProgress, activeRooms, allGiftTxs, usersById, vipLevelByUserId, selectedRegionCode, selectedCountryCode
   ) {
+    fun matchesUserRegion(u: UserEntity?): Boolean {
+      if (selectedRegionCode.isBlank() && selectedCountryCode.isBlank()) return true
+      if (u == null) return false
+      val effCountry = u.countryCode
+      val effRegion = u.regionCode.ifBlank {
+        com.example.data.model.RegionCountryCatalog.regionForCountry(effCountry)?.code.orEmpty()
+      }
+      val rOk = selectedRegionCode.isBlank() || effRegion.equals(selectedRegionCode, ignoreCase = true)
+      val cOk = selectedCountryCode.isBlank() || effCountry.equals(selectedCountryCode, ignoreCase = true)
+      return rOk && cOk
+    }
+    fun matchesRoomRegion(room: com.example.data.model.RoomEntity, owner: UserEntity?): Boolean {
+      if (selectedRegionCode.isBlank() && selectedCountryCode.isBlank()) return true
+      val effCountry = room.countryCode.ifBlank { owner?.countryCode.orEmpty() }
+      val effRegion = room.regionCode.ifBlank {
+        owner?.regionCode?.ifBlank {
+          com.example.data.model.RegionCountryCatalog.regionForCountry(effCountry)?.code.orEmpty()
+        }.orEmpty()
+      }
+      val rOk = selectedRegionCode.isBlank() || effRegion.equals(selectedRegionCode, ignoreCase = true)
+      val cOk = selectedCountryCode.isBlank() || effCountry.equals(selectedCountryCode, ignoreCase = true)
+      return rOk && cOk
+    }
     val periodStartMs = when (selectedPeriod) {
       RankingPeriod.DAILY -> System.currentTimeMillis() - 86_400_000L
       RankingPeriod.WEEKLY -> TopRoomLeaderboardRepository.periodStartMillis(TopRoomPeriod.WEEKLY)
@@ -126,6 +151,7 @@ fun RankingsScreen(
           }
           if (score <= 0L) return@mapNotNull null
           val u = usersById[uid]
+          if (!matchesUserRegion(u)) return@mapNotNull null
           val p = progressByUid[uid]
           Triple(uid, score, Pair(u, p))
         }.sortedByDescending { it.second }
@@ -179,6 +205,7 @@ fun RankingsScreen(
           }
           if (score <= 0L) return@mapNotNull null
           val u = usersById[uid]
+          if (!matchesUserRegion(u)) return@mapNotNull null
           val p = progressByUid[uid]
           Triple(uid, score, Pair(u, p))
         }.sortedByDescending { it.second }
@@ -212,6 +239,7 @@ fun RankingsScreen(
         val candidates = (activeRooms.map { it.id } + giftsByRoom.keys).distinct()
         candidates.mapNotNull { roomId ->
           val room = roomsById[roomId] ?: return@mapNotNull null
+          if (!matchesRoomRegion(room, usersById[room.ownerId])) return@mapNotNull null
           val giftScore = giftsByRoom[roomId] ?: 0L
           val score = giftScore + room.popularityScore.coerceAtLeast(0L)
           if (score <= 0L && room.listenersCount <= 0) return@mapNotNull null
@@ -259,6 +287,14 @@ fun RankingsScreen(
             LivoBrandLogo(size = 30.dp, showGlow = false)
             Spacer(modifier = Modifier.width(12.dp))
           }
+        )
+
+        com.example.ui.screens.region.RegionFilterChipBar(
+          selectedRegionCode = selectedRegionCode,
+          selectedCountryCode = selectedCountryCode,
+          onSelectRegion = { selectedRegionCode = it },
+          onSelectCountry = { selectedCountryCode = it },
+          modifier = Modifier.padding(bottom = 4.dp)
         )
 
         // Category Selector: Wealth | Charm | Room | CP

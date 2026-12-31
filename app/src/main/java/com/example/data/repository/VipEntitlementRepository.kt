@@ -51,7 +51,7 @@ enum class VipOutfitCategory(
   ),
   AVATAR_FRAME(
     itemCategory = "VIP_FRAME",
-    displayName = "Avatar Frame",
+    displayName = "Frame",
     itemPrefix = "vip_frame",
     previewEmoji = "🖼️",
     shortDescription = "Ornate metallic gold halo frame circling your profile picture everywhere.",
@@ -105,7 +105,7 @@ enum class VipOutfitCategory(
   ),
   RIDE(
     itemCategory = "VIP_RIDE",
-    displayName = "Ride",
+    displayName = "Entry",
     itemPrefix = "vip_ride",
     previewEmoji = "🐉",
     shortDescription = "Cinematic full-screen golden dragon mount effect when arriving in style.",

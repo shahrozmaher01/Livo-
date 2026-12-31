@@ -236,6 +236,7 @@ fun OwnerMasterDashboardView(
           }
           LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             val inviteShortcuts = listOf(
+              PanelType.ASSISTANT_OFFICIAL to "SEND ASSISTANT OFFICIAL",
               PanelType.MANAGER to "SEND MANAGER PANEL",
               PanelType.SUPER_ADMIN to "SEND SUPER ADMIN",
               PanelType.BD to "SEND BD",

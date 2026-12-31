@@ -50,7 +50,9 @@ fun RoomTopHeader(
   onClickRoomAvatar: () -> Unit,
   onExitRoomClick: () -> Unit,
   onOpenMoreOptions: () -> Unit,
-  onOpenTopRoom: () -> Unit = {}
+  onOpenTopRoom: () -> Unit = {},
+  onlineCount: Int = 0,
+  onOpenOnlineUsers: () -> Unit = {}
 ) {
   val themeAccent = Color(RoomThemePreset.fromId(room?.themeId).accentArgb)
   val avatarSrc = room?.dpBase64?.ifBlank { room.coverUrl }?.ifBlank { room.ownerAvatar }.orEmpty()
@@ -263,20 +265,56 @@ fun RoomTopHeader(
         )
       }
 
-      IconButton(
-        onClick = onExitRoomClick,
-        modifier = Modifier
-          .size(48.dp)
-          .clip(CircleShape)
-          .background(Color(0x660B0E1D))
-          .testTag("room_leave_permanently_button")
+      Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
       ) {
-        Icon(
-          imageVector = Icons.Default.PowerSettingsNew,
-          contentDescription = "Exit Room",
-          tint = LivoRose,
-          modifier = Modifier.size(21.dp)
-        )
+        IconButton(
+          onClick = onExitRoomClick,
+          modifier = Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .background(Color(0x660B0E1D))
+            .testTag("room_leave_permanently_button")
+        ) {
+          Icon(
+            imageVector = Icons.Default.PowerSettingsNew,
+            contentDescription = "Exit Room",
+            tint = LivoRose,
+            modifier = Modifier.size(21.dp)
+          )
+        }
+        Surface(
+          shape = RoundedCornerShape(10.dp),
+          color = Color(0xBB0B1228),
+          border = BorderStroke(0.9.dp, LivoCyanLight.copy(alpha = 0.72f)),
+          modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onOpenOnlineUsers)
+            .testTag("room_online_users_button")
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+          ) {
+            Icon(
+              imageVector = Icons.Default.Group,
+              contentDescription = "Online Users in Room",
+              tint = LivoCyanLight,
+              modifier = Modifier.size(10.dp)
+            )
+            Text(
+              text = onlineCount.coerceAtLeast(0).toString(),
+              color = Color.White,
+              fontSize = 8.5.sp,
+              fontWeight = FontWeight.ExtraBold,
+              lineHeight = 10.sp,
+              maxLines = 1,
+              softWrap = false
+            )
+          }
+        }
       }
     }
   }

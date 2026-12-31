@@ -761,7 +761,7 @@ fun RoyalSpinGameScreen(
   if (showHistory) ArcadeHistoryDialog(config.displayName, roundHistory, playerHistory) { showHistory = false }
   if (showHelp) {
     ArcadeHelpDialog(
-      title = "Lion Greedy • Royal Spin",
+      title = "Lion greedy",
       rules = listOf(
         "Tap any dome basket (X5 to X45) or salad/pizza combo to bet from your real MILO coin wallet.",
         "When countdown ends, the golden light spins and awards real payouts automatically.",

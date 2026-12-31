@@ -261,19 +261,41 @@ fun MyLevelShowcaseSheet(
   val tableCardBg = Color(0xFF1A1E3D)
   val dividerColor = Color(0xFF2B315A)
   val tiers = WealthCharmBadgeCatalog.tiersFor(selectedSystem)
+  val stepList = remember(selectedSystem, tierConfigs) {
+    (1..99).map { lv ->
+      val reqCur = tierConfigs.firstOrNull { it.level == lv }?.requiredPoints
+        ?: WealthCharmBadgeCatalog.requiredExpForLevel(lv)
+      val reqNext = tierConfigs.firstOrNull { it.level == lv + 1 }?.requiredPoints
+        ?: WealthCharmBadgeCatalog.requiredExpForLevel(lv + 1)
+      Triple(lv, lv + 1, (reqNext - reqCur).coerceAtLeast(1L))
+    }
+  }
+  val stepListState = androidx.compose.foundation.lazy.rememberLazyListState()
+  LaunchedEffect(activeLevel) {
+    val targetIdx = (activeLevel + 1).coerceIn(0, stepList.size)
+    stepListState.scrollToItem(targetIdx)
+  }
 
-  ModalBottomSheet(
+  androidx.compose.ui.window.Dialog(
     onDismissRequest = onDismiss,
-    containerColor = sheetBg,
-    dragHandle = { BottomSheetDefaults.DragHandle(color = Color(0xFF475080)) }
+    properties = androidx.compose.ui.window.DialogProperties(
+      usePlatformDefaultWidth = false,
+      decorFitsSystemWindows = false
+    )
   ) {
-    Column(
+    Box(
       modifier = Modifier
-        .fillMaxWidth()
-        .fillMaxHeight(0.88f)
-        .padding(horizontal = 16.dp)
+        .fillMaxSize()
+        .background(sheetBg)
+        .statusBarsPadding()
+        .navigationBarsPadding()
         .testTag("my_level_showcase_sheet")
     ) {
+      Column(
+        modifier = Modifier
+          .fillMaxSize()
+          .padding(horizontal = 16.dp, vertical = 8.dp)
+      ) {
       // Top Tabs Row matching Reference Images 1 & 2
       Box(modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -316,6 +338,7 @@ fun MyLevelShowcaseSheet(
 
       // Scrollable body
       LazyColumn(
+        state = stepListState,
         contentPadding = PaddingValues(bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize()
@@ -324,9 +347,9 @@ fun MyLevelShowcaseSheet(
         item {
           Text(
             text = if (isWealth) {
-              "Send gifts to earn wealth experience points. As your level upgrades, the color of your level icon will change accordingly."
+              "Send gifts to earn wealth experience points. Level up step-by-step from Lv.1 → Lv.2 up to Lv.100."
             } else {
-              "Receive gifts to earn charm experience points. As your level upgrades, the color of your level icon will change accordingly."
+              "Receive gifts to earn charm experience points. Level up step-by-step from Lv.1 → Lv.2 up to Lv.100."
             },
             color = Color(0xFFE2E8F0),
             fontSize = 13.5.sp,
@@ -416,97 +439,85 @@ fun MyLevelShowcaseSheet(
           }
         }
 
-        // Reference-Style Dark Navy Tier Table ("Level" | "Icon")
+        // Step-by-Step Header (1 -> 2, 2 -> 3 ... 99 -> 100)
         item {
-          Surface(
-            shape = RoundedCornerShape(18.dp),
-            color = tableCardBg,
-            border = BorderStroke(0.9.dp, dividerColor),
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
               .fillMaxWidth()
-              .testTag(if (isWealth) "wealth_tier_table" else "charm_tier_table")
+              .clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
+              .background(tableCardBg)
+              .padding(horizontal = 16.dp, vertical = 12.dp)
           ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-              // Header row
-              Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .padding(horizontal = 24.dp, vertical = 14.dp)
-              ) {
+            Text("Step", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1.2f))
+            Text("EXP Needed", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+            Text("Badge", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.End, modifier = Modifier.weight(0.9f))
+          }
+        }
+
+        items(stepList.size, key = { idx -> "${selectedSystem.key}_step_$idx" }) { idx ->
+          val (fromLv, toLv, expDelta) = stepList[idx]
+          val isCurrentStep = activeLevel == fromLv
+          val isCompleted = activeLevel >= toLv
+          val stepTier = if (isWealth) WealthCharmBadgeCatalog.wealthTierFor(toLv) else WealthCharmBadgeCatalog.charmTierFor(toLv)
+          Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = when {
+              isCurrentStep -> Color(stepTier.primaryHex).copy(alpha = 0.24f)
+              isCompleted -> Color(0xFF15293A).copy(alpha = 0.72f)
+              else -> tableCardBg
+            },
+            border = BorderStroke(
+              width = if (isCurrentStep) 1.4.dp else 0.7.dp,
+              color = if (isCurrentStep) Color(stepTier.pillBorderHex) else dividerColor
+            ),
+            modifier = Modifier
+              .fillMaxWidth()
+              .testTag("level_step_${selectedSystem.key.lowercase()}_${fromLv}_$toLv")
+          ) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp)
+            ) {
+              Column(modifier = Modifier.weight(1.2f)) {
                 Text(
-                  text = "Level",
-                  color = Color.White,
-                  fontSize = 16.sp,
-                  fontWeight = FontWeight.Bold,
-                  textAlign = TextAlign.Center,
-                  modifier = Modifier.weight(1f)
+                  text = "Lv.$fromLv  →  Lv.$toLv",
+                  color = if (isCurrentStep) Color.White else if (isCompleted) Color(0xFF86EFAC) else Color(0xFFE2E8F0),
+                  fontSize = 14.sp,
+                  fontWeight = if (isCurrentStep) FontWeight.ExtraBold else FontWeight.SemiBold
                 )
                 Text(
-                  text = "Icon",
-                  color = Color.White,
-                  fontSize = 16.sp,
-                  fontWeight = FontWeight.Bold,
-                  textAlign = TextAlign.Center,
-                  modifier = Modifier.weight(1f)
+                  text = when {
+                    isCurrentStep -> "Current Step"
+                    isCompleted -> "Unlocked"
+                    else -> "Locked"
+                  },
+                  color = when {
+                    isCurrentStep -> Color(stepTier.secondaryHex)
+                    isCompleted -> Color(0xFF4ADE80)
+                    else -> Color(0xFF94A3B8)
+                  },
+                  fontSize = 10.sp,
+                  fontWeight = FontWeight.Bold
                 )
               }
-
-              HorizontalDivider(color = dividerColor, thickness = 0.8.dp)
-
-              tiers.forEachIndexed { index, tier ->
-                val isCurrentTier = activeLevel in tier.minLevel..tier.maxLevel
-                Row(
-                  verticalAlignment = Alignment.CenterVertically,
-                  modifier = Modifier
-                    .fillMaxWidth()
-                    .background(
-                      if (isCurrentTier) Color(tier.primaryHex).copy(alpha = 0.2f) else Color.Transparent
-                    )
-                    .padding(horizontal = 20.dp, vertical = 11.dp)
-                    .testTag("tier_row_${selectedSystem.key.lowercase()}_${tier.tierIndex}")
-                ) {
-                  Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.weight(1f)
-                  ) {
-                    Text(
-                      text = tier.rangeLabel,
-                      color = if (isCurrentTier) Color.White else Color(0xFFE2E8F0),
-                      fontSize = 15.5.sp,
-                      fontWeight = if (isCurrentTier) FontWeight.ExtraBold else FontWeight.Medium
-                    )
-                    if (isCurrentTier) {
-                      Text(
-                        text = "Your Current Tier",
-                        color = Color(tier.secondaryHex),
-                        fontSize = 9.5.sp,
-                        fontWeight = FontWeight.Bold
-                      )
-                    }
-                  }
-                  Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.weight(1f)
-                  ) {
-                    if (isWealth) {
-                      WealthLevelBadge(level = tier.maxLevel)
-                    } else {
-                      CharmLevelBadge(level = tier.maxLevel)
-                    }
-                  }
-                }
-                if (index < tiers.lastIndex) {
-                  HorizontalDivider(
-                    color = dividerColor.copy(alpha = 0.55f),
-                    thickness = 0.6.dp,
-                    modifier = Modifier.padding(horizontal = 16.dp)
-                  )
-                }
+              Text(
+                text = String.format("%,d", expDelta),
+                color = Color(0xFFFDE68A),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.weight(1f)
+              )
+              Box(contentAlignment = Alignment.CenterEnd, modifier = Modifier.weight(0.9f)) {
+                if (isWealth) WealthLevelBadge(level = toLv, compact = true) else CharmLevelBadge(level = toLv, compact = true)
               }
             }
           }
         }
+      }
       }
     }
   }

@@ -43,6 +43,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -78,6 +79,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import com.example.ui.screens.vip.vipTierMediaFor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
@@ -795,14 +798,25 @@ fun NinePatchChatBubble(
     Brush.horizontalGradient(listOf(fallbackBgColor, fallbackBgColor))
   }
 
+  val vipBubbleRes = remember(bubble?.bubbleId, mediaUrl) {
+    val id = bubble?.bubbleId.orEmpty()
+    if (mediaUrl.isBlank() && id.startsWith("vip_bubble_")) {
+      val lvl = id.removePrefix("vip_bubble_").toIntOrNull()?.coerceIn(1, 7) ?: 1
+      vipTierMediaFor(lvl).chatBubbleRes
+    } else null
+  }
+
   val bmp = bubbleBitmap
   val useAnimatedFallback = mediaUrl.isNotBlank() && (isAnimatedMedia || bmp == null)
+  val useVipDrawable = vipBubbleRes != null && bmp == null && !useAnimatedFallback
   Box(
     contentAlignment = Alignment.CenterStart,
+    propagateMinConstraints = false,
     modifier = modifier
-      .defaultMinSize(minWidth = 64.dp, minHeight = 40.dp)
+      .wrapContentSize()
+      .defaultMinSize(minWidth = 56.dp, minHeight = 36.dp)
       .then(
-        if (bmp == null && !useAnimatedFallback) {
+        if (bmp == null && !useAnimatedFallback && !useVipDrawable) {
           Modifier
             .clip(RoundedCornerShape(16.dp))
             .background(bgBrush)
@@ -839,7 +853,7 @@ fun NinePatchChatBubble(
         val capScale = minOf(dw / bw.toFloat(), dh / bh.toFloat(), 1f).coerceAtLeast(0.15f)
         val rawDx1 = (sx1 * capScale).roundToInt().coerceAtLeast(1)
         val rawRightCap = ((bw - sx2) * capScale).roundToInt().coerceAtLeast(1)
-        val maxTotalHoriz = (dw * 0.42f).roundToInt().coerceAtLeast(2)
+        val maxTotalHoriz = (dw * 0.34f).roundToInt().coerceAtLeast(2)
         val horizScale = if (rawDx1 + rawRightCap > maxTotalHoriz) {
           maxTotalHoriz.toFloat() / (rawDx1 + rawRightCap)
         } else 1f
@@ -848,7 +862,7 @@ fun NinePatchChatBubble(
 
         val rawDy1 = (sy1 * capScale).roundToInt().coerceAtLeast(1)
         val rawBottomCap = ((bh - sy2) * capScale).roundToInt().coerceAtLeast(1)
-        val maxTotalVert = (dh * 0.42f).roundToInt().coerceAtLeast(2)
+        val maxTotalVert = (dh * 0.34f).roundToInt().coerceAtLeast(2)
         val vertScale = if (rawDy1 + rawBottomCap > maxTotalVert) {
           maxTotalVert.toFloat() / (rawDy1 + rawBottomCap)
         } else 1f
@@ -878,6 +892,21 @@ fun NinePatchChatBubble(
           }
         }
       }
+    } else if (useVipDrawable && vipBubbleRes != null) {
+      Image(
+        painter = painterResource(vipBubbleRes),
+        contentDescription = bubble?.name ?: "VIP Chat Bubble",
+        contentScale = ContentScale.FillBounds,
+        modifier = Modifier
+          .matchParentSize()
+          .clip(RoundedCornerShape(16.dp))
+      )
+      Box(
+        modifier = Modifier
+          .matchParentSize()
+          .clip(RoundedCornerShape(16.dp))
+          .background(Color.Black.copy(alpha = 0.28f))
+      )
     } else if (useAnimatedFallback) {
       AnimatedCosmeticImage(
         mediaUrl = mediaUrl,
@@ -888,11 +917,15 @@ fun NinePatchChatBubble(
       Box(
         modifier = Modifier
           .matchParentSize()
-          .background(Color.Black.copy(alpha = 0.22f))
+          .background(Color.Black.copy(alpha = 0.26f))
       )
     }
-    Box(modifier = Modifier.padding(contentPadding)) {
-      content(resolvedTextColor)
+    Box(
+      modifier = Modifier
+        .wrapContentSize()
+        .padding(contentPadding)
+    ) {
+      content(if (useVipDrawable) Color.White else resolvedTextColor)
     }
   }
 }

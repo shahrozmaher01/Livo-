@@ -55,14 +55,14 @@ enum class LivoCentralGameId(
   val subtitle: String,
   val arcadeGameId: ArcadeGameId? = null
 ) {
-  TIGER_DRAGON(1, "tiger_dragon", "Tiger Dragon", "Live Card Duel", null),
+  TIGER_DRAGON(1, "tiger_dragon", "Dragon Tight", "Live Card Duel", null),
   TEEN_PATTI(2, "teen_patti", "Teen Patti", "Classic 3-Card Table", null),
   ROULETTE(3, "livo_roulette", "Roulette Wheel", "European 3D Wheel", ArcadeGameId.ROULETTE),
   ROCKET(4, "livo_rocket_flight", "Rocket", "Flight Multiplier", ArcadeGameId.ROCKET_FLIGHT),
-  FOOTBALL(5, "livo_glory_cup", "Football", "Glory Cup Pick", ArcadeGameId.GLORY_CUP),
-  ANIMAL(6, "livo_animal_wheel", "Animal", "8-Animal Wheel", ArcadeGameId.ANIMAL_WHEEL),
-  FRUIT_WHEEL(7, "livo_fruit_wheel", "Fruit Wheel", "Classic Fruit Spin", ArcadeGameId.FRUIT_WHEEL),
-  ROYAL_SPIN(8, "livo_royal_spin", "Royal Spin", "Royal Crown Wheel", ArcadeGameId.ROYAL_SPIN);
+  FOOTBALL(5, "livo_glory_cup", "FIFA", "FIFA Match Pick", ArcadeGameId.GLORY_CUP),
+  ANIMAL(6, "livo_animal_wheel", "Greedy cat", "8-Animal Wheel", ArcadeGameId.ANIMAL_WHEEL),
+  FRUIT_WHEEL(7, "livo_fruit_wheel", "Lukey 77", "Classic Luck Spin", ArcadeGameId.FRUIT_WHEEL),
+  ROYAL_SPIN(8, "livo_royal_spin", "Lion greedy", "Royal Lion Wheel", ArcadeGameId.ROYAL_SPIN);
 
   companion object {
     val ORDERED: List<LivoCentralGameId> = listOf(
@@ -372,12 +372,12 @@ class LivoGameWalletEngine(
         val repo = repositoryProvider?.invoke()
         val winner = repo?.getUserById(userId) ?: repo?.currentUser?.value?.takeIf { it.id == userId }
         val prettyGame = when {
-          gameId.contains("dragon", true) || gameId.contains("tiger", true) -> "Tiger Dragon"
+          gameId.contains("dragon", true) || gameId.contains("tiger", true) -> "Dragon Tight"
           gameId.contains("patti", true) -> "Teen Patti"
-          gameId.contains("glory", true) || gameId.contains("football", true) -> "Football"
-          gameId.contains("fruit", true) -> "Fruit Wheel"
-          gameId.contains("royal", true) -> "Royal Spin"
-          gameId.contains("animal", true) -> "Animal"
+          gameId.contains("glory", true) || gameId.contains("football", true) || gameId.contains("fifa", true) -> "FIFA"
+          gameId.contains("fruit", true) || gameId.contains("lukey", true) -> "Lukey 77"
+          gameId.contains("royal", true) || gameId.contains("lion", true) -> "Lion greedy"
+          gameId.contains("animal", true) || gameId.contains("greedy", true) -> "Greedy cat"
           else -> gameId.replace('_', ' ')
         }
         com.example.ui.components.GlobalAnnouncementBus.emitGameWinIfBig(

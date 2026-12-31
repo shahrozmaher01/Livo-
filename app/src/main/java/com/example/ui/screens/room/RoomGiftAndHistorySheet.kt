@@ -80,6 +80,7 @@ fun RoomGiftAndBackpackSheet(
   onGiftSentSuccess: (bannerText: String) -> Unit,
   onStartLuckyCombo: ((gift: DynamicGiftEntity, recipientIds: List<String>, recipientLabel: String, qty: Int) -> Unit)? = null,
   onSendGiftImmediate: ((gift: DynamicGiftEntity, recipientIds: List<String>, recipientLabel: String, qty: Int) -> Unit)? = null,
+  preloadedGifts: List<DynamicGiftEntity> = emptyList(),
   onDismiss: () -> Unit
 ) {
   val context = LocalContext.current
@@ -122,7 +123,13 @@ fun RoomGiftAndBackpackSheet(
   }
   var mainTab by remember { mutableStateOf(initialTab) }
 
-  val publishedGifts by repository.giftEngine.observePublishedGifts().collectAsState(initial = emptyList())
+  val initialPublished = remember(preloadedGifts) {
+    preloadedGifts.filter { it.status.equals("PUBLISHED", ignoreCase = true) || it.status.isBlank() }
+  }
+  val publishedGiftsRaw by repository.giftEngine.observePublishedGifts().collectAsState(initial = initialPublished)
+  val publishedGifts = remember(publishedGiftsRaw, initialPublished) {
+    if (publishedGiftsRaw.isNotEmpty()) publishedGiftsRaw else initialPublished
+  }
   val giftSettings by repository.giftEngine.observeGiftSettings().collectAsState(initial = GiftSystemSettingsEntity())
 
   fun effectiveSection(gift: DynamicGiftEntity): String {
@@ -360,9 +367,14 @@ fun RoomGiftAndBackpackSheet(
                   ) {
                     Column(
                       horizontalAlignment = Alignment.CenterHorizontally,
-                      modifier = Modifier.padding(horizontal = 2.dp, vertical = 5.dp)
+                      modifier = Modifier.fillMaxWidth().padding(horizontal = 3.dp, vertical = 6.dp)
                     ) {
-                      GiftThumbIcon(gift = gift, imageSize = 56.dp, emojiSize = 32.sp)
+                      Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.fillMaxWidth(0.84f).aspectRatio(1f)
+                      ) {
+                        GiftThumbIcon(gift = gift, imageSize = 60.dp, emojiSize = 34.sp)
+                      }
                       Spacer(modifier = Modifier.height(3.dp))
                       Text(gift.name, color = primaryText, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                       Text("${String.format("%,d", gift.coinPrice)} 🪙", color = LivoGold, fontSize = 9.sp)
@@ -811,9 +823,14 @@ private fun SectionGiftGrid(
         ) {
           Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(horizontal = 2.dp, vertical = 5.dp)
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 3.dp, vertical = 6.dp)
           ) {
-            GiftThumbIcon(gift = gift, imageSize = 56.dp, emojiSize = 32.sp)
+            Box(
+              contentAlignment = Alignment.Center,
+              modifier = Modifier.fillMaxWidth(0.84f).aspectRatio(1f)
+            ) {
+              GiftThumbIcon(gift = gift, imageSize = 60.dp, emojiSize = 34.sp)
+            }
             Spacer(modifier = Modifier.height(3.dp))
             Text(
               text = gift.name,

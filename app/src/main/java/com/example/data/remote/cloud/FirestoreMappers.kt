@@ -46,6 +46,12 @@ object FirestoreMappers {
       "countryCode" to user.countryCode.take(16),
       "countryName" to user.countryName.take(80),
       "countryFlag" to user.countryFlag.take(16),
+      "regionCode" to user.regionCode.take(32),
+      "regionName" to user.regionName.take(80),
+      "regionLocked" to user.regionLocked,
+      "regionLockedAt" to user.regionLockedAt.coerceAtLeast(0L),
+      "regionUpdatedBy" to user.regionUpdatedBy.take(128),
+      "regionUpdatedAt" to user.regionUpdatedAt.coerceAtLeast(0L),
       "profileCompleted" to user.profileCompleted,
       "role" to user.role.name,
       "level" to user.level.coerceIn(1, 200),
@@ -94,6 +100,12 @@ object FirestoreMappers {
       "countryCode" to user.countryCode.take(16),
       "countryName" to user.countryName.take(80),
       "countryFlag" to user.countryFlag.take(16),
+      "regionCode" to user.regionCode.take(32),
+      "regionName" to user.regionName.take(80),
+      "regionLocked" to user.regionLocked,
+      "regionLockedAt" to user.regionLockedAt.coerceAtLeast(0L),
+      "regionUpdatedBy" to user.regionUpdatedBy.take(128),
+      "regionUpdatedAt" to user.regionUpdatedAt.coerceAtLeast(0L),
       "profileCompleted" to user.profileCompleted,
       "role" to user.role.name,
       "level" to user.level.coerceIn(1, 200),
@@ -200,7 +212,13 @@ object FirestoreMappers {
       activeFrameUrl = d["activeFrameUrl"].asStr(""),
       chatBubbleId = d["chatBubbleId"].asStr(""),
       equippedProfileCardId = d["equippedProfileCardId"].asStr(""),
-      equippedFloatingScreenId = d["equippedFloatingScreenId"].asStr("")
+      equippedFloatingScreenId = d["equippedFloatingScreenId"].asStr(""),
+      regionCode = d["regionCode"].asStr(""),
+      regionName = d["regionName"].asStr(""),
+      regionLocked = d["regionLocked"].asBool(false),
+      regionLockedAt = d["regionLockedAt"].asLong(0L),
+      regionUpdatedBy = d["regionUpdatedBy"].asStr(""),
+      regionUpdatedAt = d["regionUpdatedAt"].asLong(0L)
     )
   }
 
@@ -257,6 +275,8 @@ object FirestoreMappers {
       "dpBase64" to effectiveDpB64.take(MAX_MEDIA_STR_LEN),
       "coverBase64" to effectiveCoverB64.take(MAX_MEDIA_STR_LEN),
       "ownerCountryFlag" to room.ownerCountryFlag.take(16),
+      "regionCode" to room.regionCode.take(32),
+      "countryCode" to room.countryCode.take(16),
       "announcement" to room.announcement.take(500),
       "category" to room.category.name,
       "seatCount" to seatCount,
@@ -321,7 +341,9 @@ object FirestoreMappers {
       areGamesEnabled = d["areGamesEnabled"].asBool(true),
       dpBase64 = dpB64,
       coverBase64 = coverB64,
-      ownerCountryFlag = d["ownerCountryFlag"].asStr("")
+      ownerCountryFlag = d["ownerCountryFlag"].asStr(""),
+      regionCode = d["regionCode"].asStr(""),
+      countryCode = d["countryCode"].asStr("")
     )
   }
 
@@ -733,6 +755,8 @@ object FirestoreMappers {
       countryCode = d["countryCode"].asStr(""),
       countryName = d["countryName"].asStr(""),
       countryFlag = d["countryFlag"].asStr(""),
+      regionCode = d["regionCode"].asStr(""),
+      regionName = d["regionName"].asStr(""),
       description = d["description"].asStr(""),
       commissionRate = d["commissionRate"].asDouble(0.0),
       status = d["status"].asStr("ACTIVE"),

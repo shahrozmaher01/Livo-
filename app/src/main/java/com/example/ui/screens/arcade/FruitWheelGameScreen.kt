@@ -859,7 +859,7 @@ fun FruitWheelGameScreen(
   if (showLeaderboard) ArcadeLeaderboardDialog(config.displayName, leaderboard) { showLeaderboard = false }
   if (showHelp) {
     ArcadeHelpDialog(
-      title = "Luck 77 • Fruit Wheel",
+      title = "Lukey 77",
       rules = listOf(
         "Pick Watermelon (x2), Plum (x2), or Pink 77 (x8) before the wheel locks.",
         "Tap Repeat to quickly place your previous round's selection.",

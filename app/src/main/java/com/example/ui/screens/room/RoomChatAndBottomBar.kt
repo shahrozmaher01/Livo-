@@ -451,14 +451,14 @@ fun RoomChatStream(
 
           val hasCustomBubble = !msg.isPinned && senderBubble != null
           val bubbleContentPadding = if (hasCustomBubble) {
-            PaddingValues(horizontal = 20.dp, vertical = 12.dp)
+            PaddingValues(horizontal = 16.dp, vertical = 10.dp)
           } else {
-            PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+            PaddingValues(horizontal = 13.dp, vertical = 8.dp)
           }
 
           Column(
             modifier = Modifier
-              .fillMaxWidth(0.95f)
+              .fillMaxWidth()
               .clickable { onMessageClick(msg) }
           ) {
             // Part 1: Sender metadata row strictly OUTSIDE and ABOVE the chat bubble.
@@ -551,15 +551,17 @@ fun RoomChatStream(
             BoxWithConstraints(
               modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 30.dp)
+                .padding(start = 30.dp, end = 6.dp)
             ) {
-              val responsiveMaxWidth = maxWidth.coerceAtLeast(160.dp)
+              val responsiveMaxWidth = maxWidth.coerceAtLeast(140.dp)
               NinePatchChatBubble(
                 bubble = if (msg.isPinned) null else senderBubble,
                 fallbackBgColor = if (msg.isPinned) Color(0x99241C4A) else Color(0x990B0E1E),
                 contentPadding = bubbleContentPadding,
                 modifier = Modifier
-                  .widthIn(min = 64.dp, max = responsiveMaxWidth)
+                  .wrapContentWidth()
+                  .wrapContentHeight()
+                  .widthIn(min = 56.dp, max = responsiveMaxWidth)
                   .testTag("room_chat_bubble_${msg.id}")
               ) { resolvedTextTint ->
                 val isLightText = resolvedTextTint == Color.White ||
@@ -567,10 +569,11 @@ fun RoomChatStream(
                 Text(
                   text = msg.content,
                   color = resolvedTextTint,
-                  fontSize = 13.5.sp,
+                  fontSize = 13.sp,
                   fontWeight = if (hasCustomBubble) FontWeight.SemiBold else FontWeight.Normal,
-                  lineHeight = 19.sp,
+                  lineHeight = 18.sp,
                   softWrap = true,
+                  modifier = Modifier.wrapContentWidth().wrapContentHeight(),
                   style = if (hasCustomBubble && isLightText) {
                     TextStyle(
                       shadow = Shadow(

@@ -164,7 +164,7 @@ fun BackpackScreen(
       "PROFILE_CARD" to "Profile Cards",
       "ENTRY_EFFECT" to "Entrance Effects",
       "SOUND_WAVE" to "Voice Waves",
-      "RIDE" to "Rides",
+      "RIDE" to "Entry",
       "ANIMATED_AVATAR" to "Animated Avatars",
       "BACKGROUND" to "Exclusive Backgrounds",
       "EXCLUSIVE_GIFT" to "Exclusive Gifts",
@@ -174,7 +174,7 @@ fun BackpackScreen(
 
   val vipLevelsList by repository.vip.observeVipLevels().collectAsState(initial = emptyList())
   val currentTabType = tabs.getOrElse(selectedTab) { tabs.first() }.first
-  val tabItems = remember(ownedValid, userBadges, catalogMap, currentTabType, currentUser) {
+  val tabItems = remember(ownedValid, userBadges, roleInventory, catalogMap, currentTabType, currentUser, now) {
     val fromDecorations = ownedValid.filter { it.assetType == currentTabType }.map { own ->
       val cat = catalogMap["${own.assetType}:${own.assetId}"]
       val isActive = when (own.assetType) {
@@ -206,8 +206,53 @@ fun BackpackScreen(
         expiresAt = own.expiresAt
       )
     }
+    val existingIds = fromDecorations.map { it.assetId }.toMutableSet()
+    val fromRoleMatching = roleInventory
+      .filter { r ->
+        r.status == "ACTIVE" &&
+          (r.expiresAt <= 0L || r.expiresAt > now) &&
+          r.assetId !in existingIds &&
+          when (currentTabType) {
+            "FRAME" -> r.assetType == RoleAssetType.FRAME || r.assetType == RoleAssetType.DECORATION
+            "ENTRY_EFFECT" -> r.assetType == RoleAssetType.ENTRY_EFFECT
+            "PROFILE_CARD" -> r.assetType == RoleAssetType.PROFILE_CARD
+            "FLOATING_SCREEN" -> r.assetType == RoleAssetType.FLOATING_SCREEN
+            "SOUND_WAVE" -> r.assetType == RoleAssetType.SOUND_WAVE
+            "BADGE" -> r.assetType == RoleAssetType.BADGE
+            else -> r.assetType.equals(currentTabType, ignoreCase = true)
+          }
+      }
+      .map { r ->
+        existingIds.add(r.assetId)
+        val isActive = when (r.assetType) {
+          RoleAssetType.FRAME, RoleAssetType.DECORATION -> currentUser?.equippedFrameId == r.assetId
+          RoleAssetType.ENTRY_EFFECT -> currentUser?.equippedEntryEffectId == r.assetId
+          RoleAssetType.PROFILE_CARD -> currentUser?.equippedProfileCardId == r.assetId
+          RoleAssetType.FLOATING_SCREEN -> currentUser?.equippedFloatingScreenId == r.assetId
+          RoleAssetType.CHAT_BUBBLE -> currentUser?.chatBubbleId == r.assetId
+          else -> r.isEquipped
+        }
+        BackpackDisplayItem(
+          assetType = currentTabType,
+          assetId = r.assetId,
+          name = r.assetName,
+          description = RoleAssetType.label(r.assetType),
+          mediaUrl = r.imageUrl,
+          previewEmoji = when (r.assetType) {
+            RoleAssetType.ENTRY_EFFECT -> "✨"
+            RoleAssetType.FRAME, RoleAssetType.DECORATION -> "🖼️"
+            RoleAssetType.PROFILE_CARD -> "🪪"
+            RoleAssetType.FLOATING_SCREEN -> "🌌"
+            RoleAssetType.SOUND_WAVE -> "〰️"
+            else -> "🏅"
+          },
+          primaryColorHex = 0xFF8B5CF6L,
+          isEquipped = isActive,
+          expiresAt = r.expiresAt
+        )
+      }
+    val combined = fromDecorations + fromRoleMatching
     if (currentTabType == "BADGE") {
-      val existingIds = fromDecorations.map { it.assetId }.toSet()
       val badgeExtras = userBadges
         .filter { it.badgeId !in existingIds && (it.expiresAt <= 0L || it.expiresAt > now) }
         .map { assign ->
@@ -224,9 +269,9 @@ fun BackpackScreen(
             expiresAt = assign.expiresAt
           )
         }
-      fromDecorations + badgeExtras
+      combined + badgeExtras
     } else {
-      fromDecorations
+      combined
     }
   }
 
@@ -402,70 +447,6 @@ fun BackpackScreen(
                   fontSize = 9.sp,
                   fontWeight = FontWeight.SemiBold,
                   maxLines = 1
-                )
-              }
-            }
-          }
-        }
-      }
-
-      val activeRoleInv = remember(roleInventory, now) {
-        roleInventory.filter { it.status == "ACTIVE" && (it.expiresAt <= 0L || it.expiresAt > now) }
-      }
-      if (activeRoleInv.isNotEmpty()) {
-        Spacer(modifier = Modifier.height(10.dp))
-        Text(
-          text = "Role & Store Exclusive Assets",
-          color = Color(0xFFA855F7),
-          fontWeight = FontWeight.Bold,
-          fontSize = 13.sp,
-          modifier = Modifier.align(Alignment.Start)
-        )
-        Spacer(modifier = Modifier.height(6.dp))
-        LazyRow(
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-          modifier = Modifier.fillMaxWidth()
-        ) {
-          rowItems(activeRoleInv, key = { it.inventoryId }) { rItem ->
-            val isActive = when (rItem.assetType) {
-              RoleAssetType.FRAME, RoleAssetType.DECORATION -> currentUser?.equippedFrameId == rItem.assetId
-              RoleAssetType.ENTRY_EFFECT -> currentUser?.equippedEntryEffectId == rItem.assetId
-              RoleAssetType.PROFILE_CARD -> currentUser?.equippedProfileCardId == rItem.assetId
-              RoleAssetType.FLOATING_SCREEN -> currentUser?.equippedFloatingScreenId == rItem.assetId
-              RoleAssetType.CHAT_BUBBLE -> currentUser?.chatBubbleId == rItem.assetId
-              else -> rItem.isEquipped
-            }
-            val roleLabel = RoleAssetTarget.formatShortLabels(rItem.targetRole)
-            Card(
-              shape = RoundedCornerShape(12.dp),
-              colors = CardDefaults.cardColors(
-                containerColor = if (isActive) Color(0xFF4C1D95).copy(alpha = 0.45f) else themeState.cardColor
-              ),
-              border = if (isActive) BorderStroke(1.2.dp, LivoGold) else BorderStroke(0.6.dp, Color(0xFFA855F7).copy(alpha = 0.5f)),
-              modifier = Modifier
-                .width(148.dp)
-                .defaultMinSize(minHeight = 48.dp)
-                .clickable { previewRoleItem = rItem }
-                .testTag("backpack_role_item_${rItem.assetId}")
-            ) {
-              Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(10.dp)) {
-                if (rItem.imageUrl.isNotBlank()) {
-                  LivoMediaImage(
-                    model = rItem.imageUrl,
-                    contentDescription = rItem.assetName,
-                    modifier = Modifier.size(36.dp).clip(RoundedCornerShape(8.dp))
-                  )
-                } else {
-                  Text("👑", fontSize = 20.sp)
-                }
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(rItem.assetName, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 11.sp, maxLines = 1)
-                Text(roleLabel, color = Color(0xFFC084FC), fontSize = 9.sp, maxLines = 1)
-                Text(
-                  text = if (isActive) "Equipped • Manage" else "Equip • Preview",
-                  color = if (isActive) LivoGold else SpeakingGreen,
-                  fontSize = 9.sp,
-                  fontWeight = FontWeight.SemiBold
                 )
               }
             }
@@ -835,17 +816,24 @@ fun BackpackScreen(
             }
           }
           items(tabItems, key = { "${it.assetType}:${it.assetId}" }) { item ->
+            val matchingRoleItem = roleInventory.firstOrNull {
+              it.assetId == item.assetId && it.status == "ACTIVE"
+            }
             OwnedBackpackItemCard(
               item = item,
               onPreview = { previewItem = item },
               onToggleEquip = {
                 coroutineScope.launch {
-                  val res = repository.managerAssets.toggleEquipBackpackItem(
-                    assetType = item.assetType,
-                    assetId = item.assetId,
-                    assetName = item.name,
-                    equip = !item.isEquipped
-                  )
+                  val res = if (matchingRoleItem != null) {
+                    repository.roleAssets.toggleEquipRoleAsset(matchingRoleItem.inventoryId, !item.isEquipped)
+                  } else {
+                    repository.managerAssets.toggleEquipBackpackItem(
+                      assetType = item.assetType,
+                      assetId = item.assetId,
+                      assetName = item.name,
+                      equip = !item.isEquipped
+                    )
+                  }
                   Toast.makeText(
                     context,
                     res.fold({ it }, { it.message ?: "Action failed" }),
@@ -858,8 +846,8 @@ fun BackpackScreen(
                   name = item.name,
                   assetType = item.assetType,
                   assetId = item.assetId,
-                  inventoryId = null,
-                  isRoleAsset = false
+                  inventoryId = matchingRoleItem?.inventoryId,
+                  isRoleAsset = matchingRoleItem != null
                 )
               }
             )
@@ -958,15 +946,22 @@ fun BackpackScreen(
         }
       },
       confirmButton = {
+        val matchingRoleItem = roleInventory.firstOrNull {
+          it.assetId == item.assetId && it.status == "ACTIVE"
+        }
         Button(
           onClick = {
             coroutineScope.launch {
-              val res = repository.managerAssets.toggleEquipBackpackItem(
-                assetType = item.assetType,
-                assetId = item.assetId,
-                assetName = item.name,
-                equip = !item.isEquipped
-              )
+              val res = if (matchingRoleItem != null) {
+                repository.roleAssets.toggleEquipRoleAsset(matchingRoleItem.inventoryId, !item.isEquipped)
+              } else {
+                repository.managerAssets.toggleEquipBackpackItem(
+                  assetType = item.assetType,
+                  assetId = item.assetId,
+                  assetName = item.name,
+                  equip = !item.isEquipped
+                )
+              }
               Toast.makeText(context, res.fold({ it }, { it.message ?: "Failed" }), Toast.LENGTH_SHORT).show()
               previewItem = null
             }
@@ -978,6 +973,9 @@ fun BackpackScreen(
         }
       },
       dismissButton = {
+        val matchingRoleItem = roleInventory.firstOrNull {
+          it.assetId == item.assetId && it.status == "ACTIVE"
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
           TextButton(
             onClick = {
@@ -986,8 +984,8 @@ fun BackpackScreen(
                 name = item.name,
                 assetType = item.assetType,
                 assetId = item.assetId,
-                inventoryId = null,
-                isRoleAsset = false
+                inventoryId = matchingRoleItem?.inventoryId,
+                isRoleAsset = matchingRoleItem != null
               )
             },
             modifier = Modifier.defaultMinSize(minHeight = 48.dp)

@@ -292,8 +292,10 @@ class EnterpriseManagementEngine(
       return@withContext Result.failure(it)
     }
 
-    // Cannot create Official Owner or higher/equal panel unless Official Owner
-    if (actor.role != UserRole.OFFICIAL && panelType.hierarchyLevel <= actorPanel.hierarchyLevel) {
+    // Cannot create Official Owner or higher/equal panel unless Official Owner (Manager may grant Assistant Official)
+    val managerGrantingAssistant =
+      actorPanel.panelType == PanelType.MANAGER.name && panelType == PanelType.ASSISTANT_OFFICIAL
+    if (actor.role != UserRole.OFFICIAL && !managerGrantingAssistant && panelType.hierarchyLevel <= actorPanel.hierarchyLevel) {
       return@withContext Result.failure(
         IllegalStateException("Hierarchy violation: ${actorPanel.panelType} cannot create equal or higher level ${panelType.displayName}.")
       )
@@ -654,6 +656,39 @@ class EnterpriseManagementEngine(
     enterpriseDao.deletePanel(panelId)
     cloudWriters()?.deleteEnterprisePanel(panelId)
     cloudWriters()?.deleteAdminAccount(panel.userId)
+
+    val now = System.currentTimeMillis()
+    val roleDao = database.roleBasedAssetDao()
+    if (panel.panelType == PanelType.ASSISTANT_OFFICIAL.name) {
+      roleDao.getAssistantOfficialAccount(panel.userId)?.let { acc ->
+        val revokedAcc = acc.copy(status = "REVOKED", updatedAt = now)
+        roleDao.upsertAssistantOfficialAccount(revokedAcc)
+        cloudWriters()?.syncAssistantOfficialAccount(revokedAcc)
+      }
+      roleDao.getActiveAssignment(panel.userId, RoleAssetTarget.ASSISTANT_OFFICIAL.key)?.let { assign ->
+        val revokedAssign = assign.copy(status = "REVOKED")
+        roleDao.upsertRoleAssignment(revokedAssign)
+        cloudWriters()?.syncRoleAssignment(revokedAssign)
+      }
+    }
+
+    val remainingActive = enterpriseDao.getPanelsForUser(panel.userId).filter {
+      it.panelId != panelId && it.status == "ACTIVE" && (it.expiresAt <= 0L || it.expiresAt > now)
+    }
+    userDao.getUserById(panel.userId)?.let { targetUser ->
+      if (!targetUser.isPrimarySuperOfficialId() && targetUser.role != UserRole.OFFICIAL) {
+        val nextRole = remainingActive
+          .minByOrNull { it.hierarchyLevel }
+          ?.let { runCatching { PanelType.valueOf(it.panelType).linkedRole }.getOrNull() }
+          ?: UserRole.USER
+        if (targetUser.role != nextRole) {
+          val updatedUser = targetUser.copy(role = nextRole)
+          userDao.updateUser(updatedUser)
+          cloudWriters()?.updateUserProfiles(updatedUser)
+        }
+      }
+    }
+    onUserMutated(panel.userId)
     recordAudit(
       actorId = actor.id,
       actorName = actor.nickname,
@@ -940,6 +975,8 @@ class EnterpriseManagementEngine(
       countryCode = country.code,
       countryName = country.name,
       countryFlag = country.flag,
+      regionCode = com.example.data.model.RegionCountryCatalog.regionForCountry(country.code)?.code ?: actor.regionCode,
+      regionName = com.example.data.model.RegionCountryCatalog.regionForCountry(country.code)?.displayName ?: actor.regionName,
       description = description.trim().ifBlank { "Verified MILO Partner Agency" },
       commissionRate = 0.0,
       status = "ACTIVE",
@@ -2753,7 +2790,9 @@ class EnterpriseManagementEngine(
     val (actor, actorPanel) = requireActorAndPermission(EnterprisePermission.CREATE).getOrElse {
       return@withContext Result.failure(it)
     }
-    if (actor.role != UserRole.OFFICIAL && panelType.hierarchyLevel <= actorPanel.hierarchyLevel) {
+    val managerInvitingAssistant =
+      actorPanel.panelType == PanelType.MANAGER.name && panelType == PanelType.ASSISTANT_OFFICIAL
+    if (actor.role != UserRole.OFFICIAL && !managerInvitingAssistant && panelType.hierarchyLevel <= actorPanel.hierarchyLevel) {
       return@withContext Result.failure(
         IllegalStateException("Hierarchy violation: ${actorPanel.panelType} cannot invite equal or higher panel ${panelType.displayName}.")
       )

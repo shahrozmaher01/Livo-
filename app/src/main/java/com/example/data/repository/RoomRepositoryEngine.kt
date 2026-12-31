@@ -1194,7 +1194,10 @@ class RoomRepositoryEngine(
       scheduledAt = scheduledAtMillis,
       creatorId = actor.id,
       creatorName = actor.nickname,
-      status = if (scheduledAtMillis <= System.currentTimeMillis()) "LIVE" else "SCHEDULED"
+      status = if (scheduledAtMillis <= System.currentTimeMillis()) "LIVE" else "SCHEDULED",
+      regionCode = room.regionCode.ifBlank { actor.regionCode },
+      countryCode = room.countryCode.ifBlank { actor.countryCode },
+      countryFlag = room.ownerCountryFlag.ifBlank { actor.countryFlag }
     )
     advDao.insertRoomEvent(event)
     roomDao.insertRoomMessage(

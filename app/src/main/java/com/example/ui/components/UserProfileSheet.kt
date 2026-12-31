@@ -65,7 +65,8 @@ fun UserProfileSheet(
   onInviteToSeat: (() -> Unit)? = null,
   onDismiss: () -> Unit,
   onOpenChat: (String) -> Unit,
-  onOpenRoom: ((String) -> Unit)? = null
+  onOpenRoom: ((String) -> Unit)? = null,
+  onOpenAgency: ((String) -> Unit)? = null
 ) {
   val context = LocalContext.current
   val coroutineScope = rememberCoroutineScope()
@@ -572,7 +573,15 @@ fun UserProfileSheet(
             targetAgency?.let { agency ->
               Text("Agency", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
               Spacer(modifier = Modifier.height(8.dp))
-              AgencyProfileBannerCard(agency = agency)
+              AgencyProfileBannerCard(
+                agency = agency,
+                onClick = onOpenAgency?.let { openAgency ->
+                  {
+                    onDismiss()
+                    openAgency(agency.id)
+                  }
+                }
+              )
               Spacer(modifier = Modifier.height(14.dp))
             }
 
@@ -1122,6 +1131,13 @@ fun UserProfileSheet(
           selectedNestedUser = null
           onDismiss()
           openFn(rid)
+        }
+      },
+      onOpenAgency = onOpenAgency?.let { openAgencyFn ->
+        { aid ->
+          selectedNestedUser = null
+          onDismiss()
+          openAgencyFn(aid)
         }
       }
     )

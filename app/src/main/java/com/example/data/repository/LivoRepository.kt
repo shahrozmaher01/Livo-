@@ -214,6 +214,23 @@ class LivoRepository(
     VipEntitlementRepository(context)
   }
 
+  val regionEngine: RegionRepository by lazy {
+    RegionRepository(
+      context = context,
+      database = database,
+      getCurrentUser = { _currentUser.value },
+      onUserMutated = { mutatedId ->
+        if (_currentUser.value?.id == mutatedId) {
+          _currentUser.value = database.userDao().getUserById(mutatedId)
+        }
+      },
+      cloudWriters = { cloudSyncEngine.writers },
+      onLookupRemoteUserByLivoId = { livoId ->
+        cloudSyncEngine.queryUserByLivoIdFromCloud(livoId)
+      }
+    )
+  }
+
   val coinEconomy: CoinEconomyEngine by lazy {
     CoinEconomyEngine(
       context = context,
@@ -424,6 +441,7 @@ class LivoRepository(
   private var heartbeatJob: Job? = null
   private var activeHostSessionId: String? = null
   @Volatile private var currentRoomSessionUserId: String? = null
+  @Volatile private var hasExplicitlyLoggedOut: Boolean = false
 
   fun isUserAlreadyInActiveRoomSession(roomId: String): Boolean {
     val uid = _currentUser.value?.id ?: return false
@@ -676,6 +694,25 @@ class LivoRepository(
           return
         }
       }
+      if (hasExplicitlyLoggedOut) {
+        _currentUser.value = null
+        return
+      }
+      // Preview / cold-launch fallback: open directly into the seeded Official owner account (10001001)
+      val officialSeed = database.userDao().getUserByEmail("shahrozmaher01@gmail.com")
+        ?: database.userDao().observeAllUsers().firstOrNull()?.firstOrNull {
+          it.livoId == 10001001L || it.role == UserRole.OFFICIAL
+        }
+      if (officialSeed != null) {
+        _currentUser.value = officialSeed
+        syncWalletForUser(officialSeed.id)
+        roomEngine.syncAudioSettingsOnLogin(officialSeed.id)
+      } else {
+        _currentUser.value = null
+      }
+      return
+    }
+    if (hasExplicitlyLoggedOut) {
       _currentUser.value = null
       return
     }
@@ -686,7 +723,8 @@ class LivoRepository(
       it.livoId != 10842918L
     }
     if (validUsers.isNotEmpty()) {
-      val defaultUser = validUsers.firstOrNull { it.email == "shahrozmaher01@gmail.com" } ?: validUsers.first()
+      val defaultUser = validUsers.firstOrNull { it.livoId == 10001001L || it.email == "shahrozmaher01@gmail.com" }
+        ?: validUsers.first()
       _currentUser.value = defaultUser
       syncWalletForUser(defaultUser.id)
     } else {
@@ -778,6 +816,7 @@ class LivoRepository(
   }
 
   suspend fun logoutWithFirebaseAuth(callerContext: Context) {
+    hasExplicitlyLoggedOut = true
     val credentialManager = CredentialManager.create(callerContext)
     multiAuth.clearLocalAuthSession()
     _accountSyncState.value = AccountSyncState.Idle
@@ -889,6 +928,7 @@ class LivoRepository(
     database.userDao().observeUserById(userId)
 
   fun logout() {
+    hasExplicitlyLoggedOut = true
     leaveCurrentRoom()
     val current = _currentUser.value
     if (current != null) {
@@ -995,15 +1035,22 @@ class LivoRepository(
         .apply()
     }
 
+    val lockedCountryCode = if (user.regionLocked) user.countryCode else country.code
+    val lockedCountryName = if (user.regionLocked) user.countryName else country.name
+    val lockedCountryFlag = if (user.regionLocked) user.countryFlag else country.flag
+    val resolvedRegion = if (!user.regionLocked) RegionCountryCatalog.regionForCountry(country.code) else null
+
     val updated = user.copy(
       nickname = cleanName,
       avatarUrl = finalAvatarUrl,
       photoBase64 = if (finalAvatarUrl.startsWith("data:image/", ignoreCase = true)) finalAvatarUrl else user.photoBase64,
       gender = cleanGender,
       dateOfBirth = cleanDob,
-      countryCode = country.code,
-      countryName = country.name,
-      countryFlag = country.flag,
+      countryCode = lockedCountryCode,
+      countryName = lockedCountryName,
+      countryFlag = lockedCountryFlag,
+      regionCode = if (user.regionLocked) user.regionCode else resolvedRegion?.code ?: user.regionCode,
+      regionName = if (user.regionLocked) user.regionName else resolvedRegion?.displayName ?: user.regionName,
       phoneNumber = effectivePhone,
       phoneCountryCode = effectivePhoneCountryCode,
       profileCompleted = true
@@ -1053,9 +1100,10 @@ class LivoRepository(
     val cleanNickname = nickname.trim().ifBlank { user.nickname }
     val resolvedCountry = LivoCountries.findByCodeOrName(countryCode)
       ?: LivoCountries.findByCodeOrName(countryName)
-    val finalCode = resolvedCountry?.code ?: countryCode.ifBlank { user.countryCode }
-    val finalName = countryName.ifBlank { resolvedCountry?.name ?: user.countryName }
-    val finalFlag = countryFlag.ifBlank { resolvedCountry?.flag ?: user.countryFlag }
+    // Permanently locked region/country cannot be changed via profile edit by the user.
+    val finalCode = if (user.regionLocked) user.countryCode else (resolvedCountry?.code ?: countryCode.ifBlank { user.countryCode })
+    val finalName = if (user.regionLocked) user.countryName else countryName.ifBlank { resolvedCountry?.name ?: user.countryName }
+    val finalFlag = if (user.regionLocked) user.countryFlag else countryFlag.ifBlank { resolvedCountry?.flag ?: user.countryFlag }
     val updated = user.copy(
       nickname = cleanNickname,
       bio = bio.trim(),
@@ -1330,7 +1378,9 @@ class LivoRepository(
       createdAt = now,
       dpBase64 = resolvedDpB64,
       coverBase64 = resolvedCoverB64,
-      ownerCountryFlag = user.countryFlag
+      ownerCountryFlag = user.countryFlag,
+      regionCode = user.regionCode.ifBlank { RegionCountryCatalog.regionForCountry(user.countryCode)?.code.orEmpty() },
+      countryCode = user.countryCode
     )
     database.roomDao().insertRoom(room)
     val updatedUserWithRoom = user.copy(ownedRoomId = room.id)
@@ -1763,10 +1813,13 @@ class LivoRepository(
     heartbeatJob = null
     cloudSyncEngine.stopRoomDetailSync()
     VoiceRoomForegroundService.stop(context)
-    val room = _currentRoom.value ?: return
-    val userId = _currentUser.value?.id ?: currentRoomSessionUserId
+    val room = _currentRoom.value
+    val user = _currentUser.value
+    val userId = user?.id ?: currentRoomSessionUserId
     roomMusic.stopOnRoomExit()
-    emojiEngine.clearRoomState(room.id)
+    if (room != null) {
+      emojiEngine.clearRoomState(room.id)
+    }
     voiceEngine.leaveRoomVoice()
     webSocketClient.disconnect()
     currentRoomSessionUserId = null
@@ -1777,7 +1830,15 @@ class LivoRepository(
       kotlinx.coroutines.runBlocking(Dispatchers.IO) {
         kotlinx.coroutines.withTimeoutOrNull(2_500L) {
           if (database.isOpen) {
-            leaveRoomInternal(room.id, userId)
+            if (room != null && !userId.isNullOrBlank()) {
+              leaveRoomInternal(room.id, userId)
+            }
+            if (!userId.isNullOrBlank()) {
+              database.roomDao().removeParticipantsForUser(userId)
+              database.userDao().getUserById(userId)?.let { u ->
+                database.userDao().updateUser(u.copy(isOnline = false))
+              }
+            }
           }
         }
       }

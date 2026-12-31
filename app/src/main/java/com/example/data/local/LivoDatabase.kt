@@ -176,9 +176,10 @@ class Converters {
     VipPurchaseEntity::class,
     StorePurchaseEntity::class,
     OfficialRewardHistoryEntity::class,
-    RocketLaunchTransactionEntity::class
+    RocketLaunchTransactionEntity::class,
+    RegionChangeHistoryEntity::class
   ],
-  version = 25,
+  version = 26,
   exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -204,6 +205,7 @@ abstract class LivoDatabase : RoomDatabase() {
   abstract fun emojiDao(): EmojiDao
   abstract fun roleBasedAssetDao(): RoleBasedAssetDao
   abstract fun coinEconomyDao(): CoinEconomyDao
+  abstract fun regionDao(): RegionDao
 
   companion object {
     @Volatile
@@ -2190,6 +2192,57 @@ abstract class LivoDatabase : RoomDatabase() {
       }
     }
 
+    val MIGRATION_25_26 = object : Migration(25, 26) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE users ADD COLUMN regionCode TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE users ADD COLUMN regionName TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE users ADD COLUMN regionLocked INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE users ADD COLUMN regionLockedAt INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE users ADD COLUMN regionUpdatedBy TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE users ADD COLUMN regionUpdatedAt INTEGER NOT NULL DEFAULT 0")
+
+        db.execSQL("ALTER TABLE rooms ADD COLUMN regionCode TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE rooms ADD COLUMN countryCode TEXT NOT NULL DEFAULT ''")
+
+        db.execSQL("ALTER TABLE agencies ADD COLUMN regionCode TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE agencies ADD COLUMN regionName TEXT NOT NULL DEFAULT ''")
+
+        db.execSQL("ALTER TABLE room_events ADD COLUMN regionCode TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE room_events ADD COLUMN countryCode TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE room_events ADD COLUMN countryFlag TEXT NOT NULL DEFAULT ''")
+
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `region_change_history` (
+            `id` TEXT NOT NULL,
+            `targetUserId` TEXT NOT NULL,
+            `targetLivoId` INTEGER NOT NULL,
+            `targetUserName` TEXT NOT NULL,
+            `previousRegionCode` TEXT NOT NULL,
+            `previousRegionName` TEXT NOT NULL,
+            `previousCountryCode` TEXT NOT NULL,
+            `previousCountryName` TEXT NOT NULL,
+            `newRegionCode` TEXT NOT NULL,
+            `newRegionName` TEXT NOT NULL,
+            `newCountryCode` TEXT NOT NULL,
+            `newCountryName` TEXT NOT NULL,
+            `changedByUserId` TEXT NOT NULL,
+            `changedByLivoId` INTEGER NOT NULL,
+            `changedByName` TEXT NOT NULL,
+            `changedByRole` TEXT NOT NULL,
+            `reason` TEXT NOT NULL,
+            `actionType` TEXT NOT NULL,
+            `timestamp` INTEGER NOT NULL,
+            PRIMARY KEY(`id`)
+          )
+          """.trimIndent()
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_region_change_history_targetUserId_timestamp` ON `region_change_history` (`targetUserId`, `timestamp`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_region_change_history_targetLivoId_timestamp` ON `region_change_history` (`targetLivoId`, `timestamp`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_region_change_history_timestamp` ON `region_change_history` (`timestamp`)")
+      }
+    }
+
     fun getDatabase(context: Context): LivoDatabase {
       return INSTANCE ?: synchronized(this) {
         val instance = Room.databaseBuilder(
@@ -2218,7 +2271,8 @@ abstract class LivoDatabase : RoomDatabase() {
             MIGRATION_21_22,
             MIGRATION_22_23,
             MIGRATION_23_24,
-            MIGRATION_24_25
+            MIGRATION_24_25,
+            MIGRATION_25_26
           )
           .fallbackToDestructiveMigration()
           .build()
