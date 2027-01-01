@@ -18,12 +18,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.AdminBadgeConfigEntity
+import com.example.data.model.LivoCustomIdDisplayCache
+import com.example.data.model.RegionCountryCatalog
 import com.example.data.model.RoomEntity
 import com.example.data.model.UserEntity
+import com.example.data.model.isSuperOfficialAdmin
 import com.example.data.repository.LivoRepository
 import com.example.data.repository.observeAdminBadgeConfig
 import com.example.ui.components.*
 import com.example.ui.theme.*
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -37,31 +41,69 @@ fun SearchScreen(
   var searchQuery by remember { mutableStateOf("") }
   var selectedTab by remember { mutableStateOf(0) } // 0: Rooms, 1: Users
 
+  val currentUser by repository.currentUser.collectAsState()
+  val isOfficialOwner = currentUser?.isSuperOfficialAdmin() == true
+  val viewerRegionCode = remember(currentUser?.regionCode, currentUser?.countryCode) {
+    currentUser?.regionCode?.ifBlank {
+      RegionCountryCatalog.regionForCountry(currentUser?.countryCode)?.code.orEmpty()
+    }.orEmpty()
+  }
+
   var roomResults by remember { mutableStateOf<List<RoomEntity>>(emptyList()) }
   var userResults by remember { mutableStateOf<List<UserEntity>>(emptyList()) }
+  var otherRegionMatchFound by remember { mutableStateOf(false) }
   var isSearching by remember { mutableStateOf(false) }
   val adminBadgeCfg by repository.managerAssets.observeAdminBadgeConfig().collectAsState(initial = AdminBadgeConfigEntity())
   val levelProgressMap by repository.charmWealthLevels.observeAllProgressMap().collectAsState(initial = emptyMap())
 
-  fun performSearch() {
-    if (searchQuery.isBlank()) {
-      roomResults = emptyList()
-      userResults = emptyList()
-      return
-    }
-    isSearching = true
-    coroutineScope.launch {
-      if (selectedTab == 0) {
-        roomResults = repository.searchRooms(searchQuery)
-      } else {
-        userResults = repository.searchUsers(searchQuery)
-      }
-      isSearching = false
-    }
+  // Refresh active rooms once asynchronously on open instead of blocking every keystroke
+  LaunchedEffect(Unit) {
+    runCatching { repository.refreshHomeRooms() }
   }
 
-  LaunchedEffect(searchQuery, selectedTab) {
-    performSearch()
+  LaunchedEffect(searchQuery, selectedTab, viewerRegionCode, isOfficialOwner) {
+    val q = searchQuery.trim()
+    if (q.isBlank()) {
+      roomResults = emptyList()
+      userResults = emptyList()
+      otherRegionMatchFound = false
+      isSearching = false
+      return@LaunchedEffect
+    }
+    isSearching = true
+    delay(120L)
+    if (selectedTab == 0) {
+      val rawRooms = repository.searchRooms(q)
+      if (isOfficialOwner || viewerRegionCode.isBlank()) {
+        roomResults = rawRooms
+        otherRegionMatchFound = false
+      } else {
+        val sameRegion = rawRooms.filter { r ->
+          val roomRegion = r.regionCode.ifBlank {
+            RegionCountryCatalog.regionForCountry(r.countryCode)?.code.orEmpty()
+          }
+          roomRegion.isBlank() || roomRegion.equals(viewerRegionCode, ignoreCase = true)
+        }
+        roomResults = sameRegion
+        otherRegionMatchFound = sameRegion.isEmpty() && rawRooms.isNotEmpty()
+      }
+    } else {
+      val rawUsers = repository.searchUsers(q)
+      if (isOfficialOwner || viewerRegionCode.isBlank()) {
+        userResults = rawUsers
+        otherRegionMatchFound = false
+      } else {
+        val sameRegion = rawUsers.filter { u ->
+          val uRegion = u.regionCode.ifBlank {
+            RegionCountryCatalog.regionForCountry(u.countryCode)?.code.orEmpty()
+          }
+          uRegion.isBlank() || uRegion.equals(viewerRegionCode, ignoreCase = true)
+        }
+        userResults = sameRegion
+        otherRegionMatchFound = sameRegion.isEmpty() && rawUsers.isNotEmpty()
+      }
+    }
+    isSearching = false
   }
 
   val themeState = LocalLivoThemeState.current
@@ -143,11 +185,19 @@ fun SearchScreen(
         )
       } else if (selectedTab == 0) {
         if (roomResults.isEmpty()) {
-          EmptyStateView(
-            icon = Icons.Default.MeetingRoom,
-            title = "No rooms found",
-            description = "No active voice rooms matched '$searchQuery'."
-          )
+          if (otherRegionMatchFound) {
+            EmptyStateView(
+              icon = Icons.Default.MeetingRoom,
+              title = "Not your region",
+              description = "Room '$searchQuery' belongs to another region and cannot be opened from your region."
+            )
+          } else {
+            EmptyStateView(
+              icon = Icons.Default.MeetingRoom,
+              title = "No rooms found",
+              description = "No active voice rooms matched '$searchQuery' in your region."
+            )
+          }
         } else {
           val sortedRooms = remember(roomResults) {
             roomResults.sortedWith(
@@ -167,11 +217,19 @@ fun SearchScreen(
         }
       } else {
         if (userResults.isEmpty()) {
-          EmptyStateView(
-            icon = Icons.Default.Person,
-            title = "No users found",
-            description = "No MILO users matched '$searchQuery'."
-          )
+          if (otherRegionMatchFound) {
+            EmptyStateView(
+              icon = Icons.Default.Person,
+              title = "Not your region",
+              description = "User '$searchQuery' belongs to another region and cannot be opened from your region."
+            )
+          } else {
+            EmptyStateView(
+              icon = Icons.Default.Person,
+              title = "No users found",
+              description = "No MILO users matched '$searchQuery' in your region."
+            )
+          }
         } else {
           LazyColumn(
             contentPadding = PaddingValues(16.dp),
@@ -231,8 +289,11 @@ fun SearchScreen(
                       RoleBadge(role = user.role)
                     }
                     Spacer(modifier = Modifier.height(2.dp))
+                    val displayedId = remember(user.id, user.livoId) {
+                      LivoCustomIdDisplayCache.displayId(user.id, user.livoId)
+                    }
                     Text(
-                      text = "MILO ID: ${user.livoId} • $countryDisplay",
+                      text = "MILO ID: $displayedId • $countryDisplay",
                       color = MaterialTheme.colorScheme.onSurfaceVariant,
                       fontSize = 12.sp
                     )

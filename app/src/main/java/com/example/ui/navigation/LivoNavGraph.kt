@@ -111,15 +111,10 @@ fun LivoNavGraph(
   var inspectedUser by remember { mutableStateOf<UserEntity?>(null) }
   var syncRetryAttempt by remember { mutableIntStateOf(0) }
 
-  // Gate root navigation on Firebase Auth or linked Multi-Auth credential session
-  // (Debug/AI Studio preview opens directly into the seeded Official Owner ID when not explicitly signed out.)
+  // Gate root navigation strictly on Firebase Auth or linked Multi-Auth credential session for ALL IDs
   if (isFirebaseActive) {
     val activeAuthUser = firebaseUser
-    val allowDebugPreviewSession =
-      com.example.BuildConfig.DEBUG &&
-        !repository.isExplicitlyLoggedOut() &&
-        currentUser != null
-    if (activeAuthUser == null && localMultiAuthId.isNullOrBlank() && !allowDebugPreviewSession) {
+    if (activeAuthUser == null && localMultiAuthId.isNullOrBlank()) {
       LoginScreen(
         repository = repository,
         onLoginSuccess = {}
@@ -291,6 +286,12 @@ fun LivoNavGraph(
         return
       }
     }
+  } else if (currentUser == null) {
+    LoginScreen(
+      repository = repository,
+      onLoginSuccess = {}
+    )
+    return
   }
 
   // Mandatory first-time Profile Setup Gate (Full Name + Country + Profile Picture DP)

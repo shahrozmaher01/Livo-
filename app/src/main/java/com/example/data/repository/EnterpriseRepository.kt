@@ -351,10 +351,26 @@ class EnterpriseManagementEngine(
     val panelId = existing?.panelId ?: "PNL-L${panelType.hierarchyLevel}-${UUID.randomUUID().toString().take(8).uppercase()}"
     val accountId = existing?.accountId ?: "ACC-${targetUser.livoId}-L${panelType.hierarchyLevel}"
 
-    val effectiveDepartment = if (actorPanel.panelType == PanelType.MANAGER.name && actorPanel.departmentId != "GLOBAL") {
-      actorPanel.departmentId
-    } else {
-      departmentId.ifBlank { "GLOBAL" }
+    // Country-scoped role enforcement: non-Official staff with COUNTRY:<code> scope can only assign/manage users in that country
+    val actorCountryScope = actorPanel.departmentId
+      .takeIf { it.startsWith("COUNTRY:", ignoreCase = true) }
+      ?.substringAfter(":")
+      ?.trim()
+      ?.uppercase()
+      ?.takeIf { it.isNotBlank() }
+    if (actor.role != UserRole.OFFICIAL && actorCountryScope != null) {
+      if (!targetUser.countryCode.equals(actorCountryScope, ignoreCase = true)) {
+        val scopedCountryName = com.example.data.model.RegionCountryCatalog.findCountry(actorCountryScope)?.name ?: actorCountryScope
+        return@withContext Result.failure(
+          IllegalStateException("Out of scope: You can only assign roles to users in $scopedCountryName ($actorCountryScope).")
+        )
+      }
+    }
+
+    val effectiveDepartment = when {
+      actor.role != UserRole.OFFICIAL && actorCountryScope != null -> "COUNTRY:$actorCountryScope"
+      actorPanel.panelType == PanelType.MANAGER.name && actorPanel.departmentId != "GLOBAL" -> actorPanel.departmentId
+      else -> departmentId.ifBlank { "GLOBAL" }
     }
 
     val newPanel = EnterprisePanelEntity(

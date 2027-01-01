@@ -2,6 +2,7 @@ package com.example.ui.screens.enterprise
 
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.horizontalScroll
@@ -860,10 +861,75 @@ internal fun CreatePanelFormContent(
         Text("Expiration Date: $expiryDateText", color = EnterpriseColors.Emerald, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
       }
     }
+    val selectedCountryCode = remember(deptId) {
+      if (deptId.startsWith("COUNTRY:", ignoreCase = true)) deptId.substringAfter(":").trim().uppercase() else ""
+    }
+    var countryDropdownExpanded by remember { mutableStateOf(false) }
+    var countryFilterQuery by remember { mutableStateOf("") }
+    if (isOfficialOwner) {
+      Text("Assigned Country Scope (for Manager / Assistant / Super Admin / BD)", color = EnterpriseColors.GoldBright, fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
+      Box(modifier = Modifier.fillMaxWidth()) {
+        OutlinedButton(
+          onClick = { countryDropdownExpanded = true },
+          border = BorderStroke(1.dp, EnterpriseColors.GoldBorder),
+          shape = RoundedCornerShape(10.dp),
+          modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp).testTag("panel_country_scope_button")
+        ) {
+          val label = if (selectedCountryCode.isBlank()) {
+            "🌍 Global / All Countries (Default)"
+          } else {
+            val c = com.example.data.model.RegionCountryCatalog.findCountry(selectedCountryCode)
+            if (c != null) "${c.flag} ${c.name} (${c.code})" else "Country: $selectedCountryCode"
+          }
+          Text(label, color = EnterpriseColors.TextMain, fontSize = 12.sp)
+        }
+        DropdownMenu(
+          expanded = countryDropdownExpanded,
+          onDismissRequest = { countryDropdownExpanded = false },
+          modifier = Modifier.heightIn(max = 300.dp).background(EnterpriseColors.SurfaceCard)
+        ) {
+          OutlinedTextField(
+            value = countryFilterQuery,
+            onValueChange = { countryFilterQuery = it },
+            placeholder = { Text("Search country...", fontSize = 11.sp) },
+            singleLine = true,
+            colors = enterpriseTextFieldColors(),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)
+          )
+          DropdownMenuItem(
+            text = { Text("🌍 Global / All Countries", color = EnterpriseColors.GoldBright, fontSize = 12.sp) },
+            onClick = {
+              onDeptIdChange("GLOBAL")
+              countryFilterQuery = ""
+              countryDropdownExpanded = false
+            }
+          )
+          val filteredCountries = com.example.data.model.RegionCountryCatalog.searchCountries(countryFilterQuery)
+          filteredCountries.forEach { c ->
+            DropdownMenuItem(
+              text = { Text("${c.flag} ${c.name} (${c.code})", color = EnterpriseColors.TextMain, fontSize = 12.sp) },
+              onClick = {
+                onDeptIdChange("COUNTRY:${c.code}")
+                countryFilterQuery = ""
+                countryDropdownExpanded = false
+              }
+            )
+          }
+        }
+      }
+    } else if (selectedCountryCode.isNotBlank()) {
+      val c = com.example.data.model.RegionCountryCatalog.findCountry(selectedCountryCode)
+      Text(
+        text = "Country Scope Locked: ${c?.flag.orEmpty()} ${c?.name ?: selectedCountryCode}",
+        color = EnterpriseColors.Sky,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 11.5.sp
+      )
+    }
     OutlinedTextField(
       value = deptId,
       onValueChange = onDeptIdChange,
-      label = { Text("Department ID (e.g. GLOBAL or DEPT code)") },
+      label = { Text("Department / Scope (GLOBAL or COUNTRY:PK)") },
       colors = enterpriseTextFieldColors(),
       modifier = Modifier.fillMaxWidth()
     )

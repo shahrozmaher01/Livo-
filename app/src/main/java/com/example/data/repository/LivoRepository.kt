@@ -696,42 +696,21 @@ class LivoRepository(
           return
         }
       }
-      if (hasExplicitlyLoggedOut || !com.example.BuildConfig.DEBUG) {
-        _currentUser.value = null
+      _currentUser.value = null
+      return
+    }
+    // Strict login gate: never auto-login into any account (including Official Owner) without signing in
+    val localMultiAuthId = multiAuth.activeLocalSessionUserId.value
+    if (!hasExplicitlyLoggedOut && !localMultiAuthId.isNullOrBlank()) {
+      val localUser = database.userDao().getUserById(localMultiAuthId)
+      if (localUser != null && !localUser.isBanned) {
+        _currentUser.value = localUser
+        syncWalletForUser(localUser.id)
+        roomEngine.syncAudioSettingsOnLogin(localUser.id)
         return
       }
-      // Debug preview fallback: open directly into the seeded Official owner account (10001001)
-      val officialSeed = database.userDao().getUserByEmail("shahrozmaher01@gmail.com")
-        ?: database.userDao().observeAllUsers().firstOrNull()?.firstOrNull {
-          it.livoId == 10001001L || it.role == UserRole.OFFICIAL
-        }
-      if (officialSeed != null) {
-        _currentUser.value = officialSeed
-        syncWalletForUser(officialSeed.id)
-        roomEngine.syncAudioSettingsOnLogin(officialSeed.id)
-      } else {
-        _currentUser.value = null
-      }
-      return
     }
-    if (hasExplicitlyLoggedOut) {
-      _currentUser.value = null
-      return
-    }
-    val users = database.userDao().observeAllUsers().firstOrNull() ?: emptyList()
-    val validUsers = users.filter {
-      it.email != "livo.vip.host@livo.live" &&
-      !it.nickname.contains("Elena Voice Star", ignoreCase = true) &&
-      it.livoId != 10842918L
-    }
-    if (validUsers.isNotEmpty()) {
-      val defaultUser = validUsers.firstOrNull { it.livoId == 10001001L || it.email == "shahrozmaher01@gmail.com" }
-        ?: validUsers.first()
-      _currentUser.value = defaultUser
-      syncWalletForUser(defaultUser.id)
-    } else {
-      _currentUser.value = null
-    }
+    _currentUser.value = null
   }
 
   suspend fun bindAuthenticatedFirebaseUser(
@@ -1191,12 +1170,32 @@ class LivoRepository(
 
   suspend fun searchUsers(query: String): List<UserEntity> = withContext(Dispatchers.IO) {
     val clean = query.trim()
+    if (clean.isBlank()) return@withContext emptyList()
     val numeric = clean.toLongOrNull() ?: -1L
-    val localMatches = database.userDao().searchUsers(numeric, clean)
+    val localMatches = database.userDao().searchUsers(numeric, clean).toMutableList()
+    val seenIds = localMatches.mapTo(mutableSetOf()) { it.id }
+
+    // Match Cute / Custom IDs (current, permanent, or temporary) from cache
+    val cuteMatchedUids = LivoCustomIdDisplayCache.entries.value.entries
+      .filter { (_, entry) ->
+        entry.currentId.contains(clean, ignoreCase = true) ||
+          entry.permanentId.contains(clean, ignoreCase = true) ||
+          entry.tempId.contains(clean, ignoreCase = true)
+      }
+      .map { it.key }
+      .filter { it !in seenIds }
+    for (uid in cuteMatchedUids) {
+      database.userDao().getUserById(uid)?.let { u ->
+        if (seenIds.add(u.id)) localMatches.add(0, u)
+      }
+    }
+
     if (numeric > 0L) {
-      val cloudMatch = cloudSyncEngine.queryUserByLivoIdFromCloud(numeric)
-      if (cloudMatch != null && localMatches.none { it.id == cloudMatch.id }) {
-        return@withContext listOf(cloudMatch) + localMatches
+      val cloudMatch = withTimeoutOrNull(2_500L) {
+        runCatching { cloudSyncEngine.queryUserByLivoIdFromCloud(numeric) }.getOrNull()
+      }
+      if (cloudMatch != null && seenIds.add(cloudMatch.id)) {
+        localMatches.add(0, cloudMatch)
       }
     }
     localMatches
@@ -1343,14 +1342,14 @@ class LivoRepository(
         val updatedUser = user.copy(ownedRoomId = reopened.id)
         database.userDao().updateUser(updatedUser)
         _currentUser.value = updatedUser
-        cloudSyncEngine.writers.updateUserProfiles(updatedUser)
+        repoScope.launch { runCatching { cloudSyncEngine.writers.updateUserProfiles(updatedUser) } }
       }
       val seats = database.roomDao().getSeatsForRoom(reopened.id).ifEmpty {
         (0 until reopened.seatCount.coerceAtLeast(8)).map { idx ->
           RoomSeatEntity(roomId = reopened.id, seatIndex = idx)
         }.also { database.roomDao().insertSeats(it) }
       }
-      cloudSyncEngine.writers.publishRoom(reopened, seats)
+      repoScope.launch { runCatching { cloudSyncEngine.writers.publishRoom(reopened, seats) } }
       joinRoom(reopened.id)
       return@withContext database.roomDao().getRoomById(reopened.id) ?: reopened
     }
@@ -1390,7 +1389,7 @@ class LivoRepository(
     val updatedUserWithRoom = user.copy(ownedRoomId = room.id)
     database.userDao().updateUser(updatedUserWithRoom)
     _currentUser.value = updatedUserWithRoom
-    cloudSyncEngine.writers.updateUserProfiles(updatedUserWithRoom)
+    repoScope.launch { runCatching { cloudSyncEngine.writers.updateUserProfiles(updatedUserWithRoom) } }
 
     // Initialize seats (Seat 0 occupied by room creator)
     val seats = (0 until seatCount).map { index ->
@@ -1410,7 +1409,7 @@ class LivoRepository(
       }
     }
     database.roomDao().insertSeats(seats)
-    cloudSyncEngine.writers.publishRoom(room, seats)
+    repoScope.launch { runCatching { cloudSyncEngine.writers.publishRoom(room, seats) } }
     joinRoom(room.id)
     database.roomDao().getRoomById(room.id) ?: room
   }
@@ -1505,70 +1504,77 @@ class LivoRepository(
     _currentRoom.value = updatedRoom
 
     cloudSyncEngine.startRoomDetailSync(cleanRoomId)
-    cloudSyncEngine.writers.upsertRoomParticipant(participantEntity)
-    cloudSyncEngine.writers.updateRoomFields(
-      cleanRoomId,
-      mapOf(
-        "listenersCount" to exactCount,
-        "occupiedSeatsCount" to occupiedSeats,
-        "lastHeartbeatAt" to now
-      )
-    )
 
-    // Anti-inflation: record at most one verified join log per user per room every 60 minutes
-    val lastJoin = database.roomDao().getLastJoinLog(cleanRoomId, user.id)
-    val oneHourAgo = now - 3_600_000L
-    if (lastJoin == null || lastJoin.startedAt < oneHourAgo) {
-      val joinLog = RoomActivityLogEntity(
-        roomId = cleanRoomId,
-        roomNumber = room.roomNumber,
-        roomTitle = room.title,
-        hostUserId = room.ownerId,
-        participantUserId = user.id,
-        activityType = "PARTICIPANT_JOIN",
-        durationSeconds = 0L,
-        points = 10L,
-        startedAt = now,
-        endedAt = now,
-        isVerified = true
-      )
-      database.roomDao().insertActivityLog(joinLog)
-      cloudSyncEngine.writers.upsertActivityLog(joinLog)
-    }
-
-    // Start host session log if this user is the room owner
-    if (user.id == room.ownerId) {
-      val hostSession = RoomActivityLogEntity(
-        roomId = cleanRoomId,
-        roomNumber = room.roomNumber,
-        roomTitle = room.title,
-        hostUserId = user.id,
-        participantUserId = user.id,
-        activityType = "HOST_SESSION",
-        durationSeconds = 0L,
-        points = 0L,
-        startedAt = now,
-        endedAt = now,
-        isVerified = true
-      )
-      activeHostSessionId = hostSession.id
-      database.roomDao().insertActivityLog(hostSession)
-      cloudSyncEngine.writers.upsertActivityLog(hostSession)
-    }
-
-    // Connect audio, synced music & websocket + keep room alive in foreground service
+    // Connect audio, synced music & websocket + keep room alive in foreground service immediately
     voiceEngine.joinRoomVoice(cleanRoomId)
     roomMusic.attachToRoom(cleanRoomId)
     VoiceRoomForegroundService.startOrUpdate(context, updatedRoom.title, updatedRoom.roomNumber)
     presenceManager.onRoomStateChanged(cleanRoomId)
     webSocketClient.connectToRoom(cleanRoomId)
     startHeartbeat(cleanRoomId, user.id)
-    roomEngine.syncRoomCounts(cleanRoomId)
-    recordRecentRoomVisit(updatedRoom)
-    publishRoomEntryEventIfEligible(cleanRoomId)
 
-    if (existingParticipant != exactCount) {
-      roomEngine.recordNonSpamJoinMessage(cleanRoomId, user)
+    // Offload non-blocking cloud writes, activity logs, count sync, recent visit & entry event for instant room entry
+    repoScope.launch {
+      runCatching { cloudSyncEngine.writers.upsertRoomParticipant(participantEntity) }
+      runCatching {
+        cloudSyncEngine.writers.updateRoomFields(
+          cleanRoomId,
+          mapOf(
+            "listenersCount" to exactCount,
+            "occupiedSeatsCount" to occupiedSeats,
+            "lastHeartbeatAt" to now
+          )
+        )
+      }
+      // Anti-inflation: record at most one verified join log per user per room every 60 minutes
+      runCatching {
+        val lastJoin = database.roomDao().getLastJoinLog(cleanRoomId, user.id)
+        val oneHourAgo = now - 3_600_000L
+        if (lastJoin == null || lastJoin.startedAt < oneHourAgo) {
+          val joinLog = RoomActivityLogEntity(
+            roomId = cleanRoomId,
+            roomNumber = room.roomNumber,
+            roomTitle = room.title,
+            hostUserId = room.ownerId,
+            participantUserId = user.id,
+            activityType = "PARTICIPANT_JOIN",
+            durationSeconds = 0L,
+            points = 10L,
+            startedAt = now,
+            endedAt = now,
+            isVerified = true
+          )
+          database.roomDao().insertActivityLog(joinLog)
+          cloudSyncEngine.writers.upsertActivityLog(joinLog)
+        }
+      }
+      // Start host session log if this user is the room owner
+      if (user.id == room.ownerId) {
+        runCatching {
+          val hostSession = RoomActivityLogEntity(
+            roomId = cleanRoomId,
+            roomNumber = room.roomNumber,
+            roomTitle = room.title,
+            hostUserId = user.id,
+            participantUserId = user.id,
+            activityType = "HOST_SESSION",
+            durationSeconds = 0L,
+            points = 0L,
+            startedAt = now,
+            endedAt = now,
+            isVerified = true
+          )
+          activeHostSessionId = hostSession.id
+          database.roomDao().insertActivityLog(hostSession)
+          cloudSyncEngine.writers.upsertActivityLog(hostSession)
+        }
+      }
+      runCatching { roomEngine.syncRoomCounts(cleanRoomId) }
+      runCatching { recordRecentRoomVisit(updatedRoom) }
+      runCatching { publishRoomEntryEventIfEligible(cleanRoomId) }
+      if (existingParticipant != exactCount) {
+        runCatching { roomEngine.recordNonSpamJoinMessage(cleanRoomId, user) }
+      }
     }
     Result.success(updatedRoom)
     }
@@ -1615,13 +1621,13 @@ class LivoRepository(
     val effectId = user.equippedEntryEffectId.orEmpty()
     val equippedEffect = if (effectId.isNotBlank()) database.platformUpgradeDao().getEntryEffectById(effectId) else null
 
-    // Priority: USER_ID -> ROLE -> VIP 0-7 explicit assignment -> VIP/LEVEL target -> Equipped
+    // Priority: Explicit USER_ID / ROLE target -> Backpack-equipped effect -> VIP 0-7 assignment -> VIP/LEVEL target
     val targetedType = targetedEffect?.let { EntryEffectTargetType.normalize(it.targetType) }
     val effect = when {
       targetedType == EntryEffectTargetType.USER_ID || targetedType == EntryEffectTargetType.ROLE -> targetedEffect
+      equippedEffect != null -> equippedEffect
       vipAssignedEffect != null -> vipAssignedEffect
-      targetedEffect != null -> targetedEffect
-      else -> equippedEffect
+      else -> targetedEffect
     }
     if (effect == null && user.equippedFloatingScreenId.isBlank() && vipLevel <= 0) {
       return@withContext false
@@ -1938,7 +1944,6 @@ class LivoRepository(
   }
 
   suspend fun searchRooms(query: String): List<RoomEntity> = withContext(Dispatchers.IO) {
-    cloudSyncEngine.refreshActiveRoomsFromCloud()
     val clean = query.trim()
     val number = clean.toLongOrNull() ?: -1L
     val results = if (clean.isBlank()) {

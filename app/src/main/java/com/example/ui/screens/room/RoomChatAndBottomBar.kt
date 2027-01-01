@@ -2,6 +2,7 @@ package com.example.ui.screens.room
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -22,6 +23,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
@@ -29,6 +31,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -828,64 +831,78 @@ fun RoomBottomControlBar(
         .fillMaxWidth()
         .padding(start = 4.dp, end = 4.dp, top = 2.dp, bottom = 6.dp)
     ) {
-      // Royal Crowned Mic Toggle (muted shows slash line; unmuted shows clean mic with NO line!)
+      // Custom Winged Crowned Mic Orb Toggle (unmuted: full glow; muted: dimmed + bold crimson slash)
       Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-          .size(width = 56.dp, height = 64.dp)
+          .size(width = 58.dp, height = 64.dp)
           .clip(RoundedCornerShape(16.dp))
           .clickable(onClick = onToggleMic)
           .testTag("room_mic_button")
       ) {
         Image(
-          painter = painterResource(id = R.drawable.ic_room_royal_circle_btn),
-          contentDescription = null,
-          contentScale = ContentScale.Fit,
-          modifier = Modifier.fillMaxSize()
-        )
-        // Subtle green live aura when unmuted
-        if (!isMuted) {
-          Box(
-            modifier = Modifier
-              .offset(y = 5.dp)
-              .size(28.dp)
-              .clip(CircleShape)
-              .background(SpeakingGreen.copy(alpha = 0.28f))
-          )
-        }
-        Icon(
-          imageVector = if (isMuted) Icons.Default.MicOff else Icons.Default.Mic,
+          painter = painterResource(id = R.drawable.ic_room_mic_orb),
           contentDescription = if (isMuted) "Unmute Mic" else "Mute Mic",
-          tint = if (isMuted) Color(0xFFF3E8FF) else Color(0xFF86EFAC),
+          contentScale = ContentScale.Fit,
           modifier = Modifier
-            .offset(y = 5.dp)
-            .size(19.dp)
+            .fillMaxSize()
+            .alpha(if (isMuted) 0.56f else 1f)
         )
+        if (isMuted) {
+          Canvas(modifier = Modifier.fillMaxSize().padding(13.dp)) {
+            drawLine(
+              color = Color(0xFF000000).copy(alpha = 0.55f),
+              start = Offset(size.width * 0.22f, size.height * 0.28f),
+              end = Offset(size.width * 0.78f, size.height * 0.80f),
+              strokeWidth = 7f,
+              cap = StrokeCap.Round
+            )
+            drawLine(
+              color = Color(0xFFEF4444),
+              start = Offset(size.width * 0.22f, size.height * 0.28f),
+              end = Offset(size.width * 0.78f, size.height * 0.80f),
+              strokeWidth = 4.2f,
+              cap = StrokeCap.Round
+            )
+          }
+        }
       }
 
-      // Royal Crowned Speaker Mute Toggle
+      // Custom Winged Crowned Speaker Orb Toggle (on: full glow; off: dimmed + bold crimson slash)
       Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-          .size(width = 56.dp, height = 64.dp)
+          .size(width = 58.dp, height = 64.dp)
           .clip(RoundedCornerShape(16.dp))
           .clickable(onClick = onToggleSpeakerMute)
           .testTag("room_speaker_button")
       ) {
         Image(
-          painter = painterResource(id = R.drawable.ic_room_royal_circle_btn),
-          contentDescription = null,
-          contentScale = ContentScale.Fit,
-          modifier = Modifier.fillMaxSize()
-        )
-        Icon(
-          imageVector = if (isSpeakerMuted) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
+          painter = painterResource(id = R.drawable.ic_room_speaker_orb),
           contentDescription = if (isSpeakerMuted) "Unmute Speaker" else "Mute Speaker",
-          tint = if (isSpeakerMuted) Color(0xFFFDA4AF) else Color(0xFFF3E8FF),
+          contentScale = ContentScale.Fit,
           modifier = Modifier
-            .offset(y = 5.dp)
-            .size(19.dp)
+            .fillMaxSize()
+            .alpha(if (isSpeakerMuted) 0.56f else 1f)
         )
+        if (isSpeakerMuted) {
+          Canvas(modifier = Modifier.fillMaxSize().padding(13.dp)) {
+            drawLine(
+              color = Color(0xFF000000).copy(alpha = 0.55f),
+              start = Offset(size.width * 0.22f, size.height * 0.28f),
+              end = Offset(size.width * 0.78f, size.height * 0.80f),
+              strokeWidth = 7f,
+              cap = StrokeCap.Round
+            )
+            drawLine(
+              color = Color(0xFFEF4444),
+              start = Offset(size.width * 0.22f, size.height * 0.28f),
+              end = Offset(size.width * 0.78f, size.height * 0.80f),
+              strokeWidth = 4.2f,
+              cap = StrokeCap.Round
+            )
+          }
+        }
       }
 
       // Royal Crowned Winged "Say some..." Chat Input Pill with Golden Send Arrow

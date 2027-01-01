@@ -50,6 +50,7 @@ import com.example.data.model.ReelCommentEntity
 import com.example.data.model.ReelEntity
 import com.example.data.model.StoryEntity
 import com.example.data.model.UserEntity
+import com.example.data.model.isSuperOfficialAdmin
 import com.example.data.repository.LivoRepository
 import com.example.ui.components.AvatarWithFrame
 import com.example.ui.components.LivoBrandLogo
@@ -88,10 +89,34 @@ fun ReelsScreen(
 
   var selectedTab by remember { mutableStateOf("MILO") } // "MILO" or "Friends"
   val mutualFriendIds = remember(mutualFriends) { mutualFriends.map { it.id }.toSet() }
-  val displayedReels = remember(reels, selectedTab, mutualFriendIds) {
+  val isOfficialOwner = currentUser?.isSuperOfficialAdmin() == true
+  val viewerRegionCode = remember(currentUser?.regionCode, currentUser?.countryCode) {
+    currentUser?.regionCode?.ifBlank {
+      com.example.data.model.RegionCountryCatalog.regionForCountry(currentUser?.countryCode)?.code.orEmpty()
+    }.orEmpty()
+  }
+  val usersById = remember(allUsers) { allUsers.associateBy { it.id } }
+  val regionFilteredReels = remember(reels, usersById, viewerRegionCode, isOfficialOwner) {
+    if (isOfficialOwner || viewerRegionCode.isBlank()) {
+      reels
+    } else {
+      reels.filter { reel ->
+        val creator = usersById[reel.creatorId]
+        if (creator == null) {
+          true
+        } else {
+          val creatorRegion = creator.regionCode.ifBlank {
+            com.example.data.model.RegionCountryCatalog.regionForCountry(creator.countryCode)?.code.orEmpty()
+          }
+          creatorRegion.isBlank() || creatorRegion.equals(viewerRegionCode, ignoreCase = true)
+        }
+      }
+    }
+  }
+  val displayedReels = remember(regionFilteredReels, selectedTab, mutualFriendIds) {
     when (selectedTab) {
-      "Friends" -> reels.filter { it.creatorId in mutualFriendIds }
-      else -> reels
+      "Friends" -> regionFilteredReels.filter { it.creatorId in mutualFriendIds }
+      else -> regionFilteredReels
     }
   }
 
