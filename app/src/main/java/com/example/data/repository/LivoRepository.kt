@@ -443,6 +443,8 @@ class LivoRepository(
   @Volatile private var currentRoomSessionUserId: String? = null
   @Volatile private var hasExplicitlyLoggedOut: Boolean = false
 
+  fun isExplicitlyLoggedOut(): Boolean = hasExplicitlyLoggedOut
+
   fun isUserAlreadyInActiveRoomSession(roomId: String): Boolean {
     val uid = _currentUser.value?.id ?: return false
     return _currentRoom.value?.id == roomId && currentRoomSessionUserId == uid
@@ -694,11 +696,11 @@ class LivoRepository(
           return
         }
       }
-      if (hasExplicitlyLoggedOut) {
+      if (hasExplicitlyLoggedOut || !com.example.BuildConfig.DEBUG) {
         _currentUser.value = null
         return
       }
-      // Preview / cold-launch fallback: open directly into the seeded Official owner account (10001001)
+      // Debug preview fallback: open directly into the seeded Official owner account (10001001)
       val officialSeed = database.userDao().getUserByEmail("shahrozmaher01@gmail.com")
         ?: database.userDao().observeAllUsers().firstOrNull()?.firstOrNull {
           it.livoId == 10001001L || it.role == UserRole.OFFICIAL
@@ -1051,6 +1053,8 @@ class LivoRepository(
       countryFlag = lockedCountryFlag,
       regionCode = if (user.regionLocked) user.regionCode else resolvedRegion?.code ?: user.regionCode,
       regionName = if (user.regionLocked) user.regionName else resolvedRegion?.displayName ?: user.regionName,
+      regionLocked = true,
+      regionLockedAt = if (user.regionLockedAt > 0L) user.regionLockedAt else System.currentTimeMillis(),
       phoneNumber = effectivePhone,
       phoneCountryCode = effectivePhoneCountryCode,
       profileCompleted = true

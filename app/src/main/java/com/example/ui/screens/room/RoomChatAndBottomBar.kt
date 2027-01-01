@@ -87,7 +87,7 @@ fun RoomChatStream(
   LazyColumn(
     state = listState,
     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-    verticalArrangement = Arrangement.spacedBy(8.dp),
+    verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.Bottom),
     modifier = modifier
       .fillMaxWidth()
       .testTag("room_chat_list")
@@ -378,7 +378,18 @@ fun RoomChatStream(
                     CharmLevelBadge(level = senderProg.charmLevel, compact = true)
                   }
                   if (senderCpLevel != null && senderCpLevel >= 1) CpLevelBadge(cpLevel = senderCpLevel, compact = true)
-                  senderBadges.take(2).forEach { b -> Text(b.iconEmoji, fontSize = 10.sp) }
+                  senderBadges.take(2).forEach { b ->
+                    if (b.imageUrl.isNotBlank()) {
+                      LivoMediaImage(
+                        model = b.imageUrl,
+                        contentDescription = b.name,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.size(16.dp)
+                      )
+                    } else {
+                      Text(b.iconEmoji, fontSize = 10.sp)
+                    }
+                  }
                   if (adminBadgeConfig?.showInChat != false && senderUser != null) {
                     AdminBadge(role = senderUser.role, badgeConfig = adminBadgeConfig, size = 15.dp)
                   }
@@ -493,7 +504,16 @@ fun RoomChatStream(
                 CpLevelBadge(cpLevel = senderCpLevel, compact = true)
               }
               senderBadges.take(2).forEach { b ->
-                Text(b.iconEmoji, fontSize = 10.sp)
+                if (b.imageUrl.isNotBlank()) {
+                  LivoMediaImage(
+                    model = b.imageUrl,
+                    contentDescription = b.name,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.size(16.dp)
+                  )
+                } else {
+                  Text(b.iconEmoji, fontSize = 10.sp)
+                }
               }
               if (adminBadgeConfig?.showInChat != false && senderUser != null) {
                 AdminBadge(role = senderUser.role, badgeConfig = adminBadgeConfig, size = 14.dp)

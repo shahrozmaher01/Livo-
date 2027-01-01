@@ -272,7 +272,9 @@ fun MyLevelShowcaseSheet(
   }
   val stepListState = androidx.compose.foundation.lazy.rememberLazyListState()
   LaunchedEffect(activeLevel) {
-    val targetIdx = (activeLevel + 1).coerceIn(0, stepList.size)
+    // Items before stepList: 0 = description, 1 = current card, 2 = table header, 3+ = step (lv -> lv+1)
+    val stepIdx = (activeLevel - 1).coerceIn(0, (stepList.size - 1).coerceAtLeast(0))
+    val targetIdx = if (activeLevel <= 1) 0 else (stepIdx + 3).coerceIn(0, stepList.size + 2)
     stepListState.scrollToItem(targetIdx)
   }
 
@@ -387,7 +389,7 @@ fun MyLevelShowcaseSheet(
                   )
                   Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                      text = "Lv.$activeLevel / 100",
+                      text = if (activeLevel >= 100) "Lv.100 MAX" else "Lv.$activeLevel → Lv.${activeLevel + 1}",
                       color = Color.White,
                       fontSize = 18.sp,
                       fontWeight = FontWeight.ExtraBold

@@ -271,14 +271,7 @@ fun VipCenterScreen(
           Column(
             modifier = Modifier
               .fillMaxWidth()
-              .background(
-                Brush.verticalGradient(
-                  listOf(
-                    tierTheme.bgDark.copy(alpha = 0.98f),
-                    tierTheme.bgDark.copy(alpha = 0.95f)
-                  )
-                )
-              )
+              .background(tierTheme.bgDark)
               .statusBarsPadding()
           ) {
             VipCenterTopBar(
@@ -1486,28 +1479,19 @@ private fun VipPrivilegeEmblem(
           .fillMaxSize()
           .alpha(if (isGold) 1f else 0.96f)
       )
-      // Real metallic sculpted vector emblem inside the dragon medallion (zero raw emojis across VIP 1–7)
-      val sealBrush = if (isGold) {
-        Brush.radialGradient(listOf(Color(0xFF4A320C), Color(0xFF1F1405)))
-      } else {
-        Brush.radialGradient(listOf(Color(0xFF2D333B), Color(0xFF13161A)))
-      }
-      val iconTint = if (isGold) Color(0xFFFFE58F) else Color(0xFFCBD5E1)
-      val ringBorder = if (isGold) Color(0xFFFFD54F).copy(alpha = 0.85f) else Color(0xFF94A3B8).copy(alpha = 0.65f)
+      // Open transparent privilege emblem without dark circular box backing
+      val iconTint = if (isGold) Color(0xFFFFE58F) else Color(0xFFE2E8F0)
       Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
           .offset(x = 1.dp, y = 4.dp)
           .size(40.dp)
-          .clip(CircleShape)
-          .background(sealBrush)
-          .border(1.1.dp, ringBorder, CircleShape)
       ) {
         Icon(
           imageVector = vipPrivilegeVectorIcon(spec.key),
           contentDescription = spec.title,
           tint = iconTint,
-          modifier = Modifier.size(22.dp)
+          modifier = Modifier.size(26.dp)
         )
       }
       if (!isGold) {

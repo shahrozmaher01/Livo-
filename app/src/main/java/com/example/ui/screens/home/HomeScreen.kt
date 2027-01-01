@@ -99,10 +99,17 @@ fun HomeScreen(
 
   var showCreateRoomDialog by remember { mutableStateOf(false) }
   var selectedBannerDetails by remember { mutableStateOf<HomeBannerEntity?>(null) }
-  var selectedRegionCode by remember { mutableStateOf("") }
+  val userRegionCode = remember(currentUser?.regionCode, currentUser?.countryCode) {
+    currentUser?.regionCode?.takeIf { it.isNotBlank() }
+      ?: currentUser?.countryCode?.let {
+        com.example.data.model.RegionCountryCatalog.regionForCountry(it)?.code
+      }.orEmpty()
+  }
+  var selectedRegionCode by remember(userRegionCode) { mutableStateOf(userRegionCode) }
   var selectedCountryCode by remember { mutableStateOf("") }
 
-  val filteredRooms = remember(activeRooms, ownerById, selectedRegionCode, selectedCountryCode) {
+  val filteredRooms = remember(activeRooms, ownerById, userRegionCode, selectedRegionCode, selectedCountryCode) {
+    val activeRegionFilter = userRegionCode.ifBlank { selectedRegionCode }
     activeRooms.filter { room ->
       val isLive = room.isActive && room.status.equals("ACTIVE", ignoreCase = true) && room.listenersCount >= 1
       if (!isLive) return@filter false
@@ -113,7 +120,7 @@ fun HomeScreen(
           com.example.data.model.RegionCountryCatalog.regionForCountry(effCountry)?.code.orEmpty()
         }.orEmpty()
       }
-      val matchesRegion = selectedRegionCode.isBlank() || effRegion.equals(selectedRegionCode, ignoreCase = true)
+      val matchesRegion = activeRegionFilter.isBlank() || effRegion.equals(activeRegionFilter, ignoreCase = true)
       val matchesCountry = selectedCountryCode.isBlank() || effCountry.equals(selectedCountryCode, ignoreCase = true)
       matchesRegion && matchesCountry
     }
@@ -450,11 +457,12 @@ fun HomeScreen(
 
       item {
         com.example.ui.screens.region.RegionFilterChipBar(
-          selectedRegionCode = selectedRegionCode,
+          selectedRegionCode = userRegionCode.ifBlank { selectedRegionCode },
           selectedCountryCode = selectedCountryCode,
-          onSelectRegion = { selectedRegionCode = it },
+          onSelectRegion = { selectedRegionCode = if (userRegionCode.isNotBlank()) userRegionCode else it },
           onSelectCountry = { selectedCountryCode = it },
-          onOpenRegionCenter = onOpenRegionCenter,
+          onOpenRegionCenter = if (userRegionCode.isNotBlank()) null else onOpenRegionCenter,
+          lockedRegionCode = userRegionCode,
           modifier = Modifier.padding(top = 4.dp, bottom = 6.dp)
         )
       }
@@ -1194,23 +1202,30 @@ private fun HomeBannerCarousel(
       val bgBrush = Brush.horizontalGradient(
         listOf(Color(banner.primaryColorHex), Color(banner.secondaryColorHex))
       )
-      Card(
-        shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(0.8.dp, Color(0xFFF5BA42).copy(alpha = 0.45f)),
-        colors = CardDefaults.cardColors(containerColor = Color.Transparent),
-        modifier = Modifier
-          .fillMaxSize()
-          .clickable { onBannerClick(banner) }
-      ) {
-        Box(modifier = Modifier.fillMaxSize().background(bgBrush)) {
-          if (banner.imageUrl.isNotBlank()) {
-            LivoMediaImage(
-              model = banner.imageUrl,
-              contentDescription = banner.title.ifBlank { "Promotional Banner" },
-              contentScale = ContentScale.Crop,
-              modifier = Modifier.fillMaxSize()
-            )
-          } else {
+      if (banner.imageUrl.isNotBlank()) {
+        Box(
+          contentAlignment = Alignment.Center,
+          modifier = Modifier
+            .fillMaxSize()
+            .clickable { onBannerClick(banner) }
+        ) {
+          LivoMediaImage(
+            model = banner.imageUrl,
+            contentDescription = banner.title.ifBlank { "Promotional Banner" },
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.fillMaxSize()
+          )
+        }
+      } else {
+        Card(
+          shape = RoundedCornerShape(16.dp),
+          border = BorderStroke(0.8.dp, Color(0xFFF5BA42).copy(alpha = 0.45f)),
+          colors = CardDefaults.cardColors(containerColor = Color.Transparent),
+          modifier = Modifier
+            .fillMaxSize()
+            .clickable { onBannerClick(banner) }
+        ) {
+          Box(modifier = Modifier.fillMaxSize().background(bgBrush)) {
             Column(
               verticalArrangement = Arrangement.Center,
               modifier = Modifier

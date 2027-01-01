@@ -244,13 +244,22 @@ fun RoomMiniProfileCard(
           )
           .testTag("room_mini_profile_card")
       ) {
-        // Main Card Body pushed down 56.dp so avatar frame sits gracefully half-above the top edge
+        val hasWideVipCard = vipProfileCardDrawableRes != null || !equippedProfileCard?.mediaUrl.isNullOrBlank()
+        // Main Card Body positioned cleanly below the winged top crown banner
         Box(
           modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 56.dp)
+            .padding(top = if (hasWideVipCard) 64.dp else 56.dp)
             .clip(topShape)
-            .background(Color(0xFF1A102E))
+            .background(
+              Brush.verticalGradient(
+                listOf(
+                  Color(0xFF31145A),
+                  Color(0xFF1A0D32),
+                  Color(0xFF0C0716)
+                )
+              )
+            )
             .border(
               BorderStroke(
                 1.2.dp,
@@ -261,51 +270,15 @@ fun RoomMiniProfileCard(
               topShape
             )
         ) {
-          // Exclusive Room Profile Card Background Cosmetic
-          when {
-            !equippedProfileCard?.mediaUrl.isNullOrBlank() -> {
-              LivoMediaImage(
-                model = equippedProfileCard?.mediaUrl.orEmpty(),
-                contentDescription = equippedProfileCard?.name ?: "Profile Card",
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.matchParentSize()
-              )
-            }
-            vipProfileCardDrawableRes != null -> {
-              Image(
-                painter = painterResource(vipProfileCardDrawableRes),
-                contentDescription = equippedProfileCard?.name ?: "VIP Profile Card",
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.matchParentSize()
-              )
-            }
-            else -> {
-              Box(
-                modifier = Modifier
-                  .matchParentSize()
-                  .background(
-                    Brush.verticalGradient(
-                      listOf(
-                        Color(0xFF4C1D95),
-                        Color(0xFF2B1055),
-                        Color(0xFF140A26)
-                      )
-                    )
-                  )
-              )
-            }
-          }
-
-          // Smooth bottom dark scrim so nickname, badges and circular action buttons stay ultra legible
+          // Subtle radial ambient glow behind name & badges
           Box(
             modifier = Modifier
               .matchParentSize()
               .background(
                 Brush.verticalGradient(
-                  0.0f to Color.Black.copy(alpha = 0.14f),
-                  0.42f to Color(0xFF120820).copy(alpha = 0.50f),
-                  0.78f to Color(0xFF0E0819).copy(alpha = 0.84f),
-                  1.0f to Color(0xFF0B0614).copy(alpha = 0.94f)
+                  0.0f to Color.Black.copy(alpha = 0.08f),
+                  0.5f to Color(0xFF120820).copy(alpha = 0.45f),
+                  1.0f to Color(0xFF0B0614).copy(alpha = 0.92f)
                 )
               )
           )
@@ -372,7 +345,7 @@ fun RoomMiniProfileCard(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
               .fillMaxWidth()
-              .padding(top = 66.dp, start = 16.dp, end = 16.dp)
+              .padding(top = if (hasWideVipCard) 84.dp else 66.dp, start = 16.dp, end = 16.dp)
               .navigationBarsPadding()
               .padding(bottom = 18.dp)
           ) {
@@ -613,28 +586,84 @@ fun RoomMiniProfileCard(
           }
         }
 
-        // Protruding UNBOXED Avatar Frame — Tap DP to open FULL-SCREEN UserProfileSheet!
-        Box(
-          contentAlignment = Alignment.Center,
-          modifier = Modifier
-            .size(126.dp)
-            .clickable(
-              interactionSource = remember { MutableInteractionSource() },
-              indication = null,
-              onClick = {
-                onDismiss()
-                onOpenFullProfile(targetUser)
+        // Natural wide winged VIP/Custom Profile Card banner with DP centered cleanly inside cutout
+        if (hasWideVipCard) {
+          val cardHeight = 136.dp
+          Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+              .fillMaxWidth()
+              .height(cardHeight)
+              .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {
+                  onDismiss()
+                  onOpenFullProfile(targetUser)
+                }
+              )
+              .testTag("mini_profile_avatar_to_full")
+          ) {
+            // Circular DP placed strictly BEHIND the transparent cutout of the winged card
+            Box(
+              contentAlignment = Alignment.Center,
+              modifier = Modifier
+                .offset(y = (-6).dp)
+                .size(86.dp)
+                .clip(CircleShape)
+                .background(Color(0xFF140A26))
+            ) {
+              UserAvatar(
+                photoUrl = targetUser.photoBase64.ifBlank { targetUser.avatarUrl },
+                frameUrl = null,
+                equippedFrameId = null,
+                size = 84.dp
+              )
+            }
+            // Wide winged profile card frame drawn naturally over DP cutout (zero zoom/stretch)
+            when {
+              !equippedProfileCard?.mediaUrl.isNullOrBlank() -> {
+                LivoMediaImage(
+                  model = equippedProfileCard?.mediaUrl.orEmpty(),
+                  contentDescription = equippedProfileCard?.name ?: "Profile Card",
+                  contentScale = ContentScale.Fit,
+                  modifier = Modifier.fillMaxSize()
+                )
               }
+              vipProfileCardDrawableRes != null -> {
+                Image(
+                  painter = painterResource(vipProfileCardDrawableRes),
+                  contentDescription = equippedProfileCard?.name ?: "VIP Profile Card",
+                  contentScale = ContentScale.Fit,
+                  modifier = Modifier.fillMaxSize()
+                )
+              }
+            }
+          }
+        } else {
+          // Protruding UNBOXED Avatar Frame — Tap DP to open FULL-SCREEN UserProfileSheet!
+          Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+              .size(120.dp)
+              .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {
+                  onDismiss()
+                  onOpenFullProfile(targetUser)
+                }
+              )
+              .testTag("mini_profile_avatar_to_full")
+          ) {
+            UserAvatar(
+              photoUrl = targetUser.photoBase64.ifBlank { targetUser.avatarUrl },
+              frameUrl = targetUser.activeFrameUrl,
+              equippedFrameId = targetUser.equippedFrameId,
+              size = 74.dp,
+              frameScale = 1.48f
             )
-            .testTag("mini_profile_avatar_to_full")
-        ) {
-          UserAvatar(
-            photoUrl = targetUser.photoBase64.ifBlank { targetUser.avatarUrl },
-            frameUrl = targetUser.activeFrameUrl,
-            equippedFrameId = targetUser.equippedFrameId,
-            size = 78.dp,
-            frameScale = 1.62f
-          )
+          }
         }
       }
     }

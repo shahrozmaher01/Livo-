@@ -24,7 +24,9 @@ import com.example.ui.theme.LivoViolet
 import com.example.ui.theme.TextSecondary
 
 /**
- * Reusable compact region + country filter bar for Home, Rooms, Rankings, Agencies, and Events.
+ * Reusable compact region + country filter bar.
+ * When [lockedRegionCode] is supplied (e.g. Home screen), shows ONLY "All" and countries
+ * belonging to the user's own assigned region — hiding other regions and the Regions button.
  */
 @Composable
 fun RegionFilterChipBar(
@@ -33,9 +35,77 @@ fun RegionFilterChipBar(
   onSelectRegion: (String) -> Unit,
   onSelectCountry: (String) -> Unit,
   onOpenRegionCenter: (() -> Unit)? = null,
+  lockedRegionCode: String = "",
   modifier: Modifier = Modifier
 ) {
   Column(modifier = modifier.fillMaxWidth()) {
+    if (lockedRegionCode.isNotBlank()) {
+      val countries = RegionCountryCatalog.countriesInRegion(lockedRegionCode)
+      val regionAccent = RegionCountryCatalog.findRegion(lockedRegionCode)?.let { Color(it.accentColorHex) } ?: LivoViolet
+      LazyRow(
+        contentPadding = PaddingValues(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        item {
+          val isAll = selectedCountryCode.isBlank()
+          FilterChip(
+            selected = isAll,
+            onClick = {
+              onSelectRegion(lockedRegionCode)
+              onSelectCountry("")
+            },
+            label = { Text("All", fontSize = 11.sp, fontWeight = FontWeight.SemiBold) },
+            colors = FilterChipDefaults.filterChipColors(
+              selectedContainerColor = LivoViolet,
+              selectedLabelColor = Color.White,
+              containerColor = Color(0xFF171329),
+              labelColor = TextSecondary
+            ),
+            border = FilterChipDefaults.filterChipBorder(
+              enabled = true,
+              selected = isAll,
+              borderColor = Color.White.copy(alpha = 0.1f),
+              selectedBorderColor = LivoViolet
+            ),
+            shape = RoundedCornerShape(999.dp),
+            modifier = Modifier
+              .heightIn(min = 48.dp)
+              .testTag("filter_region_ALL")
+          )
+        }
+
+        items(countries, key = { it.code }) { c: RegionCountry ->
+          val isSel = selectedCountryCode.equals(c.code, ignoreCase = true)
+          FilterChip(
+            selected = isSel,
+            onClick = {
+              onSelectRegion(lockedRegionCode)
+              onSelectCountry(if (isSel) "" else c.code)
+            },
+            label = { Text("${c.flag} ${c.name}", fontSize = 11.sp, fontWeight = FontWeight.SemiBold) },
+            colors = FilterChipDefaults.filterChipColors(
+              selectedContainerColor = regionAccent.copy(alpha = 0.28f),
+              selectedLabelColor = Color.White,
+              containerColor = Color(0xFF171329),
+              labelColor = TextSecondary
+            ),
+            border = FilterChipDefaults.filterChipBorder(
+              enabled = true,
+              selected = isSel,
+              borderColor = Color.White.copy(alpha = 0.1f),
+              selectedBorderColor = regionAccent
+            ),
+            shape = RoundedCornerShape(999.dp),
+            modifier = Modifier
+              .heightIn(min = 48.dp)
+              .testTag("filter_country_${c.code}")
+          )
+        }
+      }
+      return@Column
+    }
+
     LazyRow(
       contentPadding = PaddingValues(horizontal = 12.dp),
       horizontalArrangement = Arrangement.spacedBy(6.dp),

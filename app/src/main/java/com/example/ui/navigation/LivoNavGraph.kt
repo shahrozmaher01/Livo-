@@ -112,9 +112,14 @@ fun LivoNavGraph(
   var syncRetryAttempt by remember { mutableIntStateOf(0) }
 
   // Gate root navigation on Firebase Auth or linked Multi-Auth credential session
+  // (Debug/AI Studio preview opens directly into the seeded Official Owner ID when not explicitly signed out.)
   if (isFirebaseActive) {
     val activeAuthUser = firebaseUser
-    if (activeAuthUser == null && localMultiAuthId.isNullOrBlank()) {
+    val allowDebugPreviewSession =
+      com.example.BuildConfig.DEBUG &&
+        !repository.isExplicitlyLoggedOut() &&
+        currentUser != null
+    if (activeAuthUser == null && localMultiAuthId.isNullOrBlank() && !allowDebugPreviewSession) {
       LoginScreen(
         repository = repository,
         onLoginSuccess = {}
@@ -909,9 +914,13 @@ fun LivoNavGraph(
       )
     }
 
-    // Mandatory first-time Region & Country permanent lock gate
+    // One-time Country selection & permanent lock gate (only if account has no country locked yet)
     val activeUserForLock = currentUser
-    if (activeUserForLock != null && activeUserForLock.profileCompleted && !activeUserForLock.regionLocked) {
+    if (activeUserForLock != null &&
+      activeUserForLock.profileCompleted &&
+      !activeUserForLock.regionLocked &&
+      activeUserForLock.countryCode.isBlank()
+    ) {
       com.example.ui.screens.region.RegionSelectionLockDialog(
         repository = repository,
         preselectedCountryCode = activeUserForLock.countryCode,

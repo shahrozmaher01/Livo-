@@ -83,13 +83,26 @@ fun RoomSeatsSection(
     val rowHeight = when (rowCount) {
       1, 2 -> 98.dp
       3 -> 90.dp
-      4 -> 80.dp
-      else -> 68.dp
+      4 -> 78.dp
+      else -> 64.dp
     }
-    val rowSpacing = if (rowCount >= 4) 6.dp else 10.dp
-    val topEmojiClearance = 10.dp
+    val rowSpacing = when {
+      rowCount >= 5 -> 4.dp
+      rowCount == 4 -> 6.dp
+      else -> 10.dp
+    }
+    val topEmojiClearance = if (compactMode) 6.dp else 10.dp
     val gridHeight = (rowHeight * rowCount) + (rowSpacing * (rowCount - 1).coerceAtLeast(0)) + 4.dp + topEmojiClearance
-    val avatarBoxSize = if (compactMode) 48.dp else 60.dp
+    val avatarBoxSize = when {
+      rowCount >= 5 -> 42.dp
+      compactMode -> 46.dp
+      else -> 60.dp
+    }
+    val seatAvatarDp = when {
+      rowCount >= 5 -> 35.dp
+      compactMode -> 40.dp
+      else -> 48.dp
+    }
 
     LazyVerticalGrid(
       columns = GridCells.Fixed(4),
@@ -158,6 +171,8 @@ fun RoomSeatsSection(
           isMuted = effectiveMuted,
           isSpeaking = activeSpeaking,
           avatarContainerSize = avatarBoxSize,
+          seatDpSize = seatAvatarDp,
+          compactMode = compactMode,
           onClick = { onSeatClick(seat) }
         )
       }
@@ -186,6 +201,8 @@ private fun VoiceSeatCard(
   isMuted: Boolean,
   isSpeaking: Boolean,
   avatarContainerSize: androidx.compose.ui.unit.Dp = 60.dp,
+  seatDpSize: androidx.compose.ui.unit.Dp = 48.dp,
+  compactMode: Boolean = false,
   onClick: () -> Unit
 ) {
   val glowTransition = rememberInfiniteTransition(label = "seat_glow_${seat.seatIndex}")
@@ -207,10 +224,10 @@ private fun VoiceSeatCard(
     ),
     label = "idle_breath"
   )
-  // Keep sound wave visible & animating on seated avatars even when muted
+  // Show sound wave strictly when the mic is OPEN (never while muted)
   val targetRingAlpha = when {
-    isSpeaking && !isMuted -> 1.0f
-    isMuted -> idleBreathAlpha * 0.88f
+    isMuted -> 0f
+    isSpeaking -> 1.0f
     else -> idleBreathAlpha
   }
   val ringAlpha by animateFloatAsState(
@@ -231,8 +248,7 @@ private fun VoiceSeatCard(
   }
   val wavePrimary = soundWave?.let { Color(it.primaryColorHex) } ?: SpeakingGreen
   val waveSecondary = soundWave?.let { Color(it.secondaryColorHex) } ?: LivoCyan
-  val seatDpSize = 48.dp
-  val soundWaveRingSize = seatDpSize * 1.35f
+  val soundWaveRingSize = seatDpSize * 1.38f
 
   val context = LocalContext.current
   val localRingDrawableId = remember(context) {
@@ -259,8 +275,8 @@ private fun VoiceSeatCard(
       modifier = Modifier.size(avatarContainerSize)
     ) {
       if (seat.userId != null) {
-        // Sound wave ring strictly behind the DP, unclipped at 1.35x DP width.
-        if (ringAlpha > 0.01f) {
+        // Sound wave ring strictly behind the DP, visible only when mic is open.
+        if (!isMuted && ringAlpha > 0.01f) {
           Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
@@ -365,12 +381,13 @@ private fun VoiceSeatCard(
         }
 
         // Mute / Unmute Mic Badge
+        val micBadgeSize = if (compactMode) 14.dp else 18.dp
         Surface(
           shape = CircleShape,
           color = if (isMuted) LivoRose else SpeakingGreen,
           modifier = Modifier
             .align(Alignment.BottomEnd)
-            .size(18.dp)
+            .size(micBadgeSize)
             .zIndex(5f)
         ) {
           Box(contentAlignment = Alignment.Center) {
@@ -378,7 +395,7 @@ private fun VoiceSeatCard(
               imageVector = if (isMuted) Icons.Default.MicOff else Icons.Default.Mic,
               contentDescription = if (isMuted) "Muted" else "Mic Active",
               tint = Color.White,
-              modifier = Modifier.size(11.dp)
+              modifier = Modifier.size(if (compactMode) 9.dp else 11.dp)
             )
           }
         }
@@ -398,7 +415,7 @@ private fun VoiceSeatCard(
         Box(
           contentAlignment = Alignment.Center,
           modifier = Modifier
-            .size(48.dp)
+            .size(seatDpSize)
             .clip(ringShape)
             .background(Color(0x5512162E))
             .border(
@@ -411,38 +428,39 @@ private fun VoiceSeatCard(
             imageVector = if (seat.isLocked) Icons.Default.Lock else Icons.Default.Chair,
             contentDescription = if (seat.isLocked) "Locked Seat" else "Open Seat ${seat.seatIndex + 1}",
             tint = if (seat.isLocked) LivoRose else Color(0xFFB3BBD9),
-            modifier = Modifier.size(19.dp)
+            modifier = Modifier.size(if (compactMode) 15.dp else 19.dp)
           )
         }
       }
 
       // Seat Index Tag
+      val idxBadgeSize = if (compactMode) 13.dp else 16.dp
       Surface(
         shape = CircleShape,
         color = Color(0xCC0A0D1D),
         modifier = Modifier
           .align(Alignment.TopStart)
-          .size(16.dp)
+          .size(idxBadgeSize)
           .zIndex(5f)
       ) {
         Box(contentAlignment = Alignment.Center) {
           Text(
             text = "${seat.seatIndex + 1}",
             color = Color.White,
-            fontSize = 8.sp,
+            fontSize = if (compactMode) 7.sp else 8.sp,
             fontWeight = FontWeight.Bold
           )
         }
       }
     }
 
-    Spacer(modifier = Modifier.height(4.dp))
+    Spacer(modifier = Modifier.height(if (compactMode) 2.dp else 4.dp))
     if (seat.userId != null) {
       if (resolvedName.isNotBlank()) {
         Text(
           text = resolvedName,
           color = vipNameColor(vipLevel, Color.White),
-          fontSize = 11.5.sp,
+          fontSize = if (compactMode) 9.5.sp else 11.5.sp,
           fontWeight = FontWeight.SemiBold,
           textAlign = TextAlign.Center,
           maxLines = 1,
@@ -455,9 +473,9 @@ private fun VoiceSeatCard(
       }
     } else {
       Text(
-        text = if (seat.isLocked) "Locked" else "Seat ${seat.seatIndex + 1}",
+        text = if (seat.isLocked) "Locked" else "${seat.seatIndex + 1}",
         color = if (seat.isLocked) LivoRose else Color(0xFFA0AEC0),
-        fontSize = 10.sp,
+        fontSize = if (compactMode) 8.5.sp else 10.sp,
         textAlign = TextAlign.Center,
         maxLines = 1,
         modifier = Modifier.fillMaxWidth()

@@ -517,20 +517,6 @@ fun ProfileScreen(
               title = "CP List",
               onClick = onOpenCpDetails
             )
-
-            HorizontalDivider(color = borderColor, thickness = 0.7.dp)
-
-            val regionLabel = currentUser?.let { u ->
-              val c = com.example.data.model.RegionCountryCatalog.findCountry(u.countryCode)
-              val r = com.example.data.model.RegionCountryCatalog.findRegion(u.regionCode) ?: c?.region
-              if (c != null && r != null) "Region Center • ${c.flag} ${r.shortName}" else "Region Center"
-            } ?: "Region Center"
-            MenuItemRow(
-              icon = Icons.Default.Public,
-              iconColor = Color(0xFF38BDF8),
-              title = regionLabel,
-              onClick = onOpenRegionCenter
-            )
           }
         }
 
