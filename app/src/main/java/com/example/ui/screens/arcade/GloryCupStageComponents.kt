@@ -109,7 +109,8 @@ internal val GLORY_CUP_CHIPS: List<GloryCupChipSpec> = listOf(
   GloryCupChipSpec(100_000L, "100K", Color(0xFF1FA63B), Color(0xFF9DF29B), Color(0xFF4ADE64)),
   GloryCupChipSpec(500_000L, "500K", Color(0xFFE09114), Color(0xFFFFE590), Color(0xFFFBBF24)),
   GloryCupChipSpec(1_000_000L, "1M", Color(0xFF9333EA), Color(0xFFE9D5FF), Color(0xFFC084FC)),
-  GloryCupChipSpec(5_000_000L, "5M", Color(0xFFD62828), Color(0xFFFFA5A5), Color(0xFFEF4444))
+  GloryCupChipSpec(5_000_000L, "5M", Color(0xFFD62828), Color(0xFFFFA5A5), Color(0xFFEF4444)),
+  GloryCupChipSpec(20_000_000L, "20M", Color(0xFFB45309), Color(0xFFFDE68A), Color(0xFFF59E0B))
 )
 
 internal fun gloryCupMultiplier(code: String): Long = when (code.uppercase(Locale.US)) {

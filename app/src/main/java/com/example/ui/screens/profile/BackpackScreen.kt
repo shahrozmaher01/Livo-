@@ -16,6 +16,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Backpack
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.rounded.ChatBubbleOutline
+import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -84,17 +86,27 @@ fun BackpackScreen(
     allBubbles.associateBy { it.bubbleId }
   }
 
-  val ownedValid = remember(userDecorations, now) {
-    userDecorations.filter { it.expiresAt <= 0L || it.expiresAt > now }
+  val allRoleAssets by repository.roleAssets.observeAllRoleAssets().collectAsState(initial = emptyList())
+  val liveRoleAssetIds = remember(allRoleAssets) { allRoleAssets.map { it.assetId }.toSet() }
+
+  val ownedValid = remember(userDecorations, catalogMap, now) {
+    userDecorations.filter { own ->
+      val notExpired = own.expiresAt <= 0L || own.expiresAt > now
+      val stillInOfficialPanel = catalogMap.containsKey("${own.assetType}:${own.assetId}") ||
+        (own.assetType == "AVATAR_DECORATION" && catalogMap.containsKey("FRAME:${own.assetId}"))
+      notExpired && stillInOfficialPanel
+    }
   }
   val vipExtras by repository.vip.entitlements.observeExtras(userId)
     .collectAsState(initial = com.example.data.repository.UserVipExtras())
   val activeVipInventory = remember(vipInventory, now) {
     vipInventory
-      .filter {
-        it.expiresAt == com.example.data.repository.VipEntitlementRepository.PERMANENT_EXPIRES_AT ||
-          it.expiresAt <= 0L ||
-          it.expiresAt > now
+      .filter { item ->
+        val notExpired = item.expiresAt == com.example.data.repository.VipEntitlementRepository.PERMANENT_EXPIRES_AT ||
+          item.expiresAt <= 0L ||
+          item.expiresAt > now
+        val notRemovedCat = item.itemCategory != "VIP_TAG" && item.itemCategory != "VIP_HIGHLIGHT_NAME"
+        notExpired && notRemovedCat
       }
       .sortedWith(
         compareByDescending<com.example.data.model.VipInventoryEntity> { it.vipLevel }
@@ -102,15 +114,18 @@ fun BackpackScreen(
       )
   }
 
-  // Complete My Bubbles list (owned/received/gifted/role-assigned, including expired status so users see expiry clearly)
-  val myBubbleItems = remember(userDecorations, roleInventory, bubblesById, catalogMap, currentUser?.chatBubbleId, now) {
+  // Strictly hide expired bubbles AND bubbles removed from Official Panel
+  val myBubbleItems = remember(userDecorations, roleInventory, bubblesById, catalogMap, liveRoleAssetIds, currentUser?.chatBubbleId, now) {
     val fromDecor = userDecorations
-      .filter { it.assetType == "BUBBLE" }
+      .filter { own ->
+        own.assetType == "BUBBLE" &&
+          (own.expiresAt <= 0L || own.expiresAt > now) &&
+          (bubblesById.containsKey(own.assetId) || catalogMap.containsKey("BUBBLE:${own.assetId}"))
+      }
       .map { own ->
         val entity = bubblesById[own.assetId]
         val cat = catalogMap["BUBBLE:${own.assetId}"]
-        val expired = own.expiresAt in 1..now
-        val active = !expired && currentUser?.chatBubbleId == own.assetId
+        val active = currentUser?.chatBubbleId == own.assetId
         MyBubbleDisplayItem(
           assetId = own.assetId,
           inventoryId = null,
@@ -120,36 +135,41 @@ fun BackpackScreen(
           mediaUrl = entity?.mediaUrl?.ifBlank { cat?.mediaUrl.orEmpty() } ?: cat?.mediaUrl.orEmpty(),
           bubbleEntity = entity,
           isEquipped = active,
-          isExpired = expired,
+          isExpired = false,
           expiresAt = own.expiresAt
         )
       }
     val seenIds = fromDecor.map { it.assetId }.toSet()
     val fromRole = roleInventory
-      .filter { it.assetType == RoleAssetType.CHAT_BUBBLE && it.assetId !in seenIds }
+      .filter { r ->
+        r.assetType == RoleAssetType.CHAT_BUBBLE &&
+          r.assetId !in seenIds &&
+          r.status == "ACTIVE" &&
+          (r.expiresAt <= 0L || r.expiresAt > now) &&
+          (liveRoleAssetIds.isEmpty() || r.assetId in liveRoleAssetIds)
+      }
       .map { r ->
         val entity = bubblesById[r.assetId] ?: ChatBubbleEntity(
           bubbleId = r.assetId,
           name = r.assetName,
-          description = "${RoleAssetTarget.formatDisplayNames(r.targetRole)} Exclusive Bubble",
+          description = "${RoleAssetTarget.formatDisplayNames(r.targetRole)} Bubble",
           mediaUrl = r.imageUrl
         )
-        val expired = r.status != "ACTIVE" || (r.expiresAt in 1..now)
-        val active = !expired && currentUser?.chatBubbleId == r.assetId
+        val active = currentUser?.chatBubbleId == r.assetId
         MyBubbleDisplayItem(
           assetId = r.assetId,
           inventoryId = r.inventoryId,
           isRoleAsset = true,
           name = r.assetName,
-          description = "${RoleAssetTarget.formatDisplayNames(r.targetRole)} Exclusive Bubble",
+          description = "${RoleAssetTarget.formatDisplayNames(r.targetRole)} Bubble",
           mediaUrl = r.imageUrl,
           bubbleEntity = entity,
           isEquipped = active,
-          isExpired = expired,
+          isExpired = false,
           expiresAt = r.expiresAt
         )
       }
-    (fromDecor + fromRole).sortedWith(compareByDescending<MyBubbleDisplayItem> { it.isEquipped }.thenBy { it.isExpired })
+    (fromDecor + fromRole).sortedByDescending { it.isEquipped }
   }
 
   var previewBubbleItem by remember { mutableStateOf<MyBubbleDisplayItem?>(null) }
@@ -159,15 +179,10 @@ fun BackpackScreen(
       "FRAME" to "Frames",
       "BUBBLE" to "Bubbles",
       "BADGE" to "Badges",
-      "HIGHLIGHT_NAME" to "Highlight Names",
-      "TAG" to "Tags",
       "PROFILE_CARD" to "Profile Cards",
       "ENTRY_EFFECT" to "Entrance Effects",
       "SOUND_WAVE" to "Voice Waves",
       "RIDE" to "Entry",
-      "ANIMATED_AVATAR" to "Animated Avatars",
-      "BACKGROUND" to "Exclusive Backgrounds",
-      "EXCLUSIVE_GIFT" to "Exclusive Gifts",
       "VIP_ITEMS" to "VIP Items"
     )
   }
@@ -211,6 +226,7 @@ fun BackpackScreen(
       .filter { r ->
         r.status == "ACTIVE" &&
           (r.expiresAt <= 0L || r.expiresAt > now) &&
+          (liveRoleAssetIds.isEmpty() || r.assetId in liveRoleAssetIds) &&
           r.assetId !in existingIds &&
           when (currentTabType) {
             "FRAME" -> r.assetType == RoleAssetType.FRAME || r.assetType == RoleAssetType.DECORATION
@@ -254,7 +270,11 @@ fun BackpackScreen(
     val combined = fromDecorations + fromRoleMatching
     if (currentTabType == "BADGE") {
       val badgeExtras = userBadges
-        .filter { it.badgeId !in existingIds && (it.expiresAt <= 0L || it.expiresAt > now) }
+        .filter { assign ->
+          assign.badgeId !in existingIds &&
+            (assign.expiresAt <= 0L || assign.expiresAt > now) &&
+            catalogMap.containsKey("BADGE:${assign.badgeId}")
+        }
         .map { assign ->
           val cat = catalogMap["BADGE:${assign.badgeId}"]
           BackpackDisplayItem(
@@ -263,7 +283,7 @@ fun BackpackScreen(
             name = cat?.name ?: assign.badgeId,
             description = cat?.description ?: "Assigned Badge",
             mediaUrl = cat?.mediaUrl.orEmpty(),
-            previewEmoji = cat?.previewEmoji ?: "🏅",
+            previewEmoji = cat?.previewEmoji ?: "",
             primaryColorHex = cat?.primaryColorHex ?: 0xFFF59E0BL,
             isEquipped = assign.isEquipped,
             expiresAt = assign.expiresAt
@@ -364,8 +384,6 @@ fun BackpackScreen(
           "FRAME" -> activeVipInventory.filter { it.itemCategory == "VIP_FRAME" }
           "BUBBLE" -> activeVipInventory.filter { it.itemCategory == "VIP_CHAT_BUBBLE" }
           "BADGE" -> activeVipInventory.filter { it.itemCategory == "VIP_BADGE" }
-          "HIGHLIGHT_NAME" -> activeVipInventory.filter { it.itemCategory == "VIP_HIGHLIGHT_NAME" }
-          "TAG" -> activeVipInventory.filter { it.itemCategory == "VIP_TAG" }
           "PROFILE_CARD" -> activeVipInventory.filter { it.itemCategory == "VIP_PROFILE_CARD" }
           "ENTRY_EFFECT" -> activeVipInventory.filter { it.itemCategory == "VIP_ENTRANCE" }
           "SOUND_WAVE" -> activeVipInventory.filter { it.itemCategory == "VIP_VOICE_WAVE" }
@@ -912,7 +930,10 @@ fun BackpackScreen(
                 .clip(RoundedCornerShape(14.dp))
             )
           } else {
-            Text("💬 ${bItem.name}", color = LivoCyan, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+              Icon(Icons.Rounded.ChatBubbleOutline, contentDescription = null, tint = LivoCyan, modifier = Modifier.size(18.dp))
+              Text(bItem.name, color = LivoCyan, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            }
           }
           Text(
             text = formatBubbleExpiry(bItem.expiresAt, bItem.isExpired),
@@ -1012,7 +1033,7 @@ fun BackpackScreen(
               modifier = Modifier.size(100.dp).clip(RoundedCornerShape(16.dp))
             )
           } else {
-            Text("👑", fontSize = 42.sp)
+            Icon(Icons.Rounded.WorkspacePremium, contentDescription = null, tint = LivoGold, modifier = Modifier.size(44.dp))
           }
           Text(
             text = "${RoleAssetTarget.formatDisplayNames(rItem.targetRole)} • ${rItem.assetType.replace('_', ' ')}",
@@ -1209,7 +1230,10 @@ private fun MyBubbleBackpackCard(
             modifier = Modifier.height(48.dp).fillMaxWidth()
           )
         } else {
-          Text("💬 ${item.name}", color = LivoCyan, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+          Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Icon(Icons.Rounded.ChatBubbleOutline, contentDescription = null, tint = LivoCyan, modifier = Modifier.size(14.dp))
+            Text(item.name, color = LivoCyan, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+          }
         }
       }
 

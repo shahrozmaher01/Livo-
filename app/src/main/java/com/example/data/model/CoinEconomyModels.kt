@@ -12,12 +12,14 @@ import kotlin.math.roundToLong
 object CoinEconomyRules {
   const val PROFIT_PERCENT_GAME = 10
   const val PROFIT_PERCENT_LUCKY_GIFT = 10
+  const val LUCKY_GIFT_DIAMOND_SHARE_PERCENT = 30
+  const val LUCKY_GIFT_POOL_SHARE_PERCENT = 60
   const val PROFIT_PERCENT_EXCHANGE_OF_FEE = 30
   const val PROFIT_PERCENT_VIP = 100
   const val PROFIT_PERCENT_STORE = 100
   const val PROFIT_PERCENT_LUCKY_BAG = 100
 
-  val LUCKY_GIFT_MULTIPLIERS: List<Int> = listOf(20, 50, 100, 500)
+  val LUCKY_GIFT_MULTIPLIERS: List<Int> = listOf(2, 5, 10, 20, 50, 100, 500, 1000)
   val VIP_DURATIONS_DAYS: List<Int> = listOf(7, 30, 90, 180, 365)
 
   val VIP_BASE_7_DAY_PRICES: Map<Int, Long> = mapOf(

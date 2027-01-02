@@ -55,6 +55,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.model.PayoutRequestEntity
 import com.example.data.model.ResellerProfileEntity
+import com.example.data.model.UserRole
+import com.example.data.model.isSuperOfficialAdmin
 import com.example.data.repository.LivoRepository
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.LivoMediaImage
@@ -154,8 +156,9 @@ fun ExchangeToResellerWalletScreen(
       recipientName.trim().length >= 2 &&
       bankName.trim().length >= 2
 
-  val selectableResellers = remember(activeResellers, userId) {
-    activeResellers.filter { it.userId != userId }
+  val isOfficialUser = currentUser?.isSuperOfficialAdmin() == true || currentUser?.role == UserRole.OFFICIAL
+  val selectableResellers = remember(activeResellers, userId, isOfficialUser) {
+    activeResellers.filter { it.userId != userId || isOfficialUser }
   }
 
   Box(

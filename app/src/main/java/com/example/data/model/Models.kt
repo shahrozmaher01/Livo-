@@ -716,7 +716,7 @@ data class SystemCurrencySettingsEntity(
   val referenceRateCoinsPerUsd: Long = 400000L,
   val diamondExchangeFeePercent: Int = 30,
   val exchangeOutputCoinsPer100Diamonds: Int = 70,
-  val minExchangeDiamonds: Long = 100L,
+  val minExchangeDiamonds: Long = 1L,
   val maxDailyExchangeDiamonds: Long = 10000000L,
   val resellerDiscountPercent: Int = 5,
   val isExchangeEnabled: Boolean = true,

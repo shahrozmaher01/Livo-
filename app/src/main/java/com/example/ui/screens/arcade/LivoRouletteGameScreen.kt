@@ -99,7 +99,8 @@ private val ROULETTE_CHIPS = listOf(
   Triple(100_000L, "100K", Color(0xFF9333EA)),
   Triple(500_000L, "500K", Color(0xFFDC2626)),
   Triple(1_000_000L, "1M", Color(0xFFD97706)),
-  Triple(5_000_000L, "5M", Color(0xFF15803D))
+  Triple(5_000_000L, "5M", Color(0xFF15803D)),
+  Triple(20_000_000L, "20M", Color(0xFFB45309))
 )
 
 /**
@@ -633,7 +634,7 @@ fun LivoRouletteGameScreen(
                   rimColor = Color(0xFFFFFFFF),
                   centerColor = color,
                   selected = selectedChip == amt,
-                  visualSize = 38.dp,
+                  visualSize = 31.dp,
                   testTag = "roulette_chip_$label",
                   onClick = {
                     selectedChip = amt
@@ -667,15 +668,10 @@ fun LivoRouletteGameScreen(
             )
           }
         }
-        val rouletteWinners = remember(round.roundId, leaderboard, currentUser, lastRoundStake, lastRoundWin) {
+        val rouletteWinners = remember(round.roundId, currentUser, lastRoundStake, lastRoundWin) {
           buildList {
             if (lastRoundWin > 0L && currentUser != null) {
               add(GameRoundWinnerEntry(1, currentUser.id, currentUser.nickname, currentUser.avatarUrl, lastRoundStake, lastRoundWin))
-            }
-            leaderboard.filter { it.userId != currentUser?.id || lastRoundWin <= 0L }.take(3).forEach { lb ->
-              if (size < 3 && lb.totalPoints > 0L) {
-                add(GameRoundWinnerEntry(size + 1, lb.userId, lb.nickname, lb.avatarUrl, (lb.totalPoints / 2L).coerceAtLeast(selectedChip), lb.totalPoints))
-              }
             }
           }.sortedByDescending { it.winAmount }.take(3).mapIndexed { idx, e -> e.copy(rank = idx + 1) }
         }

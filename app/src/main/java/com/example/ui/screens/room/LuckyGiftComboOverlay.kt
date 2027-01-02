@@ -109,6 +109,7 @@ private const val COMBO_WINDOW_MS = 4500L
 fun LuckyGiftComboButton(
   session: LuckyComboSession?,
   isSending: Boolean,
+  currentCoinBalance: Long = 0L,
   onComboTap: () -> Unit,
   onExpired: () -> Unit,
   modifier: Modifier = Modifier
@@ -138,22 +139,56 @@ fun LuckyGiftComboButton(
 
   val interactionSource = remember { MutableInteractionSource() }
 
-  Box(
-    contentAlignment = Alignment.Center,
+  Column(
+    horizontalAlignment = Alignment.CenterHorizontally,
+    verticalArrangement = Arrangement.spacedBy(6.dp),
     modifier = modifier
-      .size(96.dp)
-      .graphicsLayer {
-        scaleX = tapScale.value
-        scaleY = tapScale.value
-      }
-      .clip(CircleShape)
-      .clickable(
-        interactionSource = interactionSource,
-        indication = null,
-        onClick = onComboTap
-      )
-      .testTag("lucky_gift_combo_button")
   ) {
+    // Live user coin balance pill directly above Combo button
+    Surface(
+      shape = RoundedCornerShape(999.dp),
+      color = Color(0xDD1A102B),
+      border = BorderStroke(1.dp, Color(0xFFFFD54F).copy(alpha = 0.85f)),
+      shadowElevation = 6.dp,
+      modifier = Modifier.testTag("lucky_combo_coin_balance")
+    ) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+      ) {
+        Icon(
+          imageVector = Icons.Default.MonetizationOn,
+          contentDescription = "Coins",
+          tint = Color(0xFFFFD54F),
+          modifier = Modifier.size(13.dp)
+        )
+        Text(
+          text = String.format("%,d", currentCoinBalance),
+          color = Color(0xFFFFF59D),
+          fontSize = 11.sp,
+          fontWeight = FontWeight.ExtraBold,
+          maxLines = 1
+        )
+      }
+    }
+
+    Box(
+      contentAlignment = Alignment.Center,
+      modifier = Modifier
+        .size(96.dp)
+        .graphicsLayer {
+          scaleX = tapScale.value
+          scaleY = tapScale.value
+        }
+        .clip(CircleShape)
+        .clickable(
+          interactionSource = interactionSource,
+          indication = null,
+          onClick = onComboTap
+        )
+        .testTag("lucky_gift_combo_button")
+    ) {
     Canvas(modifier = Modifier.fillMaxSize()) {
       val outerRadius = size.minDimension / 2f
       // Outer warm peach translucent rim (matching Pic 1)
@@ -248,6 +283,7 @@ fun LuckyGiftComboButton(
           .background(Color(0xFFFFF3B0))
       )
     }
+    }
   }
 }
 
@@ -271,7 +307,7 @@ fun LuckyGiftLiveFxOverlay(
     if (event != null && event.isLucky) {
       visibleEvent = event
       sprayTrigger++
-      val stayMs = if (event.luckyWinMultiplier >= 50) 1000L else 850L
+      val stayMs = 1_000L
       val thisId = event.eventId
       delay(stayMs)
       if (visibleEvent?.eventId == thisId) {

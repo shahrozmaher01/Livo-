@@ -52,37 +52,64 @@ fun SuperAdminReportsView(repository: LivoRepository) {
 
     item {
       LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        items(listOf("ALL", "PENDING", "RESOLVED", "DISMISSED")) { st ->
+        items(listOf("ALL", "PENDING", "FEEDBACK", "RESOLVED", "DISMISSED")) { st ->
           FilterChip(selected = statusFilter == st, onClick = { statusFilter = st }, label = { Text(st, fontSize = 11.sp) })
         }
       }
     }
 
-    items(filtered, key = { it.id }) { rep ->
+    val visibleReports = if (statusFilter == "FEEDBACK") {
+      reports.filter { it.targetType.equals("FEEDBACK", ignoreCase = true) }
+    } else {
+      filtered
+    }
+
+    items(visibleReports, key = { it.id }) { rep ->
+      val isFeedback = rep.targetType.equals("FEEDBACK", ignoreCase = true)
       Card(shape = RoundedCornerShape(12.dp), colors = CardDefaults.cardColors(containerColor = EnterpriseColors.SurfaceCard), modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
           Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-            Text("${rep.targetType}: ${rep.targetName}", color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            Text(
+              text = if (isFeedback) "FEEDBACK: ${rep.reason}" else "${rep.targetType}: ${rep.targetName}",
+              color = EnterpriseColors.TextMain,
+              fontWeight = FontWeight.Bold,
+              fontSize = 13.sp
+            )
             EnterpriseStatusPill(rep.status, if (rep.status == "RESOLVED") EnterpriseColors.Emerald else if (rep.status == "PENDING") EnterpriseColors.GoldPrimary else EnterpriseColors.TextMuted)
           }
           Text("Reason: ${rep.reason} • By: ${rep.reporterName}", color = EnterpriseColors.GoldBright, fontSize = 11.sp)
-          Text(rep.details, color = EnterpriseColors.TextMuted, fontSize = 11.sp)
-          if (rep.status == "PENDING") {
+          Text(rep.details, color = EnterpriseColors.TextMuted, fontSize = 11.5.sp)
+          if (!rep.resolutionNote.isNullOrBlank()) {
+            Surface(shape = RoundedCornerShape(8.dp), color = EnterpriseColors.Emerald.copy(alpha = 0.14f), modifier = Modifier.fillMaxWidth()) {
+              Text(
+                text = "Official Reply: ${rep.resolutionNote}",
+                color = EnterpriseColors.Emerald,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(8.dp)
+              )
+            }
+          }
+          if (rep.status == "PENDING" || isFeedback) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
               Button(
                 onClick = { actionReport = rep; actionType = "RESOLVED"; banOrCloseTarget = false },
                 colors = ButtonDefaults.buttonColors(containerColor = EnterpriseColors.Emerald, contentColor = Color.Black),
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-              ) { Text("Resolve", fontSize = 10.5.sp, fontWeight = FontWeight.Bold) }
-              OutlinedButton(
-                onClick = { actionReport = rep; actionType = "DISMISSED"; banOrCloseTarget = false },
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-              ) { Text("Dismiss", fontSize = 10.5.sp, color = EnterpriseColors.TextMuted) }
-              Button(
-                onClick = { actionReport = rep; actionType = "RESOLVED"; banOrCloseTarget = true },
-                colors = ButtonDefaults.buttonColors(containerColor = EnterpriseColors.Crimson),
-                modifier = Modifier.weight(1.2f).heightIn(min = 48.dp)
-              ) { Text(if (rep.targetType == "ROOM") "Close Room" else "Ban User", fontSize = 10.5.sp, color = Color.White, fontWeight = FontWeight.Bold) }
+              ) { Text(if (isFeedback) "Reply & Resolve" else "Resolve", fontSize = 10.5.sp, fontWeight = FontWeight.Bold) }
+              if (rep.status == "PENDING") {
+                OutlinedButton(
+                  onClick = { actionReport = rep; actionType = "DISMISSED"; banOrCloseTarget = false },
+                  modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                ) { Text("Dismiss", fontSize = 10.5.sp, color = EnterpriseColors.TextMuted) }
+              }
+              if (!isFeedback && rep.status == "PENDING") {
+                Button(
+                  onClick = { actionReport = rep; actionType = "RESOLVED"; banOrCloseTarget = true },
+                  colors = ButtonDefaults.buttonColors(containerColor = EnterpriseColors.Crimson),
+                  modifier = Modifier.weight(1.2f).heightIn(min = 48.dp)
+                ) { Text(if (rep.targetType == "ROOM") "Close Room" else "Ban User", fontSize = 10.5.sp, color = Color.White, fontWeight = FontWeight.Bold) }
+              }
             }
           }
         }
@@ -91,15 +118,36 @@ fun SuperAdminReportsView(repository: LivoRepository) {
   }
 
   actionReport?.let { rep ->
-    var note by remember(rep) { mutableStateOf("") }
+    var note by remember(rep) { mutableStateOf(rep.resolutionNote.orEmpty()) }
     AlertDialog(
       onDismissRequest = { actionReport = null },
       containerColor = EnterpriseColors.SurfaceCard,
-      title = { Text("Confirm $actionType", color = EnterpriseColors.GoldBright, fontWeight = FontWeight.Bold) },
+      title = {
+        Text(
+          text = if (rep.targetType.equals("FEEDBACK", ignoreCase = true)) "Reply to Feedback" else "Confirm $actionType",
+          color = EnterpriseColors.GoldBright,
+          fontWeight = FontWeight.Bold
+        )
+      },
       text = {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-          Text("Target: ${rep.targetName} (${rep.targetType})" + if (banOrCloseTarget) " — Action will enforce ${if (rep.targetType == "ROOM") "ROOM CLOSE" else "USER BAN"}." else "", color = EnterpriseColors.TextMuted, fontSize = 12.sp)
-          OutlinedTextField(value = note, onValueChange = { note = it }, label = { Text("Resolution Note") }, colors = enterpriseTextFieldColors(), modifier = Modifier.fillMaxWidth())
+          Text(
+            text = if (rep.targetType.equals("FEEDBACK", ignoreCase = true)) {
+              "From ${rep.reporterName} — your reply will be sent as a notification."
+            } else {
+              "Target: ${rep.targetName} (${rep.targetType})" + if (banOrCloseTarget) " — Action will enforce ${if (rep.targetType == "ROOM") "ROOM CLOSE" else "USER BAN"}." else ""
+            },
+            color = EnterpriseColors.TextMuted,
+            fontSize = 12.sp
+          )
+          OutlinedTextField(
+            value = note,
+            onValueChange = { note = it },
+            label = { Text(if (rep.targetType.equals("FEEDBACK", ignoreCase = true)) "Reply Message (sent to user)" else "Resolution Note") },
+            minLines = 3,
+            colors = enterpriseTextFieldColors(),
+            modifier = Modifier.fillMaxWidth()
+          )
         }
       },
       confirmButton = {

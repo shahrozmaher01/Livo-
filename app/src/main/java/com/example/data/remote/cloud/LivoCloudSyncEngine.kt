@@ -1219,9 +1219,10 @@ class LivoCloudSyncEngine(
             database.giftSystemDao().insertGifts(cloudGifts)
             val cloudIds = cloudGifts.map { it.id }.toSet()
             database.giftSystemDao().getAllGifts().forEach { local ->
-              if (local.id !in cloudIds && isOfficial) {
+              val isBundledVideoGift = local.id.startsWith("gift_cp_") || local.id.startsWith("gift_nm_")
+              if (local.id !in cloudIds && !isBundledVideoGift && isOfficial) {
                 database.giftSystemDao().deleteGift(local.id)
-              } else if (local.id !in cloudIds && !isOfficial && local.status == "PUBLISHED") {
+              } else if (local.id !in cloudIds && !isBundledVideoGift && !isOfficial && local.status == "PUBLISHED") {
                 database.giftSystemDao().upsertGift(local.copy(status = "DISABLED", isAvailable = false))
               }
             }

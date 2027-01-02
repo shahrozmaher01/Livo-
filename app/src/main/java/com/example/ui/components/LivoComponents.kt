@@ -426,15 +426,25 @@ fun AvatarWithFrame(
       }
     }
 
-    // Render EXACT bundled VIP Avatar Frame drawable for vip_frame_1..7!
+    // Render EXACT bundled VIP Avatar Frame drawable for vip_frame_1..7 sized precisely to its inner DP cutout!
     if (isVipFrame && vipLevelFromFrame in 1..7) {
       val vipMedia = com.example.ui.screens.vip.vipTierMediaFor(vipLevelFromFrame)
+      val exactVipFrameScale = when (vipLevelFromFrame) {
+        1 -> 1.84f
+        2 -> 1.80f
+        3 -> 1.96f
+        4 -> 2.00f
+        5 -> 1.73f
+        6 -> 1.75f
+        7 -> 1.84f
+        else -> 1.84f
+      }
       androidx.compose.foundation.Image(
         painter = androidx.compose.ui.res.painterResource(id = vipMedia.avatarFrameRes),
         contentDescription = "VIP $vipLevelFromFrame Avatar Frame",
         contentScale = ContentScale.Fit,
         modifier = Modifier
-          .requiredSize(outerFrameSize * 1.06f)
+          .requiredSize(size * exactVipFrameScale)
           .testTag("vip_avatar_frame_drawable_$vipLevelFromFrame")
       )
     } else if (frameBorderColor != null) {

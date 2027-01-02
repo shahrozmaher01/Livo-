@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Female
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Male
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Verified
@@ -118,6 +119,7 @@ fun ProfileIdentityHeader(
   ownedBadges: List<OwnedProfileBadgeInfo>,
   onAvatarClick: () -> Unit,
   onEditClick: () -> Unit,
+  onMyRoomClick: (() -> Unit)? = null,
   onWealthClick: () -> Unit,
   onCharmClick: () -> Unit
 ) {
@@ -278,17 +280,36 @@ fun ProfileIdentityHeader(
         }
       }
 
-      IconButton(
-        onClick = onEditClick,
-        modifier = Modifier
-          .size(48.dp)
-          .testTag("profile_top_edit_button")
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(0.dp)
       ) {
-        Icon(
-          imageVector = Icons.Default.Edit,
-          contentDescription = "Edit Profile",
-          tint = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        if (onMyRoomClick != null) {
+          IconButton(
+            onClick = onMyRoomClick,
+            modifier = Modifier
+              .size(48.dp)
+              .testTag("profile_top_my_room_button")
+          ) {
+            Icon(
+              imageVector = Icons.Default.Home,
+              contentDescription = "Open My Room",
+              tint = LivoGold
+            )
+          }
+        }
+        IconButton(
+          onClick = onEditClick,
+          modifier = Modifier
+            .size(48.dp)
+            .testTag("profile_top_edit_button")
+        ) {
+          Icon(
+            imageVector = Icons.Default.Edit,
+            contentDescription = "Edit Profile",
+            tint = MaterialTheme.colorScheme.onSurfaceVariant
+          )
+        }
       }
     }
 

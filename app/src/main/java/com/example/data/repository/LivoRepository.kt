@@ -1641,6 +1641,19 @@ class LivoRepository(
     val resolvedSoundUrl = entryMeta?.audioUrl?.ifBlank { effect.soundUrl }
       ?: effect?.soundUrl.orEmpty()
 
+    val equippedVipRideLevel = Regex("vip_(?:entrance|ride)_([1-7])", RegexOption.IGNORE_CASE)
+      .find(effectId)?.groupValues?.getOrNull(1)?.toIntOrNull()
+    val effectiveVipRideLevel = (equippedVipRideLevel ?: vipLevel).takeIf { it in 1..7 }
+    val resolvedEffectVideoUrl = effect?.resolvedVideoUrl()?.ifBlank { floatingScreen?.videoUrl.orEmpty() }
+      ?: floatingScreen?.videoUrl.orEmpty()
+    val finalVideoUrl = resolvedEffectVideoUrl.ifBlank {
+      if (effectiveVipRideLevel != null) {
+        "android.resource://${context.packageName}/raw/vip${effectiveVipRideLevel}_ride"
+      } else {
+        ""
+      }
+    }
+
     val ev = RoomEntryEvent(
       roomId = roomId,
       userId = user.id,
@@ -1648,16 +1661,19 @@ class LivoRepository(
       userName = user.nickname,
       userAvatar = user.avatarUrl,
       frameUrl = user.activeFrameUrl,
-      effectId = effect?.effectId ?: floatingScreen?.screenId.orEmpty(),
-      effectName = effect?.name ?: floatingScreen?.name.orEmpty(),
+      effectId = effect?.effectId ?: floatingScreen?.screenId.orEmpty().ifBlank {
+        effectiveVipRideLevel?.let { "vip_ride_$it" }.orEmpty()
+      },
+      effectName = effect?.name ?: floatingScreen?.name.orEmpty().ifBlank {
+        effectiveVipRideLevel?.let { "VIP $it Entry" }.orEmpty()
+      },
       bannerImageUrl = effect?.entryBannerImageUrl?.ifBlank { effect.mediaUrl }
         ?: floatingScreen?.mediaUrl.orEmpty(),
-      videoUrl = effect?.resolvedVideoUrl()?.ifBlank { floatingScreen?.videoUrl.orEmpty() }
-        ?: floatingScreen?.videoUrl.orEmpty(),
+      videoUrl = finalVideoUrl,
       animationStyle = effect?.animationStyle ?: floatingScreen?.animationStyle ?: "ROYAL_ARRIVAL",
       primaryColorHex = effect?.primaryColorHex ?: floatingScreen?.primaryColorHex ?: 0xFF8B5CF6L,
       secondaryColorHex = effect?.secondaryColorHex ?: floatingScreen?.secondaryColorHex ?: 0xFF22D3EEL,
-      durationSec = (effect?.durationSec ?: floatingScreen?.durationSec ?: 4).coerceIn(2, 15),
+      durationSec = (effect?.durationSec ?: floatingScreen?.durationSec ?: if (finalVideoUrl.isNotBlank()) 6 else 4).coerceIn(2, 15),
       timestamp = now,
       soundUrl = resolvedSoundUrl,
       soundVolume = (entryMeta?.volume ?: 0.85f).coerceIn(0f, 1f),
@@ -2309,9 +2325,73 @@ class LivoRepository(
     database.walletDao().observeAllPayoutRequests()
 
   fun observeActiveResellers(): Flow<List<ResellerProfileEntity>> =
-    database.enterpriseDao().observeResellerProfiles().map { list ->
-      list.filter { it.status == "ACTIVE" }
-        .sortedWith(compareByDescending<ResellerProfileEntity> { it.isOnline }.thenByDescending { it.successfulOrders })
+    combine(
+      database.enterpriseDao().observeResellerProfiles(),
+      database.enterpriseDao().observeAllPanels(),
+      database.userDao().observeAllUsersFull()
+    ) { profiles, panels, users ->
+      val userById = users.associateBy { it.id }
+      val merged = linkedMapOf<String, ResellerProfileEntity>()
+      profiles
+        .filter { it.status.isBlank() || it.status.equals("ACTIVE", true) || it.status.equals("ONLINE", true) }
+        .forEach { profile ->
+          val u = userById[profile.userId]
+          merged[profile.userId] = if (u != null && profile.avatarUrl.isBlank()) {
+            profile.copy(
+              name = profile.name.ifBlank { u.nickname },
+              avatarUrl = u.avatarUrl,
+              userLivoId = if (profile.userLivoId > 0L) profile.userLivoId else u.livoId
+            )
+          } else {
+            profile
+          }
+        }
+      panels
+        .filter {
+          (it.panelType == PanelType.COIN_RESELLER.name || it.panelType == PanelType.SUPER_COIN_RESELLER.name) &&
+            (it.status.isBlank() || it.status.equals("ACTIVE", true))
+        }
+        .forEach { panel ->
+          if (panel.userId !in merged) {
+            val u = userById[panel.userId]
+            merged[panel.userId] = ResellerProfileEntity(
+              resellerId = "RSL-${panel.userLivoId}",
+              userId = panel.userId,
+              userLivoId = panel.userLivoId,
+              name = u?.nickname?.ifBlank { panel.userName } ?: panel.userName.ifBlank { "Reseller ${panel.userLivoId}" },
+              panelId = panel.panelId,
+              isSuperReseller = panel.panelType == PanelType.SUPER_COIN_RESELLER.name,
+              status = "ACTIVE",
+              assignedCoinLimit = panel.coinInventoryLimit,
+              availableCoinInventory = panel.coinInventoryLimit,
+              avatarUrl = u?.avatarUrl?.ifBlank { panel.userAvatar } ?: panel.userAvatar,
+              contactInfo = u?.livoId?.toString() ?: panel.userLivoId.toString(),
+              isOnline = u?.isOnline ?: true
+            )
+          }
+        }
+      users
+        .filter {
+          it.role == UserRole.COIN_RESELLER || it.role == UserRole.SUPER_COIN_RESELLER
+        }
+        .forEach { u ->
+          if (u.id !in merged) {
+            merged[u.id] = ResellerProfileEntity(
+              resellerId = "RSL-${u.livoId}",
+              userId = u.id,
+              userLivoId = u.livoId,
+              name = u.nickname.ifBlank { "Reseller ${u.livoId}" },
+              panelId = "ROLE-${u.role.name}",
+              isSuperReseller = u.role == UserRole.SUPER_COIN_RESELLER,
+              status = "ACTIVE",
+              avatarUrl = u.avatarUrl,
+              contactInfo = u.livoId.toString(),
+              isOnline = u.isOnline
+            )
+          }
+        }
+      merged.values
+        .sortedWith(compareByDescending<ResellerProfileEntity> { it.isOnline }.thenByDescending { it.successfulOrders }.thenBy { it.name.lowercase() })
     }
 
   fun observeRechargePackagesFlow(): Flow<List<RechargePackageEntity>> =
@@ -3042,34 +3122,49 @@ class LivoRepository(
       val totalCost = perRecipientCost * receivers.size
       val now = System.currentTimeMillis()
       val isLucky = gift.giftType == "LUCKY" || gift.id.startsWith("lucky_")
-      // Compute weighted Lucky Gift multiplier strictly from [20, 50, 100, 500] with real prize-pool validation
+      // Lucky Gift Economy Split: 10% Official Profit, 30% Receiver Diamonds, 60% Adaptive Payback Pool
+      val profit10 = if (isLucky) {
+        CoinEconomyRules.calculateOfficialProfit(CoinEconomyRules.SOURCE_LUCKY_GIFT, totalCost).second
+      } else 0L
+      val recipientDiamondsEach = when {
+        isLucky -> ((perRecipientCost * CoinEconomyRules.LUCKY_GIFT_DIAMOND_SHARE_PERCENT) / 100L).coerceAtLeast(1L)
+        gift.receiverDiamondReward < 0L -> perRecipientCost
+        else -> gift.receiverDiamondReward * count
+      }
+      val totalReceiverDiamonds = recipientDiamondsEach * receivers.size
       val previousPoolCoins = if (isLucky) {
         database.coinEconomyDao().getAllLuckyGiftTransactions().firstOrNull()?.prizePoolAfterCoins ?: 0L
       } else 0L
       val poolContribution = if (isLucky) {
-        totalCost - CoinEconomyRules.calculateOfficialProfit(CoinEconomyRules.SOURCE_LUCKY_GIFT, totalCost).second
+        (totalCost - profit10 - totalReceiverDiamonds).coerceAtLeast(0L)
       } else 0L
       val availablePrizePool = (previousPoolCoins + poolContribution).coerceAtLeast(0L)
       val luckyWinMultiplier = if (isLucky) {
+        // Adaptive odds: scale high-tier multiplier frequency with live pool health so pool stays balanced and sustainable
+        val unitPrice = gift.coinPrice.coerceAtLeast(1L)
+        val healthRatio = availablePrizePool.toDouble() / (unitPrice * 25.0).coerceAtLeast(1.0)
         val roll = kotlin.random.Random.nextInt(1000)
         val rawMult = when {
-          roll < 2 -> 500
-          roll < 8 -> 100
-          roll < 24 -> 50
-          roll < 64 -> 20
+          healthRatio >= 40.0 && roll < 1 -> 1000
+          healthRatio >= 20.0 && roll < 3 -> 500
+          healthRatio >= 4.0 && roll < 9 -> 100
+          healthRatio >= 2.0 && roll < 22 -> 50
+          healthRatio >= 0.8 && roll < 52 -> 20
+          roll < 105 -> 10
+          roll < 200 -> 5
+          roll < 360 -> 2
           else -> 0
         }
-        // Prize-pool validation: step down to the highest affordable configured multiplier if pool cannot cover it
+        // Strict prize-pool guard: step down to the highest affordable configured multiplier so pool never goes negative
         when {
-          rawMult > 0 && (gift.coinPrice * rawMult) <= availablePrizePool -> rawMult
+          rawMult > 0 && (unitPrice * rawMult) <= availablePrizePool -> rawMult
           rawMult > 0 -> CoinEconomyRules.LUCKY_GIFT_MULTIPLIERS.sortedDescending()
-            .firstOrNull { it <= rawMult && (gift.coinPrice * it) <= availablePrizePool } ?: 0
+            .firstOrNull { it <= rawMult && (unitPrice * it) <= availablePrizePool } ?: 0
           else -> 0
         }
       } else 0
       val luckyWinCoins = if (luckyWinMultiplier > 0) (gift.coinPrice * luckyWinMultiplier).coerceAtLeast(1L) else 0L
       val prizePoolAfterCoins = (availablePrizePool - luckyWinCoins).coerceAtLeast(0L)
-      val recipientDiamondsEach = if (gift.receiverDiamondReward < 0L) perRecipientCost else gift.receiverDiamondReward * count
       val room = _currentRoom.value
 
       data class ReceiverUpdateBundle(
@@ -3199,9 +3294,9 @@ class LivoRepository(
               senderLivoId = sender.livoId,
               messageType = if (isLucky && luckyWinMultiplier > 0) "LUCKY_WIN" else "GIFT",
               content = if (isLucky && luckyWinMultiplier > 0) {
-                "Won $luckyWinCoins by sending ${receivers.size * count}x${gift.coinPrice} coins"
+                "Won ${com.example.data.arcade.LivoGameBettingChips.formatFull(luckyWinCoins)} coins (x$luckyWinMultiplier) from ${gift.name}"
               } else {
-                "sent ${count}x ${gift.name} (${gift.iconEmoji}) to $receiverNamesLabel"
+                "sent ${count}x ${gift.name} to $receiverNamesLabel"
               },
               giftIcon = if (isLucky && luckyWinMultiplier > 0) "x$luckyWinMultiplier" else gift.iconEmoji,
               giftQuantity = count
@@ -3272,7 +3367,19 @@ class LivoRepository(
                   giftName = gift.name,
                   multiplier = luckyWinMultiplier,
                   backCoins = luckyWinCoins,
-                  roomId = room?.id.orEmpty()
+                  roomId = room.id
+                )
+              }
+              if (totalCost >= com.example.ui.components.GlobalAnnouncementBus.MIN_BIG_GIFT_BANNER_COINS) {
+                com.example.ui.components.GlobalAnnouncementBus.emitBigGiftIfEligible(
+                  senderId = sender.id,
+                  senderName = sender.nickname,
+                  senderAvatar = sender.photoBase64.ifBlank { sender.avatarUrl },
+                  receiverName = receiverNamesLabel,
+                  giftName = gift.name,
+                  count = count * receivers.size,
+                  totalCoins = totalCost,
+                  roomId = room.id
                 )
               }
             }
@@ -3448,8 +3555,8 @@ class LivoRepository(
       return@withContext Result.failure(IllegalStateException("Diamond exchanges are currently suspended by administrator."))
     }
 
-    if (diamondsToExchange < currencyConfig.minExchangeDiamonds) {
-      return@withContext Result.failure(IllegalArgumentException("Minimum exchange amount is ${currencyConfig.minExchangeDiamonds} Diamonds."))
+    if (diamondsToExchange < 1L) {
+      return@withContext Result.failure(IllegalArgumentException("Minimum exchange amount is 1 Diamond."))
     }
 
     if (diamondsToExchange > currencyConfig.maxDailyExchangeDiamonds) {
@@ -4797,7 +4904,7 @@ class LivoRepository(
           referenceRateCoinsPerUsd = 400000L,
           diamondExchangeFeePercent = 30,
           exchangeOutputCoinsPer100Diamonds = 70,
-          minExchangeDiamonds = 100L,
+          minExchangeDiamonds = 1L,
           maxDailyExchangeDiamonds = 10000000L,
           resellerDiscountPercent = 5,
           updatedAt = System.currentTimeMillis()

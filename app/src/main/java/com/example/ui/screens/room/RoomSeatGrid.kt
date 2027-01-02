@@ -67,6 +67,7 @@ fun RoomSeatsSection(
   currentUserId: String?,
   speakingLevel: Float,
   isCurrentUserMuted: Boolean,
+  seatPointsByUserId: Map<String, Long> = emptyMap(),
   onSeatClick: (RoomSeatEntity) -> Unit
 ) {
   val seatStyle = runCatching {
@@ -81,17 +82,17 @@ fun RoomSeatsSection(
   ) {
     val compactMode = rowCount >= 5 || maxWidth < 340.dp
     val rowHeight = when (rowCount) {
-      1, 2 -> 98.dp
-      3 -> 90.dp
-      4 -> 78.dp
-      else -> 64.dp
+      1, 2 -> 108.dp
+      3 -> 98.dp
+      4 -> 84.dp
+      else -> 70.dp
     }
     val rowSpacing = when {
       rowCount >= 5 -> 4.dp
-      rowCount == 4 -> 6.dp
-      else -> 10.dp
+      rowCount == 4 -> 5.dp
+      else -> 8.dp
     }
-    val topEmojiClearance = if (compactMode) 6.dp else 10.dp
+    val topEmojiClearance = if (compactMode) 4.dp else 8.dp
     val gridHeight = (rowHeight * rowCount) + (rowSpacing * (rowCount - 1).coerceAtLeast(0)) + 4.dp + topEmojiClearance
     val avatarBoxSize = when {
       rowCount >= 5 -> 42.dp
@@ -170,6 +171,7 @@ fun RoomSeatsSection(
           activeReaction = activeReactionForOccupant,
           isMuted = effectiveMuted,
           isSpeaking = activeSpeaking,
+          seatPoints = occupantId?.let { seatPointsByUserId[it] } ?: 0L,
           avatarContainerSize = avatarBoxSize,
           seatDpSize = seatAvatarDp,
           compactMode = compactMode,
@@ -200,6 +202,7 @@ private fun VoiceSeatCard(
   activeReaction: RoomEmojiEventEntity? = null,
   isMuted: Boolean,
   isSpeaking: Boolean,
+  seatPoints: Long = 0L,
   avatarContainerSize: androidx.compose.ui.unit.Dp = 60.dp,
   seatDpSize: androidx.compose.ui.unit.Dp = 48.dp,
   compactMode: Boolean = false,
@@ -471,6 +474,33 @@ private fun VoiceSeatCard(
             .testTag("room_seat_name_${seat.seatIndex}")
         )
       }
+      Spacer(modifier = Modifier.height(1.dp))
+      Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = Color(0x990A0D1D),
+        border = BorderStroke(0.6.dp, if (seatPoints > 0L) LivoGold.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.22f)),
+        modifier = Modifier.testTag("room_seat_points_${seat.seatIndex}")
+      ) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(2.dp),
+          modifier = Modifier.padding(horizontal = if (compactMode) 4.dp else 6.dp, vertical = 1.dp)
+        ) {
+          Icon(
+            imageVector = Icons.Default.WorkspacePremium,
+            contentDescription = null,
+            tint = if (seatPoints > 0L) LivoGold else Color(0xFF94A3B8),
+            modifier = Modifier.size(if (compactMode) 8.dp else 9.5.dp)
+          )
+          Text(
+            text = formatRoomSeatPoints(seatPoints),
+            color = if (seatPoints > 0L) LivoGoldLight else Color(0xFFCBD5E1),
+            fontSize = if (compactMode) 7.5.sp else 8.5.sp,
+            fontWeight = FontWeight.ExtraBold,
+            maxLines = 1
+          )
+        }
+      }
     } else {
       Text(
         text = if (seat.isLocked) "Locked" else "${seat.seatIndex + 1}",
@@ -506,7 +536,8 @@ fun SeatActionAndModerationSheet(
   onReturnUserToSeat: (String) -> Unit,
   onViewProfile: (String) -> Unit,
   onSendGiftToUser: (String) -> Unit,
-  onKickUser: (String) -> Unit
+  onKickUser: (String) -> Unit,
+  onClearSeatPoints: ((String) -> Unit)? = null
 ) {
   val isOccupied = seat.userId != null
   val liveUser = seat.userId?.let { usersById[it] }
@@ -571,6 +602,15 @@ fun SeatActionAndModerationSheet(
           SheetActionButton("2. Send Gift", Icons.Default.CardGiftcard, LivoRose) {
             onDismiss()
             onSendGiftToUser(targetId)
+          }
+        }
+        val canClearPoints = isOwner || RoomPermission.MUTE_USERS in permissions || RoomPermission.KICK_USER in permissions
+        if (canClearPoints && onClearSeatPoints != null) {
+          item {
+            SheetActionButton("3. Clear Seat Points", Icons.Default.RestartAlt, LivoGold) {
+              onClearSeatPoints(targetId)
+              onDismiss()
+            }
           }
         }
       } else {
@@ -695,5 +735,20 @@ private fun SheetActionButton(
       Spacer(modifier = Modifier.width(12.dp))
       Text(text = label, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
     }
+  }
+}
+
+fun formatRoomSeatPoints(points: Long): String {
+  val safe = points.coerceAtLeast(0L)
+  return when {
+    safe >= 1_000_000L -> {
+      val m = safe / 1_000_000.0
+      if (m % 1.0 == 0.0) "${m.toLong()}m" else String.format(java.util.Locale.US, "%.1fm", m).removeSuffix(".0m") + if (String.format(java.util.Locale.US, "%.1f", m).endsWith(".0")) "m" else ""
+    }
+    safe >= 10_000L -> {
+      val k = safe / 1_000.0
+      if (k % 1.0 == 0.0) "${k.toLong()}k" else String.format(java.util.Locale.US, "%.1fk", k).replace(".0k", "k")
+    }
+    else -> safe.toString()
   }
 }

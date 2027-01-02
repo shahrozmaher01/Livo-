@@ -113,7 +113,7 @@ private val ANIMAL_BASKETS = listOf(
 
 private val SALAD_KEYS = listOf("rabbit", "cat", "fox", "bird")
 private val PIZZA_KEYS = listOf("chicken", "bull", "crab", "fish")
-private val ANIMAL_CHIPS = listOf(50_000L to "50K", 100_000L to "100K", 500_000L to "500K", 1_000_000L to "1M", 5_000_000L to "5M")
+private val ANIMAL_CHIPS = listOf(50_000L to "50K", 100_000L to "100K", 500_000L to "500K", 1_000_000L to "1M", 5_000_000L to "5M", 20_000_000L to "20M")
 
 private fun animalMultiplierFor(key: String): Long = when (key) {
   "chicken" -> 45L
@@ -876,15 +876,10 @@ fun AnimalWheelGameScreen(
             }
           }
         }
-        val animalWinners = remember(round.roundId, leaderboard, currentUser, lastRoundStake, lastRoundWin) {
+        val animalWinners = remember(round.roundId, currentUser, lastRoundStake, lastRoundWin) {
           buildList {
             if (lastRoundWin > 0L && currentUser != null) {
               add(GameRoundWinnerEntry(1, currentUser.id, currentUser.nickname, currentUser.avatarUrl, lastRoundStake, lastRoundWin))
-            }
-            leaderboard.filter { it.userId != currentUser?.id || lastRoundWin <= 0L }.take(3).forEach { lb ->
-              if (size < 3 && lb.totalPoints > 0L) {
-                add(GameRoundWinnerEntry(size + 1, lb.userId, lb.nickname, lb.avatarUrl, (lb.totalPoints / 2L).coerceAtLeast(selectedChip), lb.totalPoints))
-              }
             }
           }.sortedByDescending { it.winAmount }.take(3).mapIndexed { idx, e -> e.copy(rank = idx + 1) }
         }

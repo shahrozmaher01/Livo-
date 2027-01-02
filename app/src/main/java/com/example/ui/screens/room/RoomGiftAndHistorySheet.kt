@@ -21,6 +21,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -312,17 +313,21 @@ fun RoomGiftAndBackpackSheet(
       }
 
       Spacer(modifier = Modifier.height(8.dp))
+      val giftTabItems = remember {
+        listOf(0 to "Gifts", 1 to "Lucky", 2 to "CP", 3 to "Customs", 6 to "History")
+      }
+      val activeGiftTabPos = giftTabItems.indexOfFirst { it.first == mainTab }.coerceAtLeast(0)
       ScrollableTabRow(
-        selectedTabIndex = mainTab.coerceIn(0, 6),
+        selectedTabIndex = activeGiftTabPos,
         containerColor = themeState.cardColor,
         edgePadding = 4.dp
       ) {
-        listOf("Gifts", "Lucky", "CP", "Customs", "Flags", "Bag", "History").forEachIndexed { idx, label ->
+        giftTabItems.forEach { (tabCode, label) ->
           Tab(
-            selected = mainTab == idx,
-            onClick = { mainTab = idx },
+            selected = mainTab == tabCode,
+            onClick = { mainTab = tabCode },
             text = { Text(label, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1) },
-            modifier = Modifier.testTag("room_gift_tab_$idx")
+            modifier = Modifier.testTag("room_gift_tab_$tabCode")
           )
         }
       }
@@ -906,9 +911,9 @@ fun RoomFullScreenGiftAnimationOverlay(
   }
 
   val configuredMs = luckyGiftConfig?.animationDurationMs ?: (event.durationSec.coerceIn(1, 35) * 1000L)
-  val displayDurationMs = configuredMs.coerceIn(1000L, 35_000L)
+  val displayDurationMs = if (event.isLucky) 1_000L else configuredMs.coerceIn(1000L, 35_000L)
   LaunchedEffect(event.eventId, isVideoAnim, displayDurationMs) {
-    if (!isVideoAnim) {
+    if (!isVideoAnim || event.isLucky) {
       delay(displayDurationMs)
       dispatchFinishedOnce()
     }
@@ -1046,6 +1051,39 @@ fun RoomFullScreenGiftAnimationOverlay(
           fontSize = 11.5.sp,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis
+        )
+      }
+    }
+    // Top-right accessible Skip button so users can immediately dismiss any playing gift animation
+    Surface(
+      shape = RoundedCornerShape(999.dp),
+      color = Color(0xCC0F172A),
+      border = BorderStroke(1.dp, Color.White.copy(alpha = 0.55f)),
+      modifier = Modifier
+        .align(Alignment.TopEnd)
+        .statusBarsPadding()
+        .padding(top = 12.dp, end = 12.dp)
+        .minimumInteractiveComponentSize()
+        .clip(RoundedCornerShape(999.dp))
+        .clickable { dispatchFinishedOnce() }
+        .testTag("room_gift_skip_button")
+    ) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+      ) {
+        Text(
+          text = "Skip",
+          color = Color.White,
+          fontSize = 11.5.sp,
+          fontWeight = FontWeight.Bold
+        )
+        Icon(
+          imageVector = Icons.Default.SkipNext,
+          contentDescription = "Skip gift animation",
+          tint = Color.White,
+          modifier = Modifier.size(16.dp)
         )
       }
     }

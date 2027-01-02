@@ -30,7 +30,8 @@ import java.util.UUID
  * Shared real-coin chip denominations required across Roulette and all 8 LIVO games.
  */
 object LivoGameBettingChips {
-  val AMOUNTS: List<Long> = listOf(50_000L, 100_000L, 500_000L, 1_000_000L, 5_000_000L)
+  val AMOUNTS: List<Long> = listOf(50_000L, 100_000L, 500_000L, 1_000_000L, 5_000_000L, 20_000_000L)
+  val SPIN_AMOUNTS: List<Long> = listOf(10_000L, 50_000L, 100_000L, 500_000L, 1_000_000L, 5_000_000L, 20_000_000L)
 
   fun formatShort(amount: Long): String = when {
     amount >= 1_000_000L && amount % 1_000_000L == 0L -> "${amount / 1_000_000L}M"
@@ -62,10 +63,24 @@ enum class LivoCentralGameId(
   FOOTBALL(5, "livo_glory_cup", "FIFA", "FIFA Match Pick", ArcadeGameId.GLORY_CUP),
   ANIMAL(6, "livo_animal_wheel", "Greedy cat", "8-Animal Wheel", ArcadeGameId.ANIMAL_WHEEL),
   FRUIT_WHEEL(7, "livo_fruit_wheel", "Lukey 77", "Classic Luck Spin", ArcadeGameId.FRUIT_WHEEL),
-  ROYAL_SPIN(8, "livo_royal_spin", "Lion greedy", "Royal Lion Wheel", ArcadeGameId.ROYAL_SPIN);
+  ROYAL_SPIN(8, "livo_royal_spin", "Lion greedy", "Royal Lion Wheel", ArcadeGameId.ROYAL_SPIN),
+  FRUIT_JACKPOT(9, "fruit_jackpot", "Fruit Jackpot", "3x3 Fruit Party", null),
+  BOUNTY_FOOTBALL(10, "bounty_football", "Bounty football", "Club Wheel Pick", null),
+  CLEOPATRA(11, "cleopatra_slot", "Cleopatra", "5x4 Egypt Spin", null),
+  MR_RICH(12, "mr_rich_slot", "Mr Rich", "5x3 Vault Spin", null),
+  BIG_EATER(13, "big_eater", "Big Eater", "8-Food Board", null),
+  OLYMPUS(14, "olympus_slot", "Olympus", "6x5 Zeus Tumble", null),
+  FARRIS_WHEEL(15, "farris_wheel", "Farris wheel", "8-Cabin Night Wheel", null);
 
   companion object {
     val ORDERED: List<LivoCentralGameId> = listOf(
+      FRUIT_JACKPOT,
+      BOUNTY_FOOTBALL,
+      CLEOPATRA,
+      MR_RICH,
+      BIG_EATER,
+      OLYMPUS,
+      FARRIS_WHEEL,
       FOOTBALL,
       FRUIT_WHEEL,
       ROYAL_SPIN,
@@ -372,6 +387,13 @@ class LivoGameWalletEngine(
         val repo = repositoryProvider?.invoke()
         val winner = repo?.getUserById(userId) ?: repo?.currentUser?.value?.takeIf { it.id == userId }
         val prettyGame = when {
+          gameId.contains("fruit_jackpot", true) -> "Fruit Jackpot"
+          gameId.contains("bounty_football", true) -> "Bounty football"
+          gameId.contains("cleopatra", true) -> "Cleopatra"
+          gameId.contains("mr_rich", true) -> "Mr Rich"
+          gameId.contains("big_eater", true) -> "Big Eater"
+          gameId.contains("olympus", true) -> "Olympus"
+          gameId.contains("farris", true) -> "Farris wheel"
           gameId.contains("dragon", true) || gameId.contains("tiger", true) -> "Dragon Tight"
           gameId.contains("patti", true) -> "Teen Patti"
           gameId.contains("glory", true) || gameId.contains("football", true) || gameId.contains("fifa", true) -> "FIFA"

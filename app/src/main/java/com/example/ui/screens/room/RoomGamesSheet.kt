@@ -103,7 +103,7 @@ fun RoomGamesSheet(
           Column {
             Text("Milo Games", color = primaryText, fontWeight = FontWeight.Bold, fontSize = 17.sp)
             Text(
-              text = if (!settings.isGamesMasterEnabled) "Disabled by Official" else if (!room.areGamesEnabled) "Disabled by Room Owner" else "6 live games • Real Wallet",
+              text = if (!settings.isGamesMasterEnabled) "Disabled by Official" else if (!room.areGamesEnabled) "Disabled by Room Owner" else "${LivoCentralGameId.ORDERED.size} live games • Real Wallet",
               color = if (settings.isGamesMasterEnabled && room.areGamesEnabled) SpeakingGreen else LivoRose,
               fontSize = 11.sp
             )
@@ -238,7 +238,7 @@ fun RoomGamesSheet(
                   border = BorderStroke(0.8.dp, SpeakingGreen.copy(alpha = 0.6f))
                 ) {
                   Text(
-                    text = "6 Games • Real Wallet",
+                    text = "${LivoCentralGameId.ORDERED.size} Games • Real Wallet",
                     color = SpeakingGreen,
                     fontSize = 9.5.sp,
                     fontWeight = FontWeight.Bold,
@@ -261,6 +261,13 @@ fun RoomGamesSheet(
                   val isMaint = cfg?.maintenanceMode ?: false
                   val canLaunch = settings.isGamesMasterEnabled && room.areGamesEnabled && isEnabled && isRoomAllowed && !isMaint
                   val iconRes = when (centralGame) {
+                    LivoCentralGameId.FRUIT_JACKPOT -> R.drawable.game_logo_fruit_jackpot
+                    LivoCentralGameId.BOUNTY_FOOTBALL -> R.drawable.game_logo_bounty_football
+                    LivoCentralGameId.CLEOPATRA -> R.drawable.game_logo_cleopatra
+                    LivoCentralGameId.MR_RICH -> R.drawable.game_logo_mr_rich
+                    LivoCentralGameId.BIG_EATER -> R.drawable.game_logo_big_eater
+                    LivoCentralGameId.OLYMPUS -> R.drawable.game_logo_olympus
+                    LivoCentralGameId.FARRIS_WHEEL -> R.drawable.game_logo_farris_wheel
                     LivoCentralGameId.FOOTBALL -> R.drawable.game_icon_football
                     LivoCentralGameId.FRUIT_WHEEL -> R.drawable.game_icon_fruit_wheel
                     LivoCentralGameId.ROYAL_SPIN -> R.drawable.game_icon_royal_spin
@@ -269,13 +276,8 @@ fun RoomGamesSheet(
                     LivoCentralGameId.ANIMAL -> R.drawable.game_icon_animal_wheel
                     else -> arcadeDrawableRes(centralGame.arcadeGameId ?: ArcadeGameId.GLORY_CUP)
                   }
-                  Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = themeState.cardColor,
-                    border = BorderStroke(
-                      1.1.dp,
-                      if (canLaunch) LivoGold.copy(alpha = 0.7f) else LivoRose.copy(alpha = 0.35f)
-                    ),
+                  Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
                       .weight(1f)
                       .clip(RoundedCornerShape(16.dp))
@@ -283,51 +285,46 @@ fun RoomGamesSheet(
                         onDismiss()
                         onLaunchCentralGameOverlay(centralGame)
                       }
+                      .padding(horizontal = 4.dp, vertical = 6.dp)
                       .testTag("room_game_grid_${centralGame.key}")
                   ) {
-                    Column(
-                      horizontalAlignment = Alignment.CenterHorizontally,
-                      modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp)
+                    Box(
+                      modifier = Modifier
+                        .size(68.dp)
+                        .clip(RoundedCornerShape(16.dp))
                     ) {
-                      Box(
-                        modifier = Modifier
-                          .size(64.dp)
-                          .clip(RoundedCornerShape(14.dp))
-                          .background(Color(0xFF140A24))
-                      ) {
-                        Image(
-                          painter = painterResource(iconRes),
-                          contentDescription = centralGame.displayName,
-                          contentScale = ContentScale.Crop,
-                          modifier = Modifier.fillMaxSize()
-                        )
-                        if (!canLaunch) {
-                          Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                              .fillMaxSize()
-                              .background(Color(0xAA000000))
-                          ) {
-                            Text(
-                              text = if (isMaint) "MAINT" else "OFF",
-                              color = LivoRose,
-                              fontSize = 9.sp,
-                              fontWeight = FontWeight.ExtraBold
-                            )
-                          }
+                      Image(
+                        painter = painterResource(iconRes),
+                        contentDescription = centralGame.displayName,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                      )
+                      if (!canLaunch) {
+                        Box(
+                          contentAlignment = Alignment.Center,
+                          modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color(0xAA000000))
+                        ) {
+                          Text(
+                            text = if (isMaint) "MAINT" else "OFF",
+                            color = LivoRose,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.ExtraBold
+                          )
                         }
                       }
-                      Spacer(modifier = Modifier.height(6.dp))
-                      Text(
-                        text = centralGame.displayName,
-                        color = if (canLaunch) primaryText else secondaryText,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 11.5.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center
-                      )
                     }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                      text = centralGame.displayName,
+                      color = if (canLaunch) primaryText else secondaryText,
+                      fontWeight = FontWeight.Bold,
+                      fontSize = 11.5.sp,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                      textAlign = TextAlign.Center
+                    )
                   }
                 }
                 repeat(3 - rowGames.size) {

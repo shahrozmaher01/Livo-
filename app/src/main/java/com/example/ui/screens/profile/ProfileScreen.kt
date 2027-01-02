@@ -373,6 +373,20 @@ fun ProfileScreen(
             }
           },
           onEditClick = { showEditProfileDialog = true },
+          onMyRoomClick = {
+            coroutineScope.launch {
+              val defaultTitle = "${currentUser?.nickname?.takeIf { it.isNotBlank() } ?: "My"}'s Room"
+              val res = repository.openOrCreateMyRoom(fallbackTitle = defaultTitle)
+              res.onSuccess { r -> onOpenRoom(r.id) }
+                .onFailure { err ->
+                  if (err.message == "CREATE_MY_ROOM_REQUIRED") {
+                    showCreateRoomDialog = true
+                  } else {
+                    Toast.makeText(context, err.message ?: "Unable to open My Room", Toast.LENGTH_SHORT).show()
+                  }
+                }
+            }
+          },
           onWealthClick = {
             showLevelInitialSystem = LevelBadgeSystem.WEALTH
             showLevelSheet = true
@@ -1117,13 +1131,19 @@ fun ProfileScreen(
             color = cardBg,
             border = BorderStroke(0.8.dp, LivoGold.copy(alpha = 0.5f))
           ) {
-            Text(
-              text = "🪙 ${String.format("%,d", wallet?.balance ?: 0L)}",
-              color = LivoGold,
-              fontWeight = FontWeight.Bold,
-              fontSize = 12.5.sp,
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(4.dp),
               modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-            )
+            ) {
+              Icon(Icons.Default.MonetizationOn, contentDescription = null, tint = LivoGold, modifier = Modifier.size(14.dp))
+              Text(
+                text = String.format("%,d", wallet?.balance ?: 0L),
+                color = LivoGold,
+                fontWeight = FontWeight.Bold,
+                fontSize = 12.5.sp
+              )
+            }
           }
         }
         Spacer(modifier = Modifier.height(8.dp))
@@ -1132,7 +1152,7 @@ fun ProfileScreen(
           horizontalArrangement = Arrangement.spacedBy(8.dp),
           modifier = Modifier.fillMaxWidth()
         ) {
-          items(StoreCategory.values().filterNot { it == StoreCategory.AVATAR_DECORATION }) { cat ->
+          items(StoreCategory.values().filterNot { it == StoreCategory.AVATAR_DECORATION || it == StoreCategory.THEME }) { cat ->
             val selected = selectedCategory == cat
             FilterChip(
               selected = selected,
@@ -1203,17 +1223,22 @@ fun ProfileScreen(
                               modifier = Modifier.fillMaxSize().padding(4.dp)
                             )
                           } else {
-                            Text("🎁", fontSize = 24.sp)
+                            Icon(Icons.Default.CardGiftcard, contentDescription = null, tint = LivoGold, modifier = Modifier.size(28.dp))
                           }
                         }
                         Text(rAsset.assetName, color = textPrimaryColor, fontWeight = FontWeight.Bold, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(
-                          text = if (rAsset.coinPrice <= 0L) "Free" else "🪙 ${formatCompactCoins(rAsset.coinPrice)}",
-                          color = LivoGold,
-                          fontSize = 10.sp,
-                          fontWeight = FontWeight.Bold,
-                          maxLines = 1
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                          if (rAsset.coinPrice > 0L) {
+                            Icon(Icons.Default.MonetizationOn, contentDescription = null, tint = LivoGold, modifier = Modifier.size(12.dp))
+                          }
+                          Text(
+                            text = if (rAsset.coinPrice <= 0L) "Free" else formatCompactCoins(rAsset.coinPrice),
+                            color = LivoGold,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                          )
+                        }
                         Button(
                           onClick = {
                             if (isOwnedRole) {
@@ -1293,13 +1318,18 @@ fun ProfileScreen(
                         }
                       }
                       Text(item.name, color = textPrimaryColor, fontWeight = FontWeight.Bold, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                      Text(
-                        text = if (item.isFree) "Free" else "🪙 ${formatCompactCoins(item.coinPrice)}",
-                        color = LivoGold,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1
-                      )
+                      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        if (!item.isFree) {
+                          Icon(Icons.Default.MonetizationOn, contentDescription = null, tint = LivoGold, modifier = Modifier.size(12.dp))
+                        }
+                        Text(
+                          text = if (item.isFree) "Free" else formatCompactCoins(item.coinPrice),
+                          color = LivoGold,
+                          fontSize = 10.sp,
+                          fontWeight = FontWeight.Bold,
+                          maxLines = 1
+                        )
+                      }
                       Button(
                         onClick = {
                           if (isOwned) {
@@ -1348,71 +1378,17 @@ fun ProfileScreen(
     }
   }
 
-  // 6. Feedback Dialog
+  // 6. Full-Screen Feedback & Support Screen
   if (showFeedbackDialog) {
-    var feedbackText by remember { mutableStateOf("") }
-    var feedbackType by remember { mutableStateOf("Bug Report") }
-
-    AlertDialog(
+    androidx.compose.ui.window.Dialog(
       onDismissRequest = { showFeedbackDialog = false },
-      containerColor = elevatedBg,
-      title = { Text("Submit Feedback", color = textPrimaryColor, fontWeight = FontWeight.Bold) },
-      text = {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-          Text("Help us make MILO better! Your feedback goes directly to our team.", color = textSecondaryColor, fontSize = 12.sp)
-          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("Bug Report", "Audio Quality", "Feature Idea").forEach { type ->
-              FilterChip(
-                selected = feedbackType == type,
-                onClick = { feedbackType = type },
-                label = { Text(type, fontSize = 11.sp) },
-                colors = FilterChipDefaults.filterChipColors(
-                  selectedContainerColor = Color(0xFF818CF8),
-                  selectedLabelColor = Color.White
-                )
-              )
-            }
-          }
-
-          OutlinedTextField(
-            value = feedbackText,
-            onValueChange = { feedbackText = it },
-            label = { Text("Your feedback") },
-            maxLines = 4,
-            colors = OutlinedTextFieldDefaults.colors(
-              focusedTextColor = textPrimaryColor,
-              unfocusedTextColor = textPrimaryColor,
-              focusedBorderColor = Color(0xFF818CF8),
-              unfocusedBorderColor = borderColor
-            ),
-            modifier = Modifier.fillMaxWidth()
-          )
-        }
-      },
-      confirmButton = {
-        Button(
-          onClick = {
-            if (feedbackText.isNotBlank()) {
-              coroutineScope.launch {
-                repository.submitFeedback(category = feedbackType, message = feedbackText)
-                showFeedbackDialog = false
-                Toast.makeText(context, "Thank you! Feedback received.", Toast.LENGTH_SHORT).show()
-              }
-            } else {
-              Toast.makeText(context, "Please enter your message", Toast.LENGTH_SHORT).show()
-            }
-          },
-          colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF818CF8))
-        ) {
-          Text("Submit", color = Color.White, fontWeight = FontWeight.Bold)
-        }
-      },
-      dismissButton = {
-        TextButton(onClick = { showFeedbackDialog = false }) {
-          Text("Cancel", color = textSecondaryColor)
-        }
-      }
-    )
+      properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+    ) {
+      com.example.ui.screens.settings.FeedbackFullScreenDialog(
+        repository = repository,
+        onDismiss = { showFeedbackDialog = false }
+      )
+    }
   }
 
   // 7. Settings Sheet

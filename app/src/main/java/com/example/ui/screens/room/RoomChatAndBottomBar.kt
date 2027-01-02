@@ -89,8 +89,8 @@ fun RoomChatStream(
 
   LazyColumn(
     state = listState,
-    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-    verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.Bottom),
+    contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 2.dp),
+    verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.Bottom),
     modifier = modifier
       .fillMaxWidth()
       .testTag("room_chat_list")

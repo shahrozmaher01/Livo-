@@ -98,7 +98,8 @@ private val DT_CHIPS = listOf(
   Triple(100_000L, "100K", Color(0xFF16A34A)),
   Triple(500_000L, "500K", Color(0xFF4F46E5)),
   Triple(1_000_000L, "1M", Color(0xFF9333EA)),
-  Triple(5_000_000L, "5M", Color(0xFFF97316))
+  Triple(5_000_000L, "5M", Color(0xFFF97316)),
+  Triple(20_000_000L, "20M", Color(0xFFB45309))
 )
 
 /**
@@ -617,7 +618,7 @@ fun DragonTigerScreen(
                   rimColor = Color(0xFFFFFFFF),
                   centerColor = color,
                   selected = selectedChip == amt,
-                  visualSize = 42.dp,
+                  visualSize = 33.dp,
                   testTag = "dt_chip_$label",
                   onClick = { selectedChip = amt }
                 )

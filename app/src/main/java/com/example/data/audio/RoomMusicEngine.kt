@@ -99,13 +99,18 @@ class RoomMusicEngine(
   fun observeRoomMusicState(roomId: String): Flow<RoomMusicStateEntity?> = dao.observeMusicState(roomId)
 
   suspend fun ensureMusicCatalogSeeded() = withContext(Dispatchers.IO) {
-    val existing = dao.getCatalog()
-    val seedById = defaultPublicCatalog.associateBy { it.songId }
-    val needsRefresh = existing.none { it.songId in seedById.keys } ||
-      existing.any { it.songId in seedById.keys && (it.audioUrl.contains("upload.wikimedia.org") || it.audioUrl.endsWith(".ogg", ignoreCase = true)) }
-    if (needsRefresh) {
-      dao.upsertTracks(defaultPublicCatalog)
-    }
+    // Purge legacy demo SoundHelix tracks so only real user-uploaded / added songs appear
+    val legacyDemoIds = setOf(
+      "cat_gymnopedie_1",
+      "cat_clair_de_lune",
+      "cat_nocturne_op9_2",
+      "cat_bach_cello_1",
+      "cat_moonlight_1",
+      "cat_eine_kleine"
+    )
+    dao.getCatalog()
+      .filter { it.songId in legacyDemoIds || it.audioUrl.contains("soundhelix.com", ignoreCase = true) }
+      .forEach { demo -> dao.deleteTrack(demo.songId) }
   }
 
   fun attachToRoom(roomId: String) {
@@ -977,54 +982,5 @@ class RoomMusicEngine(
     abandonMusicAudioFocus()
   }
 
-  private val defaultPublicCatalog = listOf(
-    RoomMusicTrackEntity(
-      songId = "cat_gymnopedie_1",
-      title = "Chill Lounge Groove",
-      artistName = "SoundHelix Acoustic Mix",
-      audioUrl = "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3",
-      durationMs = 372_000L,
-      category = "Chill Lounge"
-    ),
-    RoomMusicTrackEntity(
-      songId = "cat_clair_de_lune",
-      title = "Midnight Ambient Drift",
-      artistName = "SoundHelix Electronic",
-      audioUrl = "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-2.mp3",
-      durationMs = 425_000L,
-      category = "Ambient"
-    ),
-    RoomMusicTrackEntity(
-      songId = "cat_nocturne_op9_2",
-      title = "Neon Night Vibe",
-      artistName = "SoundHelix Studio",
-      audioUrl = "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-3.mp3",
-      durationMs = 344_000L,
-      category = "Night Lounge"
-    ),
-    RoomMusicTrackEntity(
-      songId = "cat_bach_cello_1",
-      title = "Warm Acoustic Rhythm",
-      artistName = "SoundHelix Sessions",
-      audioUrl = "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-4.mp3",
-      durationMs = 302_000L,
-      category = "Acoustic"
-    ),
-    RoomMusicTrackEntity(
-      songId = "cat_moonlight_1",
-      title = "Deep Focus Flow",
-      artistName = "SoundHelix Instrumental",
-      audioUrl = "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-8.mp3",
-      durationMs = 325_000L,
-      category = "Focus"
-    ),
-    RoomMusicTrackEntity(
-      songId = "cat_eine_kleine",
-      title = "Party Beat Anthem",
-      artistName = "SoundHelix Live Mix",
-      audioUrl = "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-10.mp3",
-      durationMs = 365_000L,
-      category = "Party Upbeat"
-    )
-  )
+  private val defaultPublicCatalog: List<RoomMusicTrackEntity> = emptyList()
 }

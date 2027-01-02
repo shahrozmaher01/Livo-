@@ -110,7 +110,8 @@ private val TP_CHIPS = listOf(
   Triple(100_000L, "100K", Color(0xFF3730A3)),
   Triple(500_000L, "500K", Color(0xFF9F1239)),
   Triple(1_000_000L, "1M", Color(0xFF047857)),
-  Triple(5_000_000L, "5M", Color(0xFF1F2937))
+  Triple(5_000_000L, "5M", Color(0xFF1F2937)),
+  Triple(20_000_000L, "20M", Color(0xFFB45309))
 )
 
 /**
@@ -550,7 +551,7 @@ fun TeenPattiScreen(
                 rimColor = Color(0xFFFFD166),
                 centerColor = color,
                 selected = selectedChip == amt,
-                visualSize = 44.dp,
+                visualSize = 34.dp,
                 testTag = "tp_chip_$label",
                 onClick = { selectedChip = amt }
               )

@@ -439,15 +439,10 @@ fun LivoGloryCupGameScreen(
       }
     }
 
-    val cupWinners = remember(round.roundId, leaderboard, currentUser, lastSettlementStake, lastSettlementWon) {
+    val cupWinners = remember(round.roundId, currentUser, lastSettlementStake, lastSettlementWon) {
       buildList {
         if (lastSettlementWon > 0L && currentUser != null) {
           add(GameRoundWinnerEntry(1, currentUser.id, currentUser.nickname, currentUser.avatarUrl, lastSettlementStake, lastSettlementWon))
-        }
-        leaderboard.filter { it.userId != currentUser?.id || lastSettlementWon <= 0L }.take(3).forEach { lb ->
-          if (size < 3 && lb.totalPoints > 0L) {
-            add(GameRoundWinnerEntry(size + 1, lb.userId, lb.nickname, lb.avatarUrl, (lb.totalPoints / 2L).coerceAtLeast(selectedChip), lb.totalPoints))
-          }
         }
       }.sortedByDescending { it.winAmount }.take(3).mapIndexed { idx, e -> e.copy(rank = idx + 1) }
     }

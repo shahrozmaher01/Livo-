@@ -9,6 +9,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Diamond
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -292,6 +296,7 @@ fun CpIntimacyDescriptionContent(
           effectiveConfigs.forEach { cfg ->
             val rangeText = CpCatalog.thresholdRangeLabel(cfg.level)
             val displayName = cfg.title.ifBlank { CpCatalog.styleFor(cfg.level).title }
+            val isUnlockedLevel = activeCouple != null && clampedLevel >= cfg.level
             val isThisLevelActive = activeCouple != null && clampedLevel == cfg.level
             Row(
               horizontalArrangement = Arrangement.SpaceBetween,
@@ -317,10 +322,10 @@ fun CpIntimacyDescriptionContent(
             Spacer(modifier = Modifier.height(6.dp))
             CpLevelArtworkCard(
               level = cfg.level,
-              leftName = partnerOneName,
-              rightName = partnerTwoName,
-              leftAvatar = partnerOneAvatar,
-              rightAvatar = partnerTwoAvatar,
+              leftName = if (isUnlockedLevel) partnerOneName else "Nobody",
+              rightName = if (isUnlockedLevel) partnerTwoName else "Nobody",
+              leftAvatar = if (isUnlockedLevel) partnerOneAvatar else "",
+              rightAvatar = if (isUnlockedLevel) partnerTwoAvatar else "",
               customHeartUrl = if (isThisLevelActive) activeCpHeart?.mediaUrl?.trim().orEmpty() else "",
               showCenterLevelPill = false,
               compact = true,
@@ -435,12 +440,21 @@ private fun CpRoyalHeroHeader() {
     Spacer(modifier = Modifier.height(6.dp))
     Row(
       verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.Center,
+      horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
       modifier = Modifier.scale(heartBeat)
     ) {
-      Text("💕", fontSize = 24.sp)
-      Spacer(modifier = Modifier.width(6.dp))
-      Text("💍", fontSize = 18.sp)
+      Icon(
+        imageVector = Icons.Rounded.Favorite,
+        contentDescription = null,
+        tint = Color(0xFFF472B6),
+        modifier = Modifier.size(22.dp)
+      )
+      Icon(
+        imageVector = Icons.Rounded.Diamond,
+        contentDescription = null,
+        tint = CpGoldBright,
+        modifier = Modifier.size(18.dp)
+      )
     }
   }
 }
@@ -474,7 +488,12 @@ private fun CpRoyalQuestionHeader(title: String) {
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(6.dp)
   ) {
-    Text("❤️", fontSize = 14.sp)
+    Icon(
+      imageVector = Icons.Rounded.Favorite,
+      contentDescription = null,
+      tint = Color(0xFFF472B6),
+      modifier = Modifier.size(15.dp)
+    )
     Text(
       text = "Q: $title",
       color = CpGoldBright,
@@ -501,16 +520,16 @@ private fun CpWideAnnouncementBanner(
     label = "pulse"
   )
 
-  val (bgStart, bgMid, bgEnd, borderColor, heartEmoji) = when (level) {
-    1 -> listOf(Color(0xFF4C1D95), Color(0xFFDB2777), Color(0xFF3B0764), Color(0xFFFFE082), "💗")
-    2 -> listOf(Color(0xFF581C87), Color(0xFFC026D3), Color(0xFF6D28D9), Color(0xFFFDE68A), "💞")
-    else -> listOf(Color(0xFF3B0764), Color(0xFFB45309), Color(0xFF7E22CE), CpGoldBright, "💖")
+  val (bgStart, bgMid, bgEnd, borderColor, heartTint) = when (level) {
+    1 -> listOf(Color(0xFF4C1D95), Color(0xFFDB2777), Color(0xFF3B0764), Color(0xFFFFE082), Color(0xFFF9A8D4))
+    2 -> listOf(Color(0xFF581C87), Color(0xFFC026D3), Color(0xFF6D28D9), Color(0xFFFDE68A), Color(0xFFF0ABFC))
+    else -> listOf(Color(0xFF3B0764), Color(0xFFB45309), Color(0xFF7E22CE), CpGoldBright, CpGoldBright)
   }
 
   Surface(
     shape = RoundedCornerShape(16.dp),
     color = Color.Transparent,
-    border = BorderStroke(if (level >= 3) 1.8.dp else 1.3.dp, borderColor as Color),
+    border = BorderStroke(if (level >= 3) 1.8.dp else 1.3.dp, borderColor),
     modifier = Modifier
       .fillMaxWidth()
       .height(106.dp)
@@ -520,17 +539,19 @@ private fun CpWideAnnouncementBanner(
         .fillMaxSize()
         .background(
           Brush.horizontalGradient(
-            listOf(bgStart as Color, bgMid as Color, bgEnd as Color)
+            listOf(bgStart, bgMid, bgEnd)
           )
         )
     ) {
       if (level >= 3) {
-        Text(
-          text = "👑",
-          fontSize = 15.sp,
+        Icon(
+          imageVector = Icons.Rounded.WorkspacePremium,
+          contentDescription = null,
+          tint = CpGoldBright,
           modifier = Modifier
             .align(Alignment.TopCenter)
-            .padding(top = 2.dp)
+            .padding(top = 3.dp)
+            .size(16.dp)
         )
       }
       Column(
@@ -585,7 +606,12 @@ private fun CpWideAnnouncementBanner(
                 style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round)
               )
             }
-            Text(heartEmoji as String, fontSize = 19.sp, modifier = Modifier.scale(pulse))
+            Icon(
+              imageVector = Icons.Rounded.Favorite,
+              contentDescription = null,
+              tint = heartTint,
+              modifier = Modifier.size(20.dp).scale(pulse)
+            )
           }
           Spacer(modifier = Modifier.width(8.dp))
 

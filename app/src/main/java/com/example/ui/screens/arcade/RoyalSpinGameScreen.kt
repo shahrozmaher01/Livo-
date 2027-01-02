@@ -118,7 +118,8 @@ private val LION_CHIPS = listOf(
   Triple(100_000L, "100K", Color(0xFFE15D8C)),
   Triple(500_000L, "500K", Color(0xFFDB4E82)),
   Triple(1_000_000L, "1M", Color(0xFF9333EA)),
-  Triple(5_000_000L, "5M", Color(0xFFD43F75))
+  Triple(5_000_000L, "5M", Color(0xFFD43F75)),
+  Triple(20_000_000L, "20M", Color(0xFFB45309))
 )
 
 /**
@@ -664,8 +665,8 @@ fun RoyalSpinGameScreen(
                       horizontalAlignment = Alignment.CenterHorizontally,
                       verticalArrangement = Arrangement.Center
                     ) {
-                      Text("G", color = Color(0xFFFFE082), fontSize = 13.sp, fontWeight = FontWeight.Black)
-                      Text(label, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Black)
+                      Text("G", color = Color(0xFFFFE082), fontSize = 11.sp, fontWeight = FontWeight.Black)
+                      Text(label, color = Color.White, fontSize = 9.5.sp, fontWeight = FontWeight.Black, maxLines = 1)
                     }
                   }
                 }
@@ -734,15 +735,10 @@ fun RoyalSpinGameScreen(
           }
         }
 
-        val lionWinners = remember(round.roundId, leaderboard, currentUser, lastRoundStake, lastRoundWin) {
+        val lionWinners = remember(round.roundId, currentUser, lastRoundStake, lastRoundWin) {
           buildList {
             if (lastRoundWin > 0L && currentUser != null) {
               add(GameRoundWinnerEntry(1, currentUser.id, currentUser.nickname, currentUser.avatarUrl, lastRoundStake, lastRoundWin))
-            }
-            leaderboard.filter { it.userId != currentUser?.id || lastRoundWin <= 0L }.take(3).forEach { lb ->
-              if (size < 3 && lb.totalPoints > 0L) {
-                add(GameRoundWinnerEntry(size + 1, lb.userId, lb.nickname, lb.avatarUrl, (lb.totalPoints / 2L).coerceAtLeast(selectedChip), lb.totalPoints))
-              }
             }
           }.sortedByDescending { it.winAmount }.take(3).mapIndexed { idx, e -> e.copy(rank = idx + 1) }
         }

@@ -201,6 +201,65 @@ fun CoinProfitAdminScreen(repository: LivoRepository) {
           }
         }
 
+        // Daily 10% Game Profit 24h Midnight Settlement Cycle
+        item {
+          val nowCal = remember { java.util.Calendar.getInstance() }
+          val nextMidnight = remember(nowCal.timeInMillis) {
+            (nowCal.clone() as java.util.Calendar).apply {
+              add(java.util.Calendar.DAY_OF_YEAR, 1)
+              set(java.util.Calendar.HOUR_OF_DAY, 0)
+              set(java.util.Calendar.MINUTE, 0)
+              set(java.util.Calendar.SECOND, 0)
+              set(java.util.Calendar.MILLISECOND, 0)
+            }.timeInMillis
+          }
+          val remainingMs = (nextMidnight - System.currentTimeMillis()).coerceAtLeast(0L)
+          val hrs = remainingMs / 3_600_000L
+          val mins = (remainingMs % 3_600_000L) / 60_000L
+          val todayStartMs = remember { com.example.data.repository.CoinEconomyEngine.startOfDayMillis(System.currentTimeMillis()) }
+          val yesterdayStartMs = todayStartMs - 86_400_000L
+          val todayGameProfit = remember(allProfitRecords) {
+            allProfitRecords.filter {
+              it.profitSource == CoinEconomyRules.SOURCE_GAME &&
+                it.timestamp >= todayStartMs &&
+                (it.status == CoinEconomyRules.STATUS_CONFIRMED || it.status == CoinEconomyRules.STATUS_REFUNDED || it.status == CoinEconomyRules.STATUS_REVERSED)
+            }.sumOf { it.officialProfitAmount }
+          }
+          val yesterdayGameProfit = remember(allProfitRecords) {
+            allProfitRecords.filter {
+              it.profitSource == CoinEconomyRules.SOURCE_GAME &&
+                it.timestamp in yesterdayStartMs until todayStartMs &&
+                (it.status == CoinEconomyRules.STATUS_CONFIRMED || it.status == CoinEconomyRules.STATUS_REFUNDED || it.status == CoinEconomyRules.STATUS_REVERSED)
+            }.sumOf { it.officialProfitAmount }
+          }
+          Card(
+            colors = CardDefaults.cardColors(containerColor = EnterpriseColors.SurfaceCard),
+            border = BorderStroke(0.9.dp, Color(0xFF38BDF8).copy(alpha = 0.65f)),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth().testTag("coin_profit_daily_game_cycle_card")
+          ) {
+            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+              ) {
+                Text("Daily 10% Game Profit (24h Cycle)", color = Color(0xFF38BDF8), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Text("12:00 AM in ${hrs}h ${mins}m", color = EnterpriseColors.GoldBright, fontWeight = FontWeight.SemiBold, fontSize = 11.sp)
+              }
+              Text(
+                "All games contribute 10% of every round bet directly to Official Panel Profit and roll over every midnight (24h).",
+                color = Color(0xFF94A3B8),
+                fontSize = 11.sp
+              )
+              Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                ProfitKpiCard("Today 10% Accrued", todayGameProfit, Color(0xFF38BDF8), Modifier.weight(1f))
+                ProfitKpiCard("Last 24h Settled", yesterdayGameProfit, Color(0xFF10B981), Modifier.weight(1f))
+              }
+            }
+          }
+        }
+
         // Store sub-categories breakdown
         if (dashboardSummary.storeByCategory.isNotEmpty()) {
           item {

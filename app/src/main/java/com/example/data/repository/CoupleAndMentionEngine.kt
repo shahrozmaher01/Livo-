@@ -25,7 +25,7 @@ class CoupleAndMentionEngine(
   fun observeMentionsForUser(userId: String): Flow<List<MentionEntity>> = dao.observeMentionsForUser(userId)
 
   companion object {
-    const val CP_BIND_COST_COINS = 50_000L
+    const val CP_BIND_COST_COINS = 500_000L
   }
 
   suspend fun sendCoupleRequest(
@@ -65,7 +65,7 @@ class CoupleAndMentionEngine(
     val reservedCoins = pendingOutgoingCount * CP_BIND_COST_COINS
     if ((wallet.balance - reservedCoins) < CP_BIND_COST_COINS) {
       return@withContext Result.failure(
-        IllegalStateException("Insufficient coins for CP Bind ($CP_BIND_COST_COINS Coins required; available after pending requests: ${(wallet.balance - reservedCoins).coerceAtLeast(0L)}).")
+        IllegalStateException("Insufficient coins for CP Bind (500,000 Coins required; available after pending requests: ${(wallet.balance - reservedCoins).coerceAtLeast(0L)}).")
       )
     }
 
@@ -89,13 +89,13 @@ class CoupleAndMentionEngine(
 
     val notif = NotificationEntity(
       userId = receiver.id,
-      title = "New CP Request (50,000 Coins)",
+      title = "New CP Request (500,000 Coins)",
       content = "${sender.nickname} (ID: ${sender.livoId}) wants to bind ${req.relationshipTitle} CP with you!",
       type = "CP_REQUEST"
     )
     database.socialDao().insertNotification(notif)
     cloudWriters().syncNotification(notif)
-    Result.success("CP request sent to ${receiver.nickname} (50,000 Coins charged upon acceptance)")
+    Result.success("CP request sent to ${receiver.nickname} (500,000 Coins charged upon acceptance)")
   }
 
   suspend fun respondToCoupleRequest(requestId: String, accept: Boolean): Result<String> = withContext(Dispatchers.IO) {
@@ -233,6 +233,25 @@ class CoupleAndMentionEngine(
       description = "CP Bind with ${req.receiverName} (${req.relationshipTitle})"
     )
     database.walletDao().insertTransaction(tx)
+    if (actualSpent > 0L) {
+      val profitRecord = CoinProfitRecordEntity(
+        profitId = "PRF-CPBIND-${req.requestId.take(16)}",
+        sourceTxId = txId,
+        userId = req.senderId,
+        userLivoId = req.senderLivoId,
+        username = req.senderName,
+        profitSource = CoinEconomyRules.SOURCE_STORE,
+        itemCategory = "CP_BIND_CARD",
+        itemName = "CP Bind Card (${req.relationshipTitle})",
+        originalTransactionAmount = actualSpent,
+        eligibleFeeAmount = actualSpent,
+        profitPercentage = 100,
+        officialProfitAmount = actualSpent,
+        status = CoinEconomyRules.STATUS_CONFIRMED,
+        note = "CP Bind Card fee with ${req.receiverName} (100% to Official Profit)"
+      )
+      database.coinEconomyDao().insertProfitRecordIgnore(profitRecord)
+    }
     cloudWriters().syncWallet(updatedWallet, asAdminAction = true)
     cloudWriters().syncCoinTransaction(tx, asAdminAction = true)
   }

@@ -152,6 +152,10 @@ class GiftSystemEngine(
     }
 
     // Seed the 13 exact bundled MP4 video gifts only if missing so Official Panel edits never get overwritten.
+    ensureBundledVideoGiftsPresent()
+  }
+
+  suspend fun ensureBundledVideoGiftsPresent() = withContext(Dispatchers.IO) {
     bundledVideoGifts().forEach { videoGift ->
       if (dao.getGiftById(videoGift.id) == null) {
         dao.upsertGift(videoGift)

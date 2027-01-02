@@ -24,8 +24,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material3.Icon
@@ -66,11 +64,10 @@ fun VoiceRoomHalfScreenGamePanel(
   modifier: Modifier = Modifier,
   content: @Composable () -> Unit
 ) {
-  var heightMode by remember(gameTitle) { mutableStateOf(GamePanelHeightMode.HALF) }
+  var heightMode by remember(gameTitle) { mutableStateOf(GamePanelHeightMode.EXPANDED) }
   val targetFraction = when (heightMode) {
     GamePanelHeightMode.COMPACT -> 0.08f
-    GamePanelHeightMode.HALF -> 0.50f
-    GamePanelHeightMode.EXPANDED -> 0.80f
+    GamePanelHeightMode.HALF, GamePanelHeightMode.EXPANDED -> 0.78f
   }
   val animatedFraction by animateFloatAsState(
     targetValue = targetFraction,
@@ -79,10 +76,7 @@ fun VoiceRoomHalfScreenGamePanel(
   )
 
   BackHandler(enabled = true) {
-    when (heightMode) {
-      GamePanelHeightMode.EXPANDED -> heightMode = GamePanelHeightMode.HALF
-      GamePanelHeightMode.HALF, GamePanelHeightMode.COMPACT -> onCloseRequest()
-    }
+    onCloseRequest()
   }
 
   Box(
@@ -114,10 +108,10 @@ fun VoiceRoomHalfScreenGamePanel(
               )
             )
             .clickable {
-              heightMode = when (heightMode) {
-                GamePanelHeightMode.COMPACT -> GamePanelHeightMode.HALF
-                GamePanelHeightMode.HALF -> GamePanelHeightMode.EXPANDED
-                GamePanelHeightMode.EXPANDED -> GamePanelHeightMode.HALF
+              heightMode = if (heightMode == GamePanelHeightMode.COMPACT) {
+                GamePanelHeightMode.EXPANDED
+              } else {
+                GamePanelHeightMode.COMPACT
               }
             }
             .padding(start = 12.dp, end = 4.dp)
@@ -165,7 +159,7 @@ fun VoiceRoomHalfScreenGamePanel(
             IconButton(
               onClick = {
                 heightMode = if (heightMode == GamePanelHeightMode.COMPACT) {
-                  GamePanelHeightMode.HALF
+                  GamePanelHeightMode.EXPANDED
                 } else {
                   GamePanelHeightMode.COMPACT
                 }
@@ -177,29 +171,6 @@ fun VoiceRoomHalfScreenGamePanel(
                 contentDescription = if (heightMode == GamePanelHeightMode.COMPACT) "Restore game" else "Minimize game",
                 tint = Color(0xFFE9D5FF),
                 modifier = Modifier.size(20.dp)
-              )
-            }
-
-            // Expand / Collapse half <-> tall
-            IconButton(
-              onClick = {
-                heightMode = if (heightMode == GamePanelHeightMode.EXPANDED) {
-                  GamePanelHeightMode.HALF
-                } else {
-                  GamePanelHeightMode.EXPANDED
-                }
-              },
-              modifier = Modifier.size(48.dp).testTag("voice_room_game_expand_button")
-            ) {
-              Icon(
-                imageVector = if (heightMode == GamePanelHeightMode.EXPANDED) {
-                  Icons.Default.ExpandMore
-                } else {
-                  Icons.Default.ExpandLess
-                },
-                contentDescription = if (heightMode == GamePanelHeightMode.EXPANDED) "Collapse game panel" else "Expand game panel",
-                tint = Color(0xFFFDE047),
-                modifier = Modifier.size(22.dp)
               )
             }
 

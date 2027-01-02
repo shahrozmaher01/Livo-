@@ -46,6 +46,32 @@ private tailrec fun Context.findSecurityActivity(): Activity? = when (this) {
   else -> null
 }
 
+private fun maskEmailForSecurity(raw: String): String {
+  val trimmed = raw.trim()
+  val at = trimmed.indexOf('@')
+  if (at <= 0) return if (trimmed.isBlank()) "Linked" else "***"
+  val local = trimmed.substring(0, at)
+  val domain = trimmed.substring(at)
+  val visible = local.take(2)
+  return "$visible***$domain"
+}
+
+private fun maskPhoneForSecurity(raw: String): String {
+  val digits = raw.filter { it.isDigit() }
+  if (digits.length <= 4) return "****"
+  val prefix = if (raw.trim().startsWith("+")) "+${digits.take(2)}" else digits.take(2)
+  val suffix = digits.takeLast(2)
+  return "$prefix${"*".repeat((digits.length - 4).coerceAtLeast(4))}$suffix"
+}
+
+private fun maskAuthIdentifier(methodType: String, identifier: String): String {
+  return when {
+    identifier.contains("@") -> maskEmailForSecurity(identifier)
+    methodType.contains("PHONE", ignoreCase = true) || identifier.count { it.isDigit() } >= 7 -> maskPhoneForSecurity(identifier)
+    else -> identifier
+  }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AccountSecurityScreen(
@@ -250,7 +276,7 @@ fun AccountSecurityScreen(
               Column(modifier = Modifier.weight(1f)) {
                 Text("Google Account", fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
                 Text(
-                  text = if (hasGoogleProvider) currentUser?.email.orEmpty().ifBlank { "Linked" } else "Not linked",
+                  text = if (hasGoogleProvider) maskEmailForSecurity(currentUser?.email.orEmpty()) else "Not linked",
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
                   fontSize = 11.5.sp
                 )
@@ -289,7 +315,7 @@ fun AccountSecurityScreen(
               Column(modifier = Modifier.weight(1f)) {
                 Text("Phone Number", fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
                 Text(
-                  text = currentUser?.phoneNumber?.takeIf { it.isNotBlank() } ?: "Not linked",
+                  text = currentUser?.phoneNumber?.takeIf { it.isNotBlank() }?.let { maskPhoneForSecurity(it) } ?: "Not linked",
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
                   fontSize = 11.5.sp
                 )
@@ -438,7 +464,7 @@ fun AccountSecurityScreen(
             ) {
               Column {
                 Text(m.methodType, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                Text(m.identifier, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                Text(maskAuthIdentifier(m.methodType, m.identifier), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
               }
               Text(
                 text = if (m.isVerified) "Verified" else "Unverified",

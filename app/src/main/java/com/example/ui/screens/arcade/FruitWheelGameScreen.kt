@@ -116,7 +116,8 @@ private val FRUIT_CHIPS = listOf(
   Triple(100_000L, "100K", Color(0xFFC2410C)),
   Triple(500_000L, "500K", Color(0xFF65A30D)),
   Triple(1_000_000L, "1M", Color(0xFF1D4ED8)),
-  Triple(5_000_000L, "5M", Color(0xFFBE123C))
+  Triple(5_000_000L, "5M", Color(0xFFBE123C)),
+  Triple(20_000_000L, "20M", Color(0xFFB45309))
 )
 
 /**
@@ -209,7 +210,7 @@ fun FruitWheelGameScreen(
 
   LaunchedEffect(round.roundId, round.phase, targetSliceIdx) {
     if (round.phase == ArcadeRoundPhase.SPINNING) {
-      val desiredStop = (360f - (targetSliceIdx * sliceDeg + sliceDeg / 2f)) % 360f
+      val desiredStop = (360f - (targetSliceIdx * sliceDeg)) % 360f
       val currMod = ((wheelAngle.value % 360f) + 360f) % 360f
       val delta = ((desiredStop - currMod) + 360f) % 360f
       wheelAngle.animateTo(
@@ -293,7 +294,7 @@ fun FruitWheelGameScreen(
     return
   }
 
-  val roundWinners = remember(round.roundId, leaderboard, currentUser, lastRoundStakeAmount, lastRoundWinAmount) {
+  val roundWinners = remember(round.roundId, currentUser, lastRoundStakeAmount, lastRoundWinAmount) {
     val entries = mutableListOf<GameRoundWinnerEntry>()
     if (lastRoundWinAmount > 0L && currentUser != null) {
       entries.add(
@@ -306,20 +307,6 @@ fun FruitWheelGameScreen(
           winAmount = lastRoundWinAmount
         )
       )
-    }
-    leaderboard.filter { it.userId != currentUser?.id || lastRoundWinAmount <= 0L }.take(3).forEach { lb ->
-      if (entries.size < 3 && lb.totalPoints > 0L) {
-        entries.add(
-          GameRoundWinnerEntry(
-            rank = entries.size + 1,
-            userId = lb.userId,
-            nickname = lb.nickname,
-            avatarUrl = lb.avatarUrl,
-            betAmount = (lb.totalPoints / 2L).coerceAtLeast(selectedChip),
-            winAmount = lb.totalPoints
-          )
-        )
-      }
     }
     entries.sortedByDescending { it.winAmount }
       .take(3)
@@ -833,7 +820,7 @@ fun FruitWheelGameScreen(
             rimColor = Color(0xFFE9D5FF),
             centerColor = color,
             selected = selectedChip == amt,
-            visualSize = 36.dp,
+            visualSize = 31.dp,
             testTag = "fruit_chip_$label",
             onClick = {
               selectedChip = amt

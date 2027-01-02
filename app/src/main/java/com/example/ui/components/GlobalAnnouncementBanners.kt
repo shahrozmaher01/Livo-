@@ -28,6 +28,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.Diamond
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.MonetizationOn
@@ -90,15 +92,36 @@ data class GlobalLuckyGiftBannerEvent(
   val timestampMs: Long = System.currentTimeMillis()
 )
 
+data class GlobalBigGiftBannerEvent(
+  val eventId: String = UUID.randomUUID().toString(),
+  val senderId: String,
+  val senderName: String,
+  val senderAvatar: String,
+  val receiverName: String,
+  val giftName: String,
+  val count: Int,
+  val totalCoins: Long,
+  val roomId: String = "",
+  val timestampMs: Long = System.currentTimeMillis()
+)
+
 object GlobalAnnouncementBus {
   const val MIN_GAME_WIN_BANNER_COINS = 5_000_000L
   const val MIN_LUCKY_GIFT_BANNER_MULTIPLIER = 20
+  const val MIN_BIG_GIFT_BANNER_COINS = 1_000_000L
+
+  const val GAME_WIN_BANNER_DURATION_MS = 2_000L
+  const val LUCKY_GIFT_BANNER_DURATION_MS = 2_000L
+  const val BIG_GIFT_BANNER_DURATION_MS = 3_000L
 
   private val _gameWinBanner = MutableStateFlow<GlobalGameWinBannerEvent?>(null)
   val gameWinBanner: StateFlow<GlobalGameWinBannerEvent?> = _gameWinBanner.asStateFlow()
 
   private val _luckyGiftBanner = MutableStateFlow<GlobalLuckyGiftBannerEvent?>(null)
   val luckyGiftBanner: StateFlow<GlobalLuckyGiftBannerEvent?> = _luckyGiftBanner.asStateFlow()
+
+  private val _bigGiftBanner = MutableStateFlow<GlobalBigGiftBannerEvent?>(null)
+  val bigGiftBanner: StateFlow<GlobalBigGiftBannerEvent?> = _bigGiftBanner.asStateFlow()
 
   fun emitGameWinIfBig(
     userId: String,
@@ -142,6 +165,29 @@ object GlobalAnnouncementBus {
     )
   }
 
+  fun emitBigGiftIfEligible(
+    senderId: String,
+    senderName: String,
+    senderAvatar: String,
+    receiverName: String,
+    giftName: String,
+    count: Int,
+    totalCoins: Long,
+    roomId: String = ""
+  ) {
+    if (totalCoins < MIN_BIG_GIFT_BANNER_COINS) return
+    _bigGiftBanner.value = GlobalBigGiftBannerEvent(
+      senderId = senderId,
+      senderName = senderName.ifBlank { "VIP User" },
+      senderAvatar = senderAvatar,
+      receiverName = receiverName.ifBlank { "Host" },
+      giftName = giftName.ifBlank { "Grand Gift" },
+      count = count.coerceAtLeast(1),
+      totalCoins = totalCoins,
+      roomId = roomId
+    )
+  }
+
   fun dismissGameWin(eventId: String) {
     if (_gameWinBanner.value?.eventId == eventId) {
       _gameWinBanner.value = null
@@ -153,25 +199,40 @@ object GlobalAnnouncementBus {
       _luckyGiftBanner.value = null
     }
   }
+
+  fun dismissBigGift(eventId: String) {
+    if (_bigGiftBanner.value?.eventId == eventId) {
+      _bigGiftBanner.value = null
+    }
+  }
 }
 
 @DrawableRes
 private fun gameWinBannerIconRes(gameId: String): Int {
   val key = gameId.lowercase()
   return when {
+    key.contains("fruit_jackpot") || key.contains("fruit jackpot") -> R.drawable.game_logo_fruit_jackpot
+    key.contains("bounty") -> R.drawable.game_logo_bounty_football
+    key.contains("cleopatra") -> R.drawable.game_logo_cleopatra
+    key.contains("rich") -> R.drawable.game_logo_mr_rich
+    key.contains("eater") -> R.drawable.game_logo_big_eater
+    key.contains("olympus") -> R.drawable.game_logo_olympus
+    key.contains("farris") || key.contains("ferris") -> R.drawable.game_logo_farris_wheel
     key.contains("dragon") || key.contains("tiger") -> R.drawable.game_icon_dragon_tiger
     key.contains("patti") -> R.drawable.game_icon_teen_patti
     key.contains("glory") || key.contains("football") || key.contains("fifa") -> R.drawable.game_icon_football
     key.contains("fruit") -> R.drawable.game_icon_fruit_wheel
     key.contains("royal") -> R.drawable.game_icon_royal_spin
     key.contains("animal") -> R.drawable.game_icon_animal_wheel
-    else -> R.drawable.game_icon_dragon_tiger
+    else -> R.drawable.game_logo_fruit_jackpot
   }
 }
 
 /**
- * Global top announcement host mounted once in LivoNavGraph so Pic 1 (5M+ Game Win)
- * and Pic 2 (Lucky Gift backup win) float across ALL rooms and ALL pages for 5 seconds.
+ * Global cross-room announcement host mounted once in LivoNavGraph:
+ * - Game Win (5M+ coins): floats for 2 seconds, tap joins that room
+ * - Lucky Gift Win (20x+ / 50x / 100x / 500x / 1000x): floats for 2 seconds, tap joins that room
+ * - Big Gift Sent (1M+ coins): floats for 3 seconds, tap joins that room
  */
 @Composable
 fun GlobalAnnouncementBannerHost(
@@ -181,15 +242,17 @@ fun GlobalAnnouncementBannerHost(
 ) {
   val gameEvent by GlobalAnnouncementBus.gameWinBanner.collectAsState()
   val luckyEvent by GlobalAnnouncementBus.luckyGiftBanner.collectAsState()
+  val bigGiftEvent by GlobalAnnouncementBus.bigGiftBanner.collectAsState()
 
   var activeGame by remember { mutableStateOf<GlobalGameWinBannerEvent?>(null) }
   var activeLucky by remember { mutableStateOf<GlobalLuckyGiftBannerEvent?>(null) }
+  var activeBigGift by remember { mutableStateOf<GlobalBigGiftBannerEvent?>(null) }
 
   LaunchedEffect(gameEvent?.eventId) {
     val ev = gameEvent
     if (ev != null) {
       activeGame = ev
-      delay(5_000L)
+      delay(GlobalAnnouncementBus.GAME_WIN_BANNER_DURATION_MS)
       if (activeGame?.eventId == ev.eventId) activeGame = null
       GlobalAnnouncementBus.dismissGameWin(ev.eventId)
     } else {
@@ -201,11 +264,23 @@ fun GlobalAnnouncementBannerHost(
     val ev = luckyEvent
     if (ev != null) {
       activeLucky = ev
-      delay(5_000L)
+      delay(GlobalAnnouncementBus.LUCKY_GIFT_BANNER_DURATION_MS)
       if (activeLucky?.eventId == ev.eventId) activeLucky = null
       GlobalAnnouncementBus.dismissLuckyGift(ev.eventId)
     } else {
       activeLucky = null
+    }
+  }
+
+  LaunchedEffect(bigGiftEvent?.eventId) {
+    val ev = bigGiftEvent
+    if (ev != null) {
+      activeBigGift = ev
+      delay(GlobalAnnouncementBus.BIG_GIFT_BANNER_DURATION_MS)
+      if (activeBigGift?.eventId == ev.eventId) activeBigGift = null
+      GlobalAnnouncementBus.dismissBigGift(ev.eventId)
+    } else {
+      activeBigGift = null
     }
   }
 
@@ -218,9 +293,26 @@ fun GlobalAnnouncementBannerHost(
       .padding(horizontal = 10.dp, vertical = 6.dp)
   ) {
     AnimatedVisibility(
+      visible = activeBigGift != null,
+      enter = fadeIn(tween(200)) + slideInVertically { -it },
+      exit = fadeOut(tween(240)) + slideOutVertically { -it }
+    ) {
+      activeBigGift?.let { ev ->
+        BigGiftGlobalBannerCard(
+          event = ev,
+          onClick = {
+            if (ev.roomId.isNotBlank()) onOpenRoomById(ev.roomId) else onOpenUserById(ev.senderId)
+            activeBigGift = null
+            GlobalAnnouncementBus.dismissBigGift(ev.eventId)
+          }
+        )
+      }
+    }
+
+    AnimatedVisibility(
       visible = activeGame != null,
-      enter = fadeIn(tween(220)) + slideInVertically { -it },
-      exit = fadeOut(tween(260)) + slideOutVertically { -it }
+      enter = fadeIn(tween(200)) + slideInVertically { -it },
+      exit = fadeOut(tween(240)) + slideOutVertically { -it }
     ) {
       activeGame?.let { ev ->
         GameWinGlobalBannerCard(
@@ -236,8 +328,8 @@ fun GlobalAnnouncementBannerHost(
 
     AnimatedVisibility(
       visible = activeLucky != null,
-      enter = fadeIn(tween(220)) + slideInVertically { -it },
-      exit = fadeOut(tween(260)) + slideOutVertically { -it }
+      enter = fadeIn(tween(200)) + slideInVertically { -it },
+      exit = fadeOut(tween(240)) + slideOutVertically { -it }
     ) {
       activeLucky?.let { ev ->
         LuckyGiftGlobalBannerCard(
@@ -254,7 +346,105 @@ fun GlobalAnnouncementBannerHost(
 }
 
 /**
- * Pic 1: Game Win Banner — [Game Icon] [User DP] [User Name] won [Coin Icon] [Amount] in [Game Name]
+ * 1M+ Big Gift Banner (3s) — Royal violet-gold banner with crisp vector icons
+ */
+@Composable
+private fun BigGiftGlobalBannerCard(
+  event: GlobalBigGiftBannerEvent,
+  onClick: () -> Unit
+) {
+  Row(
+    verticalAlignment = Alignment.CenterVertically,
+    modifier = Modifier
+      .fillMaxWidth()
+      .height(50.dp)
+      .shadow(10.dp, RoundedCornerShape(25.dp))
+      .clip(RoundedCornerShape(25.dp))
+      .background(
+        Brush.horizontalGradient(
+          listOf(Color(0xF53B1668), Color(0xF56B21A8), Color(0xF5831843), Color(0xF54C1D95))
+        )
+      )
+      .border(
+        width = 1.6.dp,
+        brush = Brush.horizontalGradient(
+          listOf(Color(0xFFFFE57F), Color(0xFFF59E0B), Color(0xFFFDE68A))
+        ),
+        shape = RoundedCornerShape(25.dp)
+      )
+      .clickable(onClick = onClick)
+      .padding(horizontal = 8.dp)
+      .testTag("global_big_gift_banner")
+  ) {
+    Box(
+      contentAlignment = Alignment.Center,
+      modifier = Modifier
+        .size(34.dp)
+        .clip(CircleShape)
+        .background(Color(0x33FFD54F))
+        .border(1.4.dp, Color(0xFFFFD54F), CircleShape)
+    ) {
+      UserAvatar(
+        photoUrl = event.senderAvatar,
+        size = 34.dp
+      )
+    }
+    Spacer(modifier = Modifier.width(8.dp))
+    Text(
+      text = buildAnnotatedString {
+        withStyle(SpanStyle(color = Color.White, fontWeight = FontWeight.ExtraBold)) {
+          append(event.senderName)
+        }
+        withStyle(SpanStyle(color = Color(0xFFF3E8FF), fontWeight = FontWeight.Medium)) {
+          append(" sent ")
+        }
+        withStyle(SpanStyle(color = Color(0xFFFFE082), fontWeight = FontWeight.ExtraBold)) {
+          append("${event.count}x ${event.giftName}")
+        }
+        withStyle(SpanStyle(color = Color(0xFFF3E8FF), fontWeight = FontWeight.Medium)) {
+          append(" to ")
+        }
+        withStyle(SpanStyle(color = Color.White, fontWeight = FontWeight.Bold)) {
+          append(event.receiverName)
+        }
+      },
+      fontSize = 11.2.sp,
+      lineHeight = 14.sp,
+      maxLines = 2,
+      overflow = TextOverflow.Ellipsis,
+      modifier = Modifier.weight(1f)
+    )
+    Spacer(modifier = Modifier.width(6.dp))
+    Surface(
+      shape = RoundedCornerShape(999.dp),
+      color = Color(0x44000000),
+      border = BorderStroke(1.dp, Color(0xFFFFD54F))
+    ) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+      ) {
+        Icon(
+          imageVector = Icons.Default.CardGiftcard,
+          contentDescription = null,
+          tint = Color(0xFFFFD54F),
+          modifier = Modifier.size(13.dp)
+        )
+        Text(
+          text = LivoGameBettingChips.formatShort(event.totalCoins),
+          color = Color(0xFFFFE57F),
+          fontSize = 10.5.sp,
+          fontWeight = FontWeight.Black,
+          maxLines = 1
+        )
+      }
+    }
+  }
+}
+
+/**
+ * 5M+ Game Win Banner (2s) — [Game Icon] [User DP] [Sparkle] [User Name] won [Coin Icon] [Amount] in [Game Name]
  */
 @Composable
 private fun GameWinGlobalBannerCard(
@@ -269,7 +459,6 @@ private fun GameWinGlobalBannerCard(
       .clickable(onClick = onClick)
       .testTag("global_game_win_banner")
   ) {
-    // Main crimson-copper ornate strip
     Surface(
       shape = RoundedCornerShape(topStart = 12.dp, bottomStart = 12.dp, topEnd = 24.dp, bottomEnd = 24.dp),
       color = Color.Transparent,
@@ -297,7 +486,6 @@ private fun GameWinGlobalBannerCard(
           .fillMaxSize()
           .padding(start = 28.dp, end = 14.dp)
       ) {
-        // User DP in gold ring
         Box(
           modifier = Modifier
             .size(30.dp)
@@ -311,11 +499,13 @@ private fun GameWinGlobalBannerCard(
           )
         }
         Spacer(modifier = Modifier.width(6.dp))
-        Text(
-          text = "💥",
-          fontSize = 12.sp
+        Icon(
+          imageVector = Icons.Default.AutoAwesome,
+          contentDescription = null,
+          tint = Color(0xFFFFE082),
+          modifier = Modifier.size(14.dp)
         )
-        Spacer(modifier = Modifier.width(3.dp))
+        Spacer(modifier = Modifier.width(4.dp))
         Text(
           text = event.userName,
           color = Color.White,
@@ -360,7 +550,6 @@ private fun GameWinGlobalBannerCard(
       }
     }
 
-    // Center-top golden diamond crest
     Box(
       contentAlignment = Alignment.Center,
       modifier = Modifier
@@ -380,7 +569,6 @@ private fun GameWinGlobalBannerCard(
       )
     }
 
-    // Ornate left game icon badge protruding over the banner edge
     Box(
       contentAlignment = Alignment.Center,
       modifier = Modifier
@@ -408,8 +596,8 @@ private fun GameWinGlobalBannerCard(
 }
 
 /**
- * Pic 2: Lucky Gift Backup Win Banner — [Trophy] [User DP] [User Name] Send lucky gift [Gift Name]
- * win [X] times back [Coins] coins!  [(X times)]
+ * 20x+ Lucky Gift Win Banner (2s) — [Trophy] [User DP] [User Name] Lucky gift [Gift Name]
+ * win [X]x back [Coins] coins!
  */
 @Composable
 private fun LuckyGiftGlobalBannerCard(
@@ -423,7 +611,6 @@ private fun LuckyGiftGlobalBannerCard(
       .clickable(onClick = onClick)
       .testTag("global_lucky_gift_banner")
   ) {
-    // Left trophy emblem
     Box(
       contentAlignment = Alignment.Center,
       modifier = Modifier
@@ -440,7 +627,6 @@ private fun LuckyGiftGlobalBannerCard(
     }
     Spacer(modifier = Modifier.width(4.dp))
 
-    // Crimson-gold glowing pill
     Box(
       modifier = Modifier
         .weight(1f)
@@ -465,7 +651,6 @@ private fun LuckyGiftGlobalBannerCard(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxSize()
       ) {
-        // User DP in gold ring
         Box(
           modifier = Modifier
             .size(34.dp)
@@ -479,7 +664,6 @@ private fun LuckyGiftGlobalBannerCard(
         }
         Spacer(modifier = Modifier.width(8.dp))
 
-        // Message body
         Text(
           text = buildAnnotatedString {
             withStyle(SpanStyle(color = Color.White, fontWeight = FontWeight.ExtraBold)) {
@@ -487,19 +671,19 @@ private fun LuckyGiftGlobalBannerCard(
               append(" ")
             }
             withStyle(SpanStyle(color = Color(0xFFFFF3E0), fontWeight = FontWeight.Medium)) {
-              append("Send luck gift ")
+              append("sent ")
             }
             withStyle(SpanStyle(color = Color(0xFFFFD54F), fontWeight = FontWeight.ExtraBold)) {
               append(event.giftName)
             }
             withStyle(SpanStyle(color = Color(0xFFFFF3E0), fontWeight = FontWeight.Medium)) {
-              append(" win ")
+              append(" • won ")
             }
             withStyle(SpanStyle(color = Color(0xFFFFD54F), fontWeight = FontWeight.Black)) {
-              append("${event.multiplier}")
+              append("${event.multiplier}x")
             }
             withStyle(SpanStyle(color = Color(0xFFFFF3E0), fontWeight = FontWeight.Medium)) {
-              append(" times\nback ")
+              append("\nback ")
             }
             withStyle(SpanStyle(color = Color(0xFFFFD54F), fontWeight = FontWeight.Black)) {
               append(LivoGameBettingChips.formatFull(event.backCoins))
@@ -516,7 +700,6 @@ private fun LuckyGiftGlobalBannerCard(
         )
         Spacer(modifier = Modifier.width(6.dp))
 
-        // Glowing circular badge: "100 times"
         Box(
           contentAlignment = Alignment.Center,
           modifier = Modifier
@@ -531,15 +714,15 @@ private fun LuckyGiftGlobalBannerCard(
         ) {
           Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
-              text = "${event.multiplier}",
+              text = "${event.multiplier}x",
               color = Color(0xFFFFF176),
-              fontSize = 11.sp,
+              fontSize = 10.5.sp,
               fontWeight = FontWeight.Black,
               lineHeight = 11.sp,
               textAlign = TextAlign.Center
             )
             Text(
-              text = "times",
+              text = "WIN",
               color = Color(0xFFFFE082),
               fontSize = 7.5.sp,
               fontWeight = FontWeight.Bold,

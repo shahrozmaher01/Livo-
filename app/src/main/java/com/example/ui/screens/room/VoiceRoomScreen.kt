@@ -126,6 +126,24 @@ fun VoiceRoomScreen(
   val giftHistory by repository.roomEngine.observeRoomGiftHistory(roomId).collectAsState(initial = emptyList())
   val allUsers by repository.observeAllUsers().collectAsState(initial = emptyList())
 
+  val seatPointsPrefs = remember(context, roomId) {
+    context.getSharedPreferences("milo_seat_points_reset_$roomId", android.content.Context.MODE_PRIVATE)
+  }
+  var seatPointsResetVersion by remember(roomId) { mutableStateOf(0) }
+  val seatPointsByUserId = remember(giftHistory, seatPointsPrefs, seatPointsResetVersion) {
+    val totals = mutableMapOf<String, Long>()
+    giftHistory.forEach { tx ->
+      val uid = tx.receiverId
+      if (uid.isNotBlank() && tx.totalCoins > 0L) {
+        val resetAt = seatPointsPrefs.getLong(uid, 0L)
+        if (tx.timestamp > resetAt) {
+          totals[uid] = (totals[uid] ?: 0L) + tx.totalCoins
+        }
+      }
+    }
+    totals
+  }
+
   val userId = currentUser?.id.orEmpty()
   val wallet by repository.observeWallet(userId).collectAsState(initial = null)
   val inventory by repository.observeUserInventory(userId).collectAsState(initial = emptyList())
@@ -552,7 +570,36 @@ fun VoiceRoomScreen(
       }
       val effId = currentUser?.equippedEntryEffectId
       val effect = effId?.let { entryEffectsById[it] }
-      if (effect != null && effect.resolvedVideoUrl().isBlank() && userId !in announcedEntryUsers) {
+      val equippedVipRideLvl = Regex("vip_(?:entrance|ride)_([1-7])", RegexOption.IGNORE_CASE)
+        .find(effId.orEmpty())?.groupValues?.getOrNull(1)?.toIntOrNull()
+      val effectiveRideLvl = (equippedVipRideLvl ?: vipLvl).takeIf { it in 1..7 }
+      val resolvedJoinVideo = effect?.resolvedVideoUrl().orEmpty().ifBlank {
+        if (effectiveRideLvl != null && (myVip?.showEntryAnimation != false)) {
+          "android.resource://${context.packageName}/raw/vip${effectiveRideLvl}_ride"
+        } else {
+          ""
+        }
+      }
+      if (resolvedJoinVideo.isNotBlank() && userId !in announcedEntryUsers) {
+        announcedEntryUsers.add(userId)
+        val selfEntryEvent = RoomEntryEvent(
+          roomId = roomId,
+          userId = userId,
+          userLivoId = currentUser?.livoId ?: 0L,
+          userName = currentUser?.nickname.orEmpty().ifBlank { "Member" },
+          userAvatar = currentUser?.avatarUrl.orEmpty(),
+          frameUrl = currentUser?.activeFrameUrl.orEmpty(),
+          effectId = effect?.effectId ?: effectiveRideLvl?.let { "vip_ride_$it" }.orEmpty(),
+          effectName = effect?.name ?: effectiveRideLvl?.let { "VIP $it Entry" }.orEmpty(),
+          videoUrl = resolvedJoinVideo,
+          durationSec = (effect?.durationSec ?: 6).coerceIn(3, 15),
+          timestamp = System.currentTimeMillis(),
+          animationEnabled = true
+        )
+        if (entryVideoQueue.none { it.userId == userId && it.effectId == selfEntryEvent.effectId }) {
+          entryVideoQueue.add(selfEntryEvent)
+        }
+      } else if (effect != null && effect.resolvedVideoUrl().isBlank() && userId !in announcedEntryUsers) {
         announcedEntryUsers.add(userId)
         activeEntryEffect = ActiveRoomEntryEffect(
           userId = userId,
@@ -957,6 +1004,7 @@ fun VoiceRoomScreen(
           adminBadgeConfig = adminBadgeCfg,
           seatEmojiReactions = seatEmojiReactions,
           userEmojiReactions = userEmojiReactions,
+          seatPointsByUserId = seatPointsByUserId,
           currentUserId = userId,
           speakingLevel = speakingLevel,
           isCurrentUserMuted = isMuted,
@@ -1230,6 +1278,55 @@ fun VoiceRoomScreen(
           onCloseRequest = { pendingGameCloseConfirm = { activeCentralGame = null } }
         ) {
           when (centralId) {
+            com.example.data.arcade.LivoCentralGameId.FRUIT_JACKPOT -> {
+              com.example.ui.screens.games.FruitJackpotGameScreen(
+                currentUser = currentUser,
+                repository = repository,
+                onBack = { pendingGameCloseConfirm = { activeCentralGame = null } }
+              )
+            }
+            com.example.data.arcade.LivoCentralGameId.BOUNTY_FOOTBALL -> {
+              com.example.ui.screens.games.BountyFootballGameScreen(
+                currentUser = currentUser,
+                repository = repository,
+                onBack = { pendingGameCloseConfirm = { activeCentralGame = null } }
+              )
+            }
+            com.example.data.arcade.LivoCentralGameId.CLEOPATRA -> {
+              com.example.ui.screens.games.CleopatraSlotGameScreen(
+                currentUser = currentUser,
+                repository = repository,
+                onBack = { pendingGameCloseConfirm = { activeCentralGame = null } }
+              )
+            }
+            com.example.data.arcade.LivoCentralGameId.MR_RICH -> {
+              com.example.ui.screens.games.MrRichSlotGameScreen(
+                currentUser = currentUser,
+                repository = repository,
+                onBack = { pendingGameCloseConfirm = { activeCentralGame = null } }
+              )
+            }
+            com.example.data.arcade.LivoCentralGameId.BIG_EATER -> {
+              com.example.ui.screens.games.BigEaterGameScreen(
+                currentUser = currentUser,
+                repository = repository,
+                onBack = { pendingGameCloseConfirm = { activeCentralGame = null } }
+              )
+            }
+            com.example.data.arcade.LivoCentralGameId.OLYMPUS -> {
+              com.example.ui.screens.games.OlympusSlotGameScreen(
+                currentUser = currentUser,
+                repository = repository,
+                onBack = { pendingGameCloseConfirm = { activeCentralGame = null } }
+              )
+            }
+            com.example.data.arcade.LivoCentralGameId.FARRIS_WHEEL -> {
+              com.example.ui.screens.games.FarrisWheelGameScreen(
+                currentUser = currentUser,
+                repository = repository,
+                onBack = { pendingGameCloseConfirm = { activeCentralGame = null } }
+              )
+            }
             com.example.data.arcade.LivoCentralGameId.TIGER_DRAGON -> {
               com.example.ui.screens.gaming.DragonTigerScreen(
                 userId = userId,
@@ -1268,6 +1365,7 @@ fun VoiceRoomScreen(
       LuckyGiftComboButton(
         session = activeLuckyCombo,
         isSending = isSendingComboTap,
+        currentCoinBalance = wallet?.balance ?: 0L,
         onComboTap = {
           val s = activeLuckyCombo ?: return@LuckyGiftComboButton
           val nextCount = s.comboCount + 1
@@ -1476,7 +1574,14 @@ fun VoiceRoomScreen(
         scope.launch {
           repository.roomEngine.restrictUserInRoom(roomId, uid, "KICKED", "Removed from voice seat")
         }
-      }
+      },
+      onClearSeatPoints = if (isOwner || isPlatformAdmin || RoomPermission.REMOVE_FROM_SEAT in myPermissions || RoomPermission.LOCK_SEATS in myPermissions) {
+        { targetUid ->
+          seatPointsPrefs.edit().putLong(targetUid, System.currentTimeMillis()).apply()
+          seatPointsResetVersion++
+          Toast.makeText(context, "Seat points cleared", Toast.LENGTH_SHORT).show()
+        }
+      } else null
     )
   }
 

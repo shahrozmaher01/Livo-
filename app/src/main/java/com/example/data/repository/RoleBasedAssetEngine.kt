@@ -438,6 +438,22 @@ class RoleBasedAssetEngine(
         return@withContext Result.failure(SecurityException("You do not have permission to delete this role asset."))
       }
     }
+    val affectedInventory = dao.getInventoryItemsByAssetId(assetId)
+    dao.deleteInventoryByAssetId(assetId)
+    affectedInventory.map { it.userId }.distinct().forEach { uid ->
+      val u = database.userDao().getUserById(uid) ?: return@forEach
+      var updated = u
+      if (updated.equippedFrameId == assetId) updated = updated.copy(equippedFrameId = null, activeFrameUrl = "")
+      if (updated.equippedEntryEffectId == assetId) updated = updated.copy(equippedEntryEffectId = null)
+      if (updated.chatBubbleId == assetId) updated = updated.copy(chatBubbleId = "")
+      if (updated.equippedProfileCardId == assetId) updated = updated.copy(equippedProfileCardId = "")
+      if (updated.equippedFloatingScreenId == assetId) updated = updated.copy(equippedFloatingScreenId = "")
+      if (updated != u) {
+        database.userDao().updateUser(updated)
+        onUserMutated(uid)
+        cloudWriters().updateUserProfiles(updated)
+      }
+    }
     dao.deleteRoleAsset(assetId)
     dao.deleteDraft("drf_$assetId")
     cloudWriters().deleteRoleAssetDoc(assetId)

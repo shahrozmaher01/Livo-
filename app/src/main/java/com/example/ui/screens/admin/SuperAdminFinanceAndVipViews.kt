@@ -385,7 +385,137 @@ fun SuperAdminVipControlView(repository: LivoRepository) {
   var ceilingLivoId by remember { mutableStateOf("") }
   var ceilingLevel by remember { mutableIntStateOf(7) }
 
+  var searchVipUserQuery by remember { mutableStateOf("") }
+  var searchedVipUser by remember { mutableStateOf<UserEntity?>(null) }
+  var searchedVipError by remember { mutableStateOf<String?>(null) }
+  var isSearchingVipUser by remember { mutableStateOf(false) }
+
+  val allUsersForVipSearch by repository.superAdmin.observeAllUsers().collectAsState(initial = emptyList())
+  val searchedVipStatus by remember(searchedVipUser?.id) {
+    val uid = searchedVipUser?.id
+    if (uid != null) repository.vip.observeUserVip(uid)
+    else kotlinx.coroutines.flow.flowOf<UserVipMembershipEntity?>(null)
+  }.collectAsState(initial = null)
+
   Column(modifier = Modifier.fillMaxSize()) {
+    Card(
+      shape = RoundedCornerShape(12.dp),
+      colors = CardDefaults.cardColors(containerColor = EnterpriseColors.SurfaceCard),
+      border = BorderStroke(1.dp, Color(0xFFEF4444).copy(alpha = 0.55f)),
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = 14.dp, vertical = 6.dp)
+        .testTag("sa_vip_search_remove_card")
+    ) {
+      Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+          "Search & Remove VIP by User ID",
+          color = Color(0xFFFCA5A5),
+          fontWeight = FontWeight.Bold,
+          fontSize = 13.sp
+        )
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          OutlinedTextField(
+            value = searchVipUserQuery,
+            onValueChange = {
+              searchVipUserQuery = it.filter(Char::isDigit)
+              searchedVipError = null
+            },
+            label = { Text("MILO ID / Cute ID") },
+            colors = enterpriseTextFieldColors(),
+            singleLine = true,
+            modifier = Modifier.weight(1f).testTag("sa_vip_search_id_input")
+          )
+          Button(
+            onClick = {
+              val idNum = searchVipUserQuery.trim().toLongOrNull()
+              if (idNum == null) {
+                searchedVipError = "Enter a valid numeric user ID"
+                searchedVipUser = null
+                return@Button
+              }
+              isSearchingVipUser = true
+              searchedVipError = null
+              scope.launch {
+                val matched = allUsersForVipSearch.firstOrNull { it.livoId == idNum }
+                  ?: runCatching { repository.searchUserByLivoIdOnline(idNum) }.getOrNull()
+                if (matched == null) {
+                  searchedVipUser = null
+                  searchedVipError = "No user found for ID $idNum"
+                } else {
+                  searchedVipUser = matched
+                }
+                isSearchingVipUser = false
+              }
+            },
+            enabled = !isSearchingVipUser,
+            colors = ButtonDefaults.buttonColors(containerColor = EnterpriseColors.GoldPrimary, contentColor = Color.Black),
+            modifier = Modifier.heightIn(min = 48.dp).testTag("sa_vip_search_id_btn")
+          ) {
+            Text(if (isSearchingVipUser) "..." else "Search", fontWeight = FontWeight.Bold)
+          }
+        }
+        searchedVipError?.let { err ->
+          Text(err, color = Color(0xFFFCA5A5), fontSize = 11.5.sp)
+        }
+        searchedVipUser?.let { u ->
+          val activeVip = searchedVipStatus?.takeIf {
+            it.status == "ACTIVE" && it.vipLevel > 0 && (it.expiresAt <= 0L || it.expiresAt > System.currentTimeMillis())
+          }
+          Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = EnterpriseColors.SurfaceElevated,
+            modifier = Modifier.fillMaxWidth()
+          ) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+              modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp)
+            ) {
+              Column(modifier = Modifier.weight(1f)) {
+                Text(u.nickname, color = EnterpriseColors.TextMain, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Text(
+                  text = "ID: ${u.livoId}",
+                  color = EnterpriseColors.TextMuted,
+                  fontSize = 11.sp
+                )
+                Text(
+                  text = if (activeVip != null) "Active: VIP ${activeVip.vipLevel}" else "No active VIP",
+                  color = if (activeVip != null) EnterpriseColors.GoldBright else EnterpriseColors.TextMuted,
+                  fontSize = 11.5.sp,
+                  fontWeight = FontWeight.SemiBold
+                )
+              }
+              Button(
+                onClick = {
+                  scope.launch {
+                    val res = repository.vip.adminSetVipLevelOverride(u.livoId, 0, 0, "Removed by Official")
+                    res.fold(
+                      onSuccess = {
+                        Toast.makeText(context, "Removed VIP for ${u.nickname} (${u.livoId})", Toast.LENGTH_SHORT).show()
+                      },
+                      onFailure = {
+                        Toast.makeText(context, it.message ?: "Failed to remove VIP", Toast.LENGTH_SHORT).show()
+                      }
+                    )
+                  }
+                },
+                enabled = activeVip != null,
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626), contentColor = Color.White),
+                modifier = Modifier.heightIn(min = 48.dp).testTag("sa_vip_remove_btn")
+              ) {
+                Text("Remove VIP", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+              }
+            }
+          }
+        }
+      }
+    }
+
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
       FilterChip(selected = subTab == 0, onClick = { subTab = 0 }, label = { Text("VIP 1–7 & Assign", fontSize = 11.sp) })
       FilterChip(selected = subTab == 1, onClick = { subTab = 1 }, label = { Text("Tier Toggles & Override", fontSize = 11.sp) })

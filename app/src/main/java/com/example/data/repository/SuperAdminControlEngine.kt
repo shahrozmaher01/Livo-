@@ -760,6 +760,20 @@ class SuperAdminControlEngine(
     )
     socialDao.updateReport(updated)
     cloudWriters()?.syncReportResolution(updated)
+    if (report.reporterId.isNotBlank() && (report.targetType.equals("FEEDBACK", ignoreCase = true) || resolutionNote.isNotBlank())) {
+      val notif = NotificationEntity(
+        userId = report.reporterId,
+        title = if (report.targetType.equals("FEEDBACK", ignoreCase = true)) {
+          "MILO Official replied to your Feedback"
+        } else {
+          "Report Update: $finalStatus"
+        },
+        content = updated.resolutionNote.orEmpty(),
+        type = if (report.targetType.equals("FEEDBACK", ignoreCase = true)) "FEEDBACK_REPLY" else "REPORT_UPDATE"
+      )
+      socialDao.insertNotification(notif)
+      cloudWriters()?.syncNotification(notif)
+    }
     if (banTargetUser && report.targetType == "USER") {
       setBanStatus(report.targetId, ban = true, reason = "Report $reportId: ${report.reason}")
     }

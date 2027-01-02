@@ -64,6 +64,10 @@ fun OfficialGiftAdminView(repository: LivoRepository) {
   var showCreateDialog by remember { mutableStateOf(false) }
   var isGridView by remember { mutableStateOf(true) }
 
+  LaunchedEffect(Unit) {
+    runCatching { repository.giftEngine.ensureBundledVideoGiftsPresent() }
+  }
+
   Column(modifier = Modifier.fillMaxSize()) {
     ScrollableTabRow(
       selectedTabIndex = subTab,

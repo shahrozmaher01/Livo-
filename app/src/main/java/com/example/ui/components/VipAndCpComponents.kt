@@ -58,26 +58,31 @@ fun VipBadgePill(
   compact: Boolean = false
 ) {
   if (vipLevel !in 1..7) return
-  val style = VipCatalog.styleFor(vipLevel)
-  val brush = Brush.horizontalGradient(
-    listOf(Color(style.primaryHex), Color(style.secondaryHex))
-  )
-
-  Box(
-    contentAlignment = Alignment.Center,
+  val tierMedia = com.example.ui.screens.vip.vipTierMediaFor(vipLevel)
+  androidx.compose.foundation.Image(
+    painter = androidx.compose.ui.res.painterResource(id = tierMedia.tagRes),
+    contentDescription = "VIP $vipLevel Tag",
+    contentScale = androidx.compose.ui.layout.ContentScale.Fit,
     modifier = modifier
-      .clip(RoundedCornerShape(10.dp))
-      .background(brush)
-      .border(0.8.dp, Color(style.glowHex).copy(alpha = 0.8f), RoundedCornerShape(10.dp))
-      .padding(horizontal = if (compact) 5.dp else 7.dp, vertical = if (compact) 1.5.dp else 2.dp)
-  ) {
-    Text(
-      text = "${style.badgeEmoji} ${style.tag}",
-      color = Color.White,
-      fontSize = if (compact) 9.sp else 10.sp,
-      fontWeight = FontWeight.ExtraBold
-    )
-  }
+      .height(if (compact) 18.dp else 23.dp)
+      .wrapContentWidth()
+  )
+}
+
+@Composable
+fun VipBadgeEmblem(
+  vipLevel: Int,
+  size: Dp = 20.dp,
+  modifier: Modifier = Modifier
+) {
+  if (vipLevel !in 1..7) return
+  val tierMedia = com.example.ui.screens.vip.vipTierMediaFor(vipLevel)
+  androidx.compose.foundation.Image(
+    painter = androidx.compose.ui.res.painterResource(id = tierMedia.badgeRes),
+    contentDescription = "VIP $vipLevel Badge",
+    contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+    modifier = modifier.size(size)
+  )
 }
 
 @Composable

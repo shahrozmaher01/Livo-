@@ -529,24 +529,6 @@ fun WalletScreen(
                       .testTag("wallet_exchange_input")
                   )
 
-                  LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
-                  ) {
-                    items(listOf(500L, 1000L, 5000L, 10000L, 50000L)) { amount ->
-                      val chipLabel = if (amount >= 1000L) "${amount / 1000}K 💎" else "$amount 💎"
-                      SuggestionChip(
-                        onClick = { diamondsToExchangeInput = amount.toString() },
-                        label = { Text(chipLabel, fontSize = 11.sp) },
-                        colors = SuggestionChipDefaults.suggestionChipColors(
-                          containerColor = if (diamondsAmount == amount) LivoViolet.copy(alpha = 0.25f) else themeState.elevatedCardColor,
-                          labelColor = if (diamondsAmount == amount) LivoViolet else MaterialTheme.colorScheme.onSurfaceVariant
-                        ),
-                        border = BorderStroke(0.8.dp, if (diamondsAmount == amount) LivoViolet else themeState.borderColor)
-                      )
-                    }
-                  }
-
                   HorizontalDivider(color = themeState.borderColor)
 
                   Row(

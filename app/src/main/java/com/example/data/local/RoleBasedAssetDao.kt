@@ -107,6 +107,12 @@ interface RoleBasedAssetDao {
   @Query("DELETE FROM asset_inventory WHERE inventoryId = :inventoryId")
   suspend fun deleteInventoryItem(inventoryId: String)
 
+  @Query("SELECT * FROM asset_inventory WHERE assetId = :assetId")
+  suspend fun getInventoryItemsByAssetId(assetId: String): List<RoleAssetInventoryEntity>
+
+  @Query("DELETE FROM asset_inventory WHERE assetId = :assetId")
+  suspend fun deleteInventoryByAssetId(assetId: String)
+
   // 6. asset_delivery_history
   @Query("SELECT * FROM asset_delivery_history ORDER BY deliveredAt DESC LIMIT 200")
   fun observeAllDeliveryHistory(): Flow<List<AssetDeliveryRecordEntity>>
