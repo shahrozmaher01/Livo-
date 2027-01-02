@@ -62,7 +62,7 @@ class CoinEconomyEngine(
     return runCatching { FirebaseFirestore.getInstance(dbId) }.getOrNull()
   }
 
-  private fun mirrorProfitRecordToFirestore(record: CoinProfitRecordEntity) {
+  internal fun mirrorProfitRecordToFirestore(record: CoinProfitRecordEntity) {
     val fs = firestoreOrNull() ?: return
     if (runCatching { FirebaseAuth.getInstance().currentUser?.uid }.getOrNull() == null) return
     runCatching {
@@ -757,6 +757,8 @@ class CoinEconomyEngine(
       var vip = 0L
       var store = 0L
       var luckyBag = 0L
+      var agencyPayoutDeductions = 0L
+      var roomPayoutDeductions = 0L
       val storeByCat = mutableMapOf<String, Long>()
 
       eligible.forEach { r ->
@@ -773,6 +775,8 @@ class CoinEconomyEngine(
           CoinEconomyRules.SOURCE_EXCHANGE -> exchange += amt
           CoinEconomyRules.SOURCE_VIP -> vip += amt
           CoinEconomyRules.SOURCE_LUCKY_BAG -> luckyBag += amt
+          CoinEconomyRules.SOURCE_AGENCY_PAYOUT -> agencyPayoutDeductions += kotlin.math.abs(amt)
+          CoinEconomyRules.SOURCE_ROOM_PAYOUT -> roomPayoutDeductions += kotlin.math.abs(amt)
           CoinEconomyRules.SOURCE_STORE -> {
             store += amt
             val cat = r.itemCategory.ifBlank { CoinEconomyRules.CAT_OTHER_STORE }
@@ -793,6 +797,8 @@ class CoinEconomyEngine(
         vipProfit = vip,
         storeProfit = store,
         luckyBagProfit = luckyBag,
+        agencyDailyPayoutDeductions = agencyPayoutDeductions,
+        roomWeeklyPayoutDeductions = roomPayoutDeductions,
         storeByCategory = storeByCat
       )
     }

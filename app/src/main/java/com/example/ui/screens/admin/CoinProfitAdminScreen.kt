@@ -46,7 +46,9 @@ private enum class ProfitSourceFilter(val label: String, val key: String?) {
   EXCHANGE("Exchange (30%)", CoinEconomyRules.SOURCE_EXCHANGE),
   VIP("VIP (100%)", CoinEconomyRules.SOURCE_VIP),
   STORE("Store (100%)", CoinEconomyRules.SOURCE_STORE),
-  LUCKY_BAG("LP Unclaimed", CoinEconomyRules.SOURCE_LUCKY_BAG)
+  LUCKY_BAG("LP Unclaimed", CoinEconomyRules.SOURCE_LUCKY_BAG),
+  AGENCY_PAYOUT("Agency 2%", CoinEconomyRules.SOURCE_AGENCY_PAYOUT),
+  ROOM_PAYOUT("Room 1%", CoinEconomyRules.SOURCE_ROOM_PAYOUT)
 }
 
 @Composable
@@ -197,6 +199,8 @@ fun CoinProfitAdminScreen(repository: LivoRepository) {
               SourceBreakdownRow("VIP Purchase Profit", "100% of paid VIP price (self & gift)", dashboardSummary.vipProfit, EnterpriseColors.GoldBright)
               SourceBreakdownRow("Store Purchase Profit", "100% of paid store sale price", dashboardSummary.storeProfit, Color(0xFF10B981))
               SourceBreakdownRow("Unclaimed Lucky Bag (LP)", "100% of leftover coins after 5s expiry", dashboardSummary.luckyBagProfit, Color(0xFFF59E0B))
+              SourceBreakdownRow("Agency Daily Payout (2%)", "Auto-sent at 12:00 AM from Official Profit", -dashboardSummary.agencyDailyPayoutDeductions, Color(0xFFFB7185))
+              SourceBreakdownRow("Room Weekly Payout (1%)", "Auto-sent Saturday 12:00 AM from Official Profit", -dashboardSummary.roomWeeklyPayoutDeductions, Color(0xFFFBBF24))
             }
           }
         }
@@ -255,6 +259,46 @@ fun CoinProfitAdminScreen(repository: LivoRepository) {
               Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 ProfitKpiCard("Today 10% Accrued", todayGameProfit, Color(0xFF38BDF8), Modifier.weight(1f))
                 ProfitKpiCard("Last 24h Settled", yesterdayGameProfit, Color(0xFF10B981), Modifier.weight(1f))
+              }
+            }
+          }
+        }
+
+        // Automated Agency 2% Daily (12 AM) & Room Owner 1% Weekly (Saturday 12 AM) Payouts Card
+        item {
+          val nowMs = remember { System.currentTimeMillis() }
+          val nextDailyMs = remember(nowMs) { com.example.data.repository.RoomAndAgencyPayoutEngine.nextDailyMidnightMillis(nowMs) }
+          val nextSatMs = remember(nowMs) { com.example.data.repository.RoomAndAgencyPayoutEngine.nextSaturdayMidnightMillis(nowMs) }
+          val dailyRemMs = (nextDailyMs - nowMs).coerceAtLeast(0L)
+          val dailyHrs = dailyRemMs / 3_600_000L
+          val dailyMins = (dailyRemMs % 3_600_000L) / 60_000L
+          val satRemMs = (nextSatMs - nowMs).coerceAtLeast(0L)
+          val satDays = satRemMs / 86_400_000L
+          val satHrs = (satRemMs % 86_400_000L) / 3_600_000L
+          Card(
+            colors = CardDefaults.cardColors(containerColor = EnterpriseColors.SurfaceCard),
+            border = BorderStroke(0.9.dp, Color(0xFFFB7185).copy(alpha = 0.6f)),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth().testTag("coin_profit_room_agency_payouts_card")
+          ) {
+            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+              Text(
+                "Agency & Room Auto-Payouts",
+                color = Color(0xFFFDA4AF),
+                fontWeight = FontWeight.Bold,
+                fontSize = 13.sp
+              )
+              Text(
+                "• Member gifts: 10% Diamonds go instantly to Agency Owner.\n" +
+                  "• Daily 12:00 AM (in ${dailyHrs}h ${dailyMins}m): 2% of room sending auto-sent to Agency Owner from Official Profit.\n" +
+                  "• Weekly Saturday 12:00 AM (in ${satDays}d ${satHrs}h): 1% of weekly room sending auto-sent to Room Owner.",
+                color = Color(0xFFCBD5E1),
+                fontSize = 11.sp,
+                lineHeight = 16.sp
+              )
+              Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                ProfitKpiCard("2% Agency Paid", dashboardSummary.agencyDailyPayoutDeductions, Color(0xFFFB7185), Modifier.weight(1f))
+                ProfitKpiCard("1% Room Paid", dashboardSummary.roomWeeklyPayoutDeductions, Color(0xFFFBBF24), Modifier.weight(1f))
               }
             }
           }

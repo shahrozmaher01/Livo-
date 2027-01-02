@@ -197,6 +197,14 @@ class LivoRepository(
     )
   }
 
+  val roomAgencyPayouts: RoomAndAgencyPayoutEngine by lazy {
+    RoomAndAgencyPayoutEngine(
+      database = database,
+      coinEconomy = coinEconomy,
+      cloudWriters = { cloudSyncEngine.writers }
+    )
+  }
+
   val roomEngine: RoomRepositoryEngine by lazy {
     RoomRepositoryEngine(
       context = context,
@@ -669,7 +677,18 @@ class LivoRepository(
         detectAndCleanupInactiveRooms()
         enterprise.evaluatePanelExpirations()
         vip.evaluateExpirations()
+        runCatching { roomAgencyPayouts.evaluateDuePayouts() }
         restoreLatestSession()
+        // Lightweight midnight scheduler for Daily 2% Agency Owner & Saturday 12:00 AM 1% Room Owner payouts
+        repoScope.launch {
+          while (true) {
+            val nowMs = System.currentTimeMillis()
+            val nextMidnightMs = RoomAndAgencyPayoutEngine.nextDailyMidnightMillis(nowMs)
+            val waitMs = (nextMidnightMs - nowMs + 2_500L).coerceAtLeast(30_000L)
+            kotlinx.coroutines.delay(waitMs)
+            runCatching { roomAgencyPayouts.evaluateDuePayouts() }
+          }
+        }
       } finally {
         _roomsInitialized.value = true
       }
@@ -3167,11 +3186,19 @@ class LivoRepository(
       val prizePoolAfterCoins = (availablePrizePool - luckyWinCoins).coerceAtLeast(0L)
       val room = _currentRoom.value
 
+      data class AgencyDiamondCommissionBundle(
+        val ownerWallet: CoinWalletEntity,
+        val ownerDiaTx: DiamondTransactionEntity,
+        val ownerNotif: NotificationEntity,
+        val updatedAgency: AgencyEntity
+      )
+
       data class ReceiverUpdateBundle(
         val receiver: UserEntity,
         val wallet: CoinWalletEntity,
         val diaTx: DiamondTransactionEntity,
-        val giftTx: GiftTransactionEntity
+        val giftTx: GiftTransactionEntity,
+        val agencyCommission: AgencyDiamondCommissionBundle? = null
       )
 
       val txResult = runCatching {
@@ -3230,8 +3257,17 @@ class LivoRepository(
 
           val bundles = receivers.mapIndexed { idx, receiver ->
             val subTxId = if (receivers.size == 1) idempotencyKey else "${idempotencyKey}_R$idx"
+            val membership = database.socialDao().getUserAgencyMembership(receiver.id)
+            val receiverAgency = membership?.let { database.socialDao().getAgencyById(it.agencyId) }
+              ?.takeIf { it.status == "ACTIVE" && it.ownerId.isNotBlank() && it.ownerId != receiver.id }
+            val (agencyOwnerCut, receiverNetDiamonds) = if (receiverAgency != null) {
+              RoomAndAgencyPayoutEngine.calculateAgencyMemberGiftSplit(recipientDiamondsEach)
+            } else {
+              0L to recipientDiamondsEach
+            }
+
             val receiverWallet = database.walletDao().getWallet(receiver.id) ?: CoinWalletEntity(userId = receiver.id)
-            val newReceiverDiamondBalance = receiverWallet.diamondBalance + recipientDiamondsEach
+            val newReceiverDiamondBalance = receiverWallet.diamondBalance + receiverNetDiamonds
             val updatedReceiverWallet = receiverWallet.copy(
               diamondBalance = newReceiverDiamondBalance,
               updatedAt = now
@@ -3241,15 +3277,63 @@ class LivoRepository(
             val receiverDiaTx = DiamondTransactionEntity(
               transactionId = "TX-DIA-${UUID.randomUUID().toString().take(16)}",
               userId = receiver.id,
-              amount = recipientDiamondsEach,
+              amount = receiverNetDiamonds,
               balanceBefore = receiverWallet.diamondBalance,
               balanceAfter = newReceiverDiamondBalance,
               type = "GIFT_REWARD",
               referenceId = gift.id,
-              description = "Received ${count}x ${gift.name} from ${sender.nickname}",
+              description = if (agencyOwnerCut > 0L) {
+                "Received ${count}x ${gift.name} from ${sender.nickname} (90% after 10% agency share)"
+              } else {
+                "Received ${count}x ${gift.name} from ${sender.nickname}"
+              },
               timestamp = now
             )
             database.walletDao().insertDiamondTransaction(receiverDiaTx)
+
+            val agencyCommissionBundle = if (receiverAgency != null && agencyOwnerCut > 0L) {
+              val ownerWallet = database.walletDao().getWallet(receiverAgency.ownerId)
+                ?: CoinWalletEntity(userId = receiverAgency.ownerId)
+              val newOwnerDia = ownerWallet.diamondBalance + agencyOwnerCut
+              val updatedOwnerWallet = ownerWallet.copy(
+                diamondBalance = newOwnerDia,
+                updatedAt = now
+              )
+              database.walletDao().insertOrUpdateWallet(updatedOwnerWallet)
+
+              val ownerDiaTx = DiamondTransactionEntity(
+                transactionId = "TX-AG10-${subTxId.take(18)}",
+                userId = receiverAgency.ownerId,
+                amount = agencyOwnerCut,
+                balanceBefore = ownerWallet.diamondBalance,
+                balanceAfter = newOwnerDia,
+                type = "AGENCY_GIFT_COMMISSION",
+                referenceId = gift.id,
+                description = "10% agency diamond commission from ${receiver.nickname}'s received ${gift.name}",
+                timestamp = now
+              )
+              database.walletDao().insertDiamondTransaction(ownerDiaTx)
+
+              val updatedAgency = receiverAgency.copy(
+                totalMonthlyDiamonds = receiverAgency.totalMonthlyDiamonds + agencyOwnerCut
+              )
+              database.socialDao().updateAgency(updatedAgency)
+
+              val ownerNotif = NotificationEntity(
+                id = "NOTIF-AG10-${subTxId.take(18)}",
+                userId = receiverAgency.ownerId,
+                title = "Agency Commission (10%)",
+                content = "You earned ${String.format(java.util.Locale.US, "%,d", agencyOwnerCut)} Diamonds (10%) from ${receiver.nickname} receiving ${count}x ${gift.name}.",
+                type = "AGENCY_COMMISSION_10",
+                timestamp = now,
+                targetType = "AGENCY",
+                targetId = receiverAgency.id,
+                secondaryId = receiver.id
+              )
+              database.socialDao().insertNotification(ownerNotif)
+
+              AgencyDiamondCommissionBundle(updatedOwnerWallet, ownerDiaTx, ownerNotif, updatedAgency)
+            } else null
 
             val giftTx = GiftTransactionEntity(
               transactionId = subTxId,
@@ -3272,7 +3356,7 @@ class LivoRepository(
               charmScore = receiver.charmScore + (gift.charmPoints * count)
             )
             database.userDao().updateUser(updatedReceiver)
-            ReceiverUpdateBundle(updatedReceiver, updatedReceiverWallet, receiverDiaTx, giftTx)
+            ReceiverUpdateBundle(updatedReceiver, updatedReceiverWallet, receiverDiaTx, giftTx, agencyCommissionBundle)
           }
 
           Quad(updatedSender, updatedSenderWallet, senderCoinTx, Pair(bundles, receiverNamesLabel))
@@ -3469,6 +3553,11 @@ class LivoRepository(
             cloudSyncEngine.writers.syncWallet(b.wallet)
             cloudSyncEngine.writers.syncDiamondTransaction(b.diaTx)
             cloudSyncEngine.writers.updateUserProfiles(b.receiver)
+            b.agencyCommission?.let { agCom ->
+              runCatching { cloudSyncEngine.writers.syncWallet(agCom.ownerWallet, asAdminAction = true) }
+              runCatching { cloudSyncEngine.writers.syncDiamondTransaction(agCom.ownerDiaTx, asAdminAction = true) }
+              runCatching { cloudSyncEngine.writers.syncNotification(agCom.ownerNotif) }
+            }
           }
 
           cloudSyncEngine.writers.syncWallet(updatedSenderWallet)

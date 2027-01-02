@@ -545,6 +545,59 @@ fun AgencyScreen(
           }
         }
 
+        // Commission & Auto-Payout Rules Card
+        item {
+          Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+            border = BorderStroke(0.9.dp, LivoGold.copy(alpha = 0.45f)),
+            modifier = Modifier
+              .fillMaxWidth()
+              .testTag("agency_commission_rules_card")
+          ) {
+            Column(
+              verticalArrangement = Arrangement.spacedBy(6.dp),
+              modifier = Modifier.padding(12.dp)
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+              ) {
+                Icon(
+                  imageVector = Icons.Default.MonetizationOn,
+                  contentDescription = null,
+                  tint = LivoGold,
+                  modifier = Modifier.size(16.dp)
+                )
+                Text(
+                  text = "Agency & Room Payout Rules",
+                  color = LivoGold,
+                  fontWeight = FontWeight.ExtraBold,
+                  fontSize = 12.5.sp
+                )
+              }
+              Text(
+                text = "10% Diamonds: Instantly sent to the Agency Owner whenever a joined member receives a gift.",
+                color = MaterialTheme.colorScheme.onSurface,
+                fontSize = 11.sp,
+                lineHeight = 15.sp
+              )
+              Text(
+                text = "2% Daily Coins (12:00 AM): Auto-sent every 24h after midnight from room sending (Official Profit).",
+                color = MaterialTheme.colorScheme.onSurface,
+                fontSize = 11.sp,
+                lineHeight = 15.sp
+              )
+              Text(
+                text = "1% Weekly Coins (Saturday 12:00 AM): Auto-sent to the Room Owner from weekly room sending.",
+                color = MaterialTheme.colorScheme.onSurface,
+                fontSize = 11.sp,
+                lineHeight = 15.sp
+              )
+            }
+          }
+        }
+
         // 2. Compact Agency Leader Card
         item {
           Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {

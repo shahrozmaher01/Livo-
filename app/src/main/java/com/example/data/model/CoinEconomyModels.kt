@@ -18,6 +18,9 @@ object CoinEconomyRules {
   const val PROFIT_PERCENT_VIP = 100
   const val PROFIT_PERCENT_STORE = 100
   const val PROFIT_PERCENT_LUCKY_BAG = 100
+  const val AGENCY_MEMBER_GIFT_DIAMOND_SHARE_PERCENT = 10
+  const val AGENCY_DAILY_ROOM_SENDING_PERCENT = 2
+  const val ROOM_WEEKLY_OWNER_TARGET_PERCENT = 1
 
   val LUCKY_GIFT_MULTIPLIERS: List<Int> = listOf(2, 5, 10, 20, 50, 100, 500, 1000)
   val VIP_DURATIONS_DAYS: List<Int> = listOf(7, 30, 90, 180, 365)
@@ -55,6 +58,8 @@ object CoinEconomyRules {
   const val SOURCE_VIP = "VIP"
   const val SOURCE_STORE = "STORE"
   const val SOURCE_LUCKY_BAG = "LUCKY_BAG"
+  const val SOURCE_AGENCY_PAYOUT = "AGENCY_PAYOUT"
+  const val SOURCE_ROOM_PAYOUT = "ROOM_PAYOUT"
 
   // Transaction status constants
   const val STATUS_CONFIRMED = "CONFIRMED"
@@ -394,6 +399,8 @@ data class CoinProfitDashboardSummary(
   val vipProfit: Long = 0L,
   val storeProfit: Long = 0L,
   val luckyBagProfit: Long = 0L,
+  val agencyDailyPayoutDeductions: Long = 0L,
+  val roomWeeklyPayoutDeductions: Long = 0L,
   val storeByCategory: Map<String, Long> = emptyMap()
 )
 
